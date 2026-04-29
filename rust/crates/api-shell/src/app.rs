@@ -31,9 +31,9 @@ use crate::candidate_write::{
     CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
     CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
     CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
-    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-    CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
-    build_live_candidate_write_service,
+    CandidateRestoreStartRequest, CandidateRestoreStartResponse, CandidateTextGenerateRequest,
+    CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateWriteConfig,
+    CandidateWriteError, CandidateWritePort, build_live_candidate_write_service,
 };
 use crate::{
     AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
@@ -472,6 +472,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/export/start",
             post(candidate_write_export_start),
+        )
+        .route(
+            "/_internal/candidate-write/restore/start",
+            post(candidate_write_restore_start),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -1237,6 +1241,21 @@ async fn candidate_write_export_start(
     Ok(Json(response))
 }
 
+async fn candidate_write_restore_start(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateRestoreStartRequest>,
+) -> Result<Json<CandidateRestoreStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    let response = service
+        .start_restore_runtime(&request)
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(response))
+}
+
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
 ) -> Json<crate::RestoreStartResponseContract> {
@@ -1749,9 +1768,9 @@ mod tests {
         CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
         CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
         CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
-        CandidateWritePort,
+        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
+        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+        CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
     };
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -2024,6 +2043,22 @@ mod tests {
                 job_id: "00000000-0000-0000-0000-000000000321".to_string(),
                 status: "pending".to_string(),
                 message: "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+                    .to_string(),
+            })
+        }
+
+        async fn start_restore_runtime(
+            &self,
+            request: &CandidateRestoreStartRequest,
+        ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+            Ok(CandidateRestoreStartResponse {
+                job_id: if request.filename == "missing.tar.gz" {
+                    "00000000-0000-0000-0000-000000000000".to_string()
+                } else {
+                    "00000000-0000-0000-0000-000000000323".to_string()
+                },
+                status: "pending".to_string(),
+                message: "Restore job started. Your data will be read-only during restore."
                     .to_string(),
             })
         }
@@ -4835,6 +4870,45 @@ mod tests {
                 "job_id": "00000000-0000-0000-0000-000000000321",
                 "status": "pending",
                 "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_starts_candidate_write_restore_runtime() {
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "filename": "2026-04-15.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000323",
+                "status": "pending",
+                "message": "Restore job started. Your data will be read-only during restore.",
             })
         );
     }

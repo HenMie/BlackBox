@@ -1877,6 +1877,11 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
          patch("app.routers.backup.restore_user_task") as mock_task, \
          patch("app.routers.backup.rust_candidate_write_enabled", return_value=True), \
          patch(
+             "app.routers.backup.create_candidate_restore_start",
+             new_callable=AsyncMock,
+             return_value={"job_id": str(JOB_ID)},
+         ) as mock_restore_start, \
+         patch(
              "app.routers.backup.get_candidate_backup_list",
              new_callable=AsyncMock,
              return_value={
@@ -1902,6 +1907,11 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "pending"
+    mock_restore_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        filename="backup-2026.tar.gz",
+    )
+    mock_task.kiq.assert_not_awaited()
     backup_materialize_mocks["restore_start"].assert_awaited_once_with(job_id=str(JOB_ID))
 
 
@@ -1955,6 +1965,11 @@ async def test_trigger_restore_success_candidate_write_rejects_unexpected_warnin
         patch("app.routers.backup.restore_user_task") as mock_task,
         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
         patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={"job_id": str(JOB_ID)},
+        ),
+        patch(
             "app.routers.backup.get_candidate_backup_list",
             new_callable=AsyncMock,
             return_value={
@@ -2006,6 +2021,11 @@ async def test_trigger_restore_success_candidate_write_rejects_missing_warnings_
         patch("app.routers.backup.restore_user_task") as mock_task,
         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
         patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={"job_id": str(JOB_ID)},
+        ),
+        patch(
             "app.routers.backup.get_candidate_backup_list",
             new_callable=AsyncMock,
             return_value={
@@ -2055,6 +2075,11 @@ async def test_trigger_restore_success_candidate_write_rejects_wrong_status(
         patch("app.routers.backup.list_backups") as mock_list,
         patch("app.routers.backup.restore_user_task") as mock_task,
         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={"job_id": str(JOB_ID)},
+        ),
         patch(
             "app.routers.backup.get_candidate_backup_list",
             new_callable=AsyncMock,

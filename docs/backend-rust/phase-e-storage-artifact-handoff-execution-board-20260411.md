@@ -113,11 +113,11 @@ export write path，无 cron/manual 多生产者问题。
 3. import/restore status closeout
 
 **当前 repo truth / remaining stop-lines**：
-- Python `POST /api/v1/data/restore` 仍创建 `AsyncJob(job_type=restore)` 并调用 `restore_user_task.kiq(...)`
+- Python `POST /api/v1/data/restore` public ingress 仍存在；candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列；candidate_write 关闭时仍保留原 Python 本地 job 创建 + `restore_user_task.kiq(...)` fallback
 - Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout
 - `restore_from_backup(...)` 仍负责 `user.status = "restoring" -> "active"`、`_wipe_and_import(...)`、`_extract_upload_files(...)`、以及 post-restore vector rebuild enqueue
 - import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime
-- 当前 landed Rust slice 仍只有 internal `backup_restore_vector_rebuild_followup` helper
+- 当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper；仍低于 restore execution/runtime handoff
 - repo-local restore ingress compatibility 现在也已有一条更窄回归：当 Rust-compatible archive filename 位于正常 backup root 下时，`POST /api/v1/data/restore` 仍会通过现有 Python 入口接受并成功入队
 - 因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff
 

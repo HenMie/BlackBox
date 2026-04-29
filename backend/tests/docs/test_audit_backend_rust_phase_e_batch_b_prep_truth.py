@@ -62,6 +62,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
 
     assert summary["landed_rust_slice"] == (
         "backup_restore_vector_rebuild_followup + "
+        "restore_start_job_emitter_prep + "
         "media_metadata_guarded_storage_path_materializer + "
         "media_file_write_delete_prep + "
         "media_asset_create_delete_list_lookup_prep + "
@@ -70,9 +71,10 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     )
     assert summary["batch_b_scope"] == [
         "restore_runtime_and_import_closeout_remain_python_owned",
+        "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
         "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
-        "landed_restore_slice_remains_internal_followup_only",
+        "landed_restore_slices_remain_internal_prep_only",
     ]
     assert summary["stop_line"] == {
         "sources_ready": True,
@@ -82,6 +84,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "phase_e_batch_b_prep_truth_ready": True,
     }
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
+    assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
 
 

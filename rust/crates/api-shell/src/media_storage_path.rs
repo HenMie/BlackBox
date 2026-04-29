@@ -138,12 +138,12 @@ fn sanitized_extension(filename: &str) -> Option<String> {
 pub fn validate_media_storage_metadata(
     request: &MediaStoragePathMaterializeRequest,
 ) -> Result<(), MediaStoragePathValidationError> {
-    if let Some(extension) = sanitized_extension(&request.filename) {
-        if DANGEROUS_EXTENSIONS.contains(&extension.as_str()) {
-            return Err(MediaStoragePathValidationError::DangerousExtension(
-                extension,
-            ));
-        }
+    if let Some(extension) = sanitized_extension(&request.filename)
+        && DANGEROUS_EXTENSIONS.contains(&extension.as_str())
+    {
+        return Err(MediaStoragePathValidationError::DangerousExtension(
+            extension,
+        ));
     }
 
     if let Some(mime_type) = request.detected_mime_type.as_deref() {

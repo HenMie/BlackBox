@@ -122,13 +122,26 @@ def audit_sources(
     )
 
     return {
-        "restore_route_and_task_closeout_stay_python_owned": _has_all(
+        "restore_trigger_start_is_rust_prep_and_task_closeout_stays_python_owned": _has_all(
             normalized_backup_router,
             '@router.post("/restore", response_model=RestoreResponse)',
+            "rust_payload = await create_candidate_restore_start(",
+            'detail="Rust restore start response validation failed"',
             "job = AsyncJob(",
             "job_type=JobType.RESTORE",
             "status=JobStatus.PENDING",
             "await restore_user_task.kiq(str(user.id), body.filename)",
+        )
+        and _has_all(
+            normalized_rust_candidate_write,
+            "async def create_candidate_restore_start(",
+            '"/_internal/candidate-write/restore/start"',
+        )
+        and _has_all(
+            normalized_rust_api_app,
+            '"/_internal/candidate-write/restore/start"',
+            "post(candidate_write_restore_start)",
+            "async fn candidate_write_restore_start(",
         )
         and _has_all(
             normalized_backup_service,
@@ -380,10 +393,10 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
         "keeps_restore_stop_lines_explicit": _has_all(
             normalized,
             "#### E3: Restore readability + stage-and-swap parity",
-            "Python `POST /api/v1/data/restore` 仍创建 `AsyncJob(job_type=restore)` 并调用 `restore_user_task.kiq(...)`",
+            "candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列",
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 仍只有 internal `backup_restore_vector_rebuild_followup` helper",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper；仍低于 restore execution/runtime handoff",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff",
         ),
         "keeps_upload_media_stop_lines_explicit": _has_all(
@@ -419,7 +432,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_batch_b_prep_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
-            "restore remains Python TaskIQ/runtime plus archive/import closeout",
+            "candidate_write restore-start job-emitter prep helper",
+            "Python worker/runtime plus archive/import closeout remain authoritative",
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "internal `backup_restore_vector_rebuild_followup` helper",
         ),
@@ -447,6 +461,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit",
             "POST /api/v1/data/restore",
+            "/_internal/candidate-write/restore/start",
             "restore_user_task",
             "restore_from_backup(...)",
             "import_user_data(...)",
@@ -534,13 +549,15 @@ def build_summary(
     if stop_line["phase_e_batch_b_prep_truth_ready"]:
         conclusion = (
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
-            "restore remains Python TaskIQ/runtime plus archive/import closeout, "
+            "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
+            "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
-            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the only restore-side landed "
-            "Rust slice in this family remains the internal "
-            "backup_restore_vector_rebuild_followup helper."
+            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the restore-side landed "
+            "Rust slices in this family remain the internal "
+            "backup_restore_vector_rebuild_followup helper plus the candidate_write "
+            "restore-start job-emitter prep helper."
         )
     else:
         failing_checks = [
@@ -586,11 +603,12 @@ def build_summary(
         },
         "batch_b_scope": [
             "restore_runtime_and_import_closeout_remain_python_owned",
+            "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
             "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
             "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
-            "landed_restore_slice_remains_internal_followup_only",
+            "landed_restore_slices_remain_internal_prep_only",
         ],
-        "landed_rust_slice": "backup_restore_vector_rebuild_followup + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_byte_signature_mismatch_guard",
+        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_byte_signature_mismatch_guard",
         "stop_line": stop_line,
         "conclusion": conclusion,
     }

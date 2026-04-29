@@ -1153,8 +1153,9 @@ work:
    cleanup-handoff proof, **not** external storage sign-off, **not** Phase E
    completion, and **not** Python retirement.
 37s6. `audit_backend_rust_phase_e_batch_b_prep_truth.py` now freezes the next
-   truthful Phase E Batch B stop-line in executable form: restore remains
-   Python TaskIQ/runtime plus archive/import closeout, repo-local restore
+   truthful Phase E Batch B stop-line in executable form: restore now has an
+   internal Rust candidate_write restore-start job-emitter prep helper while
+   Python worker/runtime plus archive/import closeout remain authoritative; repo-local restore
    ingress compatibility now also exists for a Rust-compatible archive filename
    under the normal shipped backup root, upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
    metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only.
@@ -1170,9 +1171,10 @@ work:
    candidate_write delete stops at the Rust lookup ownership gate before composite delete,
    user-upload/generated-image candidate_write upload-composite payload-return prep branches,
    user-upload candidate_write delete-composite prep branch, and
-   generated-image candidate_write MessageMedia-link prep branch only. The same Batch B stop-line is also indexed for the top-level storage/artifact blocker as: upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, while the only restore-side Rust slice
-   in this family still remains the internal
-   `backup_restore_vector_rebuild_followup` helper.
+   generated-image candidate_write MessageMedia-link prep branch only. The same Batch B stop-line is also indexed for the top-level storage/artifact blocker as: restore remains Python worker/runtime plus archive/import closeout while the candidate_write restore-start job-emitter prep helper is internal Rust prep, and upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, while the restore-side Rust slices
+   in this family are now the internal
+   `backup_restore_vector_rebuild_followup` helper plus the candidate_write
+   restore-start job-emitter prep helper.
    The Phase E Batch B restore/upload prep truth audit is **not**
    restore runtime ownership handoff, **not** restore/import status closeout
    handoff, **not** upload/media runtime or storage ownership handoff, **not**

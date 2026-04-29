@@ -123,6 +123,19 @@ pub struct CandidateExportStartResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateRestoreStartRequest {
+    pub user_id: Uuid,
+    pub filename: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateRestoreStartResponse {
+    pub job_id: String,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateExportExecuteRequest {
     pub user_id: Uuid,
     pub job_id: Uuid,
@@ -450,8 +463,11 @@ const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
+const RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
+const RESTORE_START_MESSAGE: &str =
+    "Restore job started. Your data will be read-only during restore.";
 
 impl CandidateWriteConfig {
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
@@ -573,6 +589,16 @@ fn build_backup_execute_payload(request: &CandidateBackupExecuteRequest) -> serd
             "user_id": request.user_id.to_string(),
             "job_id": request.job_id.to_string(),
             "target_date": request.target_date,
+        }),
+    )
+}
+
+fn build_restore_execute_payload(request: &CandidateRestoreStartRequest) -> serde_json::Value {
+    build_queue_payload(
+        RESTORE_EXECUTE_TASK_NAME,
+        json!({
+            "user_id": request.user_id.to_string(),
+            "filename": request.filename,
         }),
     )
 }
@@ -994,6 +1020,23 @@ pub trait CandidateWriteRepository: Send + Sync {
     }
 
     async fn mark_backup_runtime_failed(
+        &self,
+        _job_id: Uuid,
+        _error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        Ok(())
+    }
+
+    async fn begin_restore_runtime(
+        &self,
+        _request: &CandidateRestoreStartRequest,
+    ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "restore runtime start is not configured".to_string(),
+        ))
+    }
+
+    async fn mark_restore_runtime_failed(
         &self,
         _job_id: Uuid,
         _error_message: &str,
@@ -2350,6 +2393,55 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         Ok(())
     }
 
+    async fn begin_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+        let filename = request.filename.trim();
+        if filename.is_empty() {
+            return Err(CandidateWriteError::InvalidInput(
+                "restore filename is required".to_string(),
+            ));
+        }
+
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO async_jobs
+             (id, user_id, job_type, status, payload, result, attempts, max_attempts, error_message)
+             VALUES ($1, $2, 'restore', 'pending', $3::jsonb, NULL, 0, 3, NULL)",
+        )
+        .bind(job_id)
+        .bind(request.user_id)
+        .bind(json!({ "filename": filename }))
+        .execute(&self.pool)
+        .await?;
+
+        Ok(CandidateRestoreStartResponse {
+            job_id: job_id.to_string(),
+            status: "pending".to_string(),
+            message: RESTORE_START_MESSAGE.to_string(),
+        })
+    }
+
+    async fn mark_restore_runtime_failed(
+        &self,
+        job_id: Uuid,
+        error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'failed',
+                 error_message = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(error_message.chars().take(500).collect::<String>())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn begin_export_runtime(
         &self,
         request: &CandidateExportStartRequest,
@@ -2516,10 +2608,16 @@ pub trait CandidateWriteQueue: Send + Sync {
         &self,
         request: &CandidateBackupExecuteRequest,
     ) -> Result<(), CandidateWriteError>;
+
+    async fn enqueue_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<(), CandidateWriteError>;
 }
 
 pub struct RedisCandidateWriteQueue {
     client: redis::Client,
+    task_queue_name: String,
     memory_writeback_queue_name: String,
     memory_rebuild_queue_name: String,
     export_queue_name: String,
@@ -2529,6 +2627,7 @@ pub struct RedisCandidateWriteQueue {
 impl RedisCandidateWriteQueue {
     pub fn new(
         redis_url: &str,
+        task_queue_name: impl Into<String>,
         memory_writeback_queue_name: impl Into<String>,
         memory_rebuild_queue_name: impl Into<String>,
         export_queue_name: impl Into<String>,
@@ -2537,6 +2636,7 @@ impl RedisCandidateWriteQueue {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
             client,
+            task_queue_name: task_queue_name.into(),
             memory_writeback_queue_name: memory_writeback_queue_name.into(),
             memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
             export_queue_name: export_queue_name.into(),
@@ -2615,6 +2715,17 @@ impl CandidateWriteQueue for RedisCandidateWriteQueue {
         let encoded = serde_json::to_string(&payload)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let _: i64 = conn.lpush(&self.backup_queue_name, encoded).await?;
+        Ok(())
+    }
+
+    async fn enqueue_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<(), CandidateWriteError> {
+        let payload = build_restore_execute_payload(request);
+        let encoded = serde_json::to_string(&payload)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let _: i64 = conn.lpush(&self.task_queue_name, encoded).await?;
         Ok(())
     }
 }
@@ -2955,6 +3066,11 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateExportStartRequest,
     ) -> Result<CandidateExportStartResponse, CandidateWriteError>;
+
+    async fn start_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<CandidateRestoreStartResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -3667,6 +3783,28 @@ where
         Ok(response)
     }
 
+    pub async fn start_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("restore trigger job emitter")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let response = self.repo.begin_restore_runtime(request).await?;
+        let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
+            CandidateWriteError::InvalidInput("restore runtime returned invalid job id".to_string())
+        })?;
+        if let Err(err) = self.queue.enqueue_restore_runtime(request).await {
+            let message = format!("Failed to enqueue: {err}");
+            let _ = self
+                .repo
+                .mark_restore_runtime_failed(job_id, &message)
+                .await;
+            return Err(err);
+        }
+        Ok(response)
+    }
+
     pub async fn execute_backup_runtime(
         &self,
         request: &CandidateBackupExecuteRequest,
@@ -3870,6 +4008,13 @@ where
         request: &CandidateExportStartRequest,
     ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
         CandidateWriteService::start_export_runtime(self, request).await
+    }
+
+    async fn start_restore_runtime(
+        &self,
+        request: &CandidateRestoreStartRequest,
+    ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+        CandidateWriteService::start_restore_runtime(self, request).await
     }
 }
 
@@ -4143,6 +4288,7 @@ pub fn build_live_candidate_write_service(
     let repo = SqlxCandidateWriteRepository::new(pool.clone());
     let queue = RedisCandidateWriteQueue::new(
         &config.redis_url,
+        config.task_queue_name.clone(),
         config.memory_writeback_queue_name.clone(),
         config.memory_rebuild_queue_name.clone(),
         config.export_queue_name.clone(),
@@ -4540,6 +4686,33 @@ mod tests {
             Ok(())
         }
 
+        async fn begin_restore_runtime(
+            &self,
+            request: &CandidateRestoreStartRequest,
+        ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "restore_start:{}:{}",
+                request.user_id, request.filename
+            ));
+            Ok(CandidateRestoreStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000323".to_string(),
+                status: "pending".to_string(),
+                message: RESTORE_START_MESSAGE.to_string(),
+            })
+        }
+
+        async fn mark_restore_runtime_failed(
+            &self,
+            job_id: Uuid,
+            error_message: &str,
+        ) -> Result<(), CandidateWriteError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("restore_failed:{}:{}", job_id, error_message));
+            Ok(())
+        }
+
         async fn begin_export_runtime(
             &self,
             request: &CandidateExportStartRequest,
@@ -4593,6 +4766,7 @@ mod tests {
         memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         export_entries: Arc<Mutex<Vec<CandidateExportExecuteRequest>>>,
         backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
+        restore_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
@@ -4645,6 +4819,17 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((request.job_id, request.target_date.clone()));
+            Ok(())
+        }
+
+        async fn enqueue_restore_runtime(
+            &self,
+            request: &CandidateRestoreStartRequest,
+        ) -> Result<(), CandidateWriteError> {
+            self.restore_entries
+                .lock()
+                .unwrap()
+                .push((request.user_id, request.filename.clone()));
             Ok(())
         }
     }
@@ -4837,6 +5022,13 @@ mod tests {
                 Err(CandidateWriteError::MissingConfig(
                     "backup queue unavailable",
                 ))
+            }
+
+            async fn enqueue_restore_runtime(
+                &self,
+                request: &CandidateRestoreStartRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_restore_runtime(request).await
             }
         }
 
@@ -5050,6 +5242,13 @@ mod tests {
             ) -> Result<(), CandidateWriteError> {
                 self.inner.enqueue_backup_runtime(request).await
             }
+
+            async fn enqueue_restore_runtime(
+                &self,
+                request: &CandidateRestoreStartRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_restore_runtime(request).await
+            }
         }
 
         let repo = StubRepository::default();
@@ -5080,6 +5279,121 @@ mod tests {
             entry.contains("export_failed:00000000-0000-0000-0000-000000000222:")
                 && entry.contains(
                     "Failed to enqueue: candidate write configuration missing: export queue unavailable",
+                )
+        }));
+    }
+
+    #[tokio::test]
+    async fn start_restore_runtime_enqueues_python_restore_job() {
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            StubRepository::default(),
+            queue.clone(),
+        );
+        let user_id = Uuid::new_v4();
+        let filename = "2026-04-15.tar.gz".to_string();
+
+        let response = service
+            .start_restore_runtime(&CandidateRestoreStartRequest {
+                user_id,
+                filename: filename.clone(),
+            })
+            .await
+            .expect("restore start should succeed");
+
+        assert_eq!(response.status, "pending");
+        assert_eq!(response.message, RESTORE_START_MESSAGE);
+        let queued = queue.restore_entries.lock().unwrap();
+        assert_eq!(queued.as_slice(), &[(user_id, filename)]);
+    }
+
+    #[tokio::test]
+    async fn start_restore_runtime_marks_job_failed_when_queue_enqueue_fails() {
+        #[derive(Clone, Default)]
+        struct FailingRestoreQueue {
+            inner: StubQueue,
+        }
+
+        #[async_trait]
+        impl CandidateWriteQueue for FailingRestoreQueue {
+            async fn enqueue_memory_writeback(
+                &self,
+                command: &MemoryWritebackCommand,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_writeback(command).await
+            }
+
+            async fn enqueue_memory_rebuild(
+                &self,
+                request: &CandidateMemoryRebuildRuntimeStartRequest,
+                job_id: Uuid,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_rebuild(request, job_id).await
+            }
+
+            async fn write_memory_writeback_progress(
+                &self,
+                request: &CandidateMemoryWritebackProgressRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.write_memory_writeback_progress(request).await
+            }
+
+            async fn enqueue_export_runtime(
+                &self,
+                request: &CandidateExportExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_export_runtime(request).await
+            }
+
+            async fn enqueue_backup_runtime(
+                &self,
+                request: &CandidateBackupExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_backup_runtime(request).await
+            }
+
+            async fn enqueue_restore_runtime(
+                &self,
+                _request: &CandidateRestoreStartRequest,
+            ) -> Result<(), CandidateWriteError> {
+                Err(CandidateWriteError::MissingConfig(
+                    "restore queue unavailable",
+                ))
+            }
+        }
+
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            FailingRestoreQueue::default(),
+        );
+        let user_id = Uuid::new_v4();
+        let err = service
+            .start_restore_runtime(&CandidateRestoreStartRequest {
+                user_id,
+                filename: "2026-04-15.tar.gz".to_string(),
+            })
+            .await
+            .expect_err("queue enqueue should fail");
+
+        match err {
+            CandidateWriteError::MissingConfig(detail) => {
+                assert_eq!(detail, "restore queue unavailable");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        let records = repo.records.lock().unwrap().clone();
+        assert!(
+            records
+                .iter()
+                .any(|entry| { entry == &format!("restore_start:{user_id}:2026-04-15.tar.gz") })
+        );
+        assert!(records.iter().any(|entry| {
+            entry.contains("restore_failed:00000000-0000-0000-0000-000000000323:")
+                && entry.contains(
+                    "Failed to enqueue: candidate write configuration missing: restore queue unavailable",
                 )
         }));
     }
@@ -5255,6 +5569,20 @@ mod tests {
         assert_eq!(payload["task_name"], EXPORT_EXECUTE_TASK_NAME);
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
         assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
+    }
+
+    #[test]
+    fn restore_execute_payload_targets_python_restore_task() {
+        let request = CandidateRestoreStartRequest {
+            user_id: Uuid::new_v4(),
+            filename: "2026-04-15.tar.gz".to_string(),
+        };
+
+        let payload = build_restore_execute_payload(&request);
+
+        assert_eq!(payload["task_name"], RESTORE_EXECUTE_TASK_NAME);
+        assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
+        assert_eq!(payload["kwargs"]["filename"], request.filename);
     }
 
     #[test]

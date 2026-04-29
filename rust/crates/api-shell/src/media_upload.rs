@@ -128,12 +128,12 @@ pub fn validate_media_upload_create_request(
             "content_bytes length must match file_size".to_string(),
         ));
     }
-    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(&request.content_bytes) {
-        if request.mime_type != detected_mime_type {
-            return Err(MediaUploadError::InvalidInput(format!(
-                "content_bytes do not match mime_type: {detected_mime_type}"
-            )));
-        }
+    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(&request.content_bytes)
+        && request.mime_type != detected_mime_type
+    {
+        return Err(MediaUploadError::InvalidInput(format!(
+            "content_bytes do not match mime_type: {detected_mime_type}"
+        )));
     }
 
     let asset_request = MediaAssetCreateRequest {

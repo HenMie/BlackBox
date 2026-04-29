@@ -44,6 +44,7 @@ from app.services.rust_candidate_write import (
     get_candidate_backup_job_status,
     create_candidate_export_start,
     create_candidate_backup_start,
+    create_candidate_restore_start,
     get_candidate_export_history,
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_start_response,
@@ -1087,6 +1088,22 @@ async def trigger_restore(
             raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup not found")
 
+    if rust_candidate_write_enabled():
+        try:
+            rust_payload = await create_candidate_restore_start(
+                user_id=user.id,
+                filename=body.filename,
+            )
+            job_id = uuid.UUID(str(rust_payload.get("job_id")))
+            return await _materialize_restore_start_public_response(job_id)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust restore start response validation failed",
+            ) from exc
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
+
     # Create async job
     job = AsyncJob(
         user_id=user.id,
@@ -1106,11 +1123,6 @@ async def trigger_restore(
         status="pending",
         message="Restore job started. Your data will be read-only during restore.",
     )
-    if rust_candidate_write_enabled():
-        try:
-            return await _materialize_restore_start_public_response(job.id)
-        except CandidateWriteClientError as err:
-            _raise_backup_control_plane_error(err)
     return response
 
 

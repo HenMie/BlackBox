@@ -105,7 +105,7 @@ remaining stop-line into a vague “approval pending” summary.
      `scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py` now keep
      compatibility, cleanup-authority, current worker-backed cleanup field
      evidence, media/image, export/restore, the landed
-     `backup_restore_vector_rebuild_followup` anchor, the route-family-specific
+     `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper, the route-family-specific
      backup public-read live rollback proof, the Batch B restore/upload prep
      stop-line, and approval-pending stop lines executable so this blocker
      cannot collapse back into a prose-only owner-transfer summary. The optional Rust cleanup-owner candidate
@@ -231,10 +231,10 @@ remaining stop-line into a vague “approval pending” summary.
   repo-local archive/list parity truth, not storage/artifact handoff and not
   Phase 5 proof.
 - The Phase E Batch B restore/upload prep truth audit now freezes restore as
-  Python TaskIQ/runtime plus archive/import closeout, upload/media as Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, plus Rust common byte-signature mismatch guard inside the upload composite, and Rust
+  Rust internal candidate_write restore-start job-emitter prep helper plus Python worker/runtime archive/import closeout, upload/media as Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, plus Rust common byte-signature mismatch guard inside the upload composite, and Rust
   metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, and the landed
-  `backup_restore_vector_rebuild_followup` helper as the only restore-side
-  internal Rust slice in that family; it is not restore runtime ownership
+  `backup_restore_vector_rebuild_followup` helper plus candidate_write restore-start job-emitter prep helper as the restore-side
+  internal Rust prep slices in that family; it is not restore runtime ownership
   handoff, not restore/import status closeout handoff, not upload/media runtime
   or storage ownership handoff, not route-family-complete public-route-wired `MediaAsset` ownership,
   not `MessageMedia` ownership, and not generated-image storage ownership
@@ -251,9 +251,9 @@ remaining stop-line into a vague “approval pending” summary.
   owner-switch proof, and the optional resolved
   compose storage visibility remains scaffold-only compose shape rather than
   live docker inspect evidence or owner-switch proof.
-- The landed `backup_restore_vector_rebuild_followup` anchor still stays
-  beneath those Python-owned export/restore and storage/artifact stop lines; it
-  is an internal follow-up reduction only, not public `/api/v1/data` cutover or
+- The landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper still stay
+  beneath those Python-owned export/restore worker-closeout and storage/artifact stop lines; they
+  are internal prep reductions only, not restore execution handoff, public `/api/v1/data` cutover, or
   storage/artifact rollback handoff.
 - Shared Phase D backup/export/restore runtime prep likewise stays beneath
   those same stop lines: `backend/app/routers/backup.py::trigger_export` still

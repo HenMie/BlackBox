@@ -1019,6 +1019,20 @@ async def create_candidate_backup_start(
     )
 
 
+async def create_candidate_restore_start(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/restore/start",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+        },
+    )
+
+
 async def persist_candidate_message_content(
     *,
     assistant_message_id: uuid.UUID,

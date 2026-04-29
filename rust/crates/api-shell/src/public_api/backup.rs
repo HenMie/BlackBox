@@ -302,9 +302,10 @@ mod tests {
         CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
         CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
         CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-        CandidateTokenLedgerEntry, CandidateWriteError, CandidateWritePort,
-        ExportHistoryJobContract, ExportHistoryLookupError, ExportHistoryLookupRequest,
+        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
+        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+        CandidateWriteError, CandidateWritePort, ExportHistoryJobContract,
+        ExportHistoryLookupError, ExportHistoryLookupRequest,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -577,6 +578,13 @@ mod tests {
                 message: "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
                     .to_string(),
             })
+        }
+
+        async fn start_restore_runtime(
+            &self,
+            _request: &CandidateRestoreStartRequest,
+        ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
         }
     }
 

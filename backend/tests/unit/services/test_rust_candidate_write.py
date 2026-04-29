@@ -14,6 +14,7 @@ from app.services.rust_candidate_write import (
     build_candidate_character_memory_recall_update_payload,
     create_candidate_backup_start,
     create_candidate_export_start,
+    create_candidate_restore_start,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
@@ -1610,6 +1611,31 @@ async def test_export_start_calls_generic_candidate_write_upstream():
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/export/start",
         json={"user_id": str(USER_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_restore_start_calls_generic_candidate_write_upstream():
+    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        payload = await create_candidate_restore_start(
+            user_id=USER_ID,
+            filename="2026-04-15.tar.gz",
+        )
+
+    assert payload == {"job_id": str(JOB_ID), "status": "pending"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/start",
+        json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
     )
 
 
