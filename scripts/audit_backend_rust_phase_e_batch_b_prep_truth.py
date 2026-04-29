@@ -19,6 +19,7 @@ RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+RUST_RESTORE_ARCHIVE = REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
 RUST_MEDIA_STORAGE_PATH = REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
 RUST_MEDIA_ASSET = REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
 RUST_MEDIA_UPLOAD = REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
@@ -97,6 +98,7 @@ def audit_sources(
     rust_api_app: str,
     rust_public_api_backup: str,
     rust_public_api_mod: str,
+    rust_restore_archive: str,
     rust_media_storage_path: str,
     rust_media_asset: str,
     rust_media_upload: str,
@@ -114,6 +116,7 @@ def audit_sources(
     normalized_rust_api_app = _normalize(rust_api_app)
     normalized_rust_public_api_backup = _normalize(rust_public_api_backup)
     normalized_rust_public_api_mod = _normalize(rust_public_api_mod)
+    normalized_rust_restore_archive = _normalize(rust_restore_archive)
     normalized_rust_media_storage_path = _normalize(rust_media_storage_path)
     normalized_rust_media_asset = _normalize(rust_media_asset)
     normalized_rust_media_upload = _normalize(rust_media_upload)
@@ -170,6 +173,20 @@ def audit_sources(
             "result = await restore_from_backup(db, uid, filename)",
             'job.status = "completed"',
             'job.status = "failed"',
+        ),
+        "restore_archive_readability_prep_is_rust_only_and_safe": _has_all(
+            normalized_rust_restore_archive,
+            "pub struct RestoreArchiveInspection",
+            "pub enum RestoreArchiveInspectionError",
+            "pub fn inspect_restore_archive(",
+            "normalized_path == \"data.json\"",
+            "RestoreArchiveInspectionError::MissingDataJson",
+            "RestoreArchiveInspectionError::DataJsonNotObject",
+            "validate_upload_archive_path(&normalized_path)",
+            "segment.is_empty() || segment == \".\" || segment == \"..\"",
+            "inspect_restore_archive_lists_data_tables_and_upload_files",
+            "inspect_restore_archive_rejects_missing_data_json",
+            "inspect_restore_archive_rejects_unsafe_upload_paths",
         ),
         "restore_execution_and_import_closeout_stay_python_scoped": _has_all(
             normalized_backup_restore,
@@ -416,8 +433,9 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列",
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep；仍低于 restore execution/runtime handoff",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
+            "Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff",
         ),
@@ -456,6 +474,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
             "candidate_write restore-start job-emitter prep helper",
             "Rust public restore trigger handler is route-prep only",
+            "restore_archive readability prep",
             "Python worker/runtime plus archive/import closeout remain authoritative",
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "internal `backup_restore_vector_rebuild_followup` helper",
@@ -485,6 +504,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit",
             "POST /api/v1/data/restore",
             "Rust public restore trigger handler remains route-prep only",
+            "restore_archive readability prep",
             "/_internal/candidate-write/restore/start",
             "restore_user_task",
             "restore_from_backup(...)",
@@ -535,6 +555,7 @@ def build_summary(
     rust_api_app: str,
     rust_public_api_backup: str,
     rust_public_api_mod: str,
+    rust_restore_archive: str,
     rust_media_storage_path: str,
     rust_media_asset: str,
     rust_media_upload: str,
@@ -556,6 +577,7 @@ def build_summary(
         rust_api_app=rust_api_app,
         rust_public_api_backup=rust_public_api_backup,
         rust_public_api_mod=rust_public_api_mod,
+        rust_restore_archive=rust_restore_archive,
         rust_media_storage_path=rust_media_storage_path,
         rust_media_asset=rust_media_asset,
         rust_message_media=rust_message_media,
@@ -579,6 +601,7 @@ def build_summary(
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
+            "Rust restore_archive readability prep can inspect data.json and uploads/ entry safety, "
             "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
@@ -586,7 +609,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus the public restore trigger route-prep helper."
+            "restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability prep."
         )
     else:
         failing_checks = [
@@ -617,6 +640,7 @@ def build_summary(
             "rust_api_app": display_path(RUST_API_APP),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "rust_restore_archive": display_path(RUST_RESTORE_ARCHIVE),
             "rust_media_storage_path": display_path(RUST_MEDIA_STORAGE_PATH),
             "rust_media_asset": display_path(RUST_MEDIA_ASSET),
             "rust_message_media": display_path(RUST_MESSAGE_MEDIA),
@@ -636,11 +660,12 @@ def build_summary(
             "restore_runtime_and_import_closeout_remain_python_owned",
             "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
             "rust_public_restore_trigger_handler_is_route_prep_only",
+            "rust_restore_archive_readability_prep_is_internal_only",
             "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
             "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
             "landed_restore_slices_remain_internal_prep_only",
         ],
-        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_prep + restore_public_trigger_route_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_byte_signature_mismatch_guard",
+        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_prep + restore_public_trigger_route_prep + restore_archive_readability_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_byte_signature_mismatch_guard",
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -670,6 +695,7 @@ def main() -> int:
         rust_api_app=_read(RUST_API_APP),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        rust_restore_archive=_read(RUST_RESTORE_ARCHIVE),
         rust_media_storage_path=_read(RUST_MEDIA_STORAGE_PATH),
         rust_media_asset=_read(RUST_MEDIA_ASSET),
         rust_message_media=_read(RUST_MESSAGE_MEDIA),

@@ -52,6 +52,7 @@ pub mod provider_credential_read_contracts;
 pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod public_api;
+pub mod restore_archive;
 pub mod runtime_domain_ownership;
 pub mod settings_model_policy;
 
@@ -303,6 +304,9 @@ pub use provider_validation::{
     ProviderValidationProbeHeader, ProviderValidationResultContract,
     materialize_provider_validation_plan, materialize_provider_validation_result,
     provider_validation_contracts,
+};
+pub use restore_archive::{
+    RestoreArchiveInspection, RestoreArchiveInspectionError, inspect_restore_archive,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
