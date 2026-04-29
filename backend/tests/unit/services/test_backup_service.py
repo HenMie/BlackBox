@@ -2,11 +2,13 @@
 
 import io
 import json
+import os
 import shutil
 import tarfile
 import uuid
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -667,6 +669,36 @@ class TestPythonCleanupDisablementScaffold:
 
             assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 2
             mock_cleanup.assert_called_once_with(USER_ID, keep=9)
+
+    def test_disabled_cleanup_wrappers_preserve_real_artifact_files(self, tmp_path):
+        storage_path = tmp_path / "storage"
+        backup_dir = storage_path / "backups" / str(USER_ID)
+        export_dir = storage_path / "exports" / str(USER_ID)
+        backup_dir.mkdir(parents=True)
+        export_dir.mkdir(parents=True)
+
+        backup_files = [backup_dir / f"2026-04-{day:02d}.tar.gz" for day in range(1, 10)]
+        export_files = [export_dir / f"{idx:02d}.tar.gz" for idx in range(12)]
+        for idx, file_path in enumerate([*backup_files, *export_files]):
+            file_path.write_bytes(b"artifact")
+            mtime = 1_700_000_000 + idx
+            file_path.touch()
+            os.utime(file_path, (mtime, mtime))
+
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch(
+                "app.services.backup_catalog.settings",
+                SimpleNamespace(STORAGE_PATH=str(storage_path)),
+            ),
+        ):
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=False)
+
+            assert cleanup_old_backups_if_enabled(USER_ID, keep=7) == 0
+            assert cleanup_old_exports_if_enabled(USER_ID, keep=10) == 0
+
+        assert all(file_path.exists() for file_path in backup_files)
+        assert all(file_path.exists() for file_path in export_files)
 
 
 class _AsyncSessionContext:
