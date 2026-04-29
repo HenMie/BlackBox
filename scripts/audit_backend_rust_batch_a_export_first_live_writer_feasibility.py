@@ -410,6 +410,16 @@ def audit_repo_local_export_archive_parity(
             "mock_export_task.kiq = AsyncMock()",
             "mock_export_task.kiq.assert_not_awaited()",
         ),
+        "candidate_write_export_trigger_skips_python_async_job_creation": _has_all(
+            normalized_router_test,
+            "async def test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue",
+            "mock_db.add = MagicMock()",
+            "mock_db.commit = AsyncMock()",
+            "mock_db.refresh = AsyncMock()",
+            "mock_db.add.assert_not_called()",
+            "mock_db.commit.assert_not_awaited()",
+            "mock_db.refresh.assert_not_awaited()",
+        ),
     }
 
 
@@ -436,9 +446,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
         "local Rust API/export-worker/gateway images complete a gateway exact-match export",
         "completed` / `download_ready=true`",
-        "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` still does not extend to `blackbox-rust-export-worker`",
-        "historical `release.yml` revisions predate `rust-export-worker-runtime`",
-        "no truthful released pair or manifest-backed rollback target",
+        ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+        "the separate rollback-supplement Rust-produced export job/list/download",
+        "restoring the gateway baseline kept the rollback-supplement job/list/download checks at 200",
+        "truthful published baseline/rollback pair `v0.2.12` / `v0.2.13` now exists for `blackbox-rust-export-worker`",
+        "published release tags and per-unit Docker manifests are both present for the audited set",
+        "published-tag restart drill proves image-tag rollback across that artifact-worker pair",
         "still not published/shipped release-path artifact-worker proof",
         "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
         "rollback/current owner path.",
@@ -468,7 +481,6 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
     export_item = _normalize(
         _slice_between(
             content,
@@ -485,11 +497,13 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
             "Isolated local repo-head Rust export live proof now exists",
             ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+            ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+            "This closes a **local repo-head rollback discoverability** slice for export only, not a published/shipped release-path proof or handoff claim.",
             "`blackbox-rust-export-worker`",
             "Repo-local Rust-produced export archive/list/download parity also still exists through compatibility-only tooling under the normal export root",
-            "the auth-lane published rollback pair `v0.2.9` → `v0.2.11` does **not** extend to `blackbox-rust-export-worker`",
-            "historical `release.yml` revisions predate `rust-export-worker-runtime`",
-            "no truthful released pair or manifest-backed rollback target",
+            "truthful published baseline/rollback pair `v0.2.12` → `v0.2.13` now extends to `blackbox-rust-export-worker`",
+            "published release tags and per-unit Docker manifests are both present for the audited set",
+            "published-tag restart drill proves image-tag rollback across that artifact-worker pair",
             "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
         )
         and _has_ordered_substrings(
@@ -536,11 +550,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Focused repo-local Rust-produced export archive/list/download parity also still exists for the still-Python-owned visibility surface",
             "Isolated local repo-head Rust export live proof now also exists",
             ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+            ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+            "the separate rollback-supplement Rust-produced export job returned 200 for job status, export list, and download",
+            "those rollback-supplement checks still returned 200",
             "`blackbox-rust-export-worker`",
             "`GET /api/v1/data/jobs/{job_id}`, `GET /api/v1/data/exports`, and `GET /api/v1/data/export/{job_id}/download` observe that Rust-produced archive as `completed` / `download_ready=true`",
-            "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker`",
-            "historical `release.yml` revisions predate `rust-export-worker-runtime`",
-            "no truthful released pair or manifest-backed rollback target",
+            "truthful published baseline/rollback pair `v0.2.12` / `v0.2.13` now exists for `blackbox-rust-export-worker`",
+            "published release tags and per-unit Docker manifests are both present for the audited set",
+            "published-tag restart drill proves image-tag rollback across that artifact-worker pair",
             "candidate_write_mode_executes_export_runtime_via_repo",
             "read_only_parity_blocks_export_runtime_execution",
             "write_export_archive_packs_data_json_and_upload_files",
@@ -625,6 +642,9 @@ def build_summary(
         "compatibility_probe_boundary_ready": all(probe_only.values()),
         "rust_runtime_attribution_ready": all(runtime_attribution.values()),
         "repo_local_export_archive_parity_ready": all(repo_local_export_archive_parity.values()),
+        "router_candidate_write_non_python_writer_boundary_ready": repo_local_export_archive_parity[
+            "candidate_write_export_trigger_skips_python_async_job_creation"
+        ],
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -649,14 +669,16 @@ def build_summary(
             "The repo now also has public Rust trigger/download surfaces, and the shipped "
             "public ingress split is already recorded: gateway exact-match public trigger + "
             "download traffic can now land on Rust while storage/artifact ownership remains "
-            "Python. Isolated local repo-head Rust export live proof now exists: local "
-            "Rust API/export-worker/gateway images can complete a gateway exact-match "
-            "export, write the archive under the shared normal export root, and make "
-            "job/list/download observe it as completed/download_ready. Repo-local "
-            "Rust-produced export archive/list/download parity also still exists through "
-            "compatibility-only tooling under the normal export root, but published/shipped "
-            "release-path artifact-worker proof, Python stop-writing proof, and post-handoff "
-            "rollback discoverability after a real export owner flip remain missing."
+            "Python. Isolated local repo-head Rust export live proof now exists, and a "
+            "local repo-head export rollback discoverability supplement now also exists "
+            "for the same narrow exact-match drill shape. The shipped Python router test "
+            "surface now also locks one narrower non-Python-writer boundary: when the "
+            "candidate-write branch is enabled, the public trigger path skips local AsyncJob "
+            "creation and does not enqueue Python `export_user_task`. Repo-local Rust-produced export "
+            "archive/list/download parity also still exists through compatibility-only "
+            "tooling under the normal export root, but published/shipped release-path "
+            "artifact-worker proof, Python stop-writing proof, and rollback "
+            "discoverability after a real export owner flip remain missing."
         )
     else:
         conclusion = (
@@ -689,7 +711,7 @@ def build_summary(
             "selected_candidate": "exports",
             "status": "blocked",
             "missing_primitives": [
-                "no truthful published baseline/rollback pair exists yet for blackbox-rust-export-worker on the same gateway exact-match export path",
+                "published baseline/rollback pair is closed for blackbox-rust-export-worker on the same gateway exact-match export path, but shipped-path Rust write proof is still missing",
                 "no Python stop-writing proof after a controlled export owner flip",
                 "no post-handoff rollback discoverability proof after a real export owner flip",
             ],

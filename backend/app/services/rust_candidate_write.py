@@ -49,6 +49,17 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/import-error/archive-too-large/materialize",
     "/_internal/backup/restore-error/backup-not-found/materialize",
 }
+_MEDIA_CONTROL_PLANE_PATHS = {
+    "/_internal/media/storage-path/materialize",
+    "/_internal/media/file/write",
+    "/_internal/media/file/delete",
+    "/_internal/media/asset/create",
+    "/_internal/media/asset/list",
+    "/_internal/media/asset/lookup",
+    "/_internal/media/upload/create",
+    "/_internal/media/upload/delete",
+    "/_internal/message-media/link",
+}
 
 
 class CandidateWriteClientError(RuntimeError):
@@ -101,6 +112,8 @@ def _candidate_write_base_url_for_path(path: str) -> str:
         raw = settings.MEMORY_WRITEBACK_API_UPSTREAM
     elif path in _BACKUP_CONTROL_PLANE_PATHS:
         raw = settings.BACKUP_READ_API_UPSTREAM
+    elif path in _MEDIA_CONTROL_PLANE_PATHS:
+        raw = settings.RUST_CANDIDATE_WRITE_BASE_URL
 
     normalized = _normalize_candidate_write_base_url(raw)
     if normalized:
@@ -448,6 +461,169 @@ async def materialize_candidate_restore_backup_not_found_detail() -> dict[str, A
         "/_internal/backup/restore-error/backup-not-found/materialize",
         {},
         "Rust restore backup-not-found endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_media_storage_path(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    detected_mime_type: str | None = None,
+    allowed_mime_prefixes: list[str] | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/storage-path/materialize",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+            "detected_mime_type": detected_mime_type,
+            "allowed_mime_prefixes": allowed_mime_prefixes or [],
+        },
+        "Rust media storage-path materialize endpoint returned non-object JSON",
+    )
+
+
+async def write_candidate_media_file(
+    *,
+    storage_path: str,
+    content_bytes: list[int],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/file/write",
+        {
+            "storage_path": storage_path,
+            "content_bytes": content_bytes,
+        },
+        "Rust media file write endpoint returned non-object JSON",
+    )
+
+
+async def delete_candidate_media_file(
+    *,
+    storage_path: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/file/delete",
+        {
+            "storage_path": storage_path,
+        },
+        "Rust media file delete endpoint returned non-object JSON",
+    )
+
+
+async def create_candidate_media_asset(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    storage_path: str,
+    mime_type: str,
+    file_size: int,
+    checksum: str,
+    width: int | None = None,
+    height: int | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/asset/create",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+            "storage_path": storage_path,
+            "mime_type": mime_type,
+            "file_size": file_size,
+            "checksum": checksum,
+            "width": width,
+            "height": height,
+        },
+        "Rust media asset create endpoint returned non-object JSON",
+    )
+
+
+async def list_candidate_media_assets(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/asset/list",
+        {
+            "user_id": str(user_id),
+        },
+        "Rust media asset list endpoint returned non-object JSON",
+    )
+
+
+async def lookup_candidate_media_asset(
+    *,
+    asset_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    return await _post_internal_object_or_null_response(
+        "/_internal/media/asset/lookup",
+        {
+            "asset_id": str(asset_id),
+        },
+        "Rust media asset lookup endpoint returned unexpected JSON",
+    )
+
+
+async def create_candidate_media_upload(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    storage_path: str,
+    mime_type: str,
+    file_size: int,
+    checksum: str,
+    content_bytes: list[int],
+    width: int | None = None,
+    height: int | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/upload/create",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+            "storage_path": storage_path,
+            "mime_type": mime_type,
+            "file_size": file_size,
+            "checksum": checksum,
+            "width": width,
+            "height": height,
+            "content_bytes": content_bytes,
+        },
+        "Rust media upload create endpoint returned non-object JSON",
+    )
+
+
+async def delete_candidate_media_upload(
+    *,
+    user_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    storage_path: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/upload/delete",
+        {
+            "user_id": str(user_id),
+            "asset_id": str(asset_id),
+            "storage_path": storage_path,
+        },
+        "Rust media upload delete endpoint returned non-object JSON",
+    )
+
+
+async def link_candidate_message_media(
+    *,
+    message_id: uuid.UUID,
+    media_asset_id: uuid.UUID,
+    display_order: int = 0,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/message-media/link",
+        {
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "display_order": display_order,
+        },
+        "Rust message media link endpoint returned non-object JSON",
     )
 
 

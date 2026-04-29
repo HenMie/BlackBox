@@ -29,7 +29,7 @@ These gates stay grounded in:
 - `scripts/audit_backend_rust_storage_artifact_blocker_truth.py`
 - `scripts/audit_backend_rust_phase_e_g_gap_truth.py`
 
-For Batch A specifically, isolated local repo-head export/backup worker-backed live proofs now exist, but the auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`: those historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime`, so truthful artifact-worker published baseline/rollback targets are still missing for shipped-path handoff claims.
+For Batch A specifically, isolated local repo-head export/backup worker-backed live proofs now exist, and truthful artifact-worker published baseline/rollback pair `v0.2.12` / `v0.2.13` now covers `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`: `.omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json` records release tags `v0.2.12` / `v0.2.13`; published release tags and per-unit Docker manifests are both present for the audited set, while `.omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json` records that the published-tag restart drill now proves image-tag rollback across `blackbox-rust-export-worker` / `blackbox-rust-backup-worker` on that released pair. That published pair closure still does **not** satisfy shipped-path Rust write proof, Python stop-writing proof, rollback discoverability after a real handoff, or external storage sign-off.
 
 ## Scope
 

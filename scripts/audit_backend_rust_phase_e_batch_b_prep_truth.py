@@ -12,10 +12,15 @@ BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
 MEDIA_ROUTER = REPO_ROOT / "backend/app/routers/media.py"
+MEDIA_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_media_router.py"
 MEDIA_SERVICE = REPO_ROOT / "backend/app/services/media.py"
 IMAGE_GEN_SERVICE = REPO_ROOT / "backend/app/services/image_gen.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+RUST_MEDIA_STORAGE_PATH = REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+RUST_MEDIA_ASSET = REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+RUST_MEDIA_UPLOAD = REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+RUST_MESSAGE_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
 RUNTIME_DOMAIN_OWNERSHIP = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
 )
@@ -83,20 +88,30 @@ def audit_sources(
     backup_service: str,
     backup_restore: str,
     media_router: str,
+    media_router_tests: str,
     media_service: str,
     image_gen_service: str,
     rust_candidate_write: str,
     rust_api_app: str,
+    rust_media_storage_path: str,
+    rust_media_asset: str,
+    rust_media_upload: str,
+    rust_message_media: str,
     runtime_domain_ownership: str,
 ) -> dict[str, bool]:
     normalized_backup_router = _normalize(backup_router)
     normalized_backup_service = _normalize(backup_service)
     normalized_backup_restore = _normalize(backup_restore)
     normalized_media_router = _normalize(media_router)
+    normalized_media_router_tests = _normalize(media_router_tests)
     normalized_media_service = _normalize(media_service)
     normalized_image_gen_service = _normalize(image_gen_service)
     normalized_rust_candidate_write = _normalize(rust_candidate_write)
     normalized_rust_api_app = _normalize(rust_api_app)
+    normalized_rust_media_storage_path = _normalize(rust_media_storage_path)
+    normalized_rust_media_asset = _normalize(rust_media_asset)
+    normalized_rust_media_upload = _normalize(rust_media_upload)
+    normalized_rust_message_media = _normalize(rust_message_media)
     normalized_runtime_domain_ownership = _normalize(runtime_domain_ownership)
     restore_stack = (
         normalized_backup_router
@@ -167,8 +182,51 @@ def audit_sources(
             normalized_media_service,
             "DANGEROUS_EXTENSIONS",
             "def validate_mime_type(",
+            "async def build_storage_path_for_runtime(",
+            "payload = await materialize_candidate_media_storage_path(",
+            "detected_mime_type=detected_mime_type",
+            "allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES)",
             "async def save_file(",
             "async def delete_file(",
+            "async def write_file_for_candidate_runtime(",
+            "payload = await write_candidate_media_file(",
+            "async def delete_file_for_candidate_runtime(",
+            "payload = await delete_candidate_media_file(",
+            "async def create_media_asset_for_candidate_runtime(",
+            "payload = await create_candidate_media_asset(",
+            "async def list_media_assets_for_candidate_runtime(",
+            "payload = await list_candidate_media_assets(",
+            "async def lookup_media_asset_for_candidate_runtime(",
+            "payload = await lookup_candidate_media_asset(",
+            "async def link_message_media_for_candidate_runtime(",
+            "payload = await link_candidate_message_media(",
+            "async def create_media_upload_for_candidate_runtime(",
+            "payload = await create_candidate_media_upload(",
+        )
+        and _has_all(
+            normalized_media_router,
+            "if rust_candidate_write_enabled():",
+            "asset_id = await create_media_upload_for_candidate_runtime(",
+            "select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user.id)",
+            "Rust media upload created asset was not visible to Python",
+            "await _assert_media_list_shadow_matches(user_id=user.id, expected_assets=assets)",
+            "await _assert_media_lookup_shadow_matches(media_id=media_id, expected_asset=asset)",
+            "return assets",
+            "return FileResponse(",
+            "await save_file(relative_path, data)",
+            "db.add(asset)",
+            "await delete_file(asset.storage_path)",
+            "asset_deleted = await delete_media_upload_for_candidate_runtime(",
+            "Rust media upload delete did not delete visible asset",
+        )
+        and _has_all(
+            normalized_media_router_tests,
+            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
+            "Candidate write shadows Rust lookup while serving the Python DB asset file.",
+            "mock_resolve.assert_called_once_with(\"uploads/python-truth/test.png\")",
+            "test_delete_media_candidate_write_not_found_stops_before_rust_delete",
+            "Candidate write delete still starts from Python's DB ownership gate.",
+            "mock_rust_delete.assert_not_awaited()",
         )
         and _has_all(
             normalized_image_gen_service,
@@ -176,7 +234,105 @@ def audit_sources(
             "async def execute_image_job(",
             "Store the generated image as a MediaAsset",
             "Link to message via MessageMedia",
+            "storage_path = await build_storage_path_for_runtime(user_id, filename, content_type)",
+            "if rust_candidate_write_enabled():",
+            "asset_id = await create_media_upload_for_candidate_runtime(",
+            "Rust generated image upload created asset was not visible to Python",
+            "await link_message_media_for_candidate_runtime(",
             "await save_file(storage_path, image_data)",
+            "asset = MediaAsset(",
+            "db.add(MessageMedia(",
+        )
+        and "create_media_asset_for_candidate_runtime" not in normalized_image_gen_service
+        and "link_message_media_for_candidate_runtime" not in normalized_media_router
+        and _has_all(
+            normalized_rust_candidate_write,
+            "async def materialize_candidate_media_storage_path(",
+            '"/_internal/media/storage-path/materialize"',
+            "async def write_candidate_media_file(",
+            '"/_internal/media/file/write"',
+            "async def delete_candidate_media_file(",
+            '"/_internal/media/file/delete"',
+            "async def create_candidate_media_asset(",
+            '"/_internal/media/asset/create"',
+            "async def list_candidate_media_assets(",
+            '"/_internal/media/asset/list"',
+            "async def lookup_candidate_media_asset(",
+            '"/_internal/media/asset/lookup"',
+            "async def link_candidate_message_media(",
+            '"/_internal/message-media/link"',
+            "async def create_candidate_media_upload(",
+            '"/_internal/media/upload/create"',
+            "async def delete_candidate_media_upload(",
+            '"/_internal/media/upload/delete"',
+        )
+        and _has_all(
+            normalized_rust_api_app,
+            '"/_internal/media/storage-path/materialize"',
+            '.route( "/_internal/media/storage-path/materialize", post(media_storage_path_materialize), )',
+            '"/_internal/media/file/write"',
+            '"/_internal/media/file/delete"',
+            '"/_internal/media/asset/create"',
+            '"/_internal/media/asset/list"',
+            '"/_internal/media/asset/lookup"',
+            '"/_internal/message-media/link"',
+            '"/_internal/media/upload/create"',
+            '"/_internal/media/upload/delete"',
+            "async fn media_storage_path_materialize(",
+            "async fn media_file_write(",
+            "async fn media_file_delete(",
+            "async fn media_asset_create(",
+            "async fn media_asset_list(",
+            "async fn media_asset_lookup(",
+            "async fn message_media_link(",
+            "async fn media_upload_create(",
+            "async fn media_upload_delete(",
+        )
+        and _has_all(
+            normalized_rust_media_storage_path,
+            "pub fn materialize_media_storage_path(",
+            "pub fn validate_media_storage_metadata(",
+            "DANGEROUS_EXTENSIONS",
+            "allowed_mime_prefixes",
+            'storage_path: format!("uploads/{user_id}/{year}/{month:02}/{uuid_prefix}_{safe_name}"',
+            "pub struct MediaFileWriteRequest",
+            "pub struct MediaFileDeleteRequest",
+            "pub fn resolve_media_storage_path_for_write(",
+            "pub fn write_media_file(",
+            "pub fn delete_media_file(",
+        )
+        and _has_all(
+            normalized_rust_media_asset,
+            "pub struct MediaAssetCreateRequest",
+            "pub struct MediaAssetCreateResponseContract",
+            "pub fn validate_media_asset_create_request(",
+            "pub async fn create_media_asset(",
+            "INSERT INTO media_assets",
+            "pub struct MediaAssetDeleteRequest",
+            "pub async fn delete_media_asset(",
+            "DELETE FROM media_assets",
+            "pub struct MediaAssetListRequest",
+            "pub struct MediaAssetLookupRequest",
+            "pub async fn list_media_assets(",
+            "pub async fn lookup_media_asset(",
+        )
+        and _has_all(
+            normalized_rust_media_upload,
+            "pub struct MediaUploadCreateRequest",
+            "pub struct MediaUploadCreateResponseContract",
+            "pub fn validate_media_upload_create_request(",
+            "pub async fn create_media_upload(",
+            "rollback_on_db_failure",
+            "pub struct MediaUploadDeleteRequest",
+            "pub async fn delete_media_upload(",
+        )
+        and _has_all(
+            normalized_rust_message_media,
+            "pub struct MessageMediaLinkRequest",
+            "pub struct MessageMediaLinkResponseContract",
+            "pub fn validate_message_media_link_request(",
+            "pub async fn link_message_media(",
+            "INSERT INTO message_media",
         ),
         "landed_rust_slice_stays_internal_followup_only": _has_all(
             normalized_backup_restore,
@@ -222,10 +378,23 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             normalized,
             "#### E4: Upload / media path compatibility",
             "`/api/v1/media` upload/list/delete 仍全部由 Python router/service 执行",
-            "`media.py` 仍负责 MIME detection、dangerous extension rejection、storage path resolution、以及 file save/delete",
-            "`image_gen.py` 仍负责 detached image job create/execute 与 generated image storage write path",
-            "当前没有 Rust upload/media candidate primitive 或 public route owner flip",
-            "因此 E4 当前不证明 upload/media runtime ownership handoff、filesystem boundary handoff、或 generated-image storage ownership transfer",
+            "`media.py` 仍负责 MIME detection、dangerous extension rejection、storage path resolution、以及 public route fallback file save/delete；candidate_write 模式现在会把 Python 已检测 MIME + allowed prefixes 交给 Rust",
+            "做 metadata guard + relative storage-path materialization",
+            "`/_internal/media/file/write` / `/_internal/media/file/delete`",
+            "`/_internal/media/upload/delete` 作为 internal file+MediaAsset delete composite prep helper",
+            "candidate_write 模式下 user-upload/generated-image branches 可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 后再由 Python 查询返回/使用可见 asset",
+            "user-upload delete branch 也可调用 Rust file+MediaAsset delete composite prep helper 删除文件并删除可见 asset row",
+            "candidate_write 模式下 public list/serve 可做 Rust MediaAsset list/lookup shadow compare 但仍返回/服务 Python truth",
+            "successful serve still resolves the Python DB asset file",
+            "missing delete still stops at the Python DB gate before Rust delete",
+            "list/serve、fallback DB delete、rollback target、route-family manifest 仍保持 Python owner",
+            "`image_gen.py` 仍负责 detached image job create/execute；fallback 仍走 Python `save_file(...)` + `MediaAsset` + `db.add(MessageMedia(...))`",
+            "candidate_write branch 现在可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 后再由 Python 查询使用可见 asset，并可调用 Rust MessageMedia link prep helper",
+            "当前已有 Rust upload/media metadata-guarded storage-path materializer + internal file write/delete prep primitive + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link prep primitive",
+            "user-upload/generated-image candidate_write upload-composite prep branches、user-upload candidate_write delete-composite prep branch 与 generated-image candidate_write MessageMedia-link prep branch 已接入",
+            "没有 Rust byte-level MIME detection、media public list/serve plus route-family-complete delete owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
+            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write/delete prep + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link prep + internal upload create/delete composite prep，以及 public list/serve shadow compare below route-family handoff + successful serve still resolves the Python DB asset file + missing delete still stops at the Python DB gate before Rust delete + user-upload/generated-image candidate_write upload-composite prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch",
+            "不证明 upload/media runtime/storage ownership handoff、public filesystem boundary handoff、byte-level MIME detection handoff、public-route-wired `MediaAsset` ownership、`MessageMedia` ownership、或 generated-image storage ownership transfer",
         ),
     }
 
@@ -238,7 +407,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
             "restore remains Python TaskIQ/runtime plus archive/import closeout",
-            "upload/media remains Python route/storage-path owner",
+            "upload/media remains Python route-family/list/serve and generated-image owner, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, with regression coverage that successful serve still resolves the Python DB asset file and missing delete still stops at the Python DB gate before Rust delete, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "internal `backup_restore_vector_rebuild_followup` helper",
         ),
         "keeps_batch_b_nonclaims_explicit": _has_all(
@@ -246,6 +415,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The Phase E Batch B restore/upload prep truth audit is **not** restore runtime ownership handoff",
             "**not** restore/import status closeout handoff",
             "**not** upload/media runtime or storage ownership handoff",
+            "**not** public-route-wired `MediaAsset` ownership",
+            "**not** `MessageMedia` ownership",
             "**not** generated-image storage ownership transfer",
             "**not** Rust-side stage-and-swap parity",
             "**not** public `/api/v1/data` or `/api/v1/media` cutover",
@@ -270,12 +441,24 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "media.py",
             "image_gen.py",
             "backup_restore_vector_rebuild_followup",
+            "Python byte-level MIME / dangerous-extension validation still gates uploads before Rust candidate_write composites",
+            "Rust applies the metadata guard",
+            "materializes relative storage paths",
+            "user-upload/generated-image candidate_write branches can exercise Rust upload composite creation",
+            "user-upload delete can exercise the Rust file+MediaAsset delete composite prep helper",
+            "generated-image candidate_write can exercise Rust MessageMedia link prep",
+            "candidate_write public-list/serve shadow compare below public list/serve ownership",
+            "successful serve still resolves the Python DB asset file",
+            "missing delete still stops at the Python DB gate before Rust delete",
+            "exposes internal file write/delete, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link, and upload create/delete composite prep helpers",
         ),
         "keeps_batch_b_verification_nonclaims_explicit": _has_all(
             section,
             "it does **not** prove restore runtime ownership handoff",
             "it does **not** prove restore/import status closeout handoff",
             "it does **not** prove upload/media runtime or storage ownership handoff",
+            "it does **not** prove public-route-wired `MediaAsset` ownership",
+            "it does **not** prove `MessageMedia` ownership",
             "it does **not** prove generated-image storage ownership transfer",
             "it does **not** prove Rust-side stage-and-swap parity",
             "it does **not** prove public `/api/v1/data` or `/api/v1/media` cutover",
@@ -292,10 +475,15 @@ def build_summary(
     backup_service: str,
     backup_restore: str,
     media_router: str,
+    media_router_tests: str,
     media_service: str,
     image_gen_service: str,
     rust_candidate_write: str,
     rust_api_app: str,
+    rust_media_storage_path: str,
+    rust_media_asset: str,
+    rust_media_upload: str,
+    rust_message_media: str,
     runtime_domain_ownership: str,
     phase_e_execution_board: str,
     backend_rust_readme: str,
@@ -306,10 +494,15 @@ def build_summary(
         backup_service=backup_service,
         backup_restore=backup_restore,
         media_router=media_router,
+        media_router_tests=media_router_tests,
         media_service=media_service,
         image_gen_service=image_gen_service,
         rust_candidate_write=rust_candidate_write,
         rust_api_app=rust_api_app,
+        rust_media_storage_path=rust_media_storage_path,
+        rust_media_asset=rust_media_asset,
+        rust_message_media=rust_message_media,
+        rust_media_upload=rust_media_upload,
         runtime_domain_ownership=runtime_domain_ownership,
     )
     phase_e_board_checks = audit_phase_e_execution_board(phase_e_execution_board)
@@ -330,8 +523,9 @@ def build_summary(
             "restore remains Python TaskIQ/runtime plus archive/import closeout, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
-            "upload/media remains Python route/storage-path owner, and the only "
-            "landed Rust slice in this family remains the internal "
+            "upload/media remains Python route-family/list/serve and generated-image owner, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
+            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, with regression coverage that successful serve still resolves the Python DB asset file and missing delete still stops at the Python DB gate before Rust delete, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the only restore-side landed "
+            "Rust slice in this family remains the internal "
             "backup_restore_vector_rebuild_followup helper."
         )
     else:
@@ -356,10 +550,15 @@ def build_summary(
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_restore": display_path(BACKUP_RESTORE),
             "media_router": display_path(MEDIA_ROUTER),
+            "media_router_tests": display_path(MEDIA_ROUTER_TESTS),
             "media_service": display_path(MEDIA_SERVICE),
             "image_gen_service": display_path(IMAGE_GEN_SERVICE),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
             "rust_api_app": display_path(RUST_API_APP),
+            "rust_media_storage_path": display_path(RUST_MEDIA_STORAGE_PATH),
+            "rust_media_asset": display_path(RUST_MEDIA_ASSET),
+            "rust_message_media": display_path(RUST_MESSAGE_MEDIA),
+            "rust_media_upload": display_path(RUST_MEDIA_UPLOAD),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -373,10 +572,11 @@ def build_summary(
         },
         "batch_b_scope": [
             "restore_runtime_and_import_closeout_remain_python_owned",
-            "upload_media_and_generated_image_storage_remain_python_owned",
-            "landed_rust_slice_remains_internal_followup_only",
+            "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
+            "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
+            "landed_restore_slice_remains_internal_followup_only",
         ],
-        "landed_rust_slice": "backup_restore_vector_rebuild_followup",
+        "landed_rust_slice": "backup_restore_vector_rebuild_followup + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep",
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -399,10 +599,15 @@ def main() -> int:
         backup_service=_read(BACKUP_SERVICE),
         backup_restore=_read(BACKUP_RESTORE),
         media_router=_read(MEDIA_ROUTER),
+        media_router_tests=_read(MEDIA_ROUTER_TESTS),
         media_service=_read(MEDIA_SERVICE),
         image_gen_service=_read(IMAGE_GEN_SERVICE),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
         rust_api_app=_read(RUST_API_APP),
+        rust_media_storage_path=_read(RUST_MEDIA_STORAGE_PATH),
+        rust_media_asset=_read(RUST_MEDIA_ASSET),
+        rust_message_media=_read(RUST_MESSAGE_MEDIA),
+        rust_media_upload=_read(RUST_MEDIA_UPLOAD),
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         backend_rust_readme=_read(BACKEND_RUST_README),

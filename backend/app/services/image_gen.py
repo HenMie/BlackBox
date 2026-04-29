@@ -25,11 +25,14 @@ from app.models.media import MediaAsset
 from app.models.token_usage import AsyncJob
 from app.services.llm.gateway import ModelPolicy
 from app.services.media import (
-    build_storage_path,
+    build_storage_path_for_runtime,
     compute_checksum,
+    create_media_upload_for_candidate_runtime,
     get_image_dimensions,
+    link_message_media_for_candidate_runtime,
     save_file,
 )
+from app.services.rust_candidate_write import rust_candidate_write_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -296,11 +299,19 @@ async def execute_image_job(
             # Link to message via MessageMedia
             message_id = payload.get("message_id")
             if message_id:
-                db.add(MessageMedia(
-                    message_id=uuid.UUID(message_id),
-                    media_asset_id=asset.id,
-                    display_order=0,
-                ))
+                message_uuid = uuid.UUID(message_id)
+                if rust_candidate_write_enabled():
+                    await link_message_media_for_candidate_runtime(
+                        message_id=message_uuid,
+                        media_asset_id=asset.id,
+                        display_order=0,
+                    )
+                else:
+                    db.add(MessageMedia(
+                        message_id=message_uuid,
+                        media_asset_id=asset.id,
+                        display_order=0,
+                    ))
 
             job.status = "completed"
             job.result = {
@@ -381,11 +392,31 @@ async def _store_generated_image(
     ext = "png" if "png" in content_type else "jpg"
     filename = f"generated_{uuid.uuid4().hex[:8]}.{ext}"
 
-    storage_path = build_storage_path(user_id, filename)
-    await save_file(storage_path, image_data)
-
+    storage_path = await build_storage_path_for_runtime(user_id, filename, content_type)
     checksum = compute_checksum(image_data)
     width, height = get_image_dimensions(image_data, content_type)
+
+    if rust_candidate_write_enabled():
+        asset_id = await create_media_upload_for_candidate_runtime(
+            user_id=user_id,
+            filename=filename,
+            storage_path=storage_path,
+            mime_type=content_type,
+            file_size=len(image_data),
+            checksum=checksum,
+            width=width,
+            height=height,
+            data=image_data,
+        )
+        result = await db.execute(
+            select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user_id)
+        )
+        asset = result.scalar_one_or_none()
+        if asset is None:
+            raise RuntimeError("Rust generated image upload created asset was not visible to Python")
+        return asset
+
+    await save_file(storage_path, image_data)
 
     asset = MediaAsset(
         user_id=user_id,

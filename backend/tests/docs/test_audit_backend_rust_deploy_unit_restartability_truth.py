@@ -106,8 +106,8 @@ def test_inventory_missing_artifact_worker_stop_line_fails_audit():
     summary = _summary(
         module,
         deploy_unit_inventory=inventory.replace(
-            "- stop line: this drill predates `blackbox-rust-export-worker` and\n"
-            "  `blackbox-rust-backup-worker`; artifact-worker no-deps restart evidence remains pending\n",
+            "- stop line: this specific drill predates `blackbox-rust-export-worker` and\n"
+            "  `blackbox-rust-backup-worker`; a newer published-tag restart drill now covers those artifact-worker services via `v0.2.12` / `v0.2.13`, but this inventory artifact itself still records only the older pre-artifact-worker service-scoped restart set\n",
             "",
         ),
     )

@@ -335,8 +335,8 @@ What it proved:
   without changing the Python runtime services or gateway
 - `blackbox-gateway` can be restarted independently without changing any API or
   worker lane
-- stop line: this drill predates `blackbox-rust-export-worker` and
-  `blackbox-rust-backup-worker`; artifact-worker no-deps restart evidence remains pending
+- stop line: this specific drill predates `blackbox-rust-export-worker` and
+  `blackbox-rust-backup-worker`; a newer published-tag restart drill now covers those artifact-worker services via `v0.2.12` / `v0.2.13`, but this inventory artifact itself still records only the older pre-artifact-worker service-scoped restart set
 - dependency services `postgres` and `redis` kept the same container ids across
   every runtime-only restart step
 

@@ -287,7 +287,10 @@ def test_prepare_batch_a_packet_export_only_can_ground_compatibility_probe(tmp_p
     assert "write-compatible-artifacts" in export_command
     assert "/tmp/export-only-probe-root" in export_command
     assert "Target artifact worker: `blackbox-rust-export-worker`" in export_baseline
-    assert "Current truthful published baseline/rollback pair: missing" in export_baseline
+    assert "Current truthful published baseline/rollback pair: `v0.2.12` / `v0.2.13`" in export_baseline
+    assert "phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json" in export_baseline
+    assert "phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json" in export_baseline
+    assert "phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json" in export_baseline
     assert export_artifact == "/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz\n"
     assert export_visibility["exists_after_write"] is True
     assert "Observed artifact: `/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz`" in export_post_switch_origin
@@ -500,7 +503,10 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_pre_switch
     assert "`GET /api/v1/data/exports` family does not transfer export archive write ownership" in export_pre_switch
     assert "Target artifact worker: `blackbox-rust-export-worker`" in export_baseline
-    assert "Current truthful published baseline/rollback pair: missing" in export_baseline
+    assert "Current truthful published baseline/rollback pair: `v0.2.12` / `v0.2.13`" in export_baseline
+    assert "phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json" in export_baseline
+    assert "phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json" in export_baseline
+    assert "phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json" in export_baseline
     assert "`backend/app/routers/backup.py::trigger_export`" in export_rollback
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_rollback
     assert "`GET /api/v1/data/exports`" in export_rollback
@@ -510,18 +516,21 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`app.services.backup.backup_user_task`" in backup_pre_switch
     assert "`cleanup_old_backups_if_enabled(...)`" in backup_pre_switch
     assert "Target artifact worker: `blackbox-rust-backup-worker`" in backup_baseline
-    assert "Current truthful published baseline/rollback pair: missing" in backup_baseline
+    assert "Current truthful published baseline/rollback pair: `v0.2.12` / `v0.2.13`" in backup_baseline
+    assert "phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json" in backup_baseline
+    assert "phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json" in backup_baseline
+    assert "phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json" in backup_baseline
     assert "`app.services.backup.backup_user_task`" in backup_rollback
     assert "`GET /api/v1/data/backups`" in backup_rollback
 
     assert packet_summary["exports"]["candidate_ready"] is False
     assert packet_summary["backups"]["candidate_ready"] is False
     assert packet_summary["exports"]["notes"] == [
-        "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, and `blackbox-rust-export-worker` still lacks a truthful published baseline/rollback pair",
+        "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, while `blackbox-rust-export-worker` now has a truthful published baseline/rollback pair `v0.2.12` / `v0.2.13`, and the published `v0.2.13` exact-match export/backup plus same-artifact rollback bundle now removes the old missing-published-smoke blocker, but it still falls short of shipped-path write proof",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
     assert packet_summary["backups"]["notes"] == [
-        "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, and `blackbox-rust-backup-worker` still lacks a truthful published baseline/rollback pair",
+        "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, while `blackbox-rust-backup-worker` now has a truthful published baseline/rollback pair `v0.2.12` / `v0.2.13`, and the published `v0.2.13` exact-match export/backup plus same-artifact rollback bundle now removes the old missing-published-smoke blocker, but it still falls short of shipped-path write proof",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
 
@@ -709,6 +718,170 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     assert "Rust-compatible artifact probe evidence" in summary["conclusion"]
 
 
+def test_prepare_batch_a_packet_can_ground_existing_local_artifact_baseline(tmp_path):
+    module = _load_module()
+
+    artifact_dir = tmp_path / "artifacts"
+    summary = module.prepare_batch_a_evidence_packet(
+        mode="combined",
+        artifact_dir=artifact_dir,
+        attempt_token="local-artifact-123",
+        timestamp_utc="2026-04-27T08:00:00Z",
+        populate_current_truth=True,
+        populate_local_artifact_baseline=True,
+    )
+
+    packet_root = (
+        artifact_dir
+        / "p5-batch-a-exports-backups-first-live-evidence-local-artifact-123"
+    )
+    packet_summary = json.loads((packet_root / "summary.json").read_text())
+
+    export_command = (
+        packet_root / "exports/rust-write-proof/command.txt"
+    ).read_text()
+    export_stdout = (
+        packet_root / "exports/rust-write-proof/stdout.txt"
+    ).read_text()
+    export_artifact = (
+        packet_root / "exports/rust-write-proof/artifact-path.txt"
+    ).read_text()
+    export_producer = (
+        packet_root / "exports/rust-write-proof/producer-identity.md"
+    ).read_text()
+    export_visibility = json.loads(
+        (packet_root / "exports/rust-write-proof/list-visibility-after-write.json").read_text()
+    )
+    export_post_switch_origin = (
+        packet_root / "exports/python-stop-writing-proof/post-switch-artifact-origin.md"
+    ).read_text()
+    export_non_emission = (
+        packet_root / "exports/python-stop-writing-proof/python-non-emission-check.md"
+    ).read_text()
+    export_pre_rollback = json.loads(
+        (packet_root / "exports/rollback-discoverability/pre-rollback-metadata.json").read_text()
+    )
+    export_post_rollback_list = json.loads(
+        (packet_root / "exports/rollback-discoverability/post-rollback-list.json").read_text()
+    )
+    export_post_rollback_read = (
+        packet_root / "exports/rollback-discoverability/post-rollback-read.md"
+    ).read_text()
+    export_duplicate_check = (
+        packet_root / "exports/rollback-discoverability/duplicate-or-orphan-check.md"
+    ).read_text()
+
+    backup_command = (
+        packet_root / "backups/rust-write-proof/command.txt"
+    ).read_text()
+    backup_stdout = (
+        packet_root / "backups/rust-write-proof/stdout.txt"
+    ).read_text()
+    backup_artifact = (
+        packet_root / "backups/rust-write-proof/artifact-path.txt"
+    ).read_text()
+    backup_producer = (
+        packet_root / "backups/rust-write-proof/producer-identity.md"
+    ).read_text()
+    backup_visibility = json.loads(
+        (packet_root / "backups/rust-write-proof/list-visibility-after-write.json").read_text()
+    )
+    backup_post_switch_origin = (
+        packet_root / "backups/python-stop-writing-proof/post-switch-artifact-origin.md"
+    ).read_text()
+    backup_non_emission = (
+        packet_root / "backups/python-stop-writing-proof/python-non-emission-check.md"
+    ).read_text()
+    backup_pre_rollback = json.loads(
+        (packet_root / "backups/rollback-discoverability/pre-rollback-metadata.json").read_text()
+    )
+    backup_post_rollback_list = json.loads(
+        (packet_root / "backups/rollback-discoverability/post-rollback-list.json").read_text()
+    )
+    backup_post_rollback_read = (
+        packet_root / "backups/rollback-discoverability/post-rollback-read.md"
+    ).read_text()
+    backup_duplicate_check = (
+        packet_root / "backups/rollback-discoverability/duplicate-or-orphan-check.md"
+    ).read_text()
+
+    assert "existing local repo-head export proof bundle" in export_command
+    assert ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json" in export_command
+    assert "completed poll snapshot" in export_stdout
+    assert "3e1acfd9-f0cd-47c5-b182-9111d2434a17" in export_stdout
+    assert export_artifact == "/tmp/blackbox-phase-e-local-drill/storage/exports/0f359155-b8fa-476e-b1e0-e5e438352351/3e1acfd9-f0cd-47c5-b182-9111d2434a17.tar.gz\n"
+    assert "gateway exact-match `POST /api/v1/data/export` routed to Rust API" in export_producer
+    assert "published/shipped release-path write proof" in export_producer
+    assert export_visibility["grounded_from_existing_local_bundle"] is True
+    assert export_visibility["job_id"] == "3e1acfd9-f0cd-47c5-b182-9111d2434a17"
+    assert export_visibility["download_status"] == 200
+    assert export_visibility["export_history_item"]["download_ready"] is True
+    assert "Observed producer evidence bundle" in export_post_switch_origin
+    assert "Was a new artifact emitted by Python after switch: uncertain" in export_non_emission
+    assert export_pre_rollback["rollback_attempted"] is True
+    assert export_pre_rollback["artifact_path"] == "unknown"
+    assert export_pre_rollback["artifact_identifier"] == "0fe9dcf8-2076-4600-8927-7df91a52f5ee.tar.gz"
+    assert export_pre_rollback["rollback_bundle"] == ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json"
+    assert export_post_rollback_list["list_status"] == "success"
+    assert export_post_rollback_list["visible_after_rollback"] is True
+    assert export_post_rollback_list["rollback_attempted"] is True
+    assert export_post_rollback_list["artifact_identifier"] == "0fe9dcf8-2076-4600-8927-7df91a52f5ee.tar.gz"
+    assert "separate rollback-supplement Rust-produced export artifact" in export_post_rollback_read
+    assert "still not completion-grade published/shipped rollback proof" in export_post_rollback_read
+    assert "Duplicate deletion observed: unknown" in export_duplicate_check
+
+    assert "existing local repo-head backup proof bundle" in backup_command
+    assert ".omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json" in backup_command
+    assert "tar members" in backup_stdout
+    assert "37051525-c5f8-4fd7-a571-54d6c205d06c" in backup_stdout
+    assert backup_artifact == "/tmp/blackbox-phase-e-local-drill/storage/backups/a77d99ff-0e4e-4dc3-93a4-ee19a08c85bc/2026-04-22.tar.gz\n"
+    assert "gateway exact-match `POST /api/v1/data/backup` reached the local Rust stack" in backup_producer
+    assert "published/shipped release-path write proof" in backup_producer
+    assert backup_visibility["grounded_from_existing_local_bundle"] is True
+    assert backup_visibility["job_id"] == "37051525-c5f8-4fd7-a571-54d6c205d06c"
+    assert backup_visibility["backup_list_item"]["filename"] == "2026-04-22.tar.gz"
+    assert backup_visibility["tar_members"] == [{"name": "data.json", "size": 1850, "type": "file"}]
+    assert "Observed producer evidence bundle" in backup_post_switch_origin
+    assert "Was a new artifact emitted by Python after switch: uncertain" in backup_non_emission
+    assert backup_pre_rollback["rollback_attempted"] is True
+    assert backup_pre_rollback["artifact_path"] == "unknown"
+    assert backup_pre_rollback["artifact_identifier"] == "2026-04-22.tar.gz"
+    assert backup_pre_rollback["rollback_bundle"] == ".omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json"
+    assert backup_post_rollback_list["list_status"] == "success"
+    assert backup_post_rollback_list["visible_after_rollback"] is True
+    assert backup_post_rollback_list["rollback_attempted"] is True
+    assert backup_post_rollback_list["artifact_identifier"] == "2026-04-22.tar.gz"
+    assert "separate rollback-supplement Rust-produced backup artifact" in backup_post_rollback_read
+    assert "still not completion-grade published/shipped rollback proof" in backup_post_rollback_read
+    assert "Duplicate deletion observed: unknown" in backup_duplicate_check
+
+    assert packet_summary["exports"]["candidate_ready"] is False
+    assert packet_summary["backups"]["candidate_ready"] is False
+    assert packet_summary["exports"]["notes"][-1] == (
+        "local repo-head live artifact baseline grounded from existing proof bundles only; published/shipped write proof, Python stop-writing proof, and completion-grade rollback proof remain open"
+    )
+    assert packet_summary["backups"]["notes"][-1] == (
+        "local repo-head live artifact baseline grounded from existing proof bundles only; published/shipped write proof, Python stop-writing proof, and completion-grade rollback proof remain open"
+    )
+
+    assert summary["current_owner_baseline_grounded"] is True
+    assert summary["local_artifact_baseline_grounded"] is True
+    assert summary["grounded_file_count"] == 30
+    assert summary["local_artifact_baseline"]["exports"]["live_summary"] == ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json"
+    assert summary["local_artifact_baseline"]["exports"]["rollback_summary"] == ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json"
+    assert summary["local_artifact_baseline"]["exports"]["live_job_id"] == "3e1acfd9-f0cd-47c5-b182-9111d2434a17"
+    assert summary["local_artifact_baseline"]["exports"]["rollback_job_id"] == "0fe9dcf8-2076-4600-8927-7df91a52f5ee"
+    assert summary["local_artifact_baseline"]["backups"]["live_summary"] == ".omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json"
+    assert summary["local_artifact_baseline"]["backups"]["rollback_summary"] == ".omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json"
+    assert summary["local_artifact_baseline"]["backups"]["live_job_id"] == "37051525-c5f8-4fd7-a571-54d6c205d06c"
+    assert summary["local_artifact_baseline"]["backups"]["rollback_job_id"] == "7ae9872f-c170-4480-8ab8-f2a1d5917336"
+    assert summary["packet_candidate_ready"] is False
+    assert summary["packet_ownership_handoff_claimable"] is False
+    assert summary["stop_line"]["current_owner_baseline_grounded"] is True
+    assert summary["stop_line"]["local_artifact_baseline_grounded"] is True
+    assert "existing local repo-head Rust export/backup live proof bundles and rollback supplements" in summary["conclusion"]
+
+
 def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -723,6 +896,8 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "Rust-compatible export/backup artifact captures" in normalized_readme
     assert "generated combined/export-only packet" in normalized_readme
     assert "explicit not-attempted proof-shape placeholders" in normalized_readme
+    assert "--populate-local-artifact-baseline" in normalized_readme
+    assert "existing local Rust export/backup live proof bundles plus the matching rollback supplements" in normalized_readme
     assert "blackbox-rust-export-worker" in normalized_readme
     assert "blackbox-rust-backup-worker" in normalized_readme
     assert "**not** live Batch A evidence" in readme
@@ -739,6 +914,8 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "--populate-current-owner-baseline" in normalized_verification
     assert "published-baseline-status.md" in normalized_verification
     assert "--populate-compatibility-probe" in normalized_verification
+    assert "--populate-local-artifact-baseline" in normalized_verification
+    assert "local repo-head Phase E export/backup live proof bundles plus the matching rollback supplements" in normalized_verification
     assert "--mode export-only --populate-current-owner-baseline --populate-compatibility-probe" in normalized_verification
     assert "must be UUIDs" in verification
     assert "blackbox-rust-export-worker" in normalized_verification

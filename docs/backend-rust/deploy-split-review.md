@@ -322,6 +322,7 @@ That coupling is too wide for a safe first write-owner handoff.
      release/tag evidence exists for `v0.2.9` and `v0.2.11`, the split-runtime
      publication shape applies, and the per-unit manifests are inspectable for
      the current auth-lane trio
+   - artifact-worker publication now also has its own narrower released pair: `v0.2.12` / `v0.2.13` publish `blackbox-rust-export-worker` and `blackbox-rust-backup-worker`, the per-unit manifests are inspectable, and the recorded published-tag restart drill proves image-tag rollback across those artifact-worker services without upgrading this lane into storage/artifact handoff proof
 
 4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still

@@ -8,6 +8,7 @@ import pytest
 
 from app.services.media import (
     validate_mime_type,
+    validate_media_metadata,
     build_storage_path,
     read_upload,
     resolve_storage_path,
@@ -85,6 +86,37 @@ class TestValidateMimeType:
         with patch("app.services.media._detect_mime_type", side_effect=RuntimeError("libmagic missing")):
             with pytest.raises(RuntimeError, match="libmagic missing"):
                 validate_mime_type(b"\x00" * 100, "photo.png")
+
+    def test_validate_media_metadata_reuses_python_dangerous_extension_rule(self):
+        with pytest.raises(ValueError, match=r"File type not allowed: \.exe"):
+            validate_media_metadata(
+                filename="some/path/evil.EXE",
+                detected_mime_type="image/png",
+                allowed_mime_prefixes=["image/"],
+            )
+
+    def test_validate_media_metadata_reuses_python_allowed_mime_prefix_rule(self):
+        with pytest.raises(ValueError, match="File type not allowed: application/x-shellscript"):
+            validate_media_metadata(
+                filename="photo.png",
+                detected_mime_type="application/x-shellscript",
+                allowed_mime_prefixes=["image/"],
+            )
+
+    def test_validate_media_metadata_accepts_configured_prefix_without_magic(self):
+        validate_media_metadata(
+            filename="doc.pdf",
+            detected_mime_type="application/pdf",
+            allowed_mime_prefixes=["image/", "application/pdf"],
+        )
+
+    def test_validate_media_metadata_preserves_explicit_empty_prefix_list(self):
+        with pytest.raises(ValueError, match="File type not allowed: image/png"):
+            validate_media_metadata(
+                filename="photo.png",
+                detected_mime_type="image/png",
+                allowed_mime_prefixes=[],
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -222,3 +254,449 @@ class TestReadUpload:
             data = await read_upload(mock_upload)
 
         assert data == b""
+
+
+# ---------------------------------------------------------------------------
+# build_storage_path_for_runtime
+# ---------------------------------------------------------------------------
+
+class TestBuildStoragePathForRuntime:
+    @pytest.mark.asyncio
+    async def test_candidate_write_disabled_uses_python_path_builder(self):
+        from app.services import media as media_service
+
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=False), \
+             patch("app.services.media.build_storage_path", return_value="uploads/python.png") as mock_build, \
+             patch("app.services.media.materialize_candidate_media_storage_path", new_callable=AsyncMock) as mock_rust:
+            path = await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
+
+        assert path == "uploads/python.png"
+        mock_build.assert_called_once_with(USER_ID, "photo.png")
+        mock_rust.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_enabled_uses_rust_path_materializer(self):
+        from app.services import media as media_service
+
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=True), \
+             patch(
+                 "app.services.media.materialize_candidate_media_storage_path",
+                 new_callable=AsyncMock,
+                 return_value={"storage_path": "uploads/rust/photo.png"},
+             ) as mock_rust:
+            path = await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
+
+        assert path == "uploads/rust/photo.png"
+        mock_rust.assert_awaited_once_with(
+            user_id=USER_ID,
+            filename="photo.png",
+            detected_mime_type="image/png",
+            allowed_mime_prefixes=list(media_service.settings.ALLOWED_MIME_PREFIXES),
+        )
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_invalid_payload_raises_explicit_error(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=True), \
+             patch(
+                 "app.services.media.materialize_candidate_media_storage_path",
+                 new_callable=AsyncMock,
+                 return_value={"path": "uploads/rust/photo.png"},
+             ):
+            with pytest.raises(CandidateWriteClientError, match="storage-path response validation failed"):
+                await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
+
+
+class TestCandidateRuntimeFilePrimitives:
+    @pytest.mark.asyncio
+    async def test_write_file_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        with patch(
+            "app.services.media.write_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "bytes_written": 3},
+        ) as mock_write:
+            written = await media_service.write_file_for_candidate_runtime(
+                "uploads/rust/photo.png",
+                b"abc",
+            )
+
+        assert written == 3
+        mock_write.assert_awaited_once_with(
+            storage_path="uploads/rust/photo.png",
+            content_bytes=[97, 98, 99],
+        )
+
+    @pytest.mark.asyncio
+    async def test_write_file_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.write_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "written": 3},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="media file write response validation failed"):
+                await media_service.write_file_for_candidate_runtime("uploads/rust/photo.png", b"abc")
+
+    @pytest.mark.asyncio
+    async def test_delete_file_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        with patch(
+            "app.services.media.delete_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "deleted": True},
+        ) as mock_delete:
+            deleted = await media_service.delete_file_for_candidate_runtime("uploads/rust/photo.png")
+
+        assert deleted is True
+        mock_delete.assert_awaited_once_with(storage_path="uploads/rust/photo.png")
+
+    @pytest.mark.asyncio
+    async def test_create_media_asset_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.create_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "id": str(asset_id),
+                "user_id": str(USER_ID),
+                "filename": "photo.png",
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "file_size": 3,
+                "checksum": "abc123",
+                "width": 1,
+                "height": 2,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+        ) as mock_create:
+            created_id = await media_service.create_media_asset_for_candidate_runtime(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                file_size=3,
+                checksum="abc123",
+                width=1,
+                height=2,
+            )
+
+        assert created_id == asset_id
+        mock_create.assert_awaited_once_with(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            file_size=3,
+            checksum="abc123",
+            width=1,
+            height=2,
+        )
+
+    @pytest.mark.asyncio
+    async def test_create_media_asset_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.create_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={"id": "not-a-uuid"},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="media asset create response validation failed"):
+                await media_service.create_media_asset_for_candidate_runtime(
+                    user_id=USER_ID,
+                    filename="photo.png",
+                    storage_path="uploads/rust/photo.png",
+                    mime_type="image/png",
+                    file_size=3,
+                    checksum="abc123",
+                )
+
+    @pytest.mark.asyncio
+    async def test_list_media_assets_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.list_candidate_media_assets",
+            new_callable=AsyncMock,
+            return_value={
+                "assets": [
+                    {
+                        "id": str(asset_id),
+                        "user_id": str(USER_ID),
+                        "filename": "photo.png",
+                        "storage_path": "uploads/rust/photo.png",
+                        "mime_type": "image/png",
+                        "file_size": 3,
+                        "checksum": "abc123",
+                        "width": 1,
+                        "height": 2,
+                        "created_at": "2026-01-01T00:00:00Z",
+                    }
+                ]
+            },
+        ) as mock_list:
+            assets = await media_service.list_media_assets_for_candidate_runtime(
+                user_id=USER_ID
+            )
+
+        assert assets[0]["id"] == str(asset_id)
+        mock_list.assert_awaited_once_with(user_id=USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_list_media_assets_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.list_candidate_media_assets",
+            new_callable=AsyncMock,
+            return_value={"assets": ["not-an-object"]},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media asset list response validation failed",
+            ):
+                await media_service.list_media_assets_for_candidate_runtime(user_id=USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_lookup_media_asset_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.lookup_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "id": str(asset_id),
+                "user_id": str(USER_ID),
+                "filename": "photo.png",
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "file_size": 3,
+                "checksum": "abc123",
+                "width": 1,
+                "height": 2,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+        ) as mock_lookup:
+            asset = await media_service.lookup_media_asset_for_candidate_runtime(
+                asset_id=asset_id
+            )
+
+        assert asset is not None
+        assert asset["id"] == str(asset_id)
+        mock_lookup.assert_awaited_once_with(asset_id=asset_id)
+
+    @pytest.mark.asyncio
+    async def test_lookup_media_asset_for_candidate_runtime_accepts_null_not_found(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.lookup_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            asset = await media_service.lookup_media_asset_for_candidate_runtime(
+                asset_id=asset_id
+            )
+
+        assert asset is None
+
+    @pytest.mark.asyncio
+    async def test_lookup_media_asset_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.lookup_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={"id": "not-a-uuid"},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media asset lookup response validation failed",
+            ):
+                await media_service.lookup_media_asset_for_candidate_runtime(
+                    asset_id=asset_id
+                )
+
+    @pytest.mark.asyncio
+    async def test_create_media_upload_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.create_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "id": str(asset_id),
+                    "user_id": str(USER_ID),
+                    "filename": "photo.png",
+                    "storage_path": "uploads/rust/photo.png",
+                    "mime_type": "image/png",
+                    "file_size": 3,
+                    "checksum": "abc123",
+                    "width": 1,
+                    "height": 2,
+                    "created_at": "2026-01-01T00:00:00Z",
+                },
+                "bytes_written": 3,
+                "rollback_on_db_failure": True,
+            },
+        ) as mock_create:
+            created_id = await media_service.create_media_upload_for_candidate_runtime(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                file_size=3,
+                checksum="abc123",
+                width=1,
+                height=2,
+                data=b"abc",
+            )
+
+        assert created_id == asset_id
+        mock_create.assert_awaited_once_with(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            file_size=3,
+            checksum="abc123",
+            width=1,
+            height=2,
+            content_bytes=[97, 98, 99],
+        )
+
+    @pytest.mark.asyncio
+    async def test_create_media_upload_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.create_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={"asset": {"id": "not-a-uuid"}, "bytes_written": 3, "rollback_on_db_failure": True},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="media upload create response validation failed"):
+                await media_service.create_media_upload_for_candidate_runtime(
+                    user_id=USER_ID,
+                    filename="photo.png",
+                    storage_path="uploads/rust/photo.png",
+                    mime_type="image/png",
+                    file_size=3,
+                    checksum="abc123",
+                    data=b"abc",
+                )
+
+    @pytest.mark.asyncio
+    async def test_delete_media_upload_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "asset_id": str(asset_id),
+                    "storage_path": "uploads/rust/photo.png",
+                    "asset_deleted": True,
+                },
+                "file_deleted": True,
+            },
+        ) as mock_delete:
+            deleted = await media_service.delete_media_upload_for_candidate_runtime(
+                user_id=USER_ID,
+                asset_id=asset_id,
+                storage_path="uploads/rust/photo.png",
+            )
+
+        assert deleted is True
+        mock_delete.assert_awaited_once_with(
+            user_id=USER_ID,
+            asset_id=asset_id,
+            storage_path="uploads/rust/photo.png",
+        )
+
+    @pytest.mark.asyncio
+    async def test_delete_media_upload_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={"asset": {"asset_id": "not-a-uuid"}, "file_deleted": True},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="media upload delete response validation failed"):
+                await media_service.delete_media_upload_for_candidate_runtime(
+                    user_id=USER_ID,
+                    asset_id=asset_id,
+                    storage_path="uploads/rust/photo.png",
+                )
+
+    @pytest.mark.asyncio
+    async def test_link_message_media_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        link_id = uuid.UUID("00000000-0000-0000-0000-000000000088")
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.link_candidate_message_media",
+            new_callable=AsyncMock,
+            return_value={
+                "id": str(link_id),
+                "message_id": str(message_id),
+                "media_asset_id": str(media_asset_id),
+                "display_order": 0,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+        ) as mock_link:
+            created_id = await media_service.link_message_media_for_candidate_runtime(
+                message_id=message_id,
+                media_asset_id=media_asset_id,
+                display_order=0,
+            )
+
+        assert created_id == link_id
+        mock_link.assert_awaited_once_with(
+            message_id=message_id,
+            media_asset_id=media_asset_id,
+            display_order=0,
+        )
+
+    @pytest.mark.asyncio
+    async def test_link_message_media_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.link_candidate_message_media",
+            new_callable=AsyncMock,
+            return_value={"id": "not-a-uuid"},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="message media link response validation failed"):
+                await media_service.link_message_media_for_candidate_runtime(
+                    message_id=message_id,
+                    media_asset_id=media_asset_id,
+                )

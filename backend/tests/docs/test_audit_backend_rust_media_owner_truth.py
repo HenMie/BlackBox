@@ -29,8 +29,27 @@ def test_repo_media_owner_truth_audit_is_ready():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -68,8 +87,27 @@ def test_chat_service_missing_candidate_write_stop_line_fails_audit():
         ),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -94,8 +132,27 @@ def test_route_manifest_missing_media_python_owner_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=manifest.replace(
             "| `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python |",
             "| `/api/v1/media` media/image pipeline | Rust | production | Rust | Rust | n/a | Rust | Rust |",
@@ -113,6 +170,55 @@ def test_route_manifest_missing_media_python_owner_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_missing_rust_storage_path_materializer_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/media/storage-path/materialize"',
+            '"/_internal/media/storage-path/removed"',
+            1,
+        ),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_readme_missing_media_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -121,8 +227,27 @@ def test_readme_missing_media_truth_audit_index_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -152,8 +277,27 @@ def test_verification_missing_media_nonclaim_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -181,8 +325,27 @@ def test_phase5_blocker_missing_live_cleanup_field_evidence_stop_line_fails_audi
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -211,8 +374,27 @@ def test_phase5_blocker_missing_live_rollback_audit_evidence_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -241,13 +423,32 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
             "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
             1,
         ),
@@ -271,8 +472,27 @@ def test_phase5_blocker_missing_public_read_hybrid_audit_evidence_fails_audit():
         chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=(
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
         media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         route_owner_manifest=(
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -288,4 +508,51 @@ def test_phase5_blocker_missing_public_read_hybrid_audit_evidence_fails_audit():
     )
 
     assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_media_router_missing_python_truth_regressions_fails_audit():
+    module = _load_module()
+    router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_router_tests=router_tests.replace(
+            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
+            "test_removed_candidate_write_python_truth_regression",
+            1,
+        ),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        rust_candidate_write=(
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        rust_media_storage_path=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        rust_media_asset=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        rust_message_media=(
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        rust_media_upload=(
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
     assert summary["stop_line"]["media_owner_truth_ready"] is False

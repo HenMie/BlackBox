@@ -23,6 +23,7 @@ from app.services.rust_candidate_write import (
     get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
     materialize_candidate_memory_rebuild_cancel_not_found_error,
+    materialize_candidate_media_storage_path,
     materialize_candidate_memory_rebuild_start_conflict_error,
     materialize_candidate_memory_rebuild_start_enqueue_failure_error,
     materialize_candidate_memory_rebuild_status_not_found_error,
@@ -45,6 +46,14 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
+    write_candidate_media_file,
+    delete_candidate_media_file,
+    create_candidate_media_asset,
+    list_candidate_media_assets,
+    lookup_candidate_media_asset,
+    create_candidate_media_upload,
+    delete_candidate_media_upload,
+    link_candidate_message_media,
     materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_provider_credential_not_found_detail,
@@ -155,6 +164,339 @@ def test_backup_shadow_read_routes_use_backup_upstream_when_present():
     ):
         for path in BACKUP_CONTROL_PLANE_PATHS:
             assert _candidate_write_base_url_for_path(path) == "http://backup-shadow.internal:48080"
+
+
+def test_media_storage_path_materializer_uses_generic_candidate_base_url():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        for path in (
+            "/_internal/media/storage-path/materialize",
+            "/_internal/media/file/write",
+            "/_internal/media/file/delete",
+            "/_internal/media/asset/create",
+            "/_internal/media/asset/list",
+            "/_internal/media/asset/lookup",
+            "/_internal/media/upload/create",
+            "/_internal/media/upload/delete",
+            "/_internal/message-media/link",
+        ):
+            assert _candidate_write_base_url_for_path(path) == "http://media-rust.internal:68080"
+
+
+@pytest.mark.asyncio
+async def test_media_storage_path_materializer_posts_user_and_filename_payload():
+    client = _successful_async_client({"storage_path": "uploads/rust/photo.png"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await materialize_candidate_media_storage_path(
+            user_id=USER_ID,
+            filename="photo.png",
+            detected_mime_type="image/png",
+            allowed_mime_prefixes=["image/"],
+        )
+
+    assert payload == {"storage_path": "uploads/rust/photo.png"}
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/storage-path/materialize",
+        json={
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "detected_mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_file_write_posts_storage_path_and_content_bytes_payload():
+    client = _successful_async_client({"storage_path": "uploads/rust/photo.png", "bytes_written": 3})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await write_candidate_media_file(
+            storage_path="uploads/rust/photo.png",
+            content_bytes=[1, 2, 3],
+        )
+
+    assert payload == {"storage_path": "uploads/rust/photo.png", "bytes_written": 3}
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/file/write",
+        json={"storage_path": "uploads/rust/photo.png", "content_bytes": [1, 2, 3]},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_file_delete_posts_storage_path_payload():
+    client = _successful_async_client({"storage_path": "uploads/rust/photo.png", "deleted": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await delete_candidate_media_file(storage_path="uploads/rust/photo.png")
+
+    assert payload == {"storage_path": "uploads/rust/photo.png", "deleted": True}
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/file/delete",
+        json={"storage_path": "uploads/rust/photo.png"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_create_posts_asset_payload():
+    asset_id = "00000000-0000-0000-0000-000000000077"
+    client = _successful_async_client(
+        {
+            "id": asset_id,
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await create_candidate_media_asset(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            file_size=3,
+            checksum="abc123",
+            width=1,
+            height=2,
+        )
+
+    assert payload["id"] == asset_id
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/asset/create",
+        json={
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_list_posts_user_payload():
+    client = _successful_async_client({"assets": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await list_candidate_media_assets(user_id=USER_ID)
+
+    assert payload == {"assets": []}
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/asset/list",
+        json={"user_id": str(USER_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_lookup_posts_asset_payload():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client(
+        {
+            "id": str(asset_id),
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await lookup_candidate_media_asset(asset_id=asset_id)
+
+    assert payload["id"] == str(asset_id)
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/asset/lookup",
+        json={"asset_id": str(asset_id)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_upload_create_posts_upload_payload():
+    asset_id = "00000000-0000-0000-0000-000000000077"
+    client = _successful_async_client(
+        {
+            "asset": {
+                "id": asset_id,
+                "user_id": str(USER_ID),
+                "filename": "photo.png",
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "file_size": 3,
+                "checksum": "abc123",
+                "width": 1,
+                "height": 2,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+            "bytes_written": 3,
+            "rollback_on_db_failure": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await create_candidate_media_upload(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            file_size=3,
+            checksum="abc123",
+            width=1,
+            height=2,
+            content_bytes=[1, 2, 3],
+        )
+
+    assert payload["asset"]["id"] == asset_id
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/upload/create",
+        json={
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [1, 2, 3],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_upload_delete_posts_upload_delete_payload():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+    client = _successful_async_client(
+        {
+            "asset": {
+                "asset_id": str(asset_id),
+                "storage_path": "uploads/rust/photo.png",
+                "asset_deleted": True,
+            },
+            "file_deleted": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await delete_candidate_media_upload(
+            user_id=USER_ID,
+            asset_id=asset_id,
+            storage_path="uploads/rust/photo.png",
+        )
+
+    assert payload["asset"]["asset_id"] == str(asset_id)
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/upload/delete",
+        json={
+            "user_id": str(USER_ID),
+            "asset_id": str(asset_id),
+            "storage_path": "uploads/rust/photo.png",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_message_media_link_posts_link_payload():
+    link_id = "00000000-0000-0000-0000-000000000088"
+    message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+    media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client(
+        {
+            "id": link_id,
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "display_order": 0,
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await link_candidate_message_media(
+            message_id=message_id,
+            media_asset_id=media_asset_id,
+            display_order=0,
+        )
+
+    assert payload["id"] == link_id
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/message-media/link",
+        json={
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "display_order": 0,
+        },
+    )
 
 
 def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():

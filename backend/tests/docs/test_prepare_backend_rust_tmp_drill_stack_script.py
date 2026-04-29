@@ -174,6 +174,72 @@ def test_tmp_drill_helper_can_materialize_rust_artifact_worker_scaffold(tmp_path
     )
 
 
+def test_prepare_tmp_drill_stack_persists_service_image_overrides(tmp_path):
+    module = _load_module()
+    env_file = tmp_path / ".env.dev"
+    env_file.write_text(
+        "\n".join(
+            [
+                "DATABASE_URL=postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox",
+                "REDIS_URL=redis://127.0.0.1:6379/0",
+                "BACKEND_PORT=8000",
+                "RUST_API_PORT=8080",
+            ]
+        )
+        + "\n"
+    )
+
+    artifact_dir = tmp_path / "artifacts"
+    env_output_path = tmp_path / "out" / "blackbox-rust-drill.env"
+    override_output_path = tmp_path / "out" / "blackbox-rust-drill.override.yml"
+    tmp_root = tmp_path / "tmp" / "blackbox-rust-drill"
+    image_overrides = {
+        "blackbox-rust-export-worker": "local/blackbox-rust-export-worker:phase-e-local",
+        "blackbox-rust-backup-worker": "local/blackbox-rust-backup-worker:phase-e-local",
+        "blackbox-rust-api": "local/blackbox-rust-api:phase-e-local",
+        "blackbox-gateway": "local/blackbox-gateway:phase-e-local",
+    }
+
+    original_root = module.REPO_ROOT
+    try:
+        module.REPO_ROOT = tmp_path
+        summary = module.prepare_tmp_drill_stack(
+            source_env_file=".env.dev",
+            artifact_dir=artifact_dir,
+            project_name="blackbox-phase-e-local-drill",
+            frontend_port=3311,
+            tmp_root=tmp_root,
+            env_output_path=env_output_path,
+            override_output_path=override_output_path,
+            include_rust_cleanup_owner_candidate_mounts=False,
+            include_rust_artifact_worker_mounts=True,
+            emit_resolved_compose_storage_visibility=False,
+            service_image_overrides=image_overrides,
+        )
+    finally:
+        module.REPO_ROOT = original_root
+
+    env_content = env_output_path.read_text()
+
+    expected_env = {
+        "BLACKBOX_RUST_EXPORT_WORKER_IMAGE": "local/blackbox-rust-export-worker:phase-e-local",
+        "BLACKBOX_RUST_BACKUP_WORKER_IMAGE": "local/blackbox-rust-backup-worker:phase-e-local",
+        "BLACKBOX_RUST_API_IMAGE": "local/blackbox-rust-api:phase-e-local",
+        "BLACKBOX_GATEWAY_IMAGE": "local/blackbox-gateway:phase-e-local",
+    }
+    for key, value in expected_env.items():
+        assert f"{key}={value}" in env_content
+
+    expected_overrides = {
+        "BLACKBOX_ENV_FILE": env_output_path.as_posix(),
+        "COMPOSE_PROJECT_NAME": "blackbox-phase-e-local-drill",
+        "FRONTEND_PORT": "3311",
+        **expected_env,
+    }
+    for key, value in expected_overrides.items():
+        assert summary["effective_env_overrides"][key] == value
+
+
 def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()

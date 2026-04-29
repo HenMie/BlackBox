@@ -49,7 +49,7 @@ Current repo truth:
 - narrow public-read GET route family (`/api/v1/data/exports`, `/api/v1/data/jobs/{job_id}`): hybrid gateway default → Rust
 - repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python
 - rollback target: Python backup/export router + Python storage helpers
-- auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker`: those historical `release.yml` revisions predate `rust-export-worker-runtime`, so a truthful published baseline/rollback target is still missing for shipped-path export handoff claims
+- truthful published baseline/rollback pair `v0.2.12` / `v0.2.13` now extends to `blackbox-rust-export-worker`: `.omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json` records release tags, workflow success, and per-unit Docker manifests, and `.omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json` records the corresponding image-tag restart drill
 
 Grounding:
 
@@ -67,7 +67,7 @@ Current repo truth:
 - archive/list/discoverability owner: Python
 - cleanup owner: Python
 - rollback target: Python backup router + Python archive helpers
-- auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-backup-worker`: those historical `release.yml` revisions predate `rust-backup-worker-runtime`, so a truthful published baseline/rollback target is still missing for shipped-path backup handoff claims
+- truthful published baseline/rollback pair `v0.2.12` / `v0.2.13` now extends to `blackbox-rust-backup-worker`: `.omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json` records release tags, workflow success, and per-unit Docker manifests, and `.omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json` records the corresponding image-tag restart drill
 
 Grounding:
 
@@ -133,7 +133,7 @@ Grounding:
 
 | Requirement | Exports | Backups | What is not enough |
 | --- | --- | --- | --- |
-| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence; shipped-path claims also require a truthful published baseline/rollback pair for `blackbox-rust-export-worker` | repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root plus a truthful published baseline/rollback pair for `blackbox-rust-backup-worker` | gateway read-only probes only; repo-side trigger/download contract presence only; repo-local probe alone without shipped-worker handoff proof; auth-lane-only `v0.2.9` / `v0.2.11` release pair whose historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime` |
+| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence; shipped-path claims also require a truthful published baseline/rollback pair for `blackbox-rust-export-worker` | repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root plus a truthful published baseline/rollback pair for `blackbox-rust-backup-worker` | gateway read-only probes only; repo-side trigger/download contract presence only; repo-local probe alone without shipped-worker handoff proof; published pair / restart drill alone without shipped-path Rust write proof, Python stop-writing proof, or real-handoff rollback discoverability |
 | Python stop-writing proof | proof Python no longer creates new export artifacts for the selected class | proof Python no longer creates new backup archives for the selected class | docs intent, TODO notes, or target-owner wording only |
 | rollback target explicit | Python rollback target still documented and runnable | Python rollback target still documented and runnable | vague "can roll back later" wording |
 | rollback discoverability proof | local repo-head proof now shows Python rollback target can still list/read/download one Rust-produced export; completion-grade proof still needs published/shipped baseline coverage and stop-writing/sign-off context | local repo-head proof now shows Python rollback target can still list/read/restore-trigger one Rust-produced backup; completion-grade proof still needs published/shipped baseline coverage, stop-writing, cleanup-coupling, and sign-off context | same-stack operational context only; public-read rollback drill alone; local repo-head proof presented as published/shipped completion proof |
@@ -183,7 +183,7 @@ They are execution targets, not completion claims.
 Batch A must still stop if any of these are true:
 
 - Rust proof remains repo-local probe parity only and does not include live shipped-worker production artifacts
-- artifact-worker published baseline/rollback pair remains auth-lane only and does not yet cover `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`
+- artifact-worker published baseline/rollback pair `v0.2.12` / `v0.2.13` is now closed for `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`, but live shipped-worker Rust write proof remains required
 - Python still creates new export/backup artifacts after the supposed handoff
 - rollback proof is presented as completion-grade published/shipped handoff proof when it is only local repo-head artifact discoverability
 - external storage verdict is still pending

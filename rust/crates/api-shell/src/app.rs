@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::{
@@ -50,44 +51,52 @@ use crate::{
     ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
     ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
     ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
-    ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
+    ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
+    MediaAssetListRequest, MediaAssetListResponseContract, MediaAssetLookupRequest,
+    MediaFileDeleteRequest, MediaFileDeleteResponseContract, MediaFileWriteRequest,
+    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
+    MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
+    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract, MemoryRebuildActiveLookupRequest,
     MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
     MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
     MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
     MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    MemoryTableFillHttpErrorContracts, MessageHistoryPageContract, ModelPresetCanonicalizeRequest,
-    ModelPresetContracts, ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
-    ModelPresetReadContracts, ModelPresetRequestFilterRequest,
-    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
-    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
-    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
-    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
-    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
-    RestoreErrorContracts, RestoreErrorDetailContract, RestoreStartContracts,
-    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    MemoryTableFillHttpErrorContracts, MessageHistoryPageContract, MessageMediaLinkRequest,
+    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
+    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
+    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
+    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
+    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
+    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
+    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
+    ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
+    ProviderValidationResultContract, RestoreErrorContracts, RestoreErrorDetailContract,
+    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
+    RuntimeDomainOwnershipSurface, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_file, delete_media_upload,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
-    import_success_contracts, materialize_async_job_backup_status,
-    materialize_async_job_backup_status_not_found_error, materialize_backup_start_response,
-    materialize_character_not_found_error, materialize_conversation_message_not_found_error,
-    materialize_conversation_not_found_error, materialize_export_download_missing_file_detail,
-    materialize_export_download_not_ready_detail, materialize_export_history_response,
-    materialize_export_start_response, materialize_import_archive_too_large_detail,
-    materialize_import_invalid_archive_detail, materialize_import_success_response,
+    import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
+    materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
+    materialize_backup_start_response, materialize_character_not_found_error,
+    materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
+    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
+    materialize_export_history_response, materialize_export_start_response,
+    materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
+    materialize_import_success_response, materialize_media_storage_path,
     materialize_memory_rebuild_cancel_not_found_error,
     materialize_memory_rebuild_control_plane_response,
     materialize_memory_rebuild_start_conflict_error,
@@ -110,7 +119,7 @@ use crate::{
     provider_validation_contracts, restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
-    validate_memory_rebuild_start_mode,
+    validate_memory_rebuild_start_mode, write_media_file,
 };
 
 #[derive(Clone)]
@@ -492,6 +501,18 @@ pub fn build_router(state: AppState) -> Router {
             "/_internal/backup/export-download/missing-file/materialize",
             post(export_download_missing_file_materialize),
         )
+        .route(
+            "/_internal/media/storage-path/materialize",
+            post(media_storage_path_materialize),
+        )
+        .route("/_internal/media/file/write", post(media_file_write))
+        .route("/_internal/media/file/delete", post(media_file_delete))
+        .route("/_internal/media/asset/create", post(media_asset_create))
+        .route("/_internal/media/asset/list", post(media_asset_list))
+        .route("/_internal/media/asset/lookup", post(media_asset_lookup))
+        .route("/_internal/media/upload/create", post(media_upload_create))
+        .route("/_internal/media/upload/delete", post(media_upload_delete))
+        .route("/_internal/message-media/link", post(message_media_link))
         .route(
             "/_internal/provider-validation/plan",
             post(provider_validation_plan),
@@ -1257,6 +1278,116 @@ async fn export_download_missing_file_materialize()
     Json(materialize_export_download_missing_file_detail())
 }
 
+async fn media_storage_path_materialize(
+    Json(request): Json<MediaStoragePathMaterializeRequest>,
+) -> Result<Json<MediaStoragePathResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    materialize_media_storage_path(&request)
+        .map(Json)
+        .map_err(|err| validation_error_owned(&err.message()))
+}
+
+async fn media_file_write(
+    State(state): State<AppState>,
+    Json(request): Json<MediaFileWriteRequest>,
+) -> Result<Json<MediaFileWriteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    write_media_file(Path::new(&state.storage_path), &request)
+        .map(Json)
+        .map_err(map_media_file_error)
+}
+
+async fn media_file_delete(
+    State(state): State<AppState>,
+    Json(request): Json<MediaFileDeleteRequest>,
+) -> Result<Json<MediaFileDeleteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    delete_media_file(Path::new(&state.storage_path), &request)
+        .map(Json)
+        .map_err(map_media_file_error)
+}
+
+async fn media_asset_create(
+    State(state): State<AppState>,
+    Json(request): Json<MediaAssetCreateRequest>,
+) -> Result<Json<MediaAssetCreateResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    create_media_asset(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_media_asset_error)
+}
+
+async fn media_asset_list(
+    State(state): State<AppState>,
+    Json(request): Json<MediaAssetListRequest>,
+) -> Result<Json<MediaAssetListResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    list_media_assets(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_media_asset_error)
+}
+
+async fn media_asset_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<MediaAssetLookupRequest>,
+) -> Result<Json<Option<MediaAssetCreateResponseContract>>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    lookup_media_asset(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_media_asset_error)
+}
+
+async fn media_upload_create(
+    State(state): State<AppState>,
+    Json(request): Json<MediaUploadCreateRequest>,
+) -> Result<Json<MediaUploadCreateResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    create_media_upload(pool, Path::new(&state.storage_path), &request)
+        .await
+        .map(Json)
+        .map_err(map_media_upload_error)
+}
+
+async fn media_upload_delete(
+    State(state): State<AppState>,
+    Json(request): Json<MediaUploadDeleteRequest>,
+) -> Result<Json<MediaUploadDeleteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    delete_media_upload(pool, Path::new(&state.storage_path), &request)
+        .await
+        .map(Json)
+        .map_err(map_media_upload_error)
+}
+
+async fn message_media_link(
+    State(state): State<AppState>,
+    Json(request): Json<MessageMediaLinkRequest>,
+) -> Result<Json<MessageMediaLinkResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    link_message_media(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_message_media_error)
+}
+
 async fn provider_validation_plan(
     Json(request): Json<ProviderValidationPlanRequest>,
 ) -> Json<ProviderValidationPlanResponseContract> {
@@ -1403,6 +1534,44 @@ fn validation_error_owned(message: &str) -> (StatusCode, Json<ErrorPayload>) {
             error: message.to_string(),
         }),
     )
+}
+
+fn map_media_file_error(err: crate::MediaFileError) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        crate::MediaFileError::InvalidStoragePath => validation_error("Invalid storage path"),
+        crate::MediaFileError::Io(_) => internal_error(&err.message()),
+    }
+}
+
+fn map_media_asset_error(err: crate::MediaAssetError) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        crate::MediaAssetError::InvalidInput(message) => validation_error_owned(&message),
+        crate::MediaAssetError::Database(_) => internal_error(&err.message()),
+    }
+}
+
+fn map_media_upload_error(err: crate::MediaUploadError) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        crate::MediaUploadError::InvalidInput(message) => validation_error_owned(&message),
+        crate::MediaUploadError::File(crate::MediaFileError::InvalidStoragePath) => {
+            validation_error("Invalid storage path")
+        }
+        crate::MediaUploadError::Asset(crate::MediaAssetError::InvalidInput(message)) => {
+            validation_error_owned(&message)
+        }
+        crate::MediaUploadError::File(crate::MediaFileError::Io(_))
+        | crate::MediaUploadError::Asset(crate::MediaAssetError::Database(_))
+        | crate::MediaUploadError::AssetWithRollbackFailure { .. } => {
+            internal_error(&err.message())
+        }
+    }
+}
+
+fn map_message_media_error(err: crate::MessageMediaError) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        crate::MessageMediaError::InvalidInput(message) => validation_error_owned(&message),
+        crate::MessageMediaError::Database(_) => internal_error(&err.message()),
+    }
 }
 
 fn map_memory_rebuild_lookup_error(
@@ -4909,6 +5078,235 @@ mod tests {
                 "detail": "Export file not found on disk",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_media_storage_path() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "some/path/my file (1).jpg"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/storage-path/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        let storage_path = json
+            .get("storage_path")
+            .and_then(Value::as_str)
+            .expect("storage_path should be a string");
+        assert!(storage_path.starts_with("uploads/00000000-0000-0000-0000-000000000123/"));
+        assert!(storage_path.ends_with("_my_file__1_.jpg"));
+        assert!(!storage_path.contains("some/path"));
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_create_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_list_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_lookup_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "asset_id": "00000000-0000-0000-0000-000000000456"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_create_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [1, 2, 3]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_delete_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "asset_id": "00000000-0000-0000-0000-000000000456",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_message_media_link_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "message_id": "00000000-0000-0000-0000-000000000123",
+            "media_asset_id": "00000000-0000-0000-0000-000000000456",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/message-media/link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
     }
 
     #[tokio::test]

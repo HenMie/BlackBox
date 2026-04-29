@@ -31,6 +31,8 @@ _RESTART_MODULE = _load_restart_module()
 ALL_SERVICES = _RESTART_MODULE.ALL_SERVICES
 REPO_ROOT = _RESTART_MODULE.REPO_ROOT
 display_path = _RESTART_MODULE.display_path
+parse_service_image_overrides = _RESTART_MODULE.parse_service_image_overrides
+SERVICE_IMAGE_ENV = _RESTART_MODULE.SERVICE_IMAGE_ENV
 
 
 def materialize_effective_env(*args, **kwargs):
@@ -315,9 +317,14 @@ def prepare_tmp_drill_stack(
     include_rust_cleanup_owner_candidate_mounts: bool,
     include_rust_artifact_worker_mounts: bool,
     emit_resolved_compose_storage_visibility: bool,
+    service_image_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     created_dirs = ensure_tmp_drill_dirs(tmp_root)
     env_output_path.parent.mkdir(parents=True, exist_ok=True)
+    image_env_overrides = {
+        SERVICE_IMAGE_ENV[service]: image_ref
+        for service, image_ref in (service_image_overrides or {}).items()
+    }
     effective_env = materialize_effective_env(
         source_env_file,
         artifact_dir=env_output_path.parent,
@@ -325,6 +332,7 @@ def prepare_tmp_drill_stack(
             "BLACKBOX_ENV_FILE": env_output_path.as_posix(),
             "COMPOSE_PROJECT_NAME": project_name,
             "FRONTEND_PORT": str(frontend_port),
+            **image_env_overrides,
         },
         output_name=env_output_path.name,
     )
@@ -407,6 +415,16 @@ def main() -> int:
             " services as scaffold-only compose shape, not live runtime proof."
         ),
     )
+    parser.add_argument(
+        "--service-image",
+        action="append",
+        default=[],
+        metavar="SERVICE=IMAGE",
+        help=(
+            "Optional runtime service image override to persist into the generated env file"
+            " via the matching BLACKBOX_*_IMAGE variable. Can be passed multiple times."
+        ),
+    )
     args = parser.parse_args()
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
@@ -439,6 +457,7 @@ def main() -> int:
         emit_resolved_compose_storage_visibility=(
             args.emit_resolved_compose_storage_visibility
         ),
+        service_image_overrides=parse_service_image_overrides(args.service_image),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

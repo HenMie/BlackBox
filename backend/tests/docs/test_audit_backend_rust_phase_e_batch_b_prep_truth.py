@@ -28,10 +28,25 @@ def _summary(module, **overrides):
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_restore": (REPO_ROOT / "backend/app/services/backup_restore.py").read_text(),
         "media_router": (REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        "media_router_tests": (
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
         "media_service": (REPO_ROOT / "backend/app/services/media.py").read_text(),
         "image_gen_service": (REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),
         "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "rust_media_storage_path": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        "rust_media_asset": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        "rust_message_media": (
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        "rust_media_upload": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         "runtime_domain_ownership": (REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs").read_text(),
         "phase_e_execution_board": (REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md").read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
@@ -45,11 +60,12 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     module = _load_module()
     summary = _summary(module)
 
-    assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup"
+    assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep"
     assert summary["batch_b_scope"] == [
         "restore_runtime_and_import_closeout_remain_python_owned",
-        "upload_media_and_generated_image_storage_remain_python_owned",
-        "landed_rust_slice_remains_internal_followup_only",
+        "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
+        "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
+        "landed_restore_slice_remains_internal_followup_only",
     ]
     assert summary["stop_line"] == {
         "sources_ready": True,
@@ -126,6 +142,22 @@ def test_verification_missing_public_cutover_nonclaim_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_media_storage_path_materializer_missing_route_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/media/storage-path/materialize"',
+            '"/_internal/media/storage-path/removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_app_missing_internal_followup_route_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
@@ -134,6 +166,23 @@ def test_rust_app_missing_internal_followup_route_fails_audit():
         rust_api_app=rust_api_app.replace(
             '"/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue"',
             '"/_internal/candidate-write/backup-restore/vector-rebuilds/removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_media_router_missing_python_truth_regressions_fails_audit():
+    module = _load_module()
+    router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
+
+    summary = _summary(
+        module,
+        media_router_tests=router_tests.replace(
+            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
+            "test_removed_candidate_write_python_truth_regression",
             1,
         ),
     )

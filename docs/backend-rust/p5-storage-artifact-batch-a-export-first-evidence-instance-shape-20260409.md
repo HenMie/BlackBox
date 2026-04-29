@@ -172,7 +172,6 @@ For an export-only attempt, the minimum shape should be:
   "ownership_handoff_claimable": false,
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
-    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict"

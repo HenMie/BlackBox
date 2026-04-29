@@ -53,7 +53,7 @@ Required command categories:
 1. verify whether a truthful published baseline/rollback pair exists for `blackbox-rust-export-worker`
 2. verify whether a truthful published baseline/rollback pair exists for `blackbox-rust-backup-worker`
 3. capture manifest-backed rollback target status for each
-4. record when auth-lane-only `v0.2.9` / `v0.2.11` is insufficient because those historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime`
+4. record the current published artifact-worker baseline/rollback pair (`v0.2.12` / `v0.2.13`) plus the matching published-tag restart-drill artifact so shipped-path write proof is separated from release-pair proof
 
 Not enough:
 
@@ -188,7 +188,7 @@ true for both exports and backups:
 At the time this board is written:
 
 - `new_owner_writes_every_artifact_class` = missing
-- `artifact_worker_published_baseline_rollback_target` = missing for export/backup shipped-path claims
+- `artifact_worker_published_baseline_rollback_target` = closed for export/backup shipped-path claims via `v0.2.12` / `v0.2.13` published releases plus the published-tag restart drill
 - `old_owner_stops_creating_new_artifacts` = missing
 - `rollback_discoverability_after_real_handoff` = missing
 - local repo-head export/backup rollback discoverability evidence is present but does not satisfy the completion-grade gate by itself

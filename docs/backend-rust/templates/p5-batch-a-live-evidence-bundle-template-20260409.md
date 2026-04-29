@@ -304,7 +304,6 @@ storage/<exports-or-backups>/<user_id>/<artifact-name>.tar.gz
   },
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
-    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict"
@@ -329,7 +328,7 @@ This template does **not** allow the following to be narrated as completion:
 - any cleanup-handoff narration derived from this template alone
 - artifact existence without producer attribution
 - rollback list success without prior Rust write proof
-- any handoff claim while `published_baseline_ready = false` for the selected artifact worker
+- any handoff claim that treats the already-landed published baseline / rollback pair as sufficient without separate shipped-path write / stop-writing / real-handoff rollback proof
 - any handoff claim while `ownership_handoff_claimable = false`
 
 ## Completion note

@@ -88,3 +88,178 @@ async def test_async_job_image_retry_contract(case):
         result_keys = ASYNC_JOB_FIXTURE["completed_result_keys"]
         assert set(result_keys).issubset(updated.result.keys())
         assert updated.result["media_asset_id"] == str(ASSET_ID)
+
+
+@pytest.mark.asyncio
+async def test_store_generated_image_without_candidate_write_materializes_path_but_python_still_saves_and_writes_db():
+    from app.services import image_gen as image_gen_service
+
+    db = MagicMock()
+    db.add = MagicMock()
+    db.flush = AsyncMock()
+
+    with patch(
+        "app.services.image_gen.build_storage_path_for_runtime",
+        new_callable=AsyncMock,
+        return_value="uploads/rust/generated.png",
+    ) as mock_path, patch(
+        "app.services.image_gen.save_file",
+        new_callable=AsyncMock,
+    ) as mock_save, patch(
+        "app.services.image_gen.compute_checksum",
+        return_value="abc123",
+    ), patch(
+        "app.services.image_gen.get_image_dimensions",
+        return_value=(832, 1216),
+    ), patch(
+        "app.services.image_gen.rust_candidate_write_enabled",
+        return_value=False,
+    ):
+        asset = await image_gen_service._store_generated_image(
+            db,
+            USER_ID,
+            b"png-bytes",
+            "image/png",
+        )
+
+    mock_path.assert_awaited_once()
+    assert mock_path.await_args.kwargs == {}
+    assert mock_path.await_args.args[0] == USER_ID
+    assert mock_path.await_args.args[1].startswith("generated_")
+    assert mock_path.await_args.args[2] == "image/png"
+    mock_save.assert_awaited_once_with("uploads/rust/generated.png", b"png-bytes")
+    db.add.assert_called_once_with(asset)
+    db.flush.assert_awaited_once()
+    assert asset.storage_path == "uploads/rust/generated.png"
+    assert asset.mime_type == "image/png"
+
+
+@pytest.mark.asyncio
+async def test_store_generated_image_candidate_write_uses_rust_upload_composite_but_execute_still_links_message():
+    from app.models.media import MediaAsset
+    from app.services import image_gen as image_gen_service
+
+    db = MagicMock()
+    db.add = MagicMock()
+    db.flush = AsyncMock()
+    asset = MediaAsset()
+    asset.id = ASSET_ID
+    asset.user_id = USER_ID
+    asset.filename = "generated_abcd1234.png"
+    asset.storage_path = "uploads/rust/generated.png"
+    asset.mime_type = "image/png"
+    asset.file_size = 9
+    asset.checksum = "abc123"
+    asset.width = 832
+    asset.height = 1216
+
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=asset)
+    db.execute = AsyncMock(return_value=result)
+
+    with patch(
+        "app.services.image_gen.build_storage_path_for_runtime",
+        new_callable=AsyncMock,
+        return_value="uploads/rust/generated.png",
+    ) as mock_path, patch(
+        "app.services.image_gen.save_file",
+        new_callable=AsyncMock,
+    ) as mock_save, patch(
+        "app.services.image_gen.compute_checksum",
+        return_value="abc123",
+    ), patch(
+        "app.services.image_gen.get_image_dimensions",
+        return_value=(832, 1216),
+    ), patch(
+        "app.services.image_gen.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.services.image_gen.create_media_upload_for_candidate_runtime",
+        new_callable=AsyncMock,
+        return_value=ASSET_ID,
+    ) as mock_upload:
+        created = await image_gen_service._store_generated_image(
+            db,
+            USER_ID,
+            b"png-bytes",
+            "image/png",
+        )
+
+    mock_path.assert_awaited_once()
+    generated_filename = mock_path.await_args.args[1]
+    assert mock_path.await_args.args[0] == USER_ID
+    assert generated_filename.startswith("generated_")
+    assert generated_filename.endswith(".png")
+    assert mock_path.await_args.args[2] == "image/png"
+    mock_upload.assert_awaited_once_with(
+        user_id=USER_ID,
+        filename=generated_filename,
+        storage_path="uploads/rust/generated.png",
+        mime_type="image/png",
+        file_size=9,
+        checksum="abc123",
+        width=832,
+        height=1216,
+        data=b"png-bytes",
+    )
+    mock_save.assert_not_awaited()
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
+    db.execute.assert_awaited_once()
+    assert created is asset
+
+
+@pytest.mark.asyncio
+async def test_execute_image_job_candidate_write_links_message_media_via_rust_prep_helper():
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 3})
+    adapter = _ScriptedAdapter(["success"])
+    asset = SimpleNamespace(id=ASSET_ID, width=832, height=1216)
+
+    with (
+        patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
+        patch("app.services.image_gen._store_generated_image", AsyncMock(return_value=asset)),
+        patch("app.services.image_gen.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.services.image_gen.link_message_media_for_candidate_runtime",
+            new_callable=AsyncMock,
+            return_value=uuid.UUID("00000000-0000-0000-0000-000000000654"),
+        ) as mock_link,
+    ):
+        updated = await execute_image_job(db, job)
+
+    assert updated.status == "completed"
+    mock_link.assert_awaited_once_with(
+        message_id=MESSAGE_ID,
+        media_asset_id=ASSET_ID,
+        display_order=0,
+    )
+    db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_execute_image_job_without_candidate_write_keeps_python_message_media_link():
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 3})
+    adapter = _ScriptedAdapter(["success"])
+    asset = SimpleNamespace(id=ASSET_ID, width=832, height=1216)
+
+    with (
+        patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
+        patch("app.services.image_gen._store_generated_image", AsyncMock(return_value=asset)),
+        patch("app.services.image_gen.rust_candidate_write_enabled", return_value=False),
+        patch("app.services.image_gen.link_message_media_for_candidate_runtime", new_callable=AsyncMock) as mock_link,
+    ):
+        updated = await execute_image_job(db, job)
+
+    assert updated.status == "completed"
+    mock_link.assert_not_awaited()
+    db.add.assert_called_once()
+    link = db.add.call_args.args[0]
+    assert link.message_id == MESSAGE_ID
+    assert link.media_asset_id == ASSET_ID
+    assert link.display_order == 0

@@ -34,8 +34,12 @@ pub mod config;
 pub mod conversation_http_errors;
 pub mod conversation_read_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
+pub mod media_asset;
+pub mod media_storage_path;
+pub mod media_upload;
 pub mod memory_table_fill_http_errors;
 pub mod message_history_read_contracts;
+pub mod message_media;
 pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod model_preset_read_contracts;
@@ -213,6 +217,26 @@ pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,
 };
+pub use media_asset::{
+    MediaAssetCreateRequest, MediaAssetCreateResponseContract, MediaAssetDeleteRequest,
+    MediaAssetDeleteResponseContract, MediaAssetError, MediaAssetListRequest,
+    MediaAssetListResponseContract, MediaAssetLookupRequest, create_media_asset,
+    delete_media_asset, list_media_assets, lookup_media_asset, validate_media_asset_create_request,
+    validate_media_asset_delete_request,
+};
+pub use media_storage_path::{
+    MediaFileDeleteRequest, MediaFileDeleteResponseContract, MediaFileError, MediaFileWriteRequest,
+    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
+    MediaStoragePathResponseContract, MediaStoragePathValidationError, delete_media_file,
+    materialize_media_storage_path, materialize_media_storage_path_with_parts,
+    media_relative_storage_path_is_safe, resolve_media_storage_path_for_write,
+    sanitize_media_filename, validate_media_storage_metadata, write_media_file,
+};
+pub use media_upload::{
+    MediaUploadCreateRequest, MediaUploadCreateResponseContract, MediaUploadDeleteRequest,
+    MediaUploadDeleteResponseContract, MediaUploadError, create_media_upload, delete_media_upload,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+};
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
     materialize_memory_table_fill_block_not_found_error,
@@ -221,6 +245,10 @@ pub use memory_table_fill_http_errors::{
 pub use message_history_read_contracts::{
     MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,
     message_history_read_contracts,
+};
+pub use message_media::{
+    MessageMediaError, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
+    link_message_media, validate_message_media_link_request,
 };
 pub use model_preset_contracts::{
     ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,

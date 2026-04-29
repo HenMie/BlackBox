@@ -398,6 +398,42 @@ def test_phase5_blocker_missing_top_level_export_ingress_stopline_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_export_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "the separate rollback-supplement Rust-produced export job/list/download",
+            "the same Rust-produced export job/list/download",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_backup_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "the separate rollback-supplement Rust-produced backup job/list/restore trigger",
+            "the same Rust-produced backup job/list/restore trigger",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -406,6 +442,38 @@ def test_readme_missing_storage_blocker_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`removed_storage_artifact_blocker_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_export_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "the separate rollback-supplement Rust-produced export job",
+            "the same Rust-produced export job",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_backup_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "rollback-supplement job status and",
+            "same-artifact job status and",
+            1,
         ),
     )
 
@@ -559,6 +627,42 @@ def test_verification_missing_backup_public_read_live_rollback_reference_fails_a
         verification_evidence=verification.replace(
             "audit_backend_rust_backup_public_read_live_rollback.py",
             "removed_backup_public_read_live_rollback.py",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_export_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "the separate rollback-supplement Rust-produced export job",
+            "the same Rust-produced export job",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_backup_rollback_supplement_truth_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "the separate rollback-supplement Rust-produced backup job",
+            "the same Rust-produced backup job",
+            1,
         ),
     )
 

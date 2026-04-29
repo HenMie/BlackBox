@@ -34,9 +34,59 @@ DEFAULT_ARTIFACT_DIR_PREFIX = "backend-rust-batch-a-evidence-packet-prep"
 DEFAULT_PROBE_USER_ID = "00000000-0000-0000-0000-000000000123"
 DEFAULT_PROBE_EXPORT_JOB_ID = "00000000-0000-0000-0000-000000000456"
 
+LOCAL_EXPORT_LIVE_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422"
+)
+LOCAL_EXPORT_LIVE_SUMMARY = LOCAL_EXPORT_LIVE_DIR / "summary.json"
+LOCAL_EXPORT_LIVE_TRIGGER = (
+    LOCAL_EXPORT_LIVE_DIR / "18-gateway-local-rust-export-trigger-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_POLL = (
+    LOCAL_EXPORT_LIVE_DIR / "19-gateway-local-rust-export-poll-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_DOWNLOAD = (
+    LOCAL_EXPORT_LIVE_DIR / "23-gateway-local-rust-export-download-result-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_STORAGE = (
+    LOCAL_EXPORT_LIVE_DIR / "25-storage-files-final-after-schema-fix.txt"
+)
+LOCAL_EXPORT_ROLLBACK_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422"
+)
+LOCAL_EXPORT_ROLLBACK_SUMMARY = LOCAL_EXPORT_ROLLBACK_DIR / "summary-live.json"
+LOCAL_EXPORT_ROLLBACK_JOB = LOCAL_EXPORT_ROLLBACK_DIR / "22-rollback-job.json"
+LOCAL_EXPORT_ROLLBACK_EXPORTS = LOCAL_EXPORT_ROLLBACK_DIR / "23-rollback-exports.json"
+LOCAL_EXPORT_ROLLBACK_DOWNLOAD = (
+    LOCAL_EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
+)
+LOCAL_EXPORT_RESTORED_JOB = LOCAL_EXPORT_ROLLBACK_DIR / "32-restored-job.json"
+LOCAL_EXPORT_RESTORED_EXPORTS = LOCAL_EXPORT_ROLLBACK_DIR / "33-restored-exports.json"
+LOCAL_EXPORT_RESTORED_DOWNLOAD = (
+    LOCAL_EXPORT_ROLLBACK_DIR / "34-restored-download-result.json"
+)
+
+LOCAL_BACKUP_LIVE_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422"
+)
+LOCAL_BACKUP_LIVE_SUMMARY = LOCAL_BACKUP_LIVE_DIR / "summary.json"
+LOCAL_BACKUP_LIVE_TRIGGER = LOCAL_BACKUP_LIVE_DIR / "03-gateway-local-rust-backup-trigger.json"
+LOCAL_BACKUP_LIVE_POLL = LOCAL_BACKUP_LIVE_DIR / "04-gateway-local-rust-backup-poll.json"
+LOCAL_BACKUP_LIVE_STORAGE = LOCAL_BACKUP_LIVE_DIR / "07-storage-files-final.json"
+LOCAL_BACKUP_LIVE_TAR_MEMBERS = LOCAL_BACKUP_LIVE_DIR / "08-backup-tar-members.json"
+LOCAL_BACKUP_ROLLBACK_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422"
+)
+LOCAL_BACKUP_ROLLBACK_SUMMARY = LOCAL_BACKUP_ROLLBACK_DIR / "summary-live.json"
+LOCAL_BACKUP_ROLLBACK_JOB = LOCAL_BACKUP_ROLLBACK_DIR / "12-rollback-job.json"
+LOCAL_BACKUP_ROLLBACK_BACKUPS = LOCAL_BACKUP_ROLLBACK_DIR / "13-rollback-backups.json"
+LOCAL_BACKUP_ROLLBACK_RESTORE = (
+    LOCAL_BACKUP_ROLLBACK_DIR / "14-rollback-restore-trigger.json"
+)
+LOCAL_BACKUP_RESTORED_JOB = LOCAL_BACKUP_ROLLBACK_DIR / "21-restored-job.json"
+LOCAL_BACKUP_RESTORED_BACKUPS = LOCAL_BACKUP_ROLLBACK_DIR / "22-restored-backups.json"
+
 CURRENT_BATCH_A_BLOCKERS = (
     "new_owner_writes_every_artifact_class",
-    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict",
@@ -85,14 +135,14 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
         "published_baseline_status": (
             "# Published baseline / rollback target status\n\n"
             "- Target artifact worker: `blackbox-rust-export-worker`\n"
-            "- Current truthful published baseline/rollback pair: missing\n"
-            "- Why current published state is or is not sufficient: the auth-lane published rollback pair `v0.2.9` / `v0.2.11` only covers `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`; the historical `release.yml` revisions behind that pair predate `rust-export-worker-runtime`, so `blackbox-rust-export-worker` still has no truthful released pair or manifest-backed rollback target.\n"
+            "- Current truthful published baseline/rollback pair: `v0.2.12` / `v0.2.13`\n"
+            "- Why current published state is or is not sufficient: `.omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json` records release tags `v0.2.12` / `v0.2.13`, workflow success, and per-unit Docker manifests for `blackbox-rust-export-worker`; `.omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json` records image-tag rollback proof across that pair. The stronger published Phase E Batch A truth now also exists: `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json` records published `v0.2.13` exact-match export/backup green, `.omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json` records same-artifact Python rollback discoverability for that same Batch A path, and `.omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-no-python-worker-gating-20260427/summary.json` plus `.omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json` keep the remaining worker-down / rust-only candidate truth explicit by showing export/backup stay green while restore still returns 502. This closes the old missing published release-path smoke gap, but it still does not prove shipped-path Rust write proof, Python stop-writing proof, cleanup-coupled full handoff, or external storage sign-off.\n"
             "- Baseline observation captured at: {timestamp_utc}\n"
             "- What this does not prove yet: published/shipped artifact-worker proof, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n\n"
             "If any item is unknown, write `unknown` rather than implying success.\n"
         ),
         "summary_note": (
-            "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, and `blackbox-rust-export-worker` still lacks a truthful published baseline/rollback pair"
+            "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, while `blackbox-rust-export-worker` now has a truthful published baseline/rollback pair `v0.2.12` / `v0.2.13`, and the published `v0.2.13` exact-match export/backup plus same-artifact rollback bundle now removes the old missing-published-smoke blocker, but it still falls short of shipped-path write proof"
         ),
     },
     "backups": {
@@ -123,14 +173,14 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
         "published_baseline_status": (
             "# Published baseline / rollback target status\n\n"
             "- Target artifact worker: `blackbox-rust-backup-worker`\n"
-            "- Current truthful published baseline/rollback pair: missing\n"
-            "- Why current published state is or is not sufficient: the auth-lane published rollback pair `v0.2.9` / `v0.2.11` only covers `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`; the historical `release.yml` revisions behind that pair predate `rust-backup-worker-runtime`, so `blackbox-rust-backup-worker` still has no truthful released pair or manifest-backed rollback target.\n"
+            "- Current truthful published baseline/rollback pair: `v0.2.12` / `v0.2.13`\n"
+            "- Why current published state is or is not sufficient: `.omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json` records release tags `v0.2.12` / `v0.2.13`, workflow success, and per-unit Docker manifests for `blackbox-rust-backup-worker`; `.omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json` records image-tag rollback proof across that pair. The stronger published Phase E Batch A truth now also exists: `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json` records published `v0.2.13` exact-match export/backup green, `.omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json` records same-artifact Python rollback discoverability for that same Batch A path, and `.omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-no-python-worker-gating-20260427/summary.json` plus `.omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json` keep the remaining worker-down / rust-only candidate truth explicit by showing export/backup stay green while restore still returns 502. This closes the old missing published release-path smoke gap, but it still does not prove shipped-path Rust write proof, Python stop-writing proof, cleanup-coupled full handoff, or external storage sign-off.\n"
             "- Baseline observation captured at: {timestamp_utc}\n"
             "- What this does not prove yet: published/shipped artifact-worker proof, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n\n"
             "If any item is unknown, write `unknown` rather than implying success.\n"
         ),
         "summary_note": (
-            "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, and `blackbox-rust-backup-worker` still lacks a truthful published baseline/rollback pair"
+            "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, while `blackbox-rust-backup-worker` now has a truthful published baseline/rollback pair `v0.2.12` / `v0.2.13`, and the published `v0.2.13` exact-match export/backup plus same-artifact rollback bundle now removes the old missing-published-smoke blocker, but it still falls short of shipped-path write proof"
         ),
     },
 }
@@ -265,12 +315,21 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_json_like(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
+
+
+def _normalize_packet_shared_blockers(packet_summary: dict[str, Any]) -> None:
+    if "shared_blockers_remaining" in packet_summary:
+        packet_summary["shared_blockers_remaining"] = list(CURRENT_BATCH_A_BLOCKERS)
 
 
 def _write_grounded_text(
@@ -423,6 +482,12 @@ def _compatibility_producer_identity(
         f"- Why this counts as Rust-side candidate write evidence: the Rust probe materialized a {artifact_class} compatibility artifact under `{artifact_path}` using label `{label}` without going through the Python backup/export task handlers.\n"
         "- What this does not prove yet: live production write ownership, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n"
     )
+
+
+def _require_existing(path: Path) -> Path:
+    if not path.exists():
+        raise FileNotFoundError(f"Expected repo-local artifact source is missing: {display_path(path)}")
+    return path
 
 
 def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
@@ -668,6 +733,7 @@ def populate_current_owner_baseline(
                 CLASS_BASELINES[artifact_class]["summary_note"],
                 grounding_note,
             ]
+    _normalize_packet_shared_blockers(packet_summary)
 
     return grounded_files, packet_summary
 
@@ -912,6 +978,411 @@ def populate_compatibility_probe_baseline(
     }
 
 
+def populate_local_artifact_bundle_baseline(
+    *,
+    packet_root: Path,
+    mode: str,
+    packet_summary: dict[str, Any],
+) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
+    artifact_classes = MODE_CONFIGS[mode].artifact_classes
+    grounded_files: list[str] = []
+    local_sources: dict[str, dict[str, Any]] = {}
+
+    if "exports" in artifact_classes:
+        export_live_summary = _load_json(_require_existing(LOCAL_EXPORT_LIVE_SUMMARY))
+        export_live_trigger = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_TRIGGER))
+        export_live_polls = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_POLL))
+        export_live_download = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_DOWNLOAD))
+        export_live_storage = _require_existing(LOCAL_EXPORT_LIVE_STORAGE).read_text(
+            encoding="utf-8"
+        )
+        export_rollback_summary = _load_json(_require_existing(LOCAL_EXPORT_ROLLBACK_SUMMARY))
+        export_rollback_job = _load_json_like(_require_existing(LOCAL_EXPORT_ROLLBACK_JOB))
+        export_rollback_exports = _load_json_like(_require_existing(LOCAL_EXPORT_ROLLBACK_EXPORTS))
+        export_rollback_download = _load_json_like(
+            _require_existing(LOCAL_EXPORT_ROLLBACK_DOWNLOAD)
+        )
+        export_restored_job = _load_json_like(_require_existing(LOCAL_EXPORT_RESTORED_JOB))
+        export_restored_exports = _load_json_like(_require_existing(LOCAL_EXPORT_RESTORED_EXPORTS))
+        export_restored_download = _load_json_like(
+            _require_existing(LOCAL_EXPORT_RESTORED_DOWNLOAD)
+        )
+
+        export_root = packet_root / "exports"
+        rust_write_root = export_root / "rust-write-proof"
+        job_id = export_live_summary["successful_job_id"]
+        archive_path = export_live_summary["successful_archive"]
+        rollback_job_id = export_rollback_summary["job_id"]
+        rollback_filename = export_rollback_job["body"]["result"]["filename"]
+        completed_poll = export_live_polls[-1]
+
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "command.txt",
+            text=(
+                "# Grounded from existing local repo-head export proof bundle\n\n"
+                f"- source summary: `{display_path(LOCAL_EXPORT_LIVE_SUMMARY)}`\n"
+                f"- source trigger evidence: `{display_path(LOCAL_EXPORT_LIVE_TRIGGER)}`\n"
+                f"- source poll evidence: `{display_path(LOCAL_EXPORT_LIVE_POLL)}`\n"
+                f"- source download evidence: `{display_path(LOCAL_EXPORT_LIVE_DOWNLOAD)}`\n"
+                f"- source storage evidence: `{display_path(LOCAL_EXPORT_LIVE_STORAGE)}`\n"
+                f"- selected job_id: `{job_id}`\n"
+                "- note: this helper grounded an already-recorded local repo-head exact-match Rust export proof; it did not rerun the live stack.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "stdout.txt",
+            text=(
+                "# trigger\n"
+                + json.dumps(export_live_trigger, indent=2, ensure_ascii=False)
+                + "\n\n# completed poll snapshot\n"
+                + json.dumps(completed_poll, indent=2, ensure_ascii=False)
+                + "\n\n# download snapshot\n"
+                + json.dumps(export_live_download, indent=2, ensure_ascii=False)
+                + "\n\n# storage snapshot\n"
+                + export_live_storage
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "artifact-path.txt",
+            text=f"{archive_path}\n",
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "producer-identity.md",
+            text=(
+                "# Producer identity\n\n"
+                f"- Attempted runtime/service: local `{export_live_summary['local_images']['rust_api']}` + `{export_live_summary['local_images']['rust_export_worker']}` + `{export_live_summary['local_images']['gateway']}` stack\n"
+                "- Attempted entrypoint/codepath: gateway exact-match `POST /api/v1/data/export` routed to Rust API, then Rust export worker completed the queued job under the shared normal export root.\n"
+                f"- Why this counts as Rust-side candidate write evidence: `{display_path(LOCAL_EXPORT_LIVE_SUMMARY)}` records the same job id across trigger, completed poll, download, DB evidence, and storage path, while the local gateway route evidence points `/api/v1/data/export` and `/api/v1/data/export/{{job_id}}/download` to `blackbox-rust-api`.\n"
+                "- What this does not prove yet: published/shipped release-path write proof, Python stop-writing proof, rollback discoverability after a real handoff, external storage sign-off, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=rust_write_root / "list-visibility-after-write.json",
+            payload={
+                "grounded_from_existing_local_bundle": True,
+                "job_id": job_id,
+                "artifact_path": archive_path,
+                "job_status": completed_poll["job_status"]["body"],
+                "export_history_item": completed_poll["exports"]["body"]["exports"][0],
+                "download_status": export_live_download["status"],
+                "download_filename": completed_poll["job_status"]["body"]["result"]["filename"],
+            },
+            grounded_files=grounded_files,
+        )
+
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=export_root
+            / "python-stop-writing-proof"
+            / "post-switch-artifact-origin.md",
+            text=(
+                "# Post-switch artifact origin\n\n"
+                f"- Observed artifact: `{archive_path}`\n"
+                f"- Observed producer evidence bundle: `{display_path(LOCAL_EXPORT_LIVE_SUMMARY)}`\n"
+                f"- Observed job id continuity: trigger/download/storage all point to `{job_id}` in the local repo-head Rust export proof bundle.\n"
+                "- Why this suggests Rust-side origin: the source bundle records a local Rust API/export-worker/gateway exact-match stack writing the archive under the shared normal export root and then serving it through job/list/download.\n"
+                "- Remaining ambiguity: this still does not prove the shipped release path, Python stop-writing, or a real owner-flip handoff.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=export_root
+            / "python-stop-writing-proof"
+            / "python-non-emission-check.md",
+            text=(
+                "# Python non-emission check\n\n"
+                "- Was a new artifact emitted by Python after switch: uncertain\n"
+                f"- Exact supporting observation: `{display_path(LOCAL_EXPORT_LIVE_SUMMARY)}` proves a local Rust worker wrote the selected artifact, but it does not separately prove that Python could not also create a new export artifact after a real owner flip.\n"
+                "- If uncertain, write uncertain and explain why: uncertain because this repo-local baseline is still narrower than completion-grade stop-writing proof.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=export_root
+            / "rollback-discoverability"
+            / "pre-rollback-metadata.json",
+            payload={
+                "grounded_from_existing_local_bundle": True,
+                "artifact_path": "unknown",
+                "artifact_identifier": rollback_filename,
+                "job_id": rollback_job_id,
+                "rollback_attempted": True,
+                "rollback_bundle": display_path(LOCAL_EXPORT_ROLLBACK_SUMMARY),
+                "notes": "Grounded from an already-recorded local repo-head rollback supplement for a separate local Rust-produced export artifact; the bundle does not record a full artifact path.",
+            },
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=export_root
+            / "rollback-discoverability"
+            / "post-rollback-list.json",
+            payload={
+                "rollback_target": "python",
+                "artifact_path": "unknown",
+                "artifact_identifier": rollback_filename,
+                "job_id": rollback_job_id,
+                "list_status": "success",
+                "visible_after_rollback": True,
+                "rollback_attempted": True,
+                "post_rollback_export": export_rollback_exports["body"]["exports"][0],
+                "restored_export": export_restored_exports["body"]["exports"][0],
+                "notes": "A separate local rollback-supplement export artifact remained visible through the Python rollback target and again after restoring the gateway baseline.",
+            },
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=export_root
+            / "rollback-discoverability"
+            / "post-rollback-read.md",
+            text=(
+                "# Post-rollback read result\n\n"
+                f"- Read/list result: success for rollback-supplement job `{rollback_job_id}`\n"
+                "- Exact target used: local repo-head Python rollback target captured in the existing rollback supplement bundle\n"
+                f"- Artifact identifier in rollback supplement: `{rollback_filename}`\n"
+                f"- Rollback-side job status/download: {export_rollback_job['status']} / {export_rollback_download['status']}\n"
+                f"- Restored-baseline job status/download: {export_restored_job['status']} / {export_restored_download['status']}\n"
+                "- Notes: this proves local repo-head rollback discoverability for a separate rollback-supplement Rust-produced export artifact only; it is still not completion-grade published/shipped rollback proof and it is not the same artifact as the local live proof bundle.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=export_root
+            / "rollback-discoverability"
+            / "duplicate-or-orphan-check.md",
+            text=(
+                "# Duplicate or orphan check\n\n"
+                "- Duplicate deletion observed: unknown\n"
+                "- Visibility orphan observed: unknown\n"
+                f"- Exact supporting observation: the rollback supplement at `{display_path(LOCAL_EXPORT_ROLLBACK_SUMMARY)}` proves that separate rollback-supplement artifact stayed readable across rollback/baseline restoration, but it does not separately capture duplicate-delete or orphan-cleanup analysis.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+
+        local_sources["exports"] = {
+            "live_summary": display_path(LOCAL_EXPORT_LIVE_SUMMARY),
+            "rollback_summary": display_path(LOCAL_EXPORT_ROLLBACK_SUMMARY),
+            "live_job_id": job_id,
+            "live_artifact_path": archive_path,
+            "rollback_job_id": rollback_job_id,
+            "rollback_artifact_identifier": rollback_filename,
+        }
+
+    if "backups" in artifact_classes:
+        backup_live_summary = _load_json(_require_existing(LOCAL_BACKUP_LIVE_SUMMARY))
+        backup_live_trigger = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_TRIGGER))
+        backup_live_polls = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_POLL))
+        backup_live_storage = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_STORAGE))
+        backup_live_tar_members = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_TAR_MEMBERS))
+        backup_rollback_summary = _load_json(_require_existing(LOCAL_BACKUP_ROLLBACK_SUMMARY))
+        backup_rollback_job = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_JOB))
+        backup_rollback_backups = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_BACKUPS))
+        backup_rollback_restore = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_RESTORE))
+        backup_restored_job = _load_json_like(_require_existing(LOCAL_BACKUP_RESTORED_JOB))
+        backup_restored_backups = _load_json_like(_require_existing(LOCAL_BACKUP_RESTORED_BACKUPS))
+
+        backup_root = packet_root / "backups"
+        rust_write_root = backup_root / "rust-write-proof"
+        job_id = backup_live_summary["successful_job_id"]
+        archive_path = backup_live_summary["successful_archive"]
+        rollback_job_id = backup_rollback_summary["job_id"]
+        rollback_filename = backup_rollback_summary["filename"]
+        completed_poll = backup_live_polls[-1]
+
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "command.txt",
+            text=(
+                "# Grounded from existing local repo-head backup proof bundle\n\n"
+                f"- source summary: `{display_path(LOCAL_BACKUP_LIVE_SUMMARY)}`\n"
+                f"- source trigger evidence: `{display_path(LOCAL_BACKUP_LIVE_TRIGGER)}`\n"
+                f"- source poll evidence: `{display_path(LOCAL_BACKUP_LIVE_POLL)}`\n"
+                f"- source storage evidence: `{display_path(LOCAL_BACKUP_LIVE_STORAGE)}`\n"
+                f"- source tar members evidence: `{display_path(LOCAL_BACKUP_LIVE_TAR_MEMBERS)}`\n"
+                f"- selected job_id: `{job_id}`\n"
+                "- note: this helper grounded an already-recorded local repo-head exact-match Rust backup proof; it did not rerun the live stack.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "stdout.txt",
+            text=(
+                "# trigger\n"
+                + json.dumps(backup_live_trigger, indent=2, ensure_ascii=False)
+                + "\n\n# completed poll snapshot\n"
+                + json.dumps(completed_poll, indent=2, ensure_ascii=False)
+                + "\n\n# storage snapshot\n"
+                + json.dumps(backup_live_storage, indent=2, ensure_ascii=False)
+                + "\n\n# tar members\n"
+                + json.dumps(backup_live_tar_members, indent=2, ensure_ascii=False)
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "artifact-path.txt",
+            text=f"{archive_path}\n",
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=rust_write_root / "producer-identity.md",
+            text=(
+                "# Producer identity\n\n"
+                f"- Attempted runtime/service: local Rust API/backup-worker/gateway stack recorded in `{display_path(LOCAL_BACKUP_LIVE_SUMMARY)}`\n"
+                "- Attempted entrypoint/codepath: gateway exact-match `POST /api/v1/data/backup` reached the local Rust stack, and the Rust backup worker wrote the archive under the shared normal backup root.\n"
+                f"- Why this counts as Rust-side candidate write evidence: the same job id is preserved across trigger, completed poll, list visibility, storage file listing, and tar-member captures in `{display_path(LOCAL_BACKUP_LIVE_DIR)}`.\n"
+                "- What this does not prove yet: published/shipped release-path write proof, Python stop-writing proof, cleanup coupling after a real owner flip, external storage sign-off, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=rust_write_root / "list-visibility-after-write.json",
+            payload={
+                "grounded_from_existing_local_bundle": True,
+                "job_id": job_id,
+                "artifact_path": archive_path,
+                "job_status": completed_poll["job_status"]["body"],
+                "backup_list_item": completed_poll["backups"]["body"]["backups"][0],
+                "tar_members": backup_live_tar_members["members"],
+            },
+            grounded_files=grounded_files,
+        )
+
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "python-stop-writing-proof"
+            / "post-switch-artifact-origin.md",
+            text=(
+                "# Post-switch artifact origin\n\n"
+                f"- Observed artifact: `{archive_path}`\n"
+                f"- Observed producer evidence bundle: `{display_path(LOCAL_BACKUP_LIVE_SUMMARY)}`\n"
+                f"- Observed job id continuity: trigger/storage/list visibility all point to `{job_id}` in the local repo-head Rust backup proof bundle.\n"
+                "- Why this suggests Rust-side origin: the source bundle records a local Rust backup worker writing the archive under the shared normal backup root and exposing it through job/list visibility.\n"
+                "- Remaining ambiguity: this still does not prove the shipped release path, Python stop-writing, cleanup coupling after a real handoff, or a full owner flip.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "python-stop-writing-proof"
+            / "python-non-emission-check.md",
+            text=(
+                "# Python non-emission check\n\n"
+                "- Was a new artifact emitted by Python after switch: uncertain\n"
+                f"- Exact supporting observation: `{display_path(LOCAL_BACKUP_LIVE_SUMMARY)}` proves a local Rust worker wrote the selected backup artifact, but it does not separately prove that Python could not also create a new backup archive after a real owner flip.\n"
+                "- If uncertain, write uncertain and explain why: uncertain because this repo-local baseline is still narrower than completion-grade stop-writing proof.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "rollback-discoverability"
+            / "pre-rollback-metadata.json",
+            payload={
+                "grounded_from_existing_local_bundle": True,
+                "artifact_path": "unknown",
+                "artifact_identifier": rollback_filename,
+                "job_id": rollback_job_id,
+                "rollback_attempted": True,
+                "rollback_bundle": display_path(LOCAL_BACKUP_ROLLBACK_SUMMARY),
+                "notes": "Grounded from an already-recorded local repo-head rollback supplement for a separate local Rust-produced backup artifact; the bundle does not record a full artifact path.",
+            },
+            grounded_files=grounded_files,
+        )
+        _write_grounded_json(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "rollback-discoverability"
+            / "post-rollback-list.json",
+            payload={
+                "rollback_target": "python",
+                "artifact_path": "unknown",
+                "artifact_identifier": rollback_filename,
+                "job_id": rollback_job_id,
+                "list_status": "success",
+                "visible_after_rollback": True,
+                "rollback_attempted": True,
+                "post_rollback_backup": backup_rollback_backups["body"]["backups"][0],
+                "restored_backup": backup_restored_backups["body"]["backups"][0],
+                "notes": "A separate local rollback-supplement backup artifact remained visible through the Python rollback target and again after restoring the gateway baseline.",
+            },
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "rollback-discoverability"
+            / "post-rollback-read.md",
+            text=(
+                "# Post-rollback read result\n\n"
+                f"- Read/list result: success for rollback-supplement job `{rollback_job_id}`\n"
+                "- Exact target used: local repo-head Python rollback target captured in the existing backup rollback supplement bundle\n"
+                f"- Artifact identifier in rollback supplement: `{rollback_filename}`\n"
+                f"- Rollback-side job/list/restore-trigger: {backup_rollback_job['status']} / {backup_rollback_backups['status']} / {backup_rollback_restore['status']}\n"
+                f"- Restored-baseline job/list: {backup_restored_job['status']} / {backup_restored_backups['status']}\n"
+                "- Notes: this proves local repo-head rollback discoverability for a separate rollback-supplement Rust-produced backup artifact only; it is still not completion-grade published/shipped rollback proof and it is not the same artifact as the local live proof bundle.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+        _write_grounded_text(
+            packet_root=packet_root,
+            target_path=backup_root
+            / "rollback-discoverability"
+            / "duplicate-or-orphan-check.md",
+            text=(
+                "# Duplicate or orphan check\n\n"
+                "- Duplicate deletion observed: unknown\n"
+                "- Visibility orphan observed: unknown\n"
+                f"- Exact supporting observation: the rollback supplement at `{display_path(LOCAL_BACKUP_ROLLBACK_SUMMARY)}` proves that separate rollback-supplement artifact stayed readable across rollback/baseline restoration, but it does not separately capture duplicate-delete or orphan-cleanup analysis.\n"
+            ),
+            grounded_files=grounded_files,
+        )
+
+        local_sources["backups"] = {
+            "live_summary": display_path(LOCAL_BACKUP_LIVE_SUMMARY),
+            "rollback_summary": display_path(LOCAL_BACKUP_ROLLBACK_SUMMARY),
+            "live_job_id": job_id,
+            "live_artifact_path": archive_path,
+            "rollback_job_id": rollback_job_id,
+            "rollback_artifact_identifier": rollback_filename,
+        }
+
+    grounded_note = (
+        "local repo-head live artifact baseline grounded from existing proof bundles only; "
+        "published/shipped write proof, Python stop-writing proof, and completion-grade rollback proof remain open"
+    )
+    if "artifact_class" in packet_summary:
+        packet_summary["notes"] = [*packet_summary.get("notes", []), grounded_note]
+    else:
+        for artifact_class in artifact_classes:
+            packet_summary[artifact_class]["notes"] = [
+                *packet_summary[artifact_class].get("notes", []),
+                grounded_note,
+            ]
+    _normalize_packet_shared_blockers(packet_summary)
+
+    return grounded_files, packet_summary, local_sources
+
+
 def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
     if "artifact_class" in packet_summary:
         return {
@@ -1013,6 +1484,7 @@ def build_summary(
     packet_summary: dict[str, Any],
     grounded_files: list[str] | None = None,
     compatibility_probe: dict[str, Any] | None = None,
+    local_artifact_baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     flags = _packet_flags(packet_summary)
     summary = {
@@ -1087,6 +1559,16 @@ def build_summary(
             "probe evidence were grounded without claiming a live owner flip, "
             "storage/artifact handoff, Phase 5 decommission, or Python retirement."
         )
+    if local_artifact_baseline:
+        summary["local_artifact_baseline_grounded"] = True
+        summary["local_artifact_baseline"] = local_artifact_baseline
+        summary["stop_line"]["local_artifact_baseline_grounded"] = True
+        summary["conclusion"] = (
+            "Batch A packet scaffold grounded current repo baseline plus existing local "
+            "repo-head Rust export/backup live proof bundles and rollback supplements, "
+            "without claiming published/shipped write ownership, Python stop-writing proof, "
+            "storage/artifact handoff, Phase 5 decommission, or Python retirement."
+        )
     return summary
 
 
@@ -1098,6 +1580,7 @@ def prepare_batch_a_evidence_packet(
     timestamp_utc: str,
     populate_current_truth: bool = False,
     populate_compatibility_probe: bool = False,
+    populate_local_artifact_baseline: bool = False,
     probe_storage_root: Path | None = None,
     probe_user_id: str | None = None,
     probe_export_job_id: str | None = None,
@@ -1137,6 +1620,7 @@ def prepare_batch_a_evidence_packet(
     packet_summary = _load_json(packet_root / config.packet_summary_relative_path)
     grounded_files: list[str] | None = None
     compatibility_probe: dict[str, Any] | None = None
+    local_artifact_baseline: dict[str, Any] | None = None
     if populate_current_truth:
         grounded_files, packet_summary = populate_current_owner_baseline(
             packet_root=packet_root,
@@ -1144,6 +1628,15 @@ def prepare_batch_a_evidence_packet(
             timestamp_utc=timestamp_utc,
             packet_summary=packet_summary,
         )
+    if populate_local_artifact_baseline:
+        local_artifact_grounded_files, packet_summary, local_artifact_baseline = (
+            populate_local_artifact_bundle_baseline(
+                packet_root=packet_root,
+                mode=mode,
+                packet_summary=packet_summary,
+            )
+        )
+        grounded_files = [*(grounded_files or []), *local_artifact_grounded_files]
     if populate_compatibility_probe:
         compatibility_grounded_files, packet_summary, compatibility_probe = (
             populate_compatibility_probe_baseline(
@@ -1161,7 +1654,11 @@ def prepare_batch_a_evidence_packet(
             )
         )
         grounded_files = [*(grounded_files or []), *compatibility_grounded_files]
-    if populate_current_truth or populate_compatibility_probe:
+    if (
+        populate_current_truth
+        or populate_compatibility_probe
+        or populate_local_artifact_baseline
+    ):
         _write_json(packet_root / config.packet_summary_relative_path, packet_summary)
     return build_summary(
         artifact_dir=artifact_dir,
@@ -1175,6 +1672,7 @@ def prepare_batch_a_evidence_packet(
         packet_summary=packet_summary,
         grounded_files=grounded_files,
         compatibility_probe=compatibility_probe,
+        local_artifact_baseline=local_artifact_baseline,
     )
 
 
@@ -1229,6 +1727,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--populate-local-artifact-baseline",
+        action="store_true",
+        help=(
+            "After materializing the scaffold, ground it from the existing local repo-head "
+            "Phase E export/backup live proof bundles plus rollback supplements without "
+            "claiming published/shipped write ownership, Python stop-writing proof, or "
+            "storage/artifact handoff."
+        ),
+    )
+    parser.add_argument(
         "--probe-storage-root",
         type=Path,
         help=(
@@ -1273,6 +1781,7 @@ def main() -> int:
         timestamp_utc=timestamp_utc,
         populate_current_truth=args.populate_current_owner_baseline,
         populate_compatibility_probe=args.populate_compatibility_probe,
+        populate_local_artifact_baseline=args.populate_local_artifact_baseline,
         probe_storage_root=args.probe_storage_root,
         probe_user_id=args.probe_user_id,
         probe_export_job_id=args.probe_export_job_id,

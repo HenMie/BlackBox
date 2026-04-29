@@ -82,7 +82,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "selected_candidate": "exports",
         "status": "blocked",
         "missing_primitives": [
-            "no truthful published baseline/rollback pair exists yet for blackbox-rust-export-worker on the same gateway exact-match export path",
+            "published baseline/rollback pair is closed for blackbox-rust-export-worker on the same gateway exact-match export path, but shipped-path Rust write proof is still missing",
             "no Python stop-writing proof after a controlled export owner flip",
             "no post-handoff rollback discoverability proof after a real export owner flip",
         ],
@@ -95,6 +95,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "compatibility_probe_boundary_ready": True,
         "rust_runtime_attribution_ready": True,
         "repo_local_export_archive_parity_ready": True,
+        "router_candidate_write_non_python_writer_boundary_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
@@ -114,6 +115,16 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
     assert "repo-local rust-produced export archive/list/download parity" in summary["conclusion"].lower()
     assert "published/shipped release-path artifact-worker proof" in summary["conclusion"].lower()
     assert "still no rust replacement for python `trigger_export" not in summary["conclusion"].lower()
+
+
+def test_repo_export_first_live_writer_feasibility_conclusion_keeps_local_live_and_rollback_slices_narrow():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert "isolated local repo-head rust export live proof now exists" in summary["conclusion"].lower()
+    assert "local repo-head export rollback discoverability supplement now also exists" in summary["conclusion"].lower()
+    assert "same narrow exact-match drill shape" in summary["conclusion"].lower()
+    assert "rollback discoverability after a real export owner flip remain missing" in summary["conclusion"].lower()
 
 
 def test_candidate_write_domain_catalog_without_export_lane_fails_audit():
@@ -174,6 +185,22 @@ def test_public_api_mod_without_export_download_route_fails_audit():
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
 
 
+def test_router_trigger_export_missing_candidate_write_non_python_boundary_fails_audit():
+    module = _load_module()
+    backup_router_test = (REPO_ROOT / "backend/tests/api/test_backup_router.py").read_text()
+    summary = _summary(
+        module,
+        backup_router_test=backup_router_test.replace(
+            "async def test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue(",
+            "async def removed_non_python_boundary_test(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["router_candidate_write_non_python_writer_boundary_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
 def test_python_router_missing_export_enqueue_fails_audit():
     module = _load_module()
     backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
@@ -200,6 +227,24 @@ def test_phase5_missing_export_first_feasibility_reference_fails_audit():
         phase5_blockers=blockers.replace(
             "scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py",
             "removed_batch_a_export_first_live_writer_feasibility.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_phase5_missing_export_local_rollback_supplement_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+            ".omx/artifacts/missing-export-rollback-supplement/summary-live.json",
             1,
         ),
     )
@@ -257,7 +302,7 @@ def test_readme_missing_export_worker_published_pair_stopline_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "no truthful released pair or manifest-backed rollback target",
+            "truthful published baseline/rollback pair `v0.2.12` → `v0.2.13` now extends\n  to `blackbox-rust-export-worker`",
             "no publish-ready proof language",
             1,
         ),
@@ -282,8 +327,51 @@ def test_verification_missing_export_worker_published_pair_stopline_fails_audit(
         verification_evidence=(
             verification[:section_start]
             + section.replace(
-                "no truthful released pair or manifest-backed rollback target",
+                "truthful published baseline/rollback pair `v0.2.12` / `v0.2.13` now exists for `blackbox-rust-export-worker`",
                 "no publish-ready proof language",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_readme_missing_export_local_rollback_supplement_stopline_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+            ".omx/artifacts/missing-export-rollback-supplement/summary-live.json",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_verification_missing_export_local_rollback_supplement_stopline_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    section_start = verification.index(
+        "## Batch A export-first live writer feasibility audit"
+    )
+    section_end = verification.index("## Batch A backup-writer feasibility audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+                ".omx/artifacts/missing-export-rollback-supplement/summary-live.json",
                 1,
             )
             + verification[section_end:]
@@ -390,11 +478,11 @@ def test_python_export_trigger_without_no_python_task_assertion_fails_audit():
     summary = _summary(
         module,
         backup_router_test=router_test.replace(
-            "    mock_export_task.kiq.assert_not_awaited()\n",
+            "    mock_db.add.assert_not_called()\n",
             "",
             1,
         ),
     )
 
-    assert summary["stop_line"]["repo_local_export_archive_parity_ready"] is False
+    assert summary["stop_line"]["router_candidate_write_non_python_writer_boundary_ready"] is False
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False

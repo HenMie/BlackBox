@@ -177,6 +177,48 @@ def test_batch_a_appendix_missing_public_trigger_download_nonclaim_fails_audit()
     assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
 
 
+def test_phase_e_execution_board_missing_separate_rollback_supplement_export_wording_fails_audit():
+    module = _load_module()
+    board = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_e_execution_board=board.replace(
+            "separate rollback-supplement Rust-produced export job/list/download 均返回 200",
+            "Rust-produced export 的 job/list/download 均返回 200",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_e_execution_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_verification_missing_separate_rollback_supplement_export_wording_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase E / Batch A plan truth audit")
+    section_end = verification.index("## Prompt/model/provider internal-helper truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "separate rollback-supplement artifacts rather than the same artifacts as the local live proof bundles",
+                "rollback supplements could be mistaken for the same local live proof bundles",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
 def test_batch_a_appendix_missing_artifact_worker_published_pair_stopline_fails_audit():
     module = _load_module()
     appendix = (
@@ -221,7 +263,7 @@ def test_readme_missing_phase_e_batch_a_published_pair_stopline_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "published rollback pair still does not extend to",
+            "truthful artifact-worker published baseline/rollback pair `v0.2.12` / `v0.2.13` now covers",
             "published pair language removed from",
             1,
         ),
@@ -243,7 +285,7 @@ def test_verification_missing_phase_e_batch_a_published_pair_stopline_fails_audi
         verification_evidence=(
             verification[:section_start]
             + section.replace(
-                "published rollback pair still does not extend to `blackbox-rust-export-worker`",
+                "truthful artifact-worker published baseline/rollback pair `v0.2.12` / `v0.2.13` now covers `blackbox-rust-export-worker`",
                 "published pair language removed",
                 1,
             )
