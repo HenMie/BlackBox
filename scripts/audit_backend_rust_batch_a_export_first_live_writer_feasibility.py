@@ -108,6 +108,28 @@ def _slice_between(content: str, start_marker: str, end_marker: str) -> str:
     return content[start:end]
 
 
+def _function_block(content: str, function_name: str) -> str:
+    start_marker = f"async def {function_name}("
+    try:
+        start = content.index(start_marker)
+    except ValueError:
+        start_marker = f"def {function_name}("
+        try:
+            start = content.index(start_marker)
+        except ValueError:
+            return ""
+    next_test = content.find("\n@pytest", start + len(start_marker))
+    next_async_def = content.find("\nasync def test_", start + len(start_marker))
+    next_def = content.find("\ndef test_", start + len(start_marker))
+    candidates = [
+        idx
+        for idx in (next_test, next_async_def, next_def)
+        if idx != -1
+    ]
+    end = min(candidates) if candidates else len(content)
+    return content[start:end]
+
+
 def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
     lines = markdown.splitlines()
     start = lines.index(heading)
@@ -374,6 +396,12 @@ def audit_repo_local_export_archive_parity(
 ) -> dict[str, bool]:
     normalized_service_test = _normalize(backup_service_test)
     normalized_router_test = _normalize(backup_router_test)
+    normalized_export_candidate_write_test = _normalize(
+        _function_block(
+            backup_router_test,
+            "test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue",
+        )
+    )
     normalized_probe = _normalize(rust_storage_probe)
     return {
         "probe_generated_export_archive_is_python_list_visible": _has_all(
@@ -411,7 +439,7 @@ def audit_repo_local_export_archive_parity(
             "mock_export_task.kiq.assert_not_awaited()",
         ),
         "candidate_write_export_trigger_skips_python_async_job_creation": _has_all(
-            normalized_router_test,
+            normalized_export_candidate_write_test,
             "async def test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue",
             "mock_db.add = MagicMock()",
             "mock_db.commit = AsyncMock()",

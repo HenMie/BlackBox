@@ -784,7 +784,6 @@ def main() -> int:
         poll_interval_seconds=args.poll_interval_seconds,
     )
     final_export = export_polls[-1]
-    export_filename = final_export["job_status"]["body"]["result"]["filename"]
     export_download = request_bytes(
         "GET",
         f"{context['base_url']}/api/v1/data/export/{export_job_id}/download",

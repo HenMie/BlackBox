@@ -201,7 +201,9 @@ def _media_asset_shadow_payload(asset: object) -> dict:
         source = asset
         getter = source.__getitem__
     else:
-        getter = lambda key: getattr(asset, key)
+        def getter(key: str) -> object:
+            return getattr(asset, key)
+
     return {
         "id": str(getter("id")),
         "user_id": str(getter("user_id")),

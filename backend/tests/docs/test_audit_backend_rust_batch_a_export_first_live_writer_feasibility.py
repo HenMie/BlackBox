@@ -475,13 +475,16 @@ def test_rust_export_runtime_without_same_artifact_trace_fails_audit():
 def test_python_export_trigger_without_no_python_task_assertion_fails_audit():
     module = _load_module()
     router_test = (REPO_ROOT / "backend/tests/api/test_backup_router.py").read_text()
+    target = (
+        "async def test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue("
+    )
+    start = router_test.index(target)
+    assertion = "    mock_db.add.assert_not_called()\n"
+    assertion_index = router_test.index(assertion, start)
     summary = _summary(
         module,
-        backup_router_test=router_test.replace(
-            "    mock_db.add.assert_not_called()\n",
-            "",
-            1,
-        ),
+        backup_router_test=router_test[:assertion_index]
+        + router_test[assertion_index + len(assertion) :],
     )
 
     assert summary["stop_line"]["router_candidate_write_non_python_writer_boundary_ready"] is False
