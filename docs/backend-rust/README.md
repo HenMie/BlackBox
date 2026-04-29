@@ -1034,6 +1034,24 @@ work:
   completion-grade published/shipped rollback proof, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python
   retirement.
+37s4a. `audit_backend_rust_phase_e_export_stop_writing_acceptance.py` now
+   promotes the published rust-only export attribution into the next narrow
+   Phase E acceptance fact: export stop-writing acceptance is now closed only
+   for the published rust-only exact-match export artifact. The accepted scope
+   is export job `dec6b422-735a-4eb3-9287-f7130923f9e9`,
+   `dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz`, 747 bytes, observed through
+   published `v0.2.13` Rust trigger, job status, export history, and download
+   while the runtime snapshot excludes `blackbox-api` and `blackbox-worker`.
+   The same audit also requires the Python router candidate-write test that
+   proves the trigger branch does not create a local Python `AsyncJob` or
+   enqueue `export_user_task`, and it preserves the 2026-04-29 separation
+   between published rollback discoverability job
+   `9c21314f-9ada-4b8b-b0f9-fb867118ea04` and the rust-only writer attribution
+   job. This is **not full Phase E storage/artifact handoff**, **not** backup
+   cleanup-coupled handoff acceptance, **not** completion-grade rollback
+   handoff acceptance, **not** restore/upload/media ownership handoff,
+   **not** cleanup-handoff proof, **not** external storage sign-off, and
+   **not** Python retirement.
 37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py` now turns the
    next truthful E2 stop-line into executable repo truth: backups remain the
    second Batch A class, but the repo now has a narrow manual backup producer
@@ -1080,6 +1098,23 @@ work:
    backup artifact ownership handoff, **not** scheduler owner transfer, **not**
    Python stop-writing proof, **not** rollback discoverability after a real
    handoff, **not** Phase 5 decommission, and **not** Python retirement.
+37s5a. `audit_backend_rust_phase_e_published_artifact_worker_smoke.py` now
+   freezes the stronger published Phase E Batch A truth: `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json` records that the published `v0.2.13` Rust API/gateway/export-worker/backup-worker image set can run exact-match export/backup green, `.omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json` records same-artifact Python rollback discoverability for those Rust-produced artifacts, and the worker-down / rust-only exact-match drills show export/backup stay green while restore still returns 502. The 2026-04-28 attribution rerun at `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260428-export-backup-writer-attribution/summary.json` also proves one rust-only export job id / filename / download byte count and one backup job id / target date / filename / size stay aligned through public read surfaces while Python API/worker are absent. The 2026-04-29 acceptance-gap rerun at `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260429-acceptance-gap/summary.json` now keeps the published rollback job ids (`9c21314f-9ada-4b8b-b0f9-fb867118ea04`, `ffa2a505-060b-494a-8b37-a236a1b44f49`) distinct from the rust-only writer-attribution job ids (`dec6b422-735a-4eb3-9287-f7130923f9e9`, `c6c83981-d287-4f81-a9f9-2467fbe7297a`) records the remaining acceptance gaps as missing, and states that the same backup filename/date is not treated as same acceptance artifact. This newer bundle is **not** final Phase E-wide Python stop-writing acceptance, **not** cleanup-coupled backup handoff acceptance, **not** cleanup-handoff proof, **not** restore/upload/media handoff, **not** external storage sign-off, **not** Phase E completion, and **not** Python retirement.
+37s5b. `audit_backend_rust_phase_e_backup_stop_writing_acceptance.py` now
+   promotes the published rust-only backup attribution into the next narrow
+   Phase E backup acceptance fact: backup stop-writing acceptance is now closed
+   only for the published rust-only exact-match backup artifact. The accepted
+   scope is backup job `c6c83981-d287-4f81-a9f9-2467fbe7297a`,
+   `2026-04-27.tar.gz`, 747 bytes, observed through published `v0.2.13` Rust
+   trigger, job status, and backup list while the runtime snapshot excludes
+   `blackbox-api` and `blackbox-worker`. The same audit requires both
+   branch-level guards: public/manual backup candidate-write trigger must not
+   create Python `AsyncJob` / `backup_user_task.kiq(...)`, and cron candidate
+   branch must not call Python `create_backup(...)` or backup cleanup. This is
+   **not full Phase E storage/artifact handoff**: backup cleanup-coupled
+   handoff acceptance remains pending, as do completion-grade rollback handoff
+   acceptance, restore/upload/media ownership handoff, cleanup-handoff proof,
+   external storage sign-off, Phase E completion, and Python retirement.
 37s6. `audit_backend_rust_phase_e_batch_b_prep_truth.py` now freezes the next
    truthful Phase E Batch B stop-line in executable form: restore remains
    Python TaskIQ/runtime plus archive/import closeout, repo-local restore

@@ -821,6 +821,50 @@ async def test_trigger_backup(client, mock_db, backup_materialize_mocks):
 
 
 @pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    mock_db.add = MagicMock()
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ) as mock_backup_start,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.backup_user_task") as mock_backup_task,
+    ):
+        mock_backup_task.kiq = AsyncMock()
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 200
+    backup_materialize_mocks["backup_start"].assert_awaited_once_with(
+        job_id=str(JOB_ID),
+        target_date="2026-04-15",
+    )
+    mock_backup_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        target_date="2026-04-15",
+    )
+    mock_backup_task.kiq.assert_not_awaited()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_trigger_backup_candidate_write_rejects_target_date_mismatch(client, mock_db):
     with (
         patch(
@@ -948,6 +992,40 @@ async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     backup_materialize_mocks["export_start"].assert_awaited_once_with(job_id=str(JOB_ID))
     mock_export_start.assert_awaited_once_with(user_id=USER_ID)
     mock_export_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    mock_db.add = MagicMock()
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    with patch(
+        "app.routers.backup.create_candidate_export_start",
+        new_callable=AsyncMock,
+        return_value={
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+        },
+    ) as mock_export_start, patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch("app.routers.backup.export_user_task") as mock_export_task:
+        mock_export_task.kiq = AsyncMock()
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 200
+    backup_materialize_mocks["export_start"].assert_awaited_once_with(job_id=str(JOB_ID))
+    mock_export_start.assert_awaited_once_with(user_id=USER_ID)
+    mock_export_task.kiq.assert_not_awaited()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -718,6 +718,13 @@ class TestBackupCronTask:
                 new_callable=AsyncMock,
                 side_effect=rust_results,
             ) as mock_start,
+            patch(
+                "app.services.backup.create_backup",
+                new_callable=AsyncMock,
+            ) as mock_create_backup,
+            patch(
+                "app.services.backup.cleanup_old_backups_if_enabled",
+            ) as mock_cleanup,
             patch("app.services.backup.date") as mock_date,
         ):
             mock_date.today.return_value = today
@@ -743,6 +750,8 @@ class TestBackupCronTask:
         assert async_session_factory.call_count == 1
         mock_start.assert_any_await(user_id=USER_ID, target_date=today.isoformat())
         mock_start.assert_any_await(user_id=user_two_id, target_date=today.isoformat())
+        mock_create_backup.assert_not_awaited()
+        mock_cleanup.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_legacy_cron_path_keeps_python_backup_creation(self):

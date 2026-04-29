@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_phase_e_export_stop_writing_acceptance.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_e_export_stop_writing_acceptance",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "acceptance_gap_summary": module._read_json(module.ACCEPTANCE_GAP_AUDIT),
+        "runtime": module._read_json(module.RUST_ONLY_RUNTIME),
+        "export_trigger": module._read_json(module.RUST_ONLY_EXPORT_TRIGGER),
+        "export_polls": module._read_json(module.RUST_ONLY_EXPORT_POLLS),
+        "export_download": module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD),
+        "backup_router": module.BACKUP_ROUTER.read_text(),
+        "backup_router_test": module.BACKUP_ROUTER_TEST.read_text(),
+        "completion_plan": module.COMPLETION_PLAN.read_text(),
+        "export_proof_checklist": module.EXPORT_PROOF_CHECKLIST.read_text(),
+        "export_proof_harness": module.EXPORT_PROOF_HARNESS.read_text(),
+        "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
+        "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_export_stop_writing_acceptance_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["accepted_scope"] == {
+        "artifact_class": "exports",
+        "accepted_boundary": "published rust-only exact-match export stop-writing acceptance",
+        "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+        "filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+        "size_bytes": 747,
+        "absent_python_services": ["blackbox-api", "blackbox-worker"],
+        "runtime_services": [
+            "blackbox-gateway",
+            "blackbox-rust-api",
+            "blackbox-rust-export-worker",
+        ],
+        "release_tag": "v0.2.13",
+    }
+    assert summary["stop_line"] == {
+        "published_rust_only_export_stop_writing_acceptance_ready": True,
+        "router_non_python_writer_boundary_ready": True,
+        "acceptance_layering_ready": True,
+        "docs_acceptance_ready": True,
+        "phase_e_export_stop_writing_acceptance_ready": True,
+    }
+    assert summary["phase_e_complete"] is False
+    assert "not full Phase E storage/artifact handoff" in summary["non_claims"]
+    assert "external storage sign-off" in summary["still_missing"]
+    assert "export stop-writing acceptance is now explicit and executable" in summary[
+        "conclusion"
+    ]
+
+
+def test_export_stop_writing_acceptance_requires_python_services_absent():
+    module = _load_module()
+    runtime = module._read_json(module.RUST_ONLY_RUNTIME)
+    runtime["snapshot"]["blackbox-api"] = {
+        "service": "blackbox-api",
+        "image": "chouann/blackbox-api:0.2.13",
+        "state": "running",
+        "health": "healthy",
+    }
+    summary = _summary(module, runtime=runtime)
+
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "published_rust_only_runtime_excludes_python_api_and_worker"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_requires_same_job_history_and_download():
+    module = _load_module()
+    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls[-1]["exports"]["body"]["exports"][0]["job_id"] = (
+        "00000000-0000-0000-0000-000000000000"
+    )
+    summary = _summary(module, export_polls=export_polls)
+
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_job_visible_in_history"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_requires_router_non_python_boundary_test():
+    module = _load_module()
+    backup_router_test = module.BACKUP_ROUTER_TEST.read_text().replace(
+        "mock_export_task.kiq.assert_not_awaited()",
+        "",
+    )
+    summary = _summary(module, backup_router_test=backup_router_test)
+
+    assert summary["checks"]["router_non_python_writer_boundary"][
+        "router_test_asserts_no_python_export_task_enqueue"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_requires_layer_separation():
+    module = _load_module()
+    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary["evidence_layers"]["published_rollback_discoverability"][
+        "export_job_id"
+    ] = "dec6b422-735a-4eb3-9287-f7130923f9e9"
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
+
+    assert summary["checks"]["acceptance_layering"][
+        "rollback_discoverability_remains_distinct_job_layer"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_requires_docs_index():
+    module = _load_module()
+    completion_plan = module.COMPLETION_PLAN.read_text().replace(
+        "audit_backend_rust_phase_e_export_stop_writing_acceptance.py",
+        "removed_export_stop_writing_acceptance.py",
+    )
+    summary = _summary(module, completion_plan=completion_plan)
+
+    assert summary["checks"]["docs_acceptance"][
+        "completion_plan_records_export_stop_writing_acceptance_closed_narrowly"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False

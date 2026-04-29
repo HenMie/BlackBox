@@ -1603,6 +1603,92 @@ This verification maps Phase E Batch B restore/upload prep truth only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Published Phase E artifact-worker smoke audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_published_artifact_worker_smoke.py --artifacts-dir .omx/artifacts/phase-e-published-artifact-worker-smoke-audit`
+to confirm the stronger published Batch A artifact-worker truth: `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260427b/summary.json` records that the published `v0.2.13` Rust API/gateway/export-worker/backup-worker image set can run the exact-match export/backup paths green, `.omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json` records same-artifact Python rollback discoverability for that same Batch A path, and the worker-down / rust-only exact-match drills keep the remaining gap explicit by showing export/backup stay green while restore still returns 502 in `07-restore-trigger-for-backup.json`. The 2026-04-28 attribution rerun at `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260428-export-backup-writer-attribution/summary.json` additionally proves one rust-only export job id / filename / download byte count and one backup job id / target date / filename / size stay aligned through public read surfaces while Python API/worker are absent. The 2026-04-29 acceptance-gap rerun at `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260429-acceptance-gap/summary.json` now records the two evidence layers separately: rollback discoverability uses export job `9c21314f-9ada-4b8b-b0f9-fb867118ea04` and backup job `ffa2a505-060b-494a-8b37-a236a1b44f49`, while rust-only writer attribution uses export job `dec6b422-735a-4eb3-9287-f7130923f9e9` and backup job `c6c83981-d287-4f81-a9f9-2467fbe7297a`; final stop-writing acceptance, cleanup-coupled handoff acceptance, external storage sign-off, restore/upload/media handoff, cleanup-handoff proof, and Phase E completion remain missing; same backup filename/date is not enough to collapse those job ids into one acceptance artifact.
+
+This verification maps published Phase E artifact-worker truth only:
+
+- it does **not** prove final Phase E-wide Python stop-writing proof acceptance
+- it does **not** prove cleanup-coupled backup handoff acceptance
+- it does **not** prove restore/upload/media ownership handoff
+- it does **not** prove cleanup-handoff proof
+- it does **not** prove external storage sign-off
+- it does **not** prove Phase E completion
+- it does **not** prove Python retirement
+
+## Phase E export stop-writing acceptance audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py --artifacts-dir .omx/artifacts/phase-e-export-stop-writing-acceptance-audit`
+to confirm the next narrow export-only acceptance step: export stop-writing
+acceptance is now closed only for the published rust-only exact-match export
+artifact. The accepted scope is export job
+`dec6b422-735a-4eb3-9287-f7130923f9e9`,
+`dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz`, 747 bytes, observed across the
+published Rust trigger, job status, export history, and download while the
+published runtime snapshot excludes `blackbox-api` and `blackbox-worker`. The
+audit also checks the repo-side Python router boundary:
+`test_trigger_export_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue`
+must keep proving that candidate-write export trigger handling does not create a
+local Python `AsyncJob` and does not enqueue `export_user_task`.
+
+This verification intentionally keeps the 2026-04-29 evidence-layer guard: the
+published rollback discoverability job
+`9c21314f-9ada-4b8b-b0f9-fb867118ea04` remains distinct from the rust-only
+writer-attribution job `dec6b422-735a-4eb3-9287-f7130923f9e9`. Therefore this
+closes export-only stop-writing acceptance but remains **not full Phase E storage/artifact handoff**.
+
+This verification maps Phase E export stop-writing acceptance only:
+
+- it does **not** prove backup cleanup-coupled handoff acceptance
+- it does **not** prove completion-grade rollback/discoverability acceptance
+  after real handoff
+- it does **not** prove restore/upload/media ownership handoff
+- it does **not** prove cleanup-handoff proof or old-cleaner disablement
+- it does **not** prove external storage sign-off
+- it does **not** prove Phase E completion
+- it does **not** prove Python retirement
+
+## Phase E backup stop-writing acceptance audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py --artifacts-dir .omx/artifacts/phase-e-backup-stop-writing-acceptance-audit`
+to confirm the next narrow backup-only acceptance step: backup stop-writing
+acceptance is now closed only for the published rust-only exact-match backup
+artifact. The accepted scope is backup job
+`c6c83981-d287-4f81-a9f9-2467fbe7297a`, `2026-04-27.tar.gz`, 747 bytes,
+observed across the published Rust trigger, job status, and backup list while
+the published runtime snapshot excludes `blackbox-api` and `blackbox-worker`.
+The audit also checks both repo-side non-Python writer boundaries:
+`test_trigger_backup_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue`
+must keep proving public/manual backup trigger handling does not create a local
+Python `AsyncJob` or enqueue `backup_user_task`, and
+`test_candidate_write_cron_delegates_to_rust_backup_start` must keep proving the
+cron candidate branch does not call Python `create_backup(...)` or backup
+cleanup.
+
+This verification intentionally keeps the 2026-04-29 same-filename guard: the
+published rollback backup job `ffa2a505-060b-494a-8b37-a236a1b44f49` remains
+distinct from the rust-only writer-attribution job
+`c6c83981-d287-4f81-a9f9-2467fbe7297a` even though both use the date-based
+`2026-04-27.tar.gz` filename. Therefore this closes backup-only stop-writing
+acceptance but remains **not full Phase E storage/artifact handoff**, and backup
+cleanup-coupled handoff acceptance remains pending.
+
+This verification maps Phase E backup stop-writing acceptance only:
+
+- it does **not** prove backup cleanup-coupled handoff acceptance
+- it does **not** prove completion-grade rollback/discoverability acceptance
+  after real handoff
+- it does **not** prove restore/upload/media ownership handoff
+- it does **not** prove cleanup-handoff proof or old-cleaner disablement
+- it does **not** prove external storage sign-off
+- it does **not** prove Phase E completion
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run
