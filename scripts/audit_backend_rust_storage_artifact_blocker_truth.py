@@ -118,7 +118,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             ownership,
-            "compatibility, cleanup-authority, current worker-backed cleanup field evidence, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep, the route-family-specific backup public-read live rollback proof",
+            "compatibility, cleanup-authority, current worker-backed cleanup field evidence, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep, the route-family-specific backup public-read live rollback proof",
             "approval-pending stop lines executable",
             "prose-only owner-transfer summary",
         )
@@ -128,7 +128,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "prose-only handoff summary",
             "Rust public API now exposes the trigger contract, and exact-match shipped trigger + download ingress can now land on Rust while storage/artifact ownership still remains Python.",
             "optional Rust cleanup-owner candidate scaffold, and the optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof.",
-            "`backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep still stay beneath those Python-owned export/restore worker-closeout and storage/artifact stop lines",
+            "`backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep still stay beneath those Python-owned export/restore worker-closeout and storage/artifact stop lines",
             "storage/artifact rollback handoff",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
             "Python retirement is still blocked",
@@ -176,9 +176,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "repo-local archive/list parity truth, not storage/artifact handoff and not",
             "Phase 5 proof.",
             "The Phase E Batch B restore/upload prep truth audit now freezes restore as",
-            "Rust internal candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep plus Python worker/runtime archive/import closeout, upload/media as Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, plus Rust common byte-signature mismatch guard plus same-user public-route candidate upload/delete gates around the upload/delete composite helpers, and Rust",
+            "Rust internal candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep plus Python worker/runtime archive/import closeout, upload/media as Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, plus Rust common byte-signature mismatch guard plus same-user public-route candidate upload/delete gates around the upload/delete composite helpers, and Rust",
             "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, and the landed",
-            "`backup_restore_vector_rebuild_followup` helper plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep as the restore-side",
+            "`backup_restore_vector_rebuild_followup` helper plus candidate_write restore-start job-emitter prep helper plus public restore trigger route-prep helper plus restore_archive readability/import/profile/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep as the restore-side",
             "Rust prep slices in that family; it is not restore runtime ownership",
             "restore/import status closeout handoff, not upload/media runtime or storage",
             "ownership handoff, not route-family-complete public-route-wired `MediaAsset` ownership, not `MessageMedia` ownership, and not generated-image storage ownership transfer.",
@@ -242,7 +242,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "dedicated post-handoff cleanup rollback drill artifact",
             "candidate_write restore-start job-emitter prep helper",
             "Rust public restore trigger handler is route-prep only",
-            "restore_archive readability/import/profile/preflight/stage prep",
+            "restore_archive readability/import/profile/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep",
             "restore remains Python worker/runtime plus archive/import closeout",
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "backup_restore_vector_rebuild_followup",

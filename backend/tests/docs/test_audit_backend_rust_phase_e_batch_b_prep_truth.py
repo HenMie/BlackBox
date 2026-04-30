@@ -44,6 +44,9 @@ def _summary(module, **overrides):
         "rust_restore_archive": (
             REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
         ).read_text(),
+        "rust_restore_closeout_plan": (
+            REPO_ROOT / "rust/crates/api-shell/src/restore_closeout_plan.rs"
+        ).read_text(),
         "rust_media_storage_path": (
             REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
         ).read_text(),
@@ -74,6 +77,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "restore_start_job_emitter_prep + "
         "restore_public_trigger_route_prep + "
         "restore_archive_readability_import_profile_preflight_stage_prep + "
+        "restore_closeout_plan_prep + "
         "media_metadata_guarded_storage_path_materializer + "
         "media_file_write_delete_prep + "
         "media_asset_create_delete_list_lookup_prep + "
@@ -86,6 +90,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
         "rust_public_restore_trigger_handler_is_route_prep_only",
         "rust_restore_archive_readability_import_profile_preflight_stage_prep_is_internal_only",
+        "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
         "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
         "landed_restore_slices_remain_internal_prep_only",
@@ -103,6 +108,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "restore_archive readability/import/profile/preflight/stage prep" in summary["conclusion"]
     assert "plan import table row counts plus rebuild character ids and user-profile retention" in summary["conclusion"]
     assert "non-mutating preflight summary" in summary["conclusion"]
+    assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
 
 
@@ -284,6 +290,24 @@ def test_rust_restore_archive_preflight_missing_fails_audit():
         rust_restore_archive=rust_restore_archive.replace(
             "plan_restore_archive_preflight(",
             "plan_restore_archive_preflight_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_closeout_plan_missing_fails_audit():
+    module = _load_module()
+    rust_restore_closeout_plan = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_closeout_plan.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_closeout_plan=rust_restore_closeout_plan.replace(
+            "plan_restore_job_closeout(",
+            "plan_restore_job_closeout_removed(",
             1,
         ),
     )

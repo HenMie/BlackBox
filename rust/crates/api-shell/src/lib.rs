@@ -54,6 +54,7 @@ pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod public_api;
 pub mod restore_archive;
+pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
 pub mod settings_model_policy;
 
@@ -316,6 +317,7 @@ pub use restore_archive::{
     RestoreImportPlan, RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
     plan_restore_archive_preflight, plan_restore_import_from_archive, stage_restore_upload_files,
 };
+pub use restore_closeout_plan::{RestoreJobCloseoutPlan, plan_restore_job_closeout};
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
