@@ -67,6 +67,7 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
     plan_candidate_restore_archive_preflight,
+    plan_candidate_restore_closeout,
 )
 from tests.conftest import CHAR_ID, USER_ID
 
@@ -1682,6 +1683,40 @@ async def test_restore_archive_preflight_posts_filename_to_generic_candidate_wri
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/archive-preflight",
         json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_restore_closeout_plan_posts_result_to_generic_candidate_write_upstream():
+    client = _successful_async_client(
+        {
+            "user_status_during_execution": "restoring",
+            "user_status_after_closeout": "active",
+            "job_closeout": {
+                "job_status": "completed",
+                "job_result": {"status": "ok", "message": "Restore completed successfully"},
+                "error_message": None,
+            },
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        payload = await plan_candidate_restore_closeout(
+            result={"status": "ok", "message": "Restore completed successfully"},
+        )
+
+    assert payload["user_status_after_closeout"] == "active"
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/closeout-plan",
+        json={"result": {"status": "ok", "message": "Restore completed successfully"}},
     )
 
 

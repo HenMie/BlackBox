@@ -1049,6 +1049,18 @@ async def plan_candidate_restore_archive_preflight(
     )
 
 
+async def plan_candidate_restore_closeout(
+    *,
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/restore/closeout-plan",
+        {
+            "result": result,
+        },
+    )
+
+
 async def persist_candidate_message_content(
     *,
     assistant_message_id: uuid.UUID,

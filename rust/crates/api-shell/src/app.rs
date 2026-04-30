@@ -74,20 +74,21 @@ use crate::{
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
     ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
     ProviderValidationResultContract, RestoreArchiveInspectionError, RestoreArchivePreflight,
-    RestoreErrorContracts, RestoreErrorDetailContract, RestoreStartContracts,
-    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_file,
-    delete_media_upload, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
+    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
+    RuntimeDomainOwnershipSurface, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_file, delete_media_upload,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -113,11 +114,11 @@ use crate::{
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
     memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
     model_preset_http_error_contracts, model_preset_read_contracts, plan_restore_archive_preflight,
-    prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
-    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
-    provider_credential_read_contracts, provider_model_policy_contracts,
-    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
-    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    plan_restore_runtime_closeout, prompt_default_scaffolding_contracts,
+    prompt_http_error_contracts, prompt_read_contracts, prompt_variable_catalog_contracts,
+    provider_credential_http_error_contracts, provider_credential_read_contracts,
+    provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
+    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
     validate_memory_rebuild_start_mode, write_media_file,
 };
@@ -480,6 +481,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/restore/archive-preflight",
             post(candidate_write_restore_archive_preflight),
+        )
+        .route(
+            "/_internal/candidate-write/restore/closeout-plan",
+            post(candidate_write_restore_closeout_plan),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -1304,6 +1309,17 @@ async fn candidate_write_restore_archive_preflight(
     plan_restore_archive_preflight(archive_path, uploads_dir)
         .map(Json)
         .map_err(map_restore_archive_inspection_error)
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct RestoreCloseoutPlanRequest {
+    result: Value,
+}
+
+async fn candidate_write_restore_closeout_plan(
+    Json(request): Json<RestoreCloseoutPlanRequest>,
+) -> Json<RestoreRuntimeCloseoutPlan> {
+    Json(plan_restore_runtime_closeout(request.result))
 }
 
 async fn restore_start_materialize(
@@ -5147,6 +5163,44 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_preflights_restore_closeout_plan_without_mutating_rows() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "result": {
+                "status": "ok",
+                "message": "Restore completed successfully",
+                "queued_rebuild_jobs": [{"character_id": "c", "job_id": "j"}]
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/closeout-plan")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["user_status_during_execution"], "restoring");
+        assert_eq!(json["user_status_after_closeout"], "active");
+        assert_eq!(json["job_closeout"]["job_status"], "completed");
+        assert_eq!(json["job_closeout"]["error_message"], Value::Null);
+        assert_eq!(
+            json["job_closeout"]["job_result"]["message"],
+            "Restore completed successfully"
+        );
     }
 
     #[tokio::test]
