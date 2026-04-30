@@ -605,6 +605,24 @@ fn build_restore_execute_payload(request: &CandidateRestoreStartRequest) -> serd
     )
 }
 
+fn validate_restore_archive_filename(filename: &str) -> Result<(), CandidateWriteError> {
+    if filename.trim() != filename
+        || filename.is_empty()
+        || !filename.ends_with(".tar.gz")
+        || filename.contains('/')
+        || filename.contains('\\')
+        || Path::new(filename)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_none_or(|name| name != filename)
+    {
+        return Err(CandidateWriteError::InvalidInput(
+            "restore archive filename must be a .tar.gz basename".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub type LiveCandidateWriteService =
     CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueue>;
 
@@ -3765,6 +3783,7 @@ where
         &self,
         request: &CandidateRestoreStartRequest,
     ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
+        validate_restore_archive_filename(&request.filename)?;
         self.gate
             .forbid_production_write("restore trigger job emitter")
             .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
@@ -5284,6 +5303,35 @@ mod tests {
         assert_eq!(response.message, RESTORE_START_MESSAGE);
         let queued = queue.restore_entries.lock().unwrap();
         assert_eq!(queued.as_slice(), &[(user_id, filename)]);
+    }
+
+    #[tokio::test]
+    async fn start_restore_runtime_rejects_non_basename_filename_before_job_or_enqueue() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service =
+            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
+        let user_id = Uuid::new_v4();
+
+        let err = service
+            .start_restore_runtime(&CandidateRestoreStartRequest {
+                user_id,
+                filename: "../2026-04-15.tar.gz".to_string(),
+            })
+            .await
+            .expect_err("restore start should reject unsafe filenames");
+
+        match err {
+            CandidateWriteError::InvalidInput(detail) => {
+                assert_eq!(
+                    detail,
+                    "restore archive filename must be a .tar.gz basename"
+                );
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(repo.records.lock().unwrap().is_empty());
+        assert!(queue.restore_entries.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
