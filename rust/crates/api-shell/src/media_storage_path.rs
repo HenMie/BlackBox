@@ -135,12 +135,15 @@ fn sanitized_extension(filename: &str) -> Option<String> {
     Some(sanitized[idx..].to_ascii_lowercase())
 }
 
+pub fn media_filename_dangerous_extension(filename: &str) -> Option<String> {
+    sanitized_extension(filename)
+        .filter(|extension| DANGEROUS_EXTENSIONS.contains(&extension.as_str()))
+}
+
 pub fn validate_media_storage_metadata(
     request: &MediaStoragePathMaterializeRequest,
 ) -> Result<(), MediaStoragePathValidationError> {
-    if let Some(extension) = sanitized_extension(&request.filename)
-        && DANGEROUS_EXTENSIONS.contains(&extension.as_str())
-    {
+    if let Some(extension) = media_filename_dangerous_extension(&request.filename) {
         return Err(MediaStoragePathValidationError::DangerousExtension(
             extension,
         ));

@@ -10,7 +10,7 @@ use crate::media_asset::{
 };
 use crate::media_storage_path::{
     MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest, delete_media_file,
-    media_relative_storage_path_is_safe, write_media_file,
+    media_filename_dangerous_extension, media_relative_storage_path_is_safe, write_media_file,
 };
 use sqlx::PgPool;
 
@@ -204,6 +204,11 @@ pub fn validate_media_upload_public_route_candidate(
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
+    if let Some(extension) = media_filename_dangerous_extension(&request.filename) {
+        return Err(MediaUploadError::InvalidInput(format!(
+            "File type not allowed: {extension}"
+        )));
+    }
     if request.file_size < 0 {
         return Err(MediaUploadError::InvalidInput(
             "file_size must be non-negative".to_string(),
@@ -354,6 +359,16 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request).expect_err("length should fail");
         assert_eq!(error.message(), "content_bytes length must match file_size");
+    }
+
+    #[test]
+    fn rejects_dangerous_filename_extension_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "some/path/evil.EXE".to_string();
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("dangerous extension should fail before file or db write");
+        assert_eq!(error.message(), "File type not allowed: .exe");
     }
 
     #[test]
