@@ -612,6 +612,7 @@ async def delete_candidate_media_upload(
 
 async def link_candidate_message_media(
     *,
+    user_id: uuid.UUID,
     message_id: uuid.UUID,
     media_asset_id: uuid.UUID,
     display_order: int = 0,
@@ -619,6 +620,7 @@ async def link_candidate_message_media(
     return await _post_internal_object_response(
         "/_internal/message-media/link",
         {
+            "user_id": str(user_id),
             "message_id": str(message_id),
             "media_asset_id": str(media_asset_id),
             "display_order": display_order,

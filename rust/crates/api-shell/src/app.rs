@@ -5386,6 +5386,7 @@ mod tests {
     async fn router_rejects_internal_message_media_link_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
             "message_id": "00000000-0000-0000-0000-000000000123",
             "media_asset_id": "00000000-0000-0000-0000-000000000456",
             "display_order": 0

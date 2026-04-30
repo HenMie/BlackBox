@@ -562,12 +562,14 @@ async def delete_media_upload_for_candidate_runtime(
 
 async def link_message_media_for_candidate_runtime(
     *,
+    user_id: uuid.UUID,
     message_id: uuid.UUID,
     media_asset_id: uuid.UUID,
     display_order: int = 0,
 ) -> uuid.UUID:
     """Exercise the Rust message-media link primitive without changing public ownership."""
     payload = await link_candidate_message_media(
+        user_id=user_id,
         message_id=message_id,
         media_asset_id=media_asset_id,
         display_order=display_order,

@@ -484,6 +484,7 @@ async def test_message_media_link_posts_link_payload():
         return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
     ):
         payload = await link_candidate_message_media(
+            user_id=USER_ID,
             message_id=message_id,
             media_asset_id=media_asset_id,
             display_order=0,
@@ -493,6 +494,7 @@ async def test_message_media_link_posts_link_payload():
     client.post.assert_awaited_once_with(
         "http://media-rust.internal:68080/_internal/message-media/link",
         json={
+            "user_id": str(USER_ID),
             "message_id": str(message_id),
             "media_asset_id": str(media_asset_id),
             "display_order": 0,

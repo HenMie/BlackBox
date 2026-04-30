@@ -290,6 +290,7 @@ async def test_execute_image_job_candidate_write_links_message_media_via_rust_pr
 
     assert updated.status == "completed"
     mock_link.assert_awaited_once_with(
+        user_id=USER_ID,
         message_id=MESSAGE_ID,
         media_asset_id=ASSET_ID,
         display_order=0,

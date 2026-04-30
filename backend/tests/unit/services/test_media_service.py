@@ -721,6 +721,7 @@ class TestCandidateRuntimeFilePrimitives:
             },
         ) as mock_link:
             created_id = await media_service.link_message_media_for_candidate_runtime(
+                user_id=USER_ID,
                 message_id=message_id,
                 media_asset_id=media_asset_id,
                 display_order=0,
@@ -728,6 +729,7 @@ class TestCandidateRuntimeFilePrimitives:
 
         assert created_id == link_id
         mock_link.assert_awaited_once_with(
+            user_id=USER_ID,
             message_id=message_id,
             media_asset_id=media_asset_id,
             display_order=0,
@@ -747,6 +749,7 @@ class TestCandidateRuntimeFilePrimitives:
         ):
             with pytest.raises(CandidateWriteClientError, match="message media link response validation failed"):
                 await media_service.link_message_media_for_candidate_runtime(
+                    user_id=USER_ID,
                     message_id=message_id,
                     media_asset_id=media_asset_id,
                 )

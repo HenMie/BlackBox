@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageMediaLinkRequest {
+    pub user_id: Uuid,
     pub message_id: Uuid,
     pub media_asset_id: Uuid,
     pub display_order: i32,
@@ -113,6 +114,15 @@ pub async fn link_message_media(
     request: &MessageMediaLinkRequest,
 ) -> Result<MessageMediaLinkResponseContract, MessageMediaError> {
     validate_message_media_link_request(request)?;
+    validate_message_media_link_owner_gate(
+        pool,
+        &MessageMediaLinkOwnerGateRequest {
+            user_id: request.user_id,
+            message_id: request.message_id,
+            media_asset_id: request.media_asset_id,
+        },
+    )
+    .await?;
     let link_id = Uuid::new_v4();
     let row = sqlx::query(
         "INSERT INTO message_media
@@ -146,6 +156,7 @@ mod tests {
 
     fn valid_request() -> MessageMediaLinkRequest {
         MessageMediaLinkRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111").unwrap(),
             message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
             media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
             display_order: 0,

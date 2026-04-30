@@ -302,6 +302,7 @@ async def execute_image_job(
                 message_uuid = uuid.UUID(message_id)
                 if rust_candidate_write_enabled():
                     await link_message_media_for_candidate_runtime(
+                        user_id=job.user_id,
                         message_id=message_uuid,
                         media_asset_id=asset.id,
                         display_order=0,
