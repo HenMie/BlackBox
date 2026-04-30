@@ -315,7 +315,8 @@ pub use provider_validation::{
 };
 pub use restore_archive::{
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
-    RestoreImportPlan, RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
+    RestoreImportNormalizationPlan, RestoreImportPlan, RestoreImportTableRows,
+    RestoreStickerTagMigrationPlan, RestoreUploadStageResult, inspect_restore_archive,
     plan_restore_archive_preflight, plan_restore_import_from_archive, stage_restore_upload_files,
 };
 pub use restore_closeout_plan::{RestoreJobCloseoutPlan, plan_restore_job_closeout};

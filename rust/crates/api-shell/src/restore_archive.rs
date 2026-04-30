@@ -47,6 +47,8 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "external_data_sources",
 ];
 
+const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreArchiveInspection {
     pub data_json_tables: Vec<String>,
@@ -66,12 +68,28 @@ pub struct RestoreImportTableRows {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreStickerTagMigrationPlan {
+    pub row_id: Option<String>,
+    pub planned_tags: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreImportNormalizationPlan {
+    pub restorable_user_metadata_fields: Vec<String>,
+    pub sticker_legacy_field_cleanup_rows: usize,
+    pub sticker_tag_migrations: Vec<RestoreStickerTagMigrationPlan>,
+    pub ai_character_profile_fields_to_clear: usize,
+    pub conversation_rows_needing_default_profile: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreImportPlan {
     pub table_rows: Vec<RestoreImportTableRows>,
     pub rebuild_character_ids: Vec<Uuid>,
     pub has_user_metadata: bool,
     pub has_user_profiles: bool,
     pub keep_existing_user_profiles: bool,
+    pub normalization: RestoreImportNormalizationPlan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +101,7 @@ pub struct RestoreArchivePreflight {
     pub has_user_metadata: bool,
     pub has_user_profiles: bool,
     pub keep_existing_user_profiles: bool,
+    pub normalization: RestoreImportNormalizationPlan,
     pub upload_stage_would_replace_existing: bool,
 }
 
@@ -164,6 +183,122 @@ fn read_restore_data_json(archive_path: &Path) -> Result<Value, RestoreArchiveIn
     Err(RestoreArchiveInspectionError::MissingDataJson)
 }
 
+fn import_table_rows<'a>(
+    data_json: &'a serde_json::Map<String, Value>,
+    table_name: &str,
+) -> Result<Option<&'a Vec<Value>>, RestoreArchiveInspectionError> {
+    match data_json.get(table_name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(rows)) if rows.is_empty() => Ok(None),
+        Some(Value::Array(rows)) => Ok(Some(rows)),
+        Some(_) => Err(RestoreArchiveInspectionError::InvalidDataTableRows(
+            table_name.to_string(),
+        )),
+    }
+}
+
+fn json_value_is_python_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => {
+            value.as_i64().is_some_and(|number| number != 0)
+                || value.as_u64().is_some_and(|number| number != 0)
+                || value.as_f64().is_some_and(|number| number != 0.0)
+        }
+        Value::String(value) => !value.is_empty(),
+        Value::Array(value) => !value.is_empty(),
+        Value::Object(value) => !value.is_empty(),
+    }
+}
+
+fn plan_sticker_tag_migrations(rows: &[Value]) -> Vec<RestoreStickerTagMigrationPlan> {
+    rows.iter()
+        .filter_map(Value::as_object)
+        .filter(|row| row.contains_key("label") && !row.contains_key("tags"))
+        .map(|row| {
+            let parts = ["label", "trigger_keywords", "emotion_tags"]
+                .iter()
+                .filter_map(|field| row.get(*field).and_then(Value::as_str))
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>();
+            RestoreStickerTagMigrationPlan {
+                row_id: row.get("id").and_then(Value::as_str).map(str::to_string),
+                planned_tags: parts.join(", "),
+            }
+        })
+        .collect()
+}
+
+fn plan_restore_import_normalization(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<RestoreImportNormalizationPlan, RestoreArchiveInspectionError> {
+    let restorable_user_metadata_fields = data_json
+        .get("user")
+        .and_then(Value::as_object)
+        .map(|user| {
+            RESTORABLE_USER_FIELDS
+                .iter()
+                .filter(|field| {
+                    user.get(**field)
+                        .and_then(Value::as_str)
+                        .is_some_and(|value| !value.trim().is_empty())
+                })
+                .map(|field| (*field).to_string())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let sticker_rows = import_table_rows(data_json, "stickers")?;
+    let sticker_legacy_field_cleanup_rows = sticker_rows
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_object)
+                .filter(|row| {
+                    ["label", "trigger_keywords", "emotion_tags"]
+                        .iter()
+                        .any(|field| row.contains_key(*field))
+                })
+                .count()
+        })
+        .unwrap_or_default();
+    let sticker_tag_migrations = sticker_rows
+        .map(|rows| plan_sticker_tag_migrations(rows))
+        .unwrap_or_default();
+
+    let ai_character_profile_fields_to_clear = import_table_rows(data_json, "ai_characters")?
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_object)
+                .map(|row| {
+                    usize::from(row.contains_key("user_profile_id"))
+                        + usize::from(row.contains_key("diary_profile_id"))
+                })
+                .sum()
+        })
+        .unwrap_or_default();
+
+    let conversation_rows_needing_default_profile = import_table_rows(data_json, "conversations")?
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_object)
+                .filter(|row| {
+                    !row.get("user_profile_id")
+                        .is_some_and(json_value_is_python_truthy)
+                })
+                .count()
+        })
+        .unwrap_or_default();
+
+    Ok(RestoreImportNormalizationPlan {
+        restorable_user_metadata_fields,
+        sticker_legacy_field_cleanup_rows,
+        sticker_tag_migrations,
+        ai_character_profile_fields_to_clear,
+        conversation_rows_needing_default_profile,
+    })
+}
+
 pub fn inspect_restore_archive(
     archive_path: impl AsRef<Path>,
 ) -> Result<RestoreArchiveInspection, RestoreArchiveInspectionError> {
@@ -218,20 +353,9 @@ pub fn plan_restore_import_from_archive(
     let data_json = parse_data_json_object(read_restore_data_json(archive_path.as_ref())?)?;
     let mut table_rows = Vec::new();
     for table_name in RESTORE_IMPORT_TABLES {
-        let Some(value) = data_json.get(*table_name) else {
+        let Some(rows) = import_table_rows(&data_json, table_name)? else {
             continue;
         };
-        let Some(rows) = value.as_array() else {
-            if value.is_null() {
-                continue;
-            }
-            return Err(RestoreArchiveInspectionError::InvalidDataTableRows(
-                (*table_name).to_string(),
-            ));
-        };
-        if rows.is_empty() {
-            continue;
-        }
         table_rows.push(RestoreImportTableRows {
             table_name: (*table_name).to_string(),
             row_count: rows.len(),
@@ -260,6 +384,7 @@ pub fn plan_restore_import_from_archive(
         has_user_metadata: data_json.get("user").is_some_and(Value::is_object),
         has_user_profiles,
         keep_existing_user_profiles: !has_user_profiles,
+        normalization: plan_restore_import_normalization(&data_json)?,
     })
 }
 
@@ -281,6 +406,7 @@ pub fn plan_restore_archive_preflight(
         has_user_metadata: import_plan.has_user_metadata,
         has_user_profiles: import_plan.has_user_profiles,
         keep_existing_user_profiles: import_plan.keep_existing_user_profiles,
+        normalization: import_plan.normalization,
     })
 }
 
@@ -409,8 +535,9 @@ mod tests {
 
     use super::{
         RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
-        RestoreImportPlan, RestoreImportTableRows, RestoreUploadStageResult,
-        inspect_restore_archive, plan_restore_archive_preflight, plan_restore_import_from_archive,
+        RestoreImportNormalizationPlan, RestoreImportPlan, RestoreImportTableRows,
+        RestoreStickerTagMigrationPlan, RestoreUploadStageResult, inspect_restore_archive,
+        plan_restore_archive_preflight, plan_restore_import_from_archive,
         stage_restore_upload_files,
     };
 
@@ -443,6 +570,16 @@ mod tests {
             .expect("encoder should finish")
             .finish()
             .expect("gzip should finish");
+    }
+
+    fn empty_normalization_plan() -> RestoreImportNormalizationPlan {
+        RestoreImportNormalizationPlan {
+            restorable_user_metadata_fields: vec![],
+            sticker_legacy_field_cleanup_rows: 0,
+            sticker_tag_migrations: vec![],
+            ai_character_profile_fields_to_clear: 0,
+            conversation_rows_needing_default_profile: 0,
+        }
     }
 
     #[test]
@@ -551,6 +688,71 @@ mod tests {
                 has_user_metadata: true,
                 has_user_profiles: true,
                 keep_existing_user_profiles: false,
+                normalization: empty_normalization_plan(),
+            }
+        );
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_from_archive_previews_python_row_normalization() {
+        let path = temp_archive_path("import-normalization-plan.tar.gz");
+        let sticker_with_migration = Uuid::new_v4();
+        let data = serde_json::json!({
+            "user": {
+                "username": "ada",
+                "timezone": "Asia/Shanghai",
+                "display_name": "ignored for restore metadata"
+            },
+            "stickers": [
+                {
+                    "id": sticker_with_migration.to_string(),
+                    "label": "Happy Cat",
+                    "trigger_keywords": "cat, cute",
+                    "emotion_tags": "happy"
+                },
+                {"id": Uuid::new_v4().to_string(), "tags": "already new"},
+                {"id": Uuid::new_v4().to_string(), "trigger_keywords": "cleanup only"}
+            ],
+            "ai_characters": [
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "user_profile_id": Uuid::new_v4().to_string(),
+                    "diary_profile_id": Uuid::new_v4().to_string()
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "user_profile_id": null
+                }
+            ],
+            "conversations": [
+                {"id": Uuid::new_v4().to_string(), "user_profile_id": ""},
+                {"id": Uuid::new_v4().to_string(), "user_profile_id": null},
+                {"id": Uuid::new_v4().to_string()},
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "user_profile_id": Uuid::new_v4().to_string()
+                }
+            ],
+        });
+        write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+        let plan = plan_restore_import_from_archive(&path).expect("import plan should parse");
+
+        assert_eq!(
+            plan.normalization,
+            RestoreImportNormalizationPlan {
+                restorable_user_metadata_fields: vec![
+                    "timezone".to_string(),
+                    "username".to_string(),
+                ],
+                sticker_legacy_field_cleanup_rows: 2,
+                sticker_tag_migrations: vec![RestoreStickerTagMigrationPlan {
+                    row_id: Some(sticker_with_migration.to_string()),
+                    planned_tags: "Happy Cat, cat, cute, happy".to_string(),
+                }],
+                ai_character_profile_fields_to_clear: 3,
+                conversation_rows_needing_default_profile: 3,
             }
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
@@ -569,6 +771,7 @@ mod tests {
 
         assert!(!plan.has_user_profiles);
         assert!(plan.keep_existing_user_profiles);
+        assert_eq!(plan.normalization, empty_normalization_plan());
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
 
@@ -646,6 +849,7 @@ mod tests {
                 has_user_metadata: true,
                 has_user_profiles: false,
                 keep_existing_user_profiles: true,
+                normalization: empty_normalization_plan(),
                 upload_stage_would_replace_existing: true,
             }
         );

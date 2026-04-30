@@ -76,7 +76,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "backup_restore_vector_rebuild_followup + "
         "restore_start_job_emitter_prep + "
         "restore_public_trigger_route_prep + "
-        "restore_archive_readability_import_profile_preflight_stage_prep + "
+        "restore_archive_readability_import_profile_normalization_preflight_stage_prep + "
         "restore_closeout_plan_prep + "
         "media_metadata_guarded_storage_path_materializer + "
         "media_file_write_delete_prep + "
@@ -89,7 +89,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "restore_runtime_and_import_closeout_remain_python_owned",
         "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
         "rust_public_restore_trigger_handler_is_route_prep_only",
-        "rust_restore_archive_readability_import_profile_preflight_stage_prep_is_internal_only",
+        "rust_restore_archive_readability_import_profile_normalization_preflight_stage_prep_is_internal_only",
         "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
         "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
@@ -105,8 +105,8 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
-    assert "restore_archive readability/import/profile/preflight/stage prep" in summary["conclusion"]
-    assert "plan import table row counts plus rebuild character ids and user-profile retention" in summary["conclusion"]
+    assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
+    assert "plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization" in summary["conclusion"]
     assert "non-mutating preflight summary" in summary["conclusion"]
     assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
@@ -254,6 +254,40 @@ def test_rust_restore_archive_import_plan_missing_fails_audit():
         rust_restore_archive=rust_restore_archive.replace(
             "plan_restore_import_from_archive_counts_tables_and_rebuild_ids",
             "plan_restore_import_from_archive_no_longer_counts_tables_and_rebuild_ids",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_archive_normalization_plan_missing_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "plan_restore_import_from_archive_previews_python_row_normalization",
+            "plan_restore_import_from_archive_no_longer_previews_python_row_normalization",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_python_restore_import_normalization_source_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "def _normalize_import_rows(",
+            "def _normalize_import_rows_removed(",
             1,
         ),
     )
