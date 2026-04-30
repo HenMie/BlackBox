@@ -71,6 +71,7 @@ pub struct RestoreImportPlan {
     pub rebuild_character_ids: Vec<Uuid>,
     pub has_user_metadata: bool,
     pub has_user_profiles: bool,
+    pub keep_existing_user_profiles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -246,6 +247,7 @@ pub fn plan_restore_import_from_archive(
         rebuild_character_ids,
         has_user_metadata: data_json.get("user").is_some_and(Value::is_object),
         has_user_profiles,
+        keep_existing_user_profiles: !has_user_profiles,
     })
 }
 
@@ -514,8 +516,25 @@ mod tests {
                 rebuild_character_ids: vec![character_id],
                 has_user_metadata: true,
                 has_user_profiles: true,
+                keep_existing_user_profiles: false,
             }
         );
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_from_archive_preserves_existing_profiles_when_missing() {
+        let path = temp_archive_path("import-plan-keep-profiles.tar.gz");
+        let data = serde_json::json!({
+            "user": {"display_name": "Ada"},
+            "messages": [{"id": Uuid::new_v4().to_string()}],
+        });
+        write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+        let plan = plan_restore_import_from_archive(&path).expect("import plan should parse");
+
+        assert!(!plan.has_user_profiles);
+        assert!(plan.keep_existing_user_profiles);
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
 

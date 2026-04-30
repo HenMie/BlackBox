@@ -117,7 +117,7 @@ export write path，无 cron/manual 多生产者问题。
 - Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout
 - `restore_from_backup(...)` 仍负责 `user.status = "restoring" -> "active"`、`_wipe_and_import(...)`、`_extract_upload_files(...)`、以及 post-restore vector rebuild enqueue
 - import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime
-- 当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/stage prep；仍低于 restore execution/runtime handoff
+- 当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/stage prep；仍低于 restore execution/runtime handoff
 - Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep，会先用 Rust backup-list truth 验证 filename，再调用 candidate_write restore-start；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts 与 rebuild character ids，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap；nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust
 - repo-local restore ingress compatibility 现在也已有一条更窄回归：当 Rust-compatible archive filename 位于正常 backup root 下时，`POST /api/v1/data/restore` 仍会通过现有 Python 入口接受并成功入队
 - 因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff
