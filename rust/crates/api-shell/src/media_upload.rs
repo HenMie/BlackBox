@@ -112,6 +112,26 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if content_bytes.starts_with(b"%PDF-") {
         return Some("application/pdf");
     }
+    if content_bytes.len() >= 12 && &content_bytes[4..8] == b"ftyp" {
+        return Some("video/mp4");
+    }
+    if content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+        return Some("video/webm");
+    }
+    if content_bytes.starts_with(b"ID3")
+        || content_bytes
+            .first()
+            .zip(content_bytes.get(1))
+            .is_some_and(|(first, second)| *first == 0xff && (*second & 0xe0) == 0xe0)
+    {
+        return Some("audio/mpeg");
+    }
+    if content_bytes.len() >= 12
+        && content_bytes.starts_with(b"RIFF")
+        && &content_bytes[8..12] == b"WAVE"
+    {
+        return Some("audio/wav");
+    }
     None
 }
 
@@ -130,10 +150,29 @@ fn validate_media_upload_same_user_storage_path(
     Ok(())
 }
 
+fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
+    declared == detected
+        || matches!(
+            (declared, detected),
+            ("audio/x-wav" | "audio/wave" | "audio/vnd.wave", "audio/wav")
+        )
+}
+
 fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
     matches!(
         mime_type,
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"
+        "image/png"
+            | "image/jpeg"
+            | "image/gif"
+            | "image/webp"
+            | "application/pdf"
+            | "video/mp4"
+            | "video/webm"
+            | "audio/mpeg"
+            | "audio/wav"
+            | "audio/x-wav"
+            | "audio/wave"
+            | "audio/vnd.wave"
     )
 }
 
@@ -145,7 +184,9 @@ pub fn validate_media_upload_public_route_candidate(
 ) -> Result<(), MediaUploadError> {
     validate_media_upload_same_user_storage_path(user_id, storage_path)?;
     match detect_media_mime_type_from_bytes(content_bytes) {
-        Some(detected_mime_type) if mime_type != detected_mime_type => {
+        Some(detected_mime_type)
+            if !declared_mime_type_matches_detected(mime_type, detected_mime_type) =>
+        {
             Err(MediaUploadError::InvalidInput(format!(
                 "content_bytes do not match mime_type: {detected_mime_type}"
             )))
@@ -325,6 +366,37 @@ mod tests {
     }
 
     #[test]
+    fn accepts_matching_common_video_and_audio_signatures() {
+        for (mime_type, content_bytes) in [
+            ("video/mp4", b"\x00\x00\x00\x18ftypmp42".to_vec()),
+            (
+                "video/webm",
+                b"\x1A\x45\xDF\xA3\x00\x00\x00\x00\x00\x00\x00\x00".to_vec(),
+            ),
+            ("audio/mpeg", b"ID3tag-data".to_vec()),
+            ("audio/wav", b"RIFF0000WAVE".to_vec()),
+        ] {
+            let mut request = valid_request();
+            request.mime_type = mime_type.to_string();
+            request.content_bytes = content_bytes;
+            request.file_size = request.content_bytes.len() as i64;
+
+            validate_media_upload_create_request(&request).expect("matching signature should pass");
+        }
+    }
+
+    #[test]
+    fn accepts_audio_wav_alias_for_wav_signature() {
+        let mut request = valid_request();
+        request.mime_type = "audio/x-wav".to_string();
+        request.content_bytes = b"RIFF0000WAVE".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+
+        validate_media_upload_create_request(&request)
+            .expect("wav alias should pass for wav signature");
+    }
+
+    #[test]
     fn rejects_detected_mime_type_mismatch() {
         let mut request = valid_request();
         request.content_bytes = b"%PDF-1.7\n".to_vec();
@@ -355,14 +427,31 @@ mod tests {
     }
 
     #[test]
-    fn allows_unrecognized_signature_for_non_common_mime_type() {
+    fn rejects_declared_common_video_audio_mime_types_with_unknown_signatures() {
+        for mime_type in ["video/mp4", "video/webm", "audio/mpeg", "audio/wav"] {
+            let mut request = valid_request();
+            request.content_bytes = b"unknown-media-payload".to_vec();
+            request.file_size = request.content_bytes.len() as i64;
+            request.mime_type = mime_type.to_string();
+
+            let error = validate_media_upload_create_request(&request)
+                .expect_err("unknown signature for declared common video/audio should fail");
+            assert_eq!(
+                error.message(),
+                "content_bytes do not match mime_type: unknown signature"
+            );
+        }
+    }
+
+    #[test]
+    fn allows_unrecognized_signature_for_uncovered_mime_type() {
         let mut request = valid_request();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
-        request.mime_type = "audio/mpeg".to_string();
+        request.mime_type = "audio/ogg".to_string();
 
         validate_media_upload_create_request(&request)
-            .expect("non-common mime type remains Python-libmagic gated before Rust");
+            .expect("uncovered mime type remains Python-libmagic gated before Rust");
     }
 
     #[test]
