@@ -17,6 +17,7 @@ MEDIA_SERVICE = REPO_ROOT / "backend/app/services/media.py"
 IMAGE_GEN_SERVICE = REPO_ROOT / "backend/app/services/image_gen.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+RUST_CANDIDATE_WRITE_SERVICE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_RESTORE_ARCHIVE = REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
@@ -99,6 +100,7 @@ def audit_sources(
     image_gen_service: str,
     rust_candidate_write: str,
     rust_api_app: str,
+    rust_candidate_write_service: str,
     rust_public_api_backup: str,
     rust_public_api_mod: str,
     rust_restore_archive: str,
@@ -118,6 +120,7 @@ def audit_sources(
     normalized_image_gen_service = _normalize(image_gen_service)
     normalized_rust_candidate_write = _normalize(rust_candidate_write)
     normalized_rust_api_app = _normalize(rust_api_app)
+    normalized_rust_candidate_write_service = _normalize(rust_candidate_write_service)
     normalized_rust_public_api_backup = _normalize(rust_public_api_backup)
     normalized_rust_public_api_mod = _normalize(rust_public_api_mod)
     normalized_rust_restore_archive = _normalize(rust_restore_archive)
@@ -150,6 +153,12 @@ def audit_sources(
             normalized_rust_candidate_write,
             "async def create_candidate_restore_start(",
             '"/_internal/candidate-write/restore/start"',
+        )
+        and _has_all(
+            normalized_rust_candidate_write_service,
+            "validate_restore_archive_filename(",
+            "validate_restore_archive_filename(&request.filename)?;",
+            "restore archive filename must be a .tar.gz basename",
         )
         and _has_all(
             normalized_rust_api_app,
@@ -570,7 +579,7 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
             "Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状，`plan_restore_runtime_closeout(...)` 只预演 `restoring -> active` user-status reset plus job closeout 形状，并通过 internal `/_internal/candidate-write/restore/closeout-plan` adapter 暴露 non-mutating closeout plan；保持在 prep-only 层，未接管 `restore_user_task`",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper（会在 ownership gate/enqueue 前拒绝非 basename `.tar.gz` archive filename） + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
             "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
@@ -610,6 +619,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
             "candidate_write restore-start job-emitter prep helper",
+            "rejects non-basename archive filenames before ownership gate/enqueue",
             "internal `/_internal/candidate-write/restore/archive-preflight` adapter",
             "Rust public restore trigger handler is route-prep only",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
@@ -657,6 +667,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "restorable user metadata fields",
             "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "/_internal/candidate-write/restore/start",
+            "rejects non-basename archive filenames before ownership gate/enqueue",
             "/_internal/candidate-write/restore/archive-preflight",
             "/_internal/candidate-write/restore/closeout-plan",
             "restore_user_task",
@@ -706,6 +717,7 @@ def build_summary(
     image_gen_service: str,
     rust_candidate_write: str,
     rust_api_app: str,
+    rust_candidate_write_service: str,
     rust_public_api_backup: str,
     rust_public_api_mod: str,
     rust_restore_archive: str,
@@ -729,6 +741,7 @@ def build_summary(
         image_gen_service=image_gen_service,
         rust_candidate_write=rust_candidate_write,
         rust_api_app=rust_api_app,
+        rust_candidate_write_service=rust_candidate_write_service,
         rust_public_api_backup=rust_public_api_backup,
         rust_public_api_mod=rust_public_api_mod,
         rust_restore_archive=rust_restore_archive,
@@ -755,6 +768,7 @@ def build_summary(
         conclusion = (
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
+            "that helper rejects non-basename archive filenames before ownership gate/enqueue, "
             "an internal `/_internal/candidate-write/restore/archive-preflight` adapter that exposes non-mutating archive/import/normalization/upload replacement-risk preflight only, "
             "an internal `/_internal/candidate-write/restore/closeout-plan` adapter that exposes non-mutating completed/failed closeout plus user-status reset planning only, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
@@ -796,6 +810,7 @@ def build_summary(
             "image_gen_service": display_path(IMAGE_GEN_SERVICE),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
             "rust_api_app": display_path(RUST_API_APP),
+            "rust_candidate_write_service": display_path(RUST_CANDIDATE_WRITE_SERVICE),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_restore_archive": display_path(RUST_RESTORE_ARCHIVE),
@@ -854,6 +869,7 @@ def main() -> int:
         image_gen_service=_read(IMAGE_GEN_SERVICE),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
         rust_api_app=_read(RUST_API_APP),
+        rust_candidate_write_service=_read(RUST_CANDIDATE_WRITE_SERVICE),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_restore_archive=_read(RUST_RESTORE_ARCHIVE),

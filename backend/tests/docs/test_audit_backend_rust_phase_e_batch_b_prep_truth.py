@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "image_gen_service": (REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),
         "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "rust_candidate_write_service": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
         "rust_public_api_backup": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
@@ -107,6 +110,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     }
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
+    assert "rejects non-basename archive filenames before ownership gate/enqueue" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]
@@ -223,6 +227,24 @@ def test_rust_public_restore_route_missing_fails_audit():
         rust_public_api_mod=rust_public_api_mod.replace(
             '"/api/v1/data/restore"',
             '"/api/v1/data/restore-removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_start_basename_guard_missing_fails_audit():
+    module = _load_module()
+    rust_candidate_write_service = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write_service=rust_candidate_write_service.replace(
+            "validate_restore_archive_filename(&request.filename)?;",
+            "// restore filename guard removed",
             1,
         ),
     )
