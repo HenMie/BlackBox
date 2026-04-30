@@ -1598,7 +1598,7 @@ remains below route-family ownership, successful candidate_write serve
 resolves the Rust lookup storage path without a Python DB read, and missing/user-mismatched candidate_write delete stops at the
 Rust lookup ownership gate before composite delete. The restore-side Rust slices
 in this family are now the internal `backup_restore_vector_rebuild_followup`
-helper plus the candidate_write restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep; all stay
+helper plus the candidate_write restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep; all stay
 beneath Python-owned restore/import worker closeout and storage semantics.
 
 Focused repo-local compatibility coverage now also includes the restore ingress

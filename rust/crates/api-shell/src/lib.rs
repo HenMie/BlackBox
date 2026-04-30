@@ -319,7 +319,10 @@ pub use restore_archive::{
     RestoreStickerTagMigrationPlan, RestoreUploadStageResult, inspect_restore_archive,
     plan_restore_archive_preflight, plan_restore_import_from_archive, stage_restore_upload_files,
 };
-pub use restore_closeout_plan::{RestoreJobCloseoutPlan, plan_restore_job_closeout};
+pub use restore_closeout_plan::{
+    RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
+    plan_restore_runtime_closeout,
+};
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,

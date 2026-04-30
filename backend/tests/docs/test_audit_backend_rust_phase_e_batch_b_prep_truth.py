@@ -350,6 +350,24 @@ def test_rust_restore_closeout_plan_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_restore_runtime_closeout_plan_missing_fails_audit():
+    module = _load_module()
+    rust_restore_closeout_plan = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_closeout_plan.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_closeout_plan=rust_restore_closeout_plan.replace(
+            "plan_restore_runtime_closeout(",
+            "plan_restore_runtime_closeout_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_media_upload_public_gate_missing_fails_audit():
     module = _load_module()
     rust_media_upload = (REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs").read_text()

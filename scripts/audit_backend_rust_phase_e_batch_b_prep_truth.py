@@ -240,7 +240,9 @@ def audit_sources(
         "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout": _has_all(
             normalized_rust_restore_closeout_plan,
             "pub struct RestoreJobCloseoutPlan",
+            "pub struct RestoreRuntimeCloseoutPlan",
             "pub fn plan_restore_job_closeout(",
+            "pub fn plan_restore_runtime_closeout(",
             'job_status: "completed".to_string()',
             "job_result: Some(result)",
             "error_message: None",
@@ -248,9 +250,13 @@ def audit_sources(
             ".chars()",
             ".take(500)",
             "error_message: Some(error_message)",
+            'user_status_during_execution: "restoring".to_string()',
+            'user_status_after_closeout: "active".to_string()',
             "plan_restore_job_closeout_preserves_success_result",
             "plan_restore_job_closeout_truncates_failed_error_message",
             "plan_restore_job_closeout_uses_empty_failed_error_when_missing",
+            "plan_restore_runtime_closeout_previews_success_user_status_reset",
+            "plan_restore_runtime_closeout_previews_failed_user_status_reset",
         ),
         "restore_execution_and_import_closeout_stay_python_scoped": _has_all(
             normalized_backup_restore,
@@ -512,9 +518,9 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "#### E3: Restore readability + stage-and-swap parity",
             "candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列",
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
-            "Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状并保持在 prep-only 层，未接管 `restore_user_task`",
+            "Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状，`plan_restore_runtime_closeout(...)` 只预演 `restoring -> active` user-status reset plus job closeout 形状，并保持在 prep-only 层，未接管 `restore_user_task`",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape prep；仍低于 restore execution/runtime handoff",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
             "Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
@@ -561,7 +567,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "AICharacter profile-field clears",
             "default conversation profile backfill",
             "restorable user metadata fields",
-            "restore_closeout_plan completed/failed closeout shape prep",
+            "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "Python worker/runtime plus archive/import closeout remain authoritative",
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link with same-user owner gate prep, upload create/delete composite prep primitives plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement only",
             "internal `backup_restore_vector_rebuild_followup` helper",
@@ -597,7 +603,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "AICharacter profile-field clears",
             "default conversation profile backfill",
             "restorable user metadata fields",
-            "restore_closeout_plan completed/failed closeout shape prep",
+            "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "/_internal/candidate-write/restore/start",
             "restore_user_task",
             "restore_from_backup(...)",
@@ -697,7 +703,7 @@ def build_summary(
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
             "Rust restore_archive readability/import/profile/normalization/preflight/stage prep can inspect data.json, plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization for legacy sticker tags / AICharacter profile-field clears / default conversation profile backfill / restorable user metadata fields, validate uploads/ entry safety, merge archive/import/normalization/upload replacement risk into a non-mutating preflight summary, and stage uploads through a deterministic stage/backup swap helper, "
-            "Rust restore_closeout_plan can preflight completed/failed result/error_message closeout shape without updating AsyncJob rows, "
+            "Rust restore_closeout_plan can preflight completed/failed result/error_message closeout shape plus restoring-to-active user-status reset shape without updating AsyncJob or User rows, "
             "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
@@ -705,7 +711,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep, upload create/delete composite prep primitives plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape prep."
+            "restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
         )
     else:
         failing_checks = [

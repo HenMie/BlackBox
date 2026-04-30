@@ -8,6 +8,13 @@ pub struct RestoreJobCloseoutPlan {
     pub error_message: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestoreRuntimeCloseoutPlan {
+    pub user_status_during_execution: String,
+    pub user_status_after_closeout: String,
+    pub job_closeout: RestoreJobCloseoutPlan,
+}
+
 pub fn plan_restore_job_closeout(result: Value) -> RestoreJobCloseoutPlan {
     if result.get("status").and_then(Value::as_str) == Some("ok") {
         return RestoreJobCloseoutPlan {
@@ -32,11 +39,22 @@ pub fn plan_restore_job_closeout(result: Value) -> RestoreJobCloseoutPlan {
     }
 }
 
+pub fn plan_restore_runtime_closeout(result: Value) -> RestoreRuntimeCloseoutPlan {
+    RestoreRuntimeCloseoutPlan {
+        user_status_during_execution: "restoring".to_string(),
+        user_status_after_closeout: "active".to_string(),
+        job_closeout: plan_restore_job_closeout(result),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{RestoreJobCloseoutPlan, plan_restore_job_closeout};
+    use super::{
+        RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
+        plan_restore_runtime_closeout,
+    };
 
     #[test]
     fn plan_restore_job_closeout_preserves_success_result() {
@@ -78,6 +96,43 @@ mod tests {
                 job_status: "failed".to_string(),
                 job_result: None,
                 error_message: Some(String::new()),
+            }
+        );
+    }
+
+    #[test]
+    fn plan_restore_runtime_closeout_previews_success_user_status_reset() {
+        let result = json!({
+            "status": "ok",
+            "message": "Restore completed successfully",
+        });
+
+        assert_eq!(
+            plan_restore_runtime_closeout(result.clone()),
+            RestoreRuntimeCloseoutPlan {
+                user_status_during_execution: "restoring".to_string(),
+                user_status_after_closeout: "active".to_string(),
+                job_closeout: RestoreJobCloseoutPlan {
+                    job_status: "completed".to_string(),
+                    job_result: Some(result),
+                    error_message: None,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn plan_restore_runtime_closeout_previews_failed_user_status_reset() {
+        assert_eq!(
+            plan_restore_runtime_closeout(json!({"status": "error", "error": "restore exploded"})),
+            RestoreRuntimeCloseoutPlan {
+                user_status_during_execution: "restoring".to_string(),
+                user_status_after_closeout: "active".to_string(),
+                job_closeout: RestoreJobCloseoutPlan {
+                    job_status: "failed".to_string(),
+                    job_result: None,
+                    error_message: Some("restore exploded".to_string()),
+                },
             }
         );
     }
