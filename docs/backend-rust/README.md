@@ -421,8 +421,9 @@ work:
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the repo explicitly records
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
-   exists with default `True`, while no repo-executable Rust cleanup path is
-   recorded yet and the optional Rust cleanup-owner candidate scaffold remains
+   exists with default `True`, while Rust cleanup dry-run planner now computes
+   backup/export retention candidates without deleting files, and no
+   repo-executable Rust cleanup owner path is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
    preparation-only context rather than live docker inspect evidence or
    owner-switch proof, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live

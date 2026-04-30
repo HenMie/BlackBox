@@ -24,7 +24,7 @@ writer 原语，但 export lane 已有 repo-side Rust writer/runtime primitive�
 | Backup write (create/archive) | hybrid (Rust producer + repo-local Rust archive writer parity, Python storage/artifact owner) | **已有 internal backup runtime primitive，manual + cron producer 已转 Rust，且 repo-local Rust archive writer 可产出 Python list/read 可见的 backup archive；storage-artifact handoff 仍未发生** | `backend/app/services/backup.py`, `backup_catalog.py`, `rust/crates/api-shell/src/candidate_write.rs`, `rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs` |
 | Restore execution | Python | **无 writer** | `backend/app/services/backup_restore.py` |
 | Upload path / media | Python-mounted route with Rust candidate_write list/upload/delete helpers | **已有 Rust metadata-guarded storage-path materializer + internal file write/delete prep primitive + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link prep primitive + internal upload create/delete composite prep primitive（candidate_write 接收 Python 已检测 MIME + allowed prefixes，并重检 dangerous extension / allowed-prefix 后生成相对路径；Rust upload composite 也会对 common PNG/JPEG/GIF/WebP/PDF byte signatures 做 claimed MIME mismatch guard；candidate_write 模式下 user-upload/generated-image branches 可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 并直接使用 Rust 返回的 asset payload（仅做 owner mismatch guard，不再回查 Python DB），generated-image candidate_write branch 也可调用 Rust MessageMedia link prep helper，user-upload delete branch 也可调用 Rust file+MediaAsset delete composite prep helper 删除文件并删除可见 asset row，candidate_write 模式下 public list 已直接使用 Rust MediaAsset list truth 并做 owner guard，serve/delete 已用 Rust lookup 作 metadata/ownership gate（focused regressions now pin that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete；仍低于 route-family ownership handoff）；file write/delete、MediaAsset create/delete/list/lookup、MessageMedia link 与 upload create/delete composite 仍低于 media route-family/generated-image owner handoff）** | `backend/app/services/media.py`, `backend/app/services/rust_candidate_write.py`, `rust/crates/api-shell/src/media_storage_path.rs` |
-| Cleanup authority | Python | **无候选** | `backup_catalog.py::cleanup_old_backups/exports` |
+| Cleanup authority | Python | dry-run planner only（prep） | `backup_catalog.py::cleanup_old_backups/exports`; `rust/crates/api-shell/src/cleanup_plan.rs` computes backup/export candidates without deleting |
 | Export/backup compatibility probe | Rust | 兼容性仅 | `rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs` |
 | Backup public-read | Rust hybrid | GET-only | gateway routing, no write |
 
@@ -141,13 +141,13 @@ export write path，无 cron/manual 多生产者问题。
 #### E5: Cleanup authority single-chain transfer
 
 **必须完成**：
-1. Rust cleanup 等价实现
+1. Rust cleanup 等价实现（当前只有 non-destructive dry-run planner：计算 backup/export retention candidates，不删除文件）
 2. old cleaner disablement proof（Python `PYTHON_STORAGE_CLEANUP_ENABLED=False` 生效）
 3. cleanup authority 单链证明：只有一方执行清理
 4. post-handoff rollback discoverability：切回 Python 后 Rust-produced artifacts 仍可发现
 
 **5 个当前缺失原语**（来自 `audit_backend_rust_cleanup_handoff_missing_primitives.py`）：
-1. Rust cleanup owner candidate mount scaffold（当前仅 preparation-only context）
+1. Rust cleanup owner candidate mount scaffold（当前仅 preparation-only context；dry-run planner 不是 owner switch）
 2. Resolved compose storage visibility（当前仅 scaffold-only compose shape）
 3. Live docker inspect evidence（不存在）
 4. Owner-switch proof（不存在）

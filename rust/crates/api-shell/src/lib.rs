@@ -30,6 +30,7 @@ pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod character_read_contracts;
+pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_http_errors;
 pub mod conversation_read_contracts;
@@ -206,6 +207,10 @@ pub use character_http_errors::{
 };
 pub use character_read_contracts::{
     CharacterReadContracts, CharacterReadResponseContract, character_read_contracts,
+};
+pub use cleanup_plan::{
+    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan,
+    plan_backup_cleanup_candidates, plan_export_cleanup_candidates,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use conversation_http_errors::{

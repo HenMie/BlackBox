@@ -46,6 +46,9 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "rust_cleanup_planner": (
+            REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -56,6 +59,7 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     summary = _summary(module)
 
     assert summary["stop_line"] == {
+        "rust_cleanup_planner_ready": True,
         "python_cleanup_sources_ready": True,
         "storage_migration_adr_ready": True,
         "storage_mixed_drift_ready": True,
@@ -68,6 +72,15 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     assert "cleanup-handoff feasibility truth is now explicit and executable" in (
         summary["conclusion"].lower()
     )
+
+
+def test_rust_cleanup_planner_deletion_call_fails_audit():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(module, rust_cleanup_planner=planner + "\nfn bad() { std::fs::remove_file(\"x\"); }\n")
+
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
 def test_python_cleanup_alias_missing_fails_audit():

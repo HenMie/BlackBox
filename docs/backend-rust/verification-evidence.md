@@ -955,8 +955,10 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `README.md`, and `verification-evidence.md` still keep cleanup handoff grounded
 as a blocked future step rather than an executable current handoff path.
 Today the repo records an operator-controlled
-`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, but still no
-repo-executable Rust cleanup path. The optional Rust cleanup-owner candidate
+`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, while Rust
+cleanup dry-run planner now computes backup/export retention candidates without
+deleting files, but still no repo-executable Rust cleanup owner path. The
+optional Rust cleanup-owner candidate
 scaffold remains preparation-only context rather than live docker inspect
 evidence or owner-switch proof, and the optional resolved compose storage
 visibility remains scaffold-only compose shape rather than live docker inspect
@@ -972,7 +974,7 @@ runner can be claimed yet.
 This verification maps cleanup-handoff feasibility truth only:
 
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
-- it does **not** prove any Rust cleanup path
+- it does **not** prove cleanup-handoff owner path
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement

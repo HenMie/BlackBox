@@ -1,0 +1,232 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupArtifactClass {
+    Backup,
+    Export,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupCandidateFile {
+    pub filename: String,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupCandidatePlan {
+    pub artifact_class: CleanupArtifactClass,
+    pub directory: PathBuf,
+    pub directory_exists: bool,
+    pub keep: usize,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub removal_candidates: Vec<CleanupCandidateFile>,
+    pub ignored_non_archive_count: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ArchiveCandidate {
+    file: CleanupCandidateFile,
+    modified_at: Option<SystemTime>,
+}
+
+pub fn plan_backup_cleanup_candidates(
+    backups_dir: &Path,
+    keep: usize,
+) -> io::Result<CleanupCandidatePlan> {
+    let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(backups_dir)?;
+    candidates.sort_by(|left, right| left.file.filename.cmp(&right.file.filename));
+
+    let removal_count = candidates.len().saturating_sub(keep);
+    let removal_candidates = candidates
+        .iter()
+        .take(removal_count)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+    let retained_candidates = candidates
+        .iter()
+        .skip(removal_count)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+
+    Ok(CleanupCandidatePlan {
+        artifact_class: CleanupArtifactClass::Backup,
+        directory: backups_dir.to_path_buf(),
+        directory_exists: backups_dir.exists(),
+        keep,
+        retained_candidates,
+        removal_candidates,
+        ignored_non_archive_count,
+    })
+}
+
+pub fn plan_export_cleanup_candidates(
+    exports_dir: &Path,
+    keep: usize,
+) -> io::Result<CleanupCandidatePlan> {
+    let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(exports_dir)?;
+    candidates.sort_by(|left, right| {
+        right
+            .modified_at
+            .cmp(&left.modified_at)
+            .then_with(|| left.file.filename.cmp(&right.file.filename))
+    });
+
+    let retained_candidates = candidates
+        .iter()
+        .take(keep)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+    let removal_candidates = candidates
+        .iter()
+        .skip(keep)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+
+    Ok(CleanupCandidatePlan {
+        artifact_class: CleanupArtifactClass::Export,
+        directory: exports_dir.to_path_buf(),
+        directory_exists: exports_dir.exists(),
+        keep,
+        retained_candidates,
+        removal_candidates,
+        ignored_non_archive_count,
+    })
+}
+
+fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, usize)> {
+    if !dir.exists() {
+        return Ok((vec![], 0));
+    }
+
+    let mut candidates = vec![];
+    let mut ignored_non_archive_count = 0_usize;
+    for entry in fs::read_dir(dir)? {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("gz") {
+            ignored_non_archive_count += 1;
+            continue;
+        }
+        let filename = entry.file_name().to_string_lossy().to_string();
+        let modified_at = fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+        candidates.push(ArchiveCandidate {
+            file: CleanupCandidateFile { filename, path },
+            modified_at,
+        });
+    }
+    Ok((candidates, ignored_non_archive_count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn names(files: &[CleanupCandidateFile]) -> Vec<String> {
+        let mut names = files
+            .iter()
+            .map(|file| file.filename.clone())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn backup_cleanup_plan_identifies_oldest_archives_without_deleting() {
+        let backups_dir =
+            std::env::temp_dir().join(format!("blackbox-backup-cleanup-plan-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&backups_dir).expect("backups dir should exist");
+
+        for day in 1..=10 {
+            let file = backups_dir.join(format!("2026-04-{day:02}.tar.gz"));
+            std::fs::write(&file, format!("backup-{day}")).expect("backup file should be written");
+        }
+        std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+
+        let plan = plan_backup_cleanup_candidates(&backups_dir, 7).expect("planner should succeed");
+
+        assert_eq!(plan.artifact_class, CleanupArtifactClass::Backup);
+        assert!(plan.directory_exists);
+        assert_eq!(plan.keep, 7);
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert_eq!(
+            names(&plan.removal_candidates),
+            vec![
+                "2026-04-01.tar.gz",
+                "2026-04-02.tar.gz",
+                "2026-04-03.tar.gz",
+            ]
+        );
+        assert_eq!(plan.retained_candidates.len(), 7);
+
+        for day in 1..=10 {
+            assert!(
+                backups_dir
+                    .join(format!("2026-04-{day:02}.tar.gz"))
+                    .exists(),
+                "dry-run planner must not delete backup day {day}"
+            );
+        }
+        assert!(backups_dir.join("ignore.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&backups_dir);
+    }
+
+    #[test]
+    fn export_cleanup_plan_identifies_oldest_archives_without_deleting() {
+        let exports_dir =
+            std::env::temp_dir().join(format!("blackbox-export-cleanup-plan-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&exports_dir).expect("exports dir should exist");
+
+        for idx in 0..12 {
+            let file = exports_dir.join(format!("{idx:02}.tar.gz"));
+            std::fs::write(&file, format!("archive-{idx}"))
+                .expect("archive file should be written");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+
+        let plan = plan_export_cleanup_candidates(&exports_dir, 10)
+            .expect("export planner should succeed");
+
+        assert_eq!(plan.artifact_class, CleanupArtifactClass::Export);
+        assert!(plan.directory_exists);
+        assert_eq!(plan.keep, 10);
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert_eq!(
+            names(&plan.removal_candidates),
+            vec!["00.tar.gz", "01.tar.gz"]
+        );
+        assert_eq!(plan.retained_candidates.len(), 10);
+
+        for idx in 0..12 {
+            assert!(
+                exports_dir.join(format!("{idx:02}.tar.gz")).exists(),
+                "dry-run planner must not delete export {idx:02}"
+            );
+        }
+        assert!(exports_dir.join("ignore.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&exports_dir);
+    }
+
+    #[test]
+    fn cleanup_plan_for_missing_directory_is_empty_and_non_destructive() {
+        let missing_dir =
+            std::env::temp_dir().join(format!("blackbox-missing-cleanup-plan-{}", Uuid::new_v4()));
+
+        let plan =
+            plan_backup_cleanup_candidates(&missing_dir, 7).expect("missing dir should be ok");
+
+        assert!(!plan.directory_exists);
+        assert!(plan.retained_candidates.is_empty());
+        assert!(plan.removal_candidates.is_empty());
+        assert_eq!(plan.ignored_non_archive_count, 0);
+        assert!(!missing_dir.exists());
+    }
+}

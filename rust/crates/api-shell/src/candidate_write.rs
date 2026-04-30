@@ -33,6 +33,8 @@ use thiserror::Error;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
+use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateMessageStartRequest {
     pub conversation_id: Uuid,
@@ -1195,21 +1197,11 @@ impl SqlxCandidateWriteRepository {
 
     async fn cleanup_old_exports(&self, exports_dir: &Path) -> Result<u64, CandidateWriteError> {
         const KEEP: usize = 10;
-        if !exports_dir.exists() {
-            return Ok(0);
-        }
-
-        let mut files = fs::read_dir(exports_dir)?
-            .filter_map(|entry| entry.ok().map(|value| value.path()))
-            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("gz"))
-            .collect::<Vec<_>>();
-        files.sort_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok());
-        files.reverse();
-
+        let plan = plan_export_cleanup_candidates(exports_dir, KEEP)?;
         let mut removed = 0_u64;
-        for file in files.into_iter().skip(KEEP) {
-            if file.exists() {
-                fs::remove_file(&file)?;
+        for candidate in plan.removal_candidates {
+            if candidate.path.exists() {
+                fs::remove_file(&candidate.path)?;
                 removed += 1;
             }
         }
@@ -1218,25 +1210,11 @@ impl SqlxCandidateWriteRepository {
 
     async fn cleanup_old_backups(&self, backups_dir: &Path) -> Result<u64, CandidateWriteError> {
         const KEEP: usize = 7;
-        if !backups_dir.exists() {
-            return Ok(0);
-        }
-
-        let mut files = fs::read_dir(backups_dir)?
-            .filter_map(|entry| entry.ok().map(|value| value.path()))
-            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("gz"))
-            .collect::<Vec<_>>();
-        files.sort_by_key(|path| path.file_name().map(|value| value.to_os_string()));
-
-        if files.len() <= KEEP {
-            return Ok(0);
-        }
-
-        let remove_count = files.len() - KEEP;
+        let plan = plan_backup_cleanup_candidates(backups_dir, KEEP)?;
         let mut removed = 0_u64;
-        for file in files.into_iter().take(remove_count) {
-            if file.exists() {
-                fs::remove_file(&file)?;
+        for candidate in plan.removal_candidates {
+            if candidate.path.exists() {
+                fs::remove_file(&candidate.path)?;
                 removed += 1;
             }
         }
