@@ -140,6 +140,12 @@ pub fn media_filename_dangerous_extension(filename: &str) -> Option<String> {
         .filter(|extension| DANGEROUS_EXTENSIONS.contains(&extension.as_str()))
 }
 
+pub fn media_mime_type_allowed(mime_type: &str, allowed_mime_prefixes: &[String]) -> bool {
+    allowed_mime_prefixes
+        .iter()
+        .any(|prefix| mime_type.starts_with(prefix))
+}
+
 pub fn validate_media_storage_metadata(
     request: &MediaStoragePathMaterializeRequest,
 ) -> Result<(), MediaStoragePathValidationError> {
@@ -149,16 +155,12 @@ pub fn validate_media_storage_metadata(
         ));
     }
 
-    if let Some(mime_type) = request.detected_mime_type.as_deref() {
-        let allowed = request
-            .allowed_mime_prefixes
-            .iter()
-            .any(|prefix| mime_type.starts_with(prefix));
-        if !allowed {
-            return Err(MediaStoragePathValidationError::DisallowedMimeType(
-                mime_type.to_string(),
-            ));
-        }
+    if let Some(mime_type) = request.detected_mime_type.as_deref()
+        && !media_mime_type_allowed(mime_type, &request.allowed_mime_prefixes)
+    {
+        return Err(MediaStoragePathValidationError::DisallowedMimeType(
+            mime_type.to_string(),
+        ));
     }
 
     Ok(())

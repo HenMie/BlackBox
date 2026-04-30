@@ -573,6 +573,7 @@ async def create_candidate_media_upload(
     file_size: int,
     checksum: str,
     content_bytes: list[int],
+    allowed_mime_prefixes: list[str] | None = None,
     width: int | None = None,
     height: int | None = None,
 ) -> dict[str, Any]:
@@ -583,6 +584,7 @@ async def create_candidate_media_upload(
             "filename": filename,
             "storage_path": storage_path,
             "mime_type": mime_type,
+            "allowed_mime_prefixes": allowed_mime_prefixes or [],
             "file_size": file_size,
             "checksum": checksum,
             "width": width,

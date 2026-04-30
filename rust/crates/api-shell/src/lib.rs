@@ -237,8 +237,9 @@ pub use media_storage_path::{
     MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
     MediaStoragePathResponseContract, MediaStoragePathValidationError, delete_media_file,
     materialize_media_storage_path, materialize_media_storage_path_with_parts,
-    media_relative_storage_path_is_safe, resolve_media_storage_path_for_write,
-    sanitize_media_filename, validate_media_storage_metadata, write_media_file,
+    media_mime_type_allowed, media_relative_storage_path_is_safe,
+    resolve_media_storage_path_for_write, sanitize_media_filename, validate_media_storage_metadata,
+    write_media_file,
 };
 pub use media_upload::{
     MediaUploadCreateRequest, MediaUploadCreateResponseContract, MediaUploadDeleteRequest,

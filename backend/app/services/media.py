@@ -535,6 +535,7 @@ async def create_media_upload_for_candidate_runtime(
         filename=filename,
         storage_path=storage_path,
         mime_type=mime_type,
+        allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES),
         file_size=file_size,
         checksum=checksum,
         width=width,

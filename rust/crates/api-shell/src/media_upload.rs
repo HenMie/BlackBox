@@ -10,7 +10,8 @@ use crate::media_asset::{
 };
 use crate::media_storage_path::{
     MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest, delete_media_file,
-    media_filename_dangerous_extension, media_relative_storage_path_is_safe, write_media_file,
+    media_filename_dangerous_extension, media_mime_type_allowed,
+    media_relative_storage_path_is_safe, write_media_file,
 };
 use sqlx::PgPool;
 
@@ -20,6 +21,8 @@ pub struct MediaUploadCreateRequest {
     pub filename: String,
     pub storage_path: String,
     pub mime_type: String,
+    #[serde(default)]
+    pub allowed_mime_prefixes: Vec<String>,
     pub file_size: i64,
     pub checksum: String,
     pub width: Option<i32>,
@@ -219,6 +222,14 @@ pub fn validate_media_upload_create_request(
             "content_bytes length must match file_size".to_string(),
         ));
     }
+    if !request.allowed_mime_prefixes.is_empty()
+        && !media_mime_type_allowed(&request.mime_type, &request.allowed_mime_prefixes)
+    {
+        return Err(MediaUploadError::InvalidInput(format!(
+            "File type not allowed: {}",
+            request.mime_type
+        )));
+    }
     validate_media_upload_public_route_candidate(
         request.user_id,
         &request.storage_path,
@@ -326,6 +337,11 @@ mod tests {
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
             mime_type: "image/png".to_string(),
+            allowed_mime_prefixes: vec![
+                "image/".to_string(),
+                "video/".to_string(),
+                "audio/".to_string(),
+            ],
             file_size: 8,
             checksum: "abc123".to_string(),
             width: Some(1),
@@ -369,6 +385,21 @@ mod tests {
         let error = validate_media_upload_create_request(&request)
             .expect_err("dangerous extension should fail before file or db write");
         assert_eq!(error.message(), "File type not allowed: .exe");
+    }
+
+    #[test]
+    fn rejects_disallowed_mime_prefix_before_composite_write() {
+        let mut request = valid_request();
+        request.mime_type = "application/x-shellscript".to_string();
+        request.content_bytes = b"shell payload".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("disallowed MIME prefix should fail before file or db write");
+        assert_eq!(
+            error.message(),
+            "File type not allowed: application/x-shellscript"
+        );
     }
 
     #[test]
