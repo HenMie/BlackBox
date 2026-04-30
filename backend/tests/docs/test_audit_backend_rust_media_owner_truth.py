@@ -288,6 +288,25 @@ def test_missing_rust_upload_byte_signature_guard_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_missing_rust_upload_unknown_common_signature_guard_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "fn declared_mime_type_requires_known_signature(",
+            "fn removed_declared_mime_type_requires_known_signature(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_missing_rust_upload_delete_same_user_gate_fails_audit():
     module = _load_module()
     rust_media_upload = (

@@ -1035,7 +1035,9 @@ to confirm `backend/app/services/chat.py`,
 `phase5-decommission-blockers-20260329.md` still keep the media/image pipeline
 grounded as Python-owned runtime + storage truth while treating Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
 candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only rather than drifting into
-owner-transfer claims.
+owner-transfer claims. The Rust upload composite prep now also has a declared
+common MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF claims
+while non-common types remain Python-libmagic-gated before Rust.
 
 This verification maps media/image owner-boundary truth only:
 

@@ -453,7 +453,10 @@ work:
    stays grounded as Python-owned runtime plus storage truth, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
    candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep plus common byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch called out as prep only, rather than
    drifting into image-job runtime handoff, generated-image storage owner
-   transfer, public media cutover, or decommission claims.
+   transfer, public media cutover, or decommission claims. The Rust upload
+   composite prep now also has a declared common MIME unknown-signature guard
+   for common PNG/JPEG/GIF/WebP/PDF claims while non-common types remain
+   Python-libmagic-gated before Rust.
 28. `audit_backend_rust_export_restore_owner_truth.py` now audits
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,

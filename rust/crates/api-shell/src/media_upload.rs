@@ -130,6 +130,13 @@ fn validate_media_upload_same_user_storage_path(
     Ok(())
 }
 
+fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
+    matches!(
+        mime_type,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"
+    )
+}
+
 pub fn validate_media_upload_public_route_candidate(
     user_id: Uuid,
     storage_path: &str,
@@ -137,14 +144,20 @@ pub fn validate_media_upload_public_route_candidate(
     content_bytes: &[u8],
 ) -> Result<(), MediaUploadError> {
     validate_media_upload_same_user_storage_path(user_id, storage_path)?;
-    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(content_bytes)
-        && mime_type != detected_mime_type
-    {
-        return Err(MediaUploadError::InvalidInput(format!(
-            "content_bytes do not match mime_type: {detected_mime_type}"
-        )));
+    match detect_media_mime_type_from_bytes(content_bytes) {
+        Some(detected_mime_type) if mime_type != detected_mime_type => {
+            Err(MediaUploadError::InvalidInput(format!(
+                "content_bytes do not match mime_type: {detected_mime_type}"
+            )))
+        }
+        Some(_) => Ok(()),
+        None if declared_mime_type_requires_known_signature(mime_type) => {
+            Err(MediaUploadError::InvalidInput(
+                "content_bytes do not match mime_type: unknown signature".to_string(),
+            ))
+        }
+        None => Ok(()),
     }
-    Ok(())
 }
 
 pub fn validate_media_upload_create_request(
@@ -267,11 +280,11 @@ mod tests {
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
             mime_type: "image/png".to_string(),
-            file_size: 3,
+            file_size: 8,
             checksum: "abc123".to_string(),
             width: Some(1),
             height: Some(2),
-            content_bytes: vec![1, 2, 3],
+            content_bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
         }
     }
 
@@ -290,7 +303,7 @@ mod tests {
             .expect("request should be valid");
 
         assert_eq!(asset.filename, "photo.png");
-        assert_eq!(asset.file_size, 3);
+        assert_eq!(asset.file_size, 8);
     }
 
     #[test]
@@ -324,6 +337,32 @@ mod tests {
             error.message(),
             "content_bytes do not match mime_type: application/pdf"
         );
+    }
+
+    #[test]
+    fn rejects_declared_common_mime_type_with_unknown_signature() {
+        let mut request = valid_request();
+        request.content_bytes = b"not-a-png".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        request.mime_type = "image/png".to_string();
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("unknown content signature for declared png should fail");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn allows_unrecognized_signature_for_non_common_mime_type() {
+        let mut request = valid_request();
+        request.content_bytes = b"custom-audio-payload".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        request.mime_type = "audio/mpeg".to_string();
+
+        validate_media_upload_create_request(&request)
+            .expect("non-common mime type remains Python-libmagic gated before Rust");
     }
 
     #[test]
