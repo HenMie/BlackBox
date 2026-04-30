@@ -461,7 +461,9 @@ work:
    `phase5-decommission-blockers-20260329.md` so export/restore runtime,
    archive/storage visibility, and restore/import closeout stay grounded as
    Python-owned truth rather than drifting into runtime handoff, storage owner
-   transfer, `/api/v1/data` cutover, or decommission claims.
+   transfer, `/api/v1/data` cutover, or decommission claims. Focused
+   restore_user_task closeout regressions now pin completed/failed AsyncJob
+   closeout as Python-owned before any future restore runtime transfer.
 28a. Phase D backup/export/restore runtime prep also stays narrow in shared
    integration docs: `backend/app/routers/backup.py::trigger_export` still
    creates the public `AsyncJob` and enqueues Python `export_user_task`,

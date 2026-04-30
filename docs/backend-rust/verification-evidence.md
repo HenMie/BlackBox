@@ -1058,7 +1058,9 @@ to confirm `backend/app/services/backup.py`,
 `backend/app/services/backup_restore.py`, and
 `phase5-decommission-blockers-20260329.md` still keep export/restore runtime,
 archive/storage visibility, and restore/import closeout grounded as Python-owned
-truth rather than drifting into handoff claims.
+truth rather than drifting into handoff claims. The focused restore_user_task
+closeout regressions now pin completed/failed AsyncJob closeout as Python-owned
+before any future restore runtime transfer.
 
 This verification maps export/restore owner-boundary truth only:
 

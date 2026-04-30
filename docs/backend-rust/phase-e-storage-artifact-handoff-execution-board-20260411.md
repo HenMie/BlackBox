@@ -114,7 +114,7 @@ export write path，无 cron/manual 多生产者问题。
 
 **当前 repo truth / remaining stop-lines**：
 - Python `POST /api/v1/data/restore` public ingress 仍是生产 traffic/route-owner；candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列；candidate_write 关闭时仍保留原 Python 本地 job 创建 + `restore_user_task.kiq(...)` fallback
-- Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout
+- Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout；focused service regression 现在锁定 completed/failed job result/error closeout 仍由 Python task 执行，作为 future restore runtime transfer 前的 closeout parity guard
 - `restore_from_backup(...)` 仍负责 `user.status = "restoring" -> "active"`、`_wipe_and_import(...)`、`_extract_upload_files(...)`、以及 post-restore vector rebuild enqueue
 - import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime
 - 当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/stage prep；仍低于 restore execution/runtime handoff

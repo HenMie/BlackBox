@@ -98,6 +98,31 @@ def test_backup_restore_missing_status_closeout_line_fails_audit():
     assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
 
 
+def test_backup_service_missing_restore_job_result_closeout_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+
+    summary = module.build_summary(
+        backup_service=backup_service.replace(
+            "job.result = result",
+            "job.result = {}",
+            1,
+        ),
+        backup_catalog=(REPO_ROOT / "backend/app/services/backup_catalog.py").read_text(),
+        backup_restore=(REPO_ROOT / "backend/app/services/backup_restore.py").read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["export_restore_sources_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
+
+
 def test_readme_missing_export_restore_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

@@ -106,9 +106,14 @@ def audit_export_restore_sources(
         "restore_runtime_and_closeout_stay_python_owned": _has_all(
             normalized_service,
             "async def restore_user_task(",
+            "job.status = \"running\"",
+            "job.attempts += 1",
             "result = await restore_from_backup(db, uid, filename)",
             "job.status = \"completed\"",
+            "job.result = result",
+            "job.error_message = None",
             "job.status = \"failed\"",
+            "job.error_message = result.get(\"error\", \"\")[:500]",
         )
         and _has_all(
             normalized_restore,
@@ -141,7 +146,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_export_restore_storage_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch, and the Rust upload-composite common byte-signature mismatch guard and same-user public-route candidate upload/delete gates), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
@@ -170,6 +175,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/backup_catalog.py`",
             "`backend/app/services/backup_restore.py`",
             "`phase5-decommission-blockers-20260329.md`",
+            "restore_user_task closeout regressions now pin completed/failed AsyncJob closeout as Python-owned",
         ),
         "keeps_export_restore_truth_nonclaims_explicit": _has_all(
             normalized,
@@ -194,6 +200,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/services/backup_catalog.py",
             "backend/app/services/backup_restore.py",
             "phase5-decommission-blockers-20260329.md",
+            "restore_user_task closeout regressions now pin completed/failed AsyncJob closeout as Python-owned",
         ),
         "keeps_export_restore_truth_stop_line": _has_all(
             section,
@@ -236,7 +243,8 @@ def build_summary(
     if stop_line["export_restore_owner_truth_ready"]:
         conclusion = (
             "Export/restore owner-boundary truth is now explicit and executable "
-            "across the Python runtime tasks, archive/storage helpers, restore closeout "
+            "across the Python runtime tasks, archive/storage helpers, focused "
+            "restore_user_task completed/failed closeout regressions, restore closeout "
             "path, Phase 5 blocker matrix, README index, and verification map. The repo "
             "keeps backup/export/restore runtime, archive/storage visibility, and restore/import "
             "status closeout on Python while broader handoff remains out of scope."
