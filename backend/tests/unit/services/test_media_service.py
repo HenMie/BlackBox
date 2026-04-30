@@ -586,6 +586,7 @@ class TestCandidateRuntimeFilePrimitives:
             filename="photo.png",
             storage_path="uploads/rust/photo.png",
             mime_type="image/png",
+            allowed_mime_prefixes=list(media_service.settings.ALLOWED_MIME_PREFIXES),
             file_size=3,
             checksum="abc123",
             width=1,
