@@ -288,6 +288,25 @@ def test_missing_rust_upload_byte_signature_guard_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_missing_rust_upload_delete_same_user_gate_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "validates_public_route_candidate_delete_gate",
+            "removed_public_route_candidate_delete_gate",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_readme_missing_media_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -517,7 +536,7 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch, and the Rust upload-composite common byte-signature mismatch guard and same-user public-route candidate upload gate), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch, and the Rust upload-composite common byte-signature mismatch guard and same-user public-route candidate upload/delete gates), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
             "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
             1,
         ),

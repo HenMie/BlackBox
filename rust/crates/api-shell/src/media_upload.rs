@@ -115,11 +115,9 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     None
 }
 
-pub fn validate_media_upload_public_route_candidate(
+fn validate_media_upload_same_user_storage_path(
     user_id: Uuid,
     storage_path: &str,
-    mime_type: &str,
-    content_bytes: &[u8],
 ) -> Result<(), MediaUploadError> {
     let expected_prefix = format!("uploads/{user_id}/");
     if !storage_path.starts_with(&expected_prefix)
@@ -129,6 +127,16 @@ pub fn validate_media_upload_public_route_candidate(
             "Invalid storage path".to_string(),
         ));
     }
+    Ok(())
+}
+
+pub fn validate_media_upload_public_route_candidate(
+    user_id: Uuid,
+    storage_path: &str,
+    mime_type: &str,
+    content_bytes: &[u8],
+) -> Result<(), MediaUploadError> {
+    validate_media_upload_same_user_storage_path(user_id, storage_path)?;
     if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(content_bytes)
         && mime_type != detected_mime_type
     {
@@ -176,6 +184,7 @@ pub fn validate_media_upload_create_request(
 pub fn validate_media_upload_delete_request(
     request: &MediaUploadDeleteRequest,
 ) -> Result<MediaAssetDeleteRequest, MediaUploadError> {
+    validate_media_upload_same_user_storage_path(request.user_id, &request.storage_path)?;
     let asset_request = MediaAssetDeleteRequest {
         user_id: request.user_id,
         asset_id: request.asset_id,
@@ -361,6 +370,23 @@ mod tests {
 
         assert_eq!(asset.asset_id, valid_delete_request().asset_id);
         assert_eq!(asset.storage_path, valid_delete_request().storage_path);
+    }
+
+    #[test]
+    fn validates_public_route_candidate_delete_gate() {
+        validate_media_upload_delete_request(&valid_delete_request())
+            .expect("same-user public-route candidate delete should pass");
+    }
+
+    #[test]
+    fn public_route_candidate_delete_rejects_cross_user_storage_path() {
+        let mut request = valid_delete_request();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png".to_string();
+
+        let error = validate_media_upload_delete_request(&request)
+            .expect_err("cross-user delete path should fail");
+        assert_eq!(error.message(), "Invalid storage path");
     }
 
     #[test]
