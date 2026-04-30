@@ -74,6 +74,18 @@ pub struct RestoreImportPlan {
     pub keep_existing_user_profiles: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreArchivePreflight {
+    pub data_json_tables: Vec<String>,
+    pub upload_file_entries: Vec<String>,
+    pub import_table_rows: Vec<RestoreImportTableRows>,
+    pub rebuild_character_ids: Vec<Uuid>,
+    pub has_user_metadata: bool,
+    pub has_user_profiles: bool,
+    pub keep_existing_user_profiles: bool,
+    pub upload_stage_would_replace_existing: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RestoreArchiveInspectionError {
     #[error("restore archive io error: {0}")]
@@ -251,6 +263,27 @@ pub fn plan_restore_import_from_archive(
     })
 }
 
+pub fn plan_restore_archive_preflight(
+    archive_path: impl AsRef<Path>,
+    uploads_dir: impl AsRef<Path>,
+) -> Result<RestoreArchivePreflight, RestoreArchiveInspectionError> {
+    let archive_path = archive_path.as_ref();
+    let inspection = inspect_restore_archive(archive_path)?;
+    let import_plan = plan_restore_import_from_archive(archive_path)?;
+
+    Ok(RestoreArchivePreflight {
+        data_json_tables: inspection.data_json_tables,
+        upload_stage_would_replace_existing: !inspection.upload_file_entries.is_empty()
+            && uploads_dir.as_ref().exists(),
+        upload_file_entries: inspection.upload_file_entries,
+        import_table_rows: import_plan.table_rows,
+        rebuild_character_ids: import_plan.rebuild_character_ids,
+        has_user_metadata: import_plan.has_user_metadata,
+        has_user_profiles: import_plan.has_user_profiles,
+        keep_existing_user_profiles: import_plan.keep_existing_user_profiles,
+    })
+}
+
 fn restore_uploads_from_backup(
     backup_dir: &Path,
     uploads_dir: &Path,
@@ -375,9 +408,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreImportPlan,
-        RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
-        plan_restore_import_from_archive, stage_restore_upload_files,
+        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+        RestoreImportPlan, RestoreImportTableRows, RestoreUploadStageResult,
+        inspect_restore_archive, plan_restore_archive_preflight, plan_restore_import_from_archive,
+        stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -560,6 +594,121 @@ mod tests {
             RestoreArchiveInspectionError::InvalidDataTableRows("messages".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_archive_preflight_reports_upload_replace_without_mutating_uploads() {
+        let path = temp_archive_path("preflight-replace.tar.gz");
+        let character_id = Uuid::new_v4();
+        write_archive(
+            &path,
+            &[
+                (
+                    "data.json",
+                    serde_json::to_vec(&json!({
+                        "user": {"display_name": "Ada"},
+                        "ai_characters": [{"id": character_id.to_string()}],
+                        "messages": [{"id": Uuid::new_v4().to_string()}],
+                    }))
+                    .expect("json bytes"),
+                ),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+
+        let preflight = plan_restore_archive_preflight(&path, &uploads_dir)
+            .expect("preflight should parse archive without mutating uploads");
+
+        assert_eq!(
+            preflight,
+            RestoreArchivePreflight {
+                data_json_tables: vec![
+                    "ai_characters".to_string(),
+                    "messages".to_string(),
+                    "user".to_string(),
+                ],
+                upload_file_entries: vec!["uploads/user/image.png".to_string()],
+                import_table_rows: vec![
+                    RestoreImportTableRows {
+                        table_name: "ai_characters".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "messages".to_string(),
+                        row_count: 1,
+                    },
+                ],
+                rebuild_character_ids: vec![character_id],
+                has_user_metadata: true,
+                has_user_profiles: false,
+                keep_existing_user_profiles: true,
+                upload_stage_would_replace_existing: true,
+            }
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should remain"),
+            b"old"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plan_restore_archive_preflight_reports_no_upload_replace_when_archive_has_no_uploads() {
+        let path = temp_archive_path("preflight-no-uploads.tar.gz");
+        write_archive(
+            &path,
+            &[(
+                "data.json",
+                serde_json::to_vec(&json!({
+                    "messages": [{"id": Uuid::new_v4().to_string()}],
+                }))
+                .expect("json bytes"),
+            )],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+
+        let preflight = plan_restore_archive_preflight(&path, &uploads_dir)
+            .expect("preflight should parse archive");
+
+        assert!(preflight.upload_file_entries.is_empty());
+        assert!(!preflight.upload_stage_would_replace_existing);
+        assert!(uploads_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plan_restore_archive_preflight_rejects_unsafe_upload_without_mutating_uploads() {
+        let path = temp_archive_path("preflight-unsafe.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads\\..\\outside.txt", b"escape".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+
+        let err = plan_restore_archive_preflight(&path, &uploads_dir)
+            .expect_err("unsafe preflight should fail before mutation");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

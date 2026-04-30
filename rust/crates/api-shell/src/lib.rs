@@ -312,9 +312,9 @@ pub use provider_validation::{
     provider_validation_contracts,
 };
 pub use restore_archive::{
-    RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreImportPlan,
-    RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
-    plan_restore_import_from_archive, stage_restore_upload_files,
+    RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+    RestoreImportPlan, RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
+    plan_restore_archive_preflight, plan_restore_import_from_archive, stage_restore_upload_files,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
