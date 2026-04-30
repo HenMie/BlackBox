@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::{
@@ -73,21 +73,21 @@ use crate::{
     ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
     ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
-    ProviderValidationResultContract, RestoreErrorContracts, RestoreErrorDetailContract,
-    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
-    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_file, delete_media_upload,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    ProviderValidationResultContract, RestoreArchiveInspectionError, RestoreArchivePreflight,
+    RestoreErrorContracts, RestoreErrorDetailContract, RestoreStartContracts,
+    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
+    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
+    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_file,
+    delete_media_upload, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -112,7 +112,7 @@ use crate::{
     materialize_restore_start_response, materialize_settings_model_preset_validation,
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
     memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, model_preset_read_contracts,
+    model_preset_http_error_contracts, model_preset_read_contracts, plan_restore_archive_preflight,
     prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
     provider_credential_read_contracts, provider_model_policy_contracts,
@@ -476,6 +476,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/restore/start",
             post(candidate_write_restore_start),
+        )
+        .route(
+            "/_internal/candidate-write/restore/archive-preflight",
+            post(candidate_write_restore_archive_preflight),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -1256,6 +1260,52 @@ async fn candidate_write_restore_start(
     Ok(Json(response))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct RestoreArchivePreflightRequest {
+    user_id: uuid::Uuid,
+    filename: String,
+}
+
+fn backup_archive_path(storage_path: &str, user_id: uuid::Uuid, filename: &str) -> PathBuf {
+    PathBuf::from(storage_path)
+        .join("backups")
+        .join(user_id.to_string())
+        .join(filename)
+}
+
+fn is_restore_archive_filename(filename: &str) -> bool {
+    !filename.is_empty()
+        && filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && Path::new(filename)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == filename)
+}
+
+fn restore_uploads_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
+    PathBuf::from(storage_path)
+        .join("uploads")
+        .join(user_id.to_string())
+}
+
+async fn candidate_write_restore_archive_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreArchivePreflightRequest>,
+) -> Result<Json<RestoreArchivePreflight>, (StatusCode, Json<ErrorPayload>)> {
+    if !is_restore_archive_filename(&request.filename) {
+        return Err(validation_error(
+            "restore archive filename must be a .tar.gz basename",
+        ));
+    }
+    let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
+    let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
+    plan_restore_archive_preflight(archive_path, uploads_dir)
+        .map(Json)
+        .map_err(map_restore_archive_inspection_error)
+}
+
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
 ) -> Json<crate::RestoreStartResponseContract> {
@@ -1593,6 +1643,22 @@ fn map_message_media_error(err: crate::MessageMediaError) -> (StatusCode, Json<E
     }
 }
 
+fn map_restore_archive_inspection_error(
+    err: RestoreArchiveInspectionError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        RestoreArchiveInspectionError::MissingDataJson
+        | RestoreArchiveInspectionError::DataJsonNotObject
+        | RestoreArchiveInspectionError::UnsafeUploadPath(_)
+        | RestoreArchiveInspectionError::InvalidDataTableRows(_) => {
+            validation_error_owned(&err.to_string())
+        }
+        RestoreArchiveInspectionError::Io(_) | RestoreArchiveInspectionError::Json(_) => {
+            internal_error(&err.to_string())
+        }
+    }
+}
+
 fn map_memory_rebuild_lookup_error(
     err: MemoryRebuildLookupError,
 ) -> (StatusCode, Json<ErrorPayload>) {
@@ -1739,12 +1805,13 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{fs, sync::Arc};
 
     use async_trait::async_trait;
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, StatusCode};
-    use serde_json::{Map, Value};
+    use flate2::{Compression, write::GzEncoder};
+    use serde_json::{Map, Value, json};
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -1806,6 +1873,12 @@ mod tests {
 
     #[derive(Default)]
     struct StubBackupListLookupPort;
+
+    fn state_with_storage_path(storage_path: &str) -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+        state.storage_path = storage_path.to_string();
+        state
+    }
 
     #[async_trait]
     impl CandidateWritePort for StubCandidateWritePort {
@@ -4972,6 +5045,198 @@ mod tests {
             json,
             serde_json::json!(crate::restore_start_contracts().response_contract)
         );
+    }
+
+    fn write_restore_archive(path: &std::path::Path, include_unsafe_upload: bool) {
+        let file = fs::File::create(path).expect("archive file should be created");
+        let encoder = GzEncoder::new(file, Compression::default());
+        let mut tar = tar::Builder::new(encoder);
+        let data = serde_json::json!({
+            "user": {"username": "restored", "timezone": "Asia/Shanghai"},
+            "ai_characters": [
+                {"id": "00000000-0000-0000-0000-000000000456", "user_profile_id": "stale"}
+            ],
+            "conversations": [{"id": "00000000-0000-0000-0000-000000000789"}],
+            "stickers": [{"id": "00000000-0000-0000-0000-000000000999", "label": "wave"}]
+        })
+        .to_string();
+        let mut data_header = tar::Header::new_gnu();
+        data_header.set_size(data.len() as u64);
+        data_header.set_cksum();
+        tar.append_data(&mut data_header, "data.json", data.as_bytes())
+            .expect("data.json should append");
+
+        let upload_path = if include_unsafe_upload {
+            "uploads\\..\\escape.txt"
+        } else {
+            "uploads/images/hello.txt"
+        };
+        let upload_body = b"hello";
+        let mut upload_header = tar::Header::new_gnu();
+        upload_header.set_size(upload_body.len() as u64);
+        upload_header.set_cksum();
+        tar.append_data(&mut upload_header, upload_path, &upload_body[..])
+            .expect("upload entry should append");
+        tar.finish().expect("archive should finish");
+        tar.into_inner()
+            .expect("gzip encoder should flush tar archive")
+            .finish()
+            .expect("gzip archive should finish");
+    }
+
+    #[tokio::test]
+    async fn router_preflights_restore_archive_without_running_restore() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-restore-preflight-{}", Uuid::new_v4()));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        fs::create_dir_all(storage_root.join("uploads").join(user_id.to_string()))
+            .expect("uploads dir should exist");
+        let archive_path = backup_dir.join("2026-04-15.tar.gz");
+        write_restore_archive(&archive_path, false);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "2026-04-15.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/archive-preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["upload_file_entries"],
+            json!(["uploads/images/hello.txt"])
+        );
+        assert_eq!(json["upload_stage_would_replace_existing"], true);
+        assert_eq!(json["has_user_metadata"], true);
+        assert_eq!(json["keep_existing_user_profiles"], true);
+        assert_eq!(
+            json["normalization"]["sticker_legacy_field_cleanup_rows"],
+            1
+        );
+        assert_eq!(
+            json["normalization"]["ai_character_profile_fields_to_clear"],
+            1
+        );
+        assert_eq!(
+            json["normalization"]["conversation_rows_needing_default_profile"],
+            1
+        );
+        assert_eq!(
+            json["rebuild_character_ids"],
+            json!(["00000000-0000-0000-0000-000000000456"])
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_rejects_restore_archive_preflight_unsafe_upload_path() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-preflight-unsafe-{}",
+            Uuid::new_v4()
+        ));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        let archive_path = backup_dir.join("2026-04-16.tar.gz");
+        write_restore_archive(&archive_path, true);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "2026-04-16.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/archive-preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "unsafe restore upload archive path: uploads/../escape.txt"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_rejects_restore_archive_preflight_non_basename_filename() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-preflight-filename-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(storage_root.join("backups").join(user_id.to_string()))
+            .expect("backup dir should exist");
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "../escape.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/archive-preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "restore archive filename must be a .tar.gz basename"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
     }
 
     #[tokio::test]

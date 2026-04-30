@@ -179,6 +179,22 @@ def audit_sources(
             'job.status = "completed"',
             'job.status = "failed"',
         ),
+        "restore_archive_preflight_adapter_is_internal_prep_only": _has_all(
+            normalized_rust_candidate_write,
+            "async def plan_candidate_restore_archive_preflight(",
+            '"/_internal/candidate-write/restore/archive-preflight"',
+        )
+        and _has_all(
+            normalized_rust_api_app,
+            '.route( "/_internal/candidate-write/restore/archive-preflight", post(candidate_write_restore_archive_preflight), )',
+            "post(candidate_write_restore_archive_preflight)",
+            "async fn candidate_write_restore_archive_preflight(",
+            "fn is_restore_archive_filename(",
+            "restore archive filename must be a .tar.gz basename",
+            "router_preflights_restore_archive_without_running_restore",
+            "router_rejects_restore_archive_preflight_unsafe_upload_path",
+            "router_rejects_restore_archive_preflight_non_basename_filename",
+        ),
         "restore_archive_readability_import_profile_normalization_preflight_stage_prep_is_rust_only_and_safe": _has_all(
             normalized_rust_restore_archive,
             "pub struct RestoreArchiveInspection",
@@ -531,9 +547,9 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
             "Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状，`plan_restore_runtime_closeout(...)` 只预演 `restoring -> active` user-status reset plus job closeout 形状，并保持在 prep-only 层，未接管 `restore_user_task`",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper + internal `/_internal/candidate-write/restore/archive-preflight` adapter + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
-            "Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
+            "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff",
         ),
@@ -571,6 +587,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
             "candidate_write restore-start job-emitter prep helper",
+            "internal `/_internal/candidate-write/restore/archive-preflight` adapter",
             "Rust public restore trigger handler is route-prep only",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
             "Python import-row normalization",
@@ -616,6 +633,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "restorable user metadata fields",
             "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "/_internal/candidate-write/restore/start",
+            "/_internal/candidate-write/restore/archive-preflight",
             "restore_user_task",
             "restore_from_backup(...)",
             "import_user_data(...)",
@@ -712,6 +730,7 @@ def build_summary(
         conclusion = (
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
+            "an internal `/_internal/candidate-write/restore/archive-preflight` adapter that exposes non-mutating archive/import/normalization/upload replacement-risk preflight only, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
             "Rust restore_archive readability/import/profile/normalization/preflight/stage prep can inspect data.json, plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization for legacy sticker tags / AICharacter profile-field clears / default conversation profile backfill / restorable user metadata fields, validate uploads/ entry safety, merge archive/import/normalization/upload replacement risk into a non-mutating preflight summary, and stage uploads through a deterministic stage/backup swap helper, "
             "Rust restore_closeout_plan can preflight completed/failed result/error_message closeout shape plus restoring-to-active user-status reset shape without updating AsyncJob or User rows, "
@@ -722,7 +741,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep, upload create/delete composite prep primitives plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
+            "restore-start job-emitter prep helper plus the internal restore archive preflight adapter plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
         )
     else:
         failing_checks = [
@@ -775,12 +794,13 @@ def build_summary(
             "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
             "rust_public_restore_trigger_handler_is_route_prep_only",
             "rust_restore_archive_readability_import_profile_normalization_preflight_stage_prep_is_internal_only",
+            "candidate_write_restore_archive_preflight_adapter_is_internal_only",
             "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout",
             "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
             "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
             "landed_restore_slices_remain_internal_prep_only",
         ],
-        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_prep + restore_public_trigger_route_prep + restore_archive_readability_import_profile_normalization_preflight_stage_prep + restore_closeout_plan_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_image_pdf_video_audio_signature_guard + media_upload_same_user_delete_gate_prep",
+        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_prep + restore_archive_preflight_adapter_prep + restore_public_trigger_route_prep + restore_archive_readability_import_profile_normalization_preflight_stage_prep + restore_closeout_plan_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep + common_media_upload_image_pdf_video_audio_signature_guard + media_upload_same_user_delete_gate_prep",
         "stop_line": stop_line,
         "conclusion": conclusion,
     }

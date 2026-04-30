@@ -75,6 +75,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert summary["landed_rust_slice"] == (
         "backup_restore_vector_rebuild_followup + "
         "restore_start_job_emitter_prep + "
+        "restore_archive_preflight_adapter_prep + "
         "restore_public_trigger_route_prep + "
         "restore_archive_readability_import_profile_normalization_preflight_stage_prep + "
         "restore_closeout_plan_prep + "
@@ -90,6 +91,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
         "rust_public_restore_trigger_handler_is_route_prep_only",
         "rust_restore_archive_readability_import_profile_normalization_preflight_stage_prep_is_internal_only",
+        "candidate_write_restore_archive_preflight_adapter_is_internal_only",
         "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
         "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
@@ -106,6 +108,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
+    assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]
     assert "plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization" in summary["conclusion"]
     assert "non-mutating preflight summary" in summary["conclusion"]
     assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
@@ -324,6 +327,40 @@ def test_rust_restore_archive_preflight_missing_fails_audit():
         rust_restore_archive=rust_restore_archive.replace(
             "plan_restore_archive_preflight(",
             "plan_restore_archive_preflight_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_archive_preflight_adapter_route_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/candidate-write/restore/archive-preflight"',
+            '"/_internal/candidate-write/restore/archive-preflight-removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_python_restore_archive_preflight_wrapper_missing_fails_audit():
+    module = _load_module()
+    rust_candidate_write = (
+        REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=rust_candidate_write.replace(
+            "async def plan_candidate_restore_archive_preflight(",
+            "async def plan_candidate_restore_archive_preflight_removed(",
             1,
         ),
     )

@@ -1035,6 +1035,20 @@ async def create_candidate_restore_start(
     )
 
 
+async def plan_candidate_restore_archive_preflight(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/restore/archive-preflight",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+        },
+    )
+
+
 async def persist_candidate_message_content(
     *,
     assistant_message_id: uuid.UUID,
