@@ -256,8 +256,9 @@ pub use message_history_read_contracts::{
     message_history_read_contracts,
 };
 pub use message_media::{
-    MessageMediaError, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
-    link_message_media, validate_message_media_link_request,
+    MessageMediaError, MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest,
+    MessageMediaLinkRequest, MessageMediaLinkResponseContract, link_message_media,
+    validate_message_media_link_owner_gate, validate_message_media_link_request,
 };
 pub use model_preset_contracts::{
     ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,

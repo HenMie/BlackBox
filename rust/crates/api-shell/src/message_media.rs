@@ -19,6 +19,21 @@ pub struct MessageMediaLinkResponseContract {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageMediaLinkOwnerGateRequest {
+    pub user_id: Uuid,
+    pub message_id: Uuid,
+    pub media_asset_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageMediaLinkOwnerGateContract {
+    pub user_id: Uuid,
+    pub message_id: Uuid,
+    pub media_asset_id: Uuid,
+    pub same_user_owner: bool,
+}
+
 #[derive(Debug)]
 pub enum MessageMediaError {
     InvalidInput(String),
@@ -59,6 +74,40 @@ pub fn validate_message_media_link_request(
     Ok(())
 }
 
+pub async fn validate_message_media_link_owner_gate(
+    pool: &PgPool,
+    request: &MessageMediaLinkOwnerGateRequest,
+) -> Result<MessageMediaLinkOwnerGateContract, MessageMediaError> {
+    let row = sqlx::query(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM messages
+            JOIN conversations ON messages.conversation_id = conversations.id
+            JOIN media_assets ON media_assets.id = $3
+            WHERE messages.id = $2
+              AND conversations.user_id = $1
+              AND media_assets.user_id = $1
+        ) AS same_user_owner",
+    )
+    .bind(request.user_id)
+    .bind(request.message_id)
+    .bind(request.media_asset_id)
+    .fetch_one(pool)
+    .await?;
+    let same_user_owner: bool = row.get("same_user_owner");
+    if !same_user_owner {
+        return Err(MessageMediaError::InvalidInput(
+            "message and media asset must belong to the same user".to_string(),
+        ));
+    }
+    Ok(MessageMediaLinkOwnerGateContract {
+        user_id: request.user_id,
+        message_id: request.message_id,
+        media_asset_id: request.media_asset_id,
+        same_user_owner,
+    })
+}
+
 pub async fn link_message_media(
     pool: &PgPool,
     request: &MessageMediaLinkRequest,
@@ -89,7 +138,10 @@ pub async fn link_message_media(
 
 #[cfg(test)]
 mod tests {
-    use super::{MessageMediaLinkRequest, validate_message_media_link_request};
+    use super::{
+        MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
+        validate_message_media_link_request,
+    };
     use uuid::Uuid;
 
     fn valid_request() -> MessageMediaLinkRequest {
@@ -103,6 +155,28 @@ mod tests {
     #[test]
     fn validates_message_media_link_request() {
         validate_message_media_link_request(&valid_request()).expect("request should be valid");
+    }
+
+    #[test]
+    fn builds_message_media_link_owner_gate_request_for_same_user_preflight() {
+        let request = MessageMediaLinkOwnerGateRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111").unwrap(),
+            message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
+            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
+        };
+
+        assert_eq!(
+            request.user_id.to_string(),
+            "00000000-0000-0000-0000-000000000111"
+        );
+        assert_eq!(
+            request.message_id.to_string(),
+            "00000000-0000-0000-0000-000000000123"
+        );
+        assert_eq!(
+            request.media_asset_id.to_string(),
+            "00000000-0000-0000-0000-000000000456"
+        );
     }
 
     #[test]
