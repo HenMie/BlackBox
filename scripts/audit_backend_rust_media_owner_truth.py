@@ -324,6 +324,8 @@ def audit_media_route_sources(
             "async fn media_file_write(",
             "async fn media_file_delete(",
             "async fn media_asset_create(",
+            "validate_media_asset_create_request(&request).map_err(map_media_asset_error)?",
+            "router_rejects_internal_media_asset_create_invalid_payload_before_db_pool",
             "async fn media_asset_list(",
             "async fn media_asset_lookup(",
             "async fn message_media_link(",
