@@ -54,6 +54,7 @@ _MEDIA_CONTROL_PLANE_PATHS = {
     "/_internal/media/file/write",
     "/_internal/media/file/delete",
     "/_internal/media/asset/create",
+    "/_internal/media/asset/delete",
     "/_internal/media/asset/list",
     "/_internal/media/asset/lookup",
     "/_internal/media/upload/create",
@@ -535,6 +536,23 @@ async def create_candidate_media_asset(
             "height": height,
         },
         "Rust media asset create endpoint returned non-object JSON",
+    )
+
+
+async def delete_candidate_media_asset(
+    *,
+    user_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    storage_path: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/asset/delete",
+        {
+            "user_id": str(user_id),
+            "asset_id": str(asset_id),
+            "storage_path": storage_path,
+        },
+        "Rust media asset delete endpoint returned non-object JSON",
     )
 
 

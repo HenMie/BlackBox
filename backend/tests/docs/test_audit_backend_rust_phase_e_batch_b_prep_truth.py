@@ -550,6 +550,40 @@ def test_media_router_missing_asset_create_invalid_payload_order_regression_fail
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_media_asset_delete_route_validation_order_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "validate_media_asset_delete_request(&request).map_err(map_media_asset_error)?;",
+            "// media asset delete validation moved after database pool lookup",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_media_router_missing_asset_delete_invalid_payload_order_regression_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_internal_media_asset_delete_invalid_payload_before_db_pool",
+            "router_removed_internal_media_asset_delete_validation_order_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_media_upload_create_route_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

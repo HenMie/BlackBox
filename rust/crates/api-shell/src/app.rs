@@ -53,16 +53,17 @@ use crate::{
     ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
     ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
     ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
-    MediaAssetListRequest, MediaAssetListResponseContract, MediaAssetLookupRequest,
-    MediaFileDeleteRequest, MediaFileDeleteResponseContract, MediaFileWriteRequest,
-    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
-    MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
-    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract, MemoryRebuildActiveLookupRequest,
-    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
-    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
-    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
-    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
-    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    MediaAssetDeleteRequest, MediaAssetDeleteResponseContract, MediaAssetListRequest,
+    MediaAssetListResponseContract, MediaAssetLookupRequest, MediaFileDeleteRequest,
+    MediaFileDeleteResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
+    MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
+    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
+    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
+    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
+    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
+    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryTableFillHttpErrorContracts, MessageHistoryPageContract, MessageMediaLinkRequest,
     MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
@@ -87,7 +88,7 @@ use crate::{
     build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
     build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
     conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_file, delete_media_upload,
+    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
     export_download_missing_file_contracts, export_download_not_ready_contracts,
     export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
@@ -121,9 +122,9 @@ use crate::{
     provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
     restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
-    validate_media_asset_create_request, validate_media_upload_create_request,
-    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
-    validate_message_media_link_request, write_media_file,
+    validate_media_asset_create_request, validate_media_asset_delete_request,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_memory_rebuild_start_mode, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -524,6 +525,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/_internal/media/file/write", post(media_file_write))
         .route("/_internal/media/file/delete", post(media_file_delete))
         .route("/_internal/media/asset/create", post(media_asset_create))
+        .route("/_internal/media/asset/delete", post(media_asset_delete))
         .route("/_internal/media/asset/list", post(media_asset_list))
         .route("/_internal/media/asset/lookup", post(media_asset_lookup))
         .route("/_internal/media/upload/create", post(media_upload_create))
@@ -1393,6 +1395,21 @@ async fn media_asset_create(
         .as_ref()
         .ok_or_else(|| internal_error("database pool is not configured"))?;
     create_media_asset(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_media_asset_error)
+}
+
+async fn media_asset_delete(
+    State(state): State<AppState>,
+    Json(request): Json<MediaAssetDeleteRequest>,
+) -> Result<Json<MediaAssetDeleteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    validate_media_asset_delete_request(&request).map_err(map_media_asset_error)?;
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    delete_media_asset(pool, &request)
         .await
         .map(Json)
         .map_err(map_media_asset_error)
@@ -5680,6 +5697,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_media_asset_delete_invalid_payload_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "asset_id": "00000000-0000-0000-0000-000000000456",
+            "storage_path": "../escape.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Invalid storage path");
+    }
+
+    #[tokio::test]
     async fn router_rejects_internal_media_asset_create_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -5698,6 +5746,37 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/_internal/media/asset/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_delete_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "asset_id": "00000000-0000-0000-0000-000000000456",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/delete")
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

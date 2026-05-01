@@ -50,6 +50,7 @@ from app.services.rust_candidate_write import (
     write_candidate_media_file,
     delete_candidate_media_file,
     create_candidate_media_asset,
+    delete_candidate_media_asset,
     list_candidate_media_assets,
     lookup_candidate_media_asset,
     create_candidate_media_upload,
@@ -179,6 +180,7 @@ def test_media_storage_path_materializer_uses_generic_candidate_base_url():
             "/_internal/media/file/write",
             "/_internal/media/file/delete",
             "/_internal/media/asset/create",
+            "/_internal/media/asset/delete",
             "/_internal/media/asset/list",
             "/_internal/media/asset/lookup",
             "/_internal/media/upload/create",
@@ -309,6 +311,41 @@ async def test_media_asset_create_posts_asset_payload():
             "checksum": "abc123",
             "width": 1,
             "height": 2,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_delete_posts_asset_payload():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+    client = _successful_async_client(
+        {
+            "asset_id": str(asset_id),
+            "storage_path": "uploads/rust/photo.png",
+            "asset_deleted": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await delete_candidate_media_asset(
+            user_id=USER_ID,
+            asset_id=asset_id,
+            storage_path="uploads/rust/photo.png",
+        )
+
+    assert payload["asset_id"] == str(asset_id)
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/asset/delete",
+        json={
+            "user_id": str(USER_ID),
+            "asset_id": str(asset_id),
+            "storage_path": "uploads/rust/photo.png",
         },
     )
 

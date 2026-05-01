@@ -21,6 +21,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     create_candidate_media_asset,
     create_candidate_media_upload,
+    delete_candidate_media_asset,
     delete_candidate_media_file,
     delete_candidate_media_upload,
     link_candidate_message_media,
@@ -271,6 +272,36 @@ def _validate_candidate_media_asset_create(payload: dict[str, object]) -> uuid.U
         ) from exc
 
 
+def _validate_candidate_media_asset_delete(payload: dict[str, object]) -> bool:
+    if set(payload.keys()) != {"asset_id", "storage_path", "asset_deleted"}:
+        raise CandidateWriteClientError(
+            "Rust media asset delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset delete response validation failed"},
+        )
+    if not isinstance(payload["asset_id"], str) or not isinstance(payload["storage_path"], str):
+        raise CandidateWriteClientError(
+            "Rust media asset delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset delete response validation failed"},
+        )
+    if not isinstance(payload["asset_deleted"], bool):
+        raise CandidateWriteClientError(
+            "Rust media asset delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset delete response validation failed"},
+        )
+    try:
+        uuid.UUID(payload["asset_id"])
+    except ValueError:
+        raise CandidateWriteClientError(
+            "Rust media asset delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset delete response validation failed"},
+        ) from None
+    return payload["asset_deleted"]
+
+
 def _validate_candidate_media_asset_list(payload: dict[str, object]) -> list[dict[str, object]]:
     if set(payload.keys()) != {"assets"}:
         raise CandidateWriteClientError(
@@ -497,6 +528,21 @@ async def create_media_asset_for_candidate_runtime(
         height=height,
     )
     return _validate_candidate_media_asset_create(payload)
+
+
+async def delete_media_asset_for_candidate_runtime(
+    *,
+    user_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    storage_path: str,
+) -> bool:
+    """Exercise the Rust media DB-delete primitive without changing public media ownership."""
+    payload = await delete_candidate_media_asset(
+        user_id=user_id,
+        asset_id=asset_id,
+        storage_path=storage_path,
+    )
+    return _validate_candidate_media_asset_delete(payload)
 
 
 async def list_media_assets_for_candidate_runtime(

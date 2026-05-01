@@ -422,6 +422,52 @@ class TestCandidateRuntimeFilePrimitives:
                     checksum="abc123",
                 )
 
+
+    @pytest.mark.asyncio
+    async def test_delete_media_asset_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "asset_id": str(asset_id),
+                "storage_path": "uploads/rust/photo.png",
+                "asset_deleted": True,
+            },
+        ) as mock_delete:
+            deleted = await media_service.delete_media_asset_for_candidate_runtime(
+                user_id=USER_ID,
+                asset_id=asset_id,
+                storage_path="uploads/rust/photo.png",
+            )
+
+        assert deleted is True
+        mock_delete.assert_awaited_once_with(
+            user_id=USER_ID,
+            asset_id=asset_id,
+            storage_path="uploads/rust/photo.png",
+        )
+
+    @pytest.mark.asyncio
+    async def test_delete_media_asset_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={"asset_id": "not-a-uuid", "storage_path": "uploads/rust/photo.png", "asset_deleted": True},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="media asset delete response validation failed"):
+                await media_service.delete_media_asset_for_candidate_runtime(
+                    user_id=USER_ID,
+                    asset_id=asset_id,
+                    storage_path="uploads/rust/photo.png",
+                )
+
     @pytest.mark.asyncio
     async def test_list_media_assets_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
