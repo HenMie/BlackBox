@@ -121,7 +121,8 @@ use crate::{
     provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
     restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
-    validate_media_upload_create_request, validate_memory_rebuild_start_mode, write_media_file,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_memory_rebuild_start_mode, write_media_file,
 };
 
 #[derive(Clone)]
@@ -1438,6 +1439,7 @@ async fn media_upload_delete(
     State(state): State<AppState>,
     Json(request): Json<MediaUploadDeleteRequest>,
 ) -> Result<Json<MediaUploadDeleteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    validate_media_upload_delete_request(&request).map_err(map_media_upload_error)?;
     let pool = state
         .db_pool
         .as_ref()
@@ -5704,6 +5706,37 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_delete_invalid_payload_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "asset_id": "00000000-0000-0000-0000-000000000456",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Invalid storage path");
     }
 
     #[tokio::test]

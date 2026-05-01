@@ -328,7 +328,11 @@ def audit_media_route_sources(
             "async fn media_asset_lookup(",
             "async fn message_media_link(",
             "async fn media_upload_create(",
+            "validate_media_upload_create_request(&request).map_err(map_media_upload_error)?",
+            "router_rejects_internal_media_upload_create_invalid_payload_before_db_pool",
             "async fn media_upload_delete(",
+            "validate_media_upload_delete_request(&request).map_err(map_media_upload_error)?",
+            "router_rejects_internal_media_upload_delete_invalid_payload_before_db_pool",
         )
         and _has_all(
             normalized_rust_media_storage_path,
@@ -468,7 +472,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_storage_and_cleanup_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Exact repo evidence"],
@@ -508,7 +512,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/media.py`",
             "`backend/app/models/media.py`",
             "Rust",
-            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
+            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
             "declared common image/pdf/video/audio MIME unknown-signature guard",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
@@ -541,7 +545,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/models/media.py",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
-            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement as prep only",
+            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement as prep only",
             "declared common image/pdf/video/audio MIME unknown-signature guard",
         ),
         "keeps_media_truth_stop_line": _has_all(
@@ -616,7 +620,7 @@ def build_summary(
             "manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
             "the `/api/v1/media` public router and generated-image ownership stay on Python while candidate_write list uses Rust list truth with owner guard and serve/delete are Rust lookup-gated only; "
-            "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/MP3/WAV signatures, and same-user public-route candidate upload/delete gates, "
+            "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/MP3/WAV signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
             "candidate_write public list can use Rust MediaAsset list truth with owner guard below route-family handoff while serve/delete now use Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, and the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement below handoff, while the Rust metadata guard + storage-path "
