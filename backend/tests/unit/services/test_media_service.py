@@ -749,6 +749,55 @@ class TestCandidateRuntimeFilePrimitives:
                     storage_path="uploads/rust/photo.png",
                 )
 
+
+    @pytest.mark.asyncio
+    async def test_validate_message_media_owner_gate_for_candidate_runtime_validates_rust_payload(self):
+        from app.services import media as media_service
+
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.validate_candidate_message_media_owner_gate",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "message_id": str(message_id),
+                "media_asset_id": str(media_asset_id),
+                "same_user_owner": True,
+            },
+        ) as mock_gate:
+            same_user_owner = await media_service.validate_message_media_owner_gate_for_candidate_runtime(
+                user_id=USER_ID,
+                message_id=message_id,
+                media_asset_id=media_asset_id,
+            )
+
+        assert same_user_owner is True
+        mock_gate.assert_awaited_once_with(
+            user_id=USER_ID,
+            message_id=message_id,
+            media_asset_id=media_asset_id,
+        )
+
+    @pytest.mark.asyncio
+    async def test_validate_message_media_owner_gate_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.validate_candidate_message_media_owner_gate",
+            new_callable=AsyncMock,
+            return_value={"user_id": "not-a-uuid", "message_id": str(message_id), "media_asset_id": str(media_asset_id), "same_user_owner": True},
+        ):
+            with pytest.raises(CandidateWriteClientError, match="message media owner-gate response validation failed"):
+                await media_service.validate_message_media_owner_gate_for_candidate_runtime(
+                    user_id=USER_ID,
+                    message_id=message_id,
+                    media_asset_id=media_asset_id,
+                )
+
     @pytest.mark.asyncio
     async def test_link_message_media_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service

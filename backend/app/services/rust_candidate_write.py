@@ -59,6 +59,7 @@ _MEDIA_CONTROL_PLANE_PATHS = {
     "/_internal/media/asset/lookup",
     "/_internal/media/upload/create",
     "/_internal/media/upload/delete",
+    "/_internal/message-media/owner-gate",
     "/_internal/message-media/link",
 }
 
@@ -627,6 +628,23 @@ async def delete_candidate_media_upload(
             "storage_path": storage_path,
         },
         "Rust media upload delete endpoint returned non-object JSON",
+    )
+
+
+async def validate_candidate_message_media_owner_gate(
+    *,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    media_asset_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/message-media/owner-gate",
+        {
+            "user_id": str(user_id),
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+        },
+        "Rust message media owner-gate endpoint returned non-object JSON",
     )
 
 

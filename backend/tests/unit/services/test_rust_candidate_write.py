@@ -55,6 +55,7 @@ from app.services.rust_candidate_write import (
     lookup_candidate_media_asset,
     create_candidate_media_upload,
     delete_candidate_media_upload,
+    validate_candidate_message_media_owner_gate,
     link_candidate_message_media,
     materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_not_found_detail,
@@ -185,6 +186,7 @@ def test_media_storage_path_materializer_uses_generic_candidate_base_url():
             "/_internal/media/asset/lookup",
             "/_internal/media/upload/create",
             "/_internal/media/upload/delete",
+            "/_internal/message-media/owner-gate",
             "/_internal/message-media/link",
         ):
             assert _candidate_write_base_url_for_path(path) == "http://media-rust.internal:68080"
@@ -498,6 +500,43 @@ async def test_media_upload_delete_posts_upload_delete_payload():
             "user_id": str(USER_ID),
             "asset_id": str(asset_id),
             "storage_path": "uploads/rust/photo.png",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_message_media_owner_gate_posts_owner_gate_payload():
+    message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+    media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "same_user_owner": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await validate_candidate_message_media_owner_gate(
+            user_id=USER_ID,
+            message_id=message_id,
+            media_asset_id=media_asset_id,
+        )
+
+    assert payload["same_user_owner"] is True
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/message-media/owner-gate",
+        json={
+            "user_id": str(USER_ID),
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
         },
     )
 

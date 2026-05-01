@@ -375,6 +375,40 @@ def test_rust_media_asset_delete_validation_order_regression_missing_fails_audit
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_rust_message_media_owner_gate_route_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/message-media/owner-gate",',
+            '"/_internal/message-media/owner-gate-removed",',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_message_media_owner_gate_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_internal_message_media_owner_gate_without_db_pool",
+            "router_removed_internal_message_media_owner_gate_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_rust_message_media_link_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

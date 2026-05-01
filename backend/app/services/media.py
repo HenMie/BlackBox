@@ -28,6 +28,7 @@ from app.services.rust_candidate_write import (
     list_candidate_media_assets,
     lookup_candidate_media_asset,
     materialize_candidate_media_storage_path,
+    validate_candidate_message_media_owner_gate,
     rust_candidate_write_enabled,
     write_candidate_media_file,
 )
@@ -442,6 +443,38 @@ def _validate_candidate_media_upload_delete(payload: dict[str, object]) -> bool:
     return asset_deleted
 
 
+def _validate_candidate_message_media_owner_gate(payload: dict[str, object]) -> bool:
+    if set(payload.keys()) != {"user_id", "message_id", "media_asset_id", "same_user_owner"}:
+        raise CandidateWriteClientError(
+            "Rust message media owner-gate response validation failed",
+            status_code=502,
+            body={"error": "Rust message media owner-gate response validation failed"},
+        )
+    if not all(isinstance(payload[key], str) for key in ("user_id", "message_id", "media_asset_id")):
+        raise CandidateWriteClientError(
+            "Rust message media owner-gate response validation failed",
+            status_code=502,
+            body={"error": "Rust message media owner-gate response validation failed"},
+        )
+    if not isinstance(payload["same_user_owner"], bool):
+        raise CandidateWriteClientError(
+            "Rust message media owner-gate response validation failed",
+            status_code=502,
+            body={"error": "Rust message media owner-gate response validation failed"},
+        )
+    try:
+        uuid.UUID(payload["user_id"])
+        uuid.UUID(payload["message_id"])
+        uuid.UUID(payload["media_asset_id"])
+    except ValueError:
+        raise CandidateWriteClientError(
+            "Rust message media owner-gate response validation failed",
+            status_code=502,
+            body={"error": "Rust message media owner-gate response validation failed"},
+        ) from None
+    return payload["same_user_owner"]
+
+
 def _validate_candidate_message_media_link(payload: dict[str, object]) -> uuid.UUID:
     expected_keys = {
         "id",
@@ -605,6 +638,21 @@ async def delete_media_upload_for_candidate_runtime(
         storage_path=storage_path,
     )
     return _validate_candidate_media_upload_delete(payload)
+
+
+async def validate_message_media_owner_gate_for_candidate_runtime(
+    *,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    media_asset_id: uuid.UUID,
+) -> bool:
+    """Exercise the Rust MessageMedia owner gate without inserting a link row."""
+    payload = await validate_candidate_message_media_owner_gate(
+        user_id=user_id,
+        message_id=message_id,
+        media_asset_id=media_asset_id,
+    )
+    return _validate_candidate_message_media_owner_gate(payload)
 
 
 async def link_message_media_for_candidate_runtime(
