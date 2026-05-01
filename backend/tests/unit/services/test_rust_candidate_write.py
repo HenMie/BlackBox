@@ -55,6 +55,7 @@ from app.services.rust_candidate_write import (
     lookup_candidate_media_asset,
     create_candidate_media_upload,
     delete_candidate_media_upload,
+    validate_candidate_media_upload_public_route_candidate,
     validate_candidate_message_media_owner_gate,
     link_candidate_message_media,
     materialize_candidate_model_preset_canonical_type,
@@ -184,6 +185,7 @@ def test_media_storage_path_materializer_uses_generic_candidate_base_url():
             "/_internal/media/asset/delete",
             "/_internal/media/asset/list",
             "/_internal/media/asset/lookup",
+            "/_internal/media/upload/public-route-candidate/validate",
             "/_internal/media/upload/create",
             "/_internal/media/upload/delete",
             "/_internal/message-media/owner-gate",
@@ -403,6 +405,55 @@ async def test_media_asset_lookup_posts_asset_payload():
     client.post.assert_awaited_once_with(
         "http://media-rust.internal:68080/_internal/media/asset/lookup",
         json={"asset_id": str(asset_id)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_upload_public_route_candidate_posts_validation_payload():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "public_route_candidate_valid": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await validate_candidate_media_upload_public_route_candidate(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            allowed_mime_prefixes=["image/"],
+            file_size=8,
+            checksum="abc123",
+            width=1,
+            height=2,
+            content_bytes=[137, 80, 78, 71, 13, 10, 26, 10],
+        )
+
+    assert payload["public_route_candidate_valid"] is True
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/upload/public-route-candidate/validate",
+        json={
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10],
+        },
     )
 
 

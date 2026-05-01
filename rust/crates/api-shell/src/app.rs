@@ -58,12 +58,12 @@ use crate::{
     MediaFileDeleteResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
     MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
-    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
-    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
-    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
-    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    MediaUploadPublicRouteCandidateValidationContract, MemoryRebuildActiveLookupRequest,
+    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
+    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
+    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
+    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
+    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryTableFillHttpErrorContracts, MessageHistoryPageContract,
     MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
@@ -101,6 +101,7 @@ use crate::{
     materialize_export_history_response, materialize_export_start_response,
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_media_storage_path,
+    materialize_media_upload_public_route_candidate_validation,
     materialize_memory_rebuild_cancel_not_found_error,
     materialize_memory_rebuild_control_plane_response,
     materialize_memory_rebuild_start_conflict_error,
@@ -530,6 +531,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/_internal/media/asset/delete", post(media_asset_delete))
         .route("/_internal/media/asset/list", post(media_asset_list))
         .route("/_internal/media/asset/lookup", post(media_asset_lookup))
+        .route(
+            "/_internal/media/upload/public-route-candidate/validate",
+            post(media_upload_public_route_candidate_validate),
+        )
         .route("/_internal/media/upload/create", post(media_upload_create))
         .route("/_internal/media/upload/delete", post(media_upload_delete))
         .route(
@@ -1447,6 +1452,15 @@ async fn media_asset_lookup(
         .await
         .map(Json)
         .map_err(map_media_asset_error)
+}
+
+async fn media_upload_public_route_candidate_validate(
+    Json(request): Json<MediaUploadCreateRequest>,
+) -> Result<Json<MediaUploadPublicRouteCandidateValidationContract>, (StatusCode, Json<ErrorPayload>)>
+{
+    materialize_media_upload_public_route_candidate_validation(&request)
+        .map(Json)
+        .map_err(map_media_upload_error)
 }
 
 async fn media_upload_create(
@@ -5640,6 +5654,83 @@ mod tests {
         assert!(storage_path.starts_with("uploads/00000000-0000-0000-0000-000000000123/"));
         assert!(storage_path.ends_with("_my_file__1_.jpg"));
         assert!(!storage_path.contains("some/path"));
+    }
+
+    #[tokio::test]
+    async fn router_validates_internal_media_upload_public_route_candidate_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/public-route-candidate/validate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["public_route_candidate_valid"], true);
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_public_route_candidate_invalid_path_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/public-route-candidate/validate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Invalid storage path");
     }
 
     #[tokio::test]

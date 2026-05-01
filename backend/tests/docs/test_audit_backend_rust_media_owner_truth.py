@@ -444,6 +444,59 @@ def test_rust_message_media_link_validation_order_regression_missing_fails_audit
 
 
 
+def test_rust_media_upload_public_route_candidate_route_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/media/upload/public-route-candidate/validate"',
+            '"/_internal/media/upload/public-route-candidate/removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_media_upload_public_route_candidate_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_validates_internal_media_upload_public_route_candidate_without_db_pool",
+            "router_removed_internal_media_upload_public_route_candidate_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_media_upload_public_route_candidate_materializer_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "pub fn materialize_media_upload_public_route_candidate_validation(",
+            "pub fn removed_media_upload_public_route_candidate_validation(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_rust_upload_delete_route_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

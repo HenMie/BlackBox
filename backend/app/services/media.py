@@ -30,6 +30,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_media_storage_path,
     validate_candidate_message_media_owner_gate,
     rust_candidate_write_enabled,
+    validate_candidate_media_upload_public_route_candidate,
     write_candidate_media_file,
 )
 
@@ -367,6 +368,43 @@ def _media_asset_from_candidate_payload(payload: dict[str, object]) -> MediaAsse
     return asset
 
 
+def _validate_candidate_media_upload_public_route_candidate(payload: dict[str, object]) -> bool:
+    expected_keys = {"user_id", "storage_path", "mime_type", "public_route_candidate_valid"}
+    if set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        )
+    if not isinstance(payload["user_id"], str):
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        )
+    if not isinstance(payload["storage_path"], str) or not isinstance(payload["mime_type"], str):
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        )
+    if not isinstance(payload["public_route_candidate_valid"], bool):
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        )
+    try:
+        uuid.UUID(payload["user_id"])
+    except ValueError:
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        ) from None
+    return payload["public_route_candidate_valid"]
+
+
 def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[str, object]:
     if set(payload.keys()) != {"asset", "bytes_written", "rollback_on_db_failure"}:
         raise CandidateWriteClientError(
@@ -594,6 +632,34 @@ async def lookup_media_asset_for_candidate_runtime(
     """Read Rust media asset metadata for candidate-write serve/delete ownership gates."""
     payload = await lookup_candidate_media_asset(asset_id=asset_id)
     return _validate_candidate_media_asset_lookup(payload)
+
+
+async def validate_media_upload_public_route_candidate_for_candidate_runtime(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    storage_path: str,
+    mime_type: str,
+    file_size: int,
+    checksum: str,
+    data: bytes,
+    width: int | None = None,
+    height: int | None = None,
+) -> bool:
+    """Exercise the Rust public-route upload candidate gate without writing files or DB rows."""
+    payload = await validate_candidate_media_upload_public_route_candidate(
+        user_id=user_id,
+        filename=filename,
+        storage_path=storage_path,
+        mime_type=mime_type,
+        allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES),
+        file_size=file_size,
+        checksum=checksum,
+        width=width,
+        height=height,
+        content_bytes=list(data),
+    )
+    return _validate_candidate_media_upload_public_route_candidate(payload)
 
 
 async def create_media_upload_for_candidate_runtime(

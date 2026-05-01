@@ -57,6 +57,7 @@ _MEDIA_CONTROL_PLANE_PATHS = {
     "/_internal/media/asset/delete",
     "/_internal/media/asset/list",
     "/_internal/media/asset/lookup",
+    "/_internal/media/upload/public-route-candidate/validate",
     "/_internal/media/upload/create",
     "/_internal/media/upload/delete",
     "/_internal/message-media/owner-gate",
@@ -580,6 +581,37 @@ async def lookup_candidate_media_asset(
             "asset_id": str(asset_id),
         },
         "Rust media asset lookup endpoint returned unexpected JSON",
+    )
+
+
+async def validate_candidate_media_upload_public_route_candidate(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    storage_path: str,
+    mime_type: str,
+    file_size: int,
+    checksum: str,
+    content_bytes: list[int],
+    allowed_mime_prefixes: list[str] | None = None,
+    width: int | None = None,
+    height: int | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/upload/public-route-candidate/validate",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+            "storage_path": storage_path,
+            "mime_type": mime_type,
+            "allowed_mime_prefixes": allowed_mime_prefixes or [],
+            "file_size": file_size,
+            "checksum": checksum,
+            "width": width,
+            "height": height,
+            "content_bytes": content_bytes,
+        },
+        "Rust media upload public-route candidate validator returned non-object JSON",
     )
 
 

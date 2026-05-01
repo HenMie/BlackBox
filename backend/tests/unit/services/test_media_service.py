@@ -580,6 +580,71 @@ class TestCandidateRuntimeFilePrimitives:
                     asset_id=asset_id
                 )
 
+
+    @pytest.mark.asyncio
+    async def test_validate_media_upload_public_route_candidate_for_candidate_runtime_validates_payload(self):
+        from app.services import media as media_service
+
+        with patch(
+            "app.services.media.validate_candidate_media_upload_public_route_candidate",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "public_route_candidate_valid": True,
+            },
+        ) as mock_validate:
+            valid = await media_service.validate_media_upload_public_route_candidate_for_candidate_runtime(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                file_size=8,
+                checksum="abc123",
+                width=1,
+                height=2,
+                data=b"\x89PNG\r\n\x1a\n",
+            )
+
+        assert valid is True
+        mock_validate.assert_awaited_once_with(
+            user_id=USER_ID,
+            filename="photo.png",
+            storage_path="uploads/rust/photo.png",
+            mime_type="image/png",
+            allowed_mime_prefixes=list(media_service.settings.ALLOWED_MIME_PREFIXES),
+            file_size=8,
+            checksum="abc123",
+            width=1,
+            height=2,
+            content_bytes=[137, 80, 78, 71, 13, 10, 26, 10],
+        )
+
+    @pytest.mark.asyncio
+    async def test_validate_media_upload_public_route_candidate_for_candidate_runtime_rejects_invalid_payload(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.validate_candidate_media_upload_public_route_candidate",
+            new_callable=AsyncMock,
+            return_value={"user_id": "not-a-uuid", "storage_path": "uploads/rust/photo.png", "mime_type": "image/png", "public_route_candidate_valid": True},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media upload public-route candidate validation response failed",
+            ):
+                await media_service.validate_media_upload_public_route_candidate_for_candidate_runtime(
+                    user_id=USER_ID,
+                    filename="photo.png",
+                    storage_path="uploads/rust/photo.png",
+                    mime_type="image/png",
+                    file_size=8,
+                    checksum="abc123",
+                    data=b"\x89PNG\r\n\x1a\n",
+                )
+
     @pytest.mark.asyncio
     async def test_create_media_upload_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service

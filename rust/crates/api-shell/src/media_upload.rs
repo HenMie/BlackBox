@@ -50,6 +50,14 @@ pub struct MediaUploadDeleteResponseContract {
     pub file_deleted: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadPublicRouteCandidateValidationContract {
+    pub user_id: Uuid,
+    pub storage_path: String,
+    pub mime_type: String,
+    pub public_route_candidate_valid: bool,
+}
+
 #[derive(Debug)]
 pub enum MediaUploadError {
     InvalidInput(String),
@@ -204,6 +212,23 @@ pub fn validate_media_upload_public_route_candidate(
     }
 }
 
+pub fn materialize_media_upload_public_route_candidate_validation(
+    request: &MediaUploadCreateRequest,
+) -> Result<MediaUploadPublicRouteCandidateValidationContract, MediaUploadError> {
+    validate_media_upload_public_route_candidate(
+        request.user_id,
+        &request.storage_path,
+        &request.mime_type,
+        &request.content_bytes,
+    )?;
+    Ok(MediaUploadPublicRouteCandidateValidationContract {
+        user_id: request.user_id,
+        storage_path: request.storage_path.clone(),
+        mime_type: request.mime_type.clone(),
+        public_route_candidate_valid: true,
+    })
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -325,8 +350,10 @@ pub async fn delete_media_upload(
 #[cfg(test)]
 mod tests {
     use super::{
-        MediaUploadCreateRequest, MediaUploadDeleteRequest, validate_media_upload_create_request,
-        validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
+        MediaUploadCreateRequest, MediaUploadDeleteRequest,
+        materialize_media_upload_public_route_candidate_validation,
+        validate_media_upload_create_request, validate_media_upload_delete_request,
+        validate_media_upload_public_route_candidate,
     };
     use uuid::Uuid;
 
@@ -357,6 +384,28 @@ mod tests {
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
         }
+    }
+
+    #[test]
+    fn materializes_public_route_candidate_validation_without_asset_request() {
+        let response = materialize_media_upload_public_route_candidate_validation(&valid_request())
+            .expect("public-route candidate should validate");
+
+        assert_eq!(response.user_id, valid_request().user_id);
+        assert_eq!(response.storage_path, valid_request().storage_path);
+        assert_eq!(response.mime_type, "image/png");
+        assert!(response.public_route_candidate_valid);
+    }
+
+    #[test]
+    fn materialize_public_route_candidate_validation_rejects_wrong_owner_path() {
+        let mut request = valid_request();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png".to_string();
+
+        let error = materialize_media_upload_public_route_candidate_validation(&request)
+            .expect_err("wrong owner path should fail");
+        assert_eq!(error.message(), "Invalid storage path");
     }
 
     #[test]
