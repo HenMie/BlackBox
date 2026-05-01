@@ -28,9 +28,10 @@ from app.services.rust_candidate_write import (
     list_candidate_media_assets,
     lookup_candidate_media_asset,
     materialize_candidate_media_storage_path,
-    validate_candidate_message_media_owner_gate,
+    probe_candidate_media_file_visibility,
     rust_candidate_write_enabled,
     validate_candidate_media_upload_public_route_candidate,
+    validate_candidate_message_media_owner_gate,
     write_candidate_media_file,
 )
 
@@ -193,6 +194,42 @@ def _validate_candidate_media_file_delete(payload: dict[str, object]) -> bool:
             body={"error": "Rust media file delete response validation failed"},
         )
     return deleted
+
+
+def _validate_candidate_media_file_visibility(payload: dict[str, object]) -> dict[str, object]:
+    expected_keys = {"storage_path", "exists", "is_file", "byte_size"}
+    if set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            "Rust media file visibility response validation failed",
+            status_code=502,
+            body={"error": "Rust media file visibility response validation failed"},
+        )
+    if not isinstance(payload["storage_path"], str) or not isinstance(payload["exists"], bool):
+        raise CandidateWriteClientError(
+            "Rust media file visibility response validation failed",
+            status_code=502,
+            body={"error": "Rust media file visibility response validation failed"},
+        )
+    if not isinstance(payload["is_file"], bool):
+        raise CandidateWriteClientError(
+            "Rust media file visibility response validation failed",
+            status_code=502,
+            body={"error": "Rust media file visibility response validation failed"},
+        )
+    byte_size = payload["byte_size"]
+    if byte_size is not None and (not isinstance(byte_size, int) or byte_size < 0):
+        raise CandidateWriteClientError(
+            "Rust media file visibility response validation failed",
+            status_code=502,
+            body={"error": "Rust media file visibility response validation failed"},
+        )
+    if not payload["is_file"] and byte_size is not None:
+        raise CandidateWriteClientError(
+            "Rust media file visibility response validation failed",
+            status_code=502,
+            body={"error": "Rust media file visibility response validation failed"},
+        )
+    return payload
 
 
 def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[str, object]:
@@ -574,6 +611,12 @@ async def delete_file_for_candidate_runtime(relative_path: str) -> bool:
     """Exercise the Rust media file-delete primitive without changing public media ownership."""
     payload = await delete_candidate_media_file(storage_path=relative_path)
     return _validate_candidate_media_file_delete(payload)
+
+
+async def probe_file_visibility_for_candidate_runtime(relative_path: str) -> dict[str, object]:
+    """Exercise the Rust media file visibility probe without reading Python storage directly."""
+    payload = await probe_candidate_media_file_visibility(storage_path=relative_path)
+    return _validate_candidate_media_file_visibility(payload)
 
 
 async def create_media_asset_for_candidate_runtime(

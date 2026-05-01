@@ -375,6 +375,8 @@ def audit_sources(
             "payload = await write_candidate_media_file(",
             "async def delete_file_for_candidate_runtime(",
             "payload = await delete_candidate_media_file(",
+            "async def probe_file_visibility_for_candidate_runtime(",
+            "payload = await probe_candidate_media_file_visibility(",
             "async def create_media_asset_for_candidate_runtime(",
             "payload = await create_candidate_media_asset(",
             "async def delete_media_asset_for_candidate_runtime(",
@@ -456,6 +458,8 @@ def audit_sources(
             '"/_internal/media/file/write"',
             "async def delete_candidate_media_file(",
             '"/_internal/media/file/delete"',
+            "async def probe_candidate_media_file_visibility(",
+            '"/_internal/media/file/visibility"',
             "async def create_candidate_media_asset(",
             '"/_internal/media/asset/create"',
             "async def delete_candidate_media_asset(",
@@ -485,6 +489,7 @@ def audit_sources(
             '.route( "/_internal/media/storage-path/materialize", post(media_storage_path_materialize), )',
             '"/_internal/media/file/write"',
             '"/_internal/media/file/delete"',
+            '"/_internal/media/file/visibility"',
             '"/_internal/media/asset/create"',
             '"/_internal/media/asset/delete"',
             '"/_internal/media/asset/list"',
@@ -499,6 +504,9 @@ def audit_sources(
             "async fn media_storage_path_materialize(",
             "async fn media_file_write(",
             "async fn media_file_delete(",
+            "async fn media_file_visibility(",
+            "router_probes_internal_media_file_visibility_without_db_pool",
+            "router_rejects_internal_media_file_visibility_path_escape",
             "async fn media_asset_create(",
             "validate_media_asset_create_request(&request).map_err(map_media_asset_error)?",
             "router_rejects_internal_media_asset_create_invalid_payload_before_db_pool",
@@ -530,9 +538,14 @@ def audit_sources(
             'storage_path: format!("uploads/{user_id}/{year}/{month:02}/{uuid_prefix}_{safe_name}"',
             "pub struct MediaFileWriteRequest",
             "pub struct MediaFileDeleteRequest",
+            "pub struct MediaFileVisibilityRequest",
+            "pub struct MediaFileVisibilityResponseContract",
             "pub fn resolve_media_storage_path_for_write(",
             "pub fn write_media_file(",
             "pub fn delete_media_file(",
+            "pub fn probe_media_file_visibility(",
+            "probe_media_file_visibility_reports_existing_file_size_without_writing",
+            "probe_media_file_visibility_rejects_path_traversal",
         )
         and _has_all(
             normalized_rust_media_asset,
@@ -663,11 +676,11 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Python fallback upload/delete、fallback DB delete、rollback target、route-family manifest 仍保持 Python owner",
             "`image_gen.py` 仍负责 detached image job create/execute；fallback 仍走 Python `save_file(...)` + `MediaAsset` + `db.add(MessageMedia(...))`",
             "candidate_write branch 现在可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 并直接使用 Rust 返回的 asset payload（仅做 owner mismatch guard，不再回查 Python DB），并可调用 Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
-            "当前已有 Rust upload/media metadata-guarded storage-path materializer + internal file write/delete prep primitive + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool primitive",
+            "当前已有 Rust upload/media metadata-guarded storage-path materializer + internal file write/delete/visibility prep primitive + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool primitive",
             "internal upload create/delete composite prep primitive + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool",
             "user-upload/generated-image candidate_write upload-composite payload-return prep branches、user-upload candidate_write delete-composite prep branch 与 generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool 已接入",
             "没有 full libmagic-equivalent Rust byte-level MIME detection、media route-family-complete upload/delete/list owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
-            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write/delete prep + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool + internal upload create/delete composite prep + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool，以及 public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family handoff + successful candidate_write serve resolves the Rust lookup storage path without a Python DB read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
+            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write/delete/visibility prep + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool + internal upload create/delete composite prep + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool，以及 public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family handoff + successful candidate_write serve resolves the Rust lookup storage path without a Python DB read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
             "不证明 upload/media runtime/storage ownership handoff、public filesystem boundary handoff、full byte-level MIME detection handoff、route-family-complete public-route-wired `MediaAsset` ownership、`MessageMedia` ownership、或 generated-image storage ownership transfer",
         ),
     }
@@ -693,7 +706,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "internal `/_internal/candidate-write/restore/closeout-plan` adapter",
             "Python worker/runtime plus archive/import closeout remain authoritative",
-            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only",
+            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only",
             "internal `backup_restore_vector_rebuild_followup` helper",
         ),
         "keeps_batch_b_nonclaims_explicit": _has_all(
@@ -749,7 +762,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership",
             "successful candidate_write serve resolves the Rust lookup storage path without a Python DB read",
             "missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete",
-            "exposes internal file write/delete, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, and upload create/delete composite prep helpers",
+            "exposes internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, and upload create/delete composite prep helpers",
         ),
         "keeps_batch_b_verification_nonclaims_explicit": _has_all(
             section,
@@ -840,7 +853,7 @@ def build_summary(
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
             "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
-            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
+            "metadata guard + storage-path materializer plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
             "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore closeout-plan adapter plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
@@ -903,7 +916,7 @@ def build_summary(
             "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
             "landed_restore_slices_remain_internal_prep_only",
         ],
-        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_route_validation_prep + restore_archive_preflight_adapter_prep + restore_closeout_plan_adapter_prep + restore_public_trigger_route_prep + restore_archive_readability_import_profile_normalization_preflight_stage_prep + restore_closeout_plan_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_display_order_validation_prep + media_upload_composite_prep + media_upload_public_route_candidate_validator_prep + common_media_upload_image_pdf_video_audio_signature_guard + media_upload_same_user_delete_gate_prep",
+        "landed_rust_slice": "backup_restore_vector_rebuild_followup + restore_start_job_emitter_route_validation_prep + restore_archive_preflight_adapter_prep + restore_closeout_plan_adapter_prep + restore_public_trigger_route_prep + restore_archive_readability_import_profile_normalization_preflight_stage_prep + restore_closeout_plan_prep + media_metadata_guarded_storage_path_materializer + media_file_write_delete_visibility_prep + media_asset_create_delete_list_lookup_prep + message_media_link_display_order_validation_prep + media_upload_composite_prep + media_upload_public_route_candidate_validator_prep + common_media_upload_image_pdf_video_audio_signature_guard + media_upload_same_user_delete_gate_prep",
         "stop_line": stop_line,
         "conclusion": conclusion,
     }

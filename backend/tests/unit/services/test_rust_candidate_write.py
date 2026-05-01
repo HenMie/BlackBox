@@ -49,6 +49,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_export_history_response,
     write_candidate_media_file,
     delete_candidate_media_file,
+    probe_candidate_media_file_visibility,
     create_candidate_media_asset,
     delete_candidate_media_asset,
     list_candidate_media_assets,
@@ -181,6 +182,7 @@ def test_media_storage_path_materializer_uses_generic_candidate_base_url():
             "/_internal/media/storage-path/materialize",
             "/_internal/media/file/write",
             "/_internal/media/file/delete",
+            "/_internal/media/file/visibility",
             "/_internal/media/asset/create",
             "/_internal/media/asset/delete",
             "/_internal/media/asset/list",
@@ -263,6 +265,40 @@ async def test_media_file_delete_posts_storage_path_payload():
     assert payload == {"storage_path": "uploads/rust/photo.png", "deleted": True}
     client.post.assert_awaited_once_with(
         "http://media-rust.internal:68080/_internal/media/file/delete",
+        json={"storage_path": "uploads/rust/photo.png"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_file_visibility_posts_storage_path_payload():
+    client = _successful_async_client(
+        {
+            "storage_path": "uploads/rust/photo.png",
+            "exists": True,
+            "is_file": True,
+            "byte_size": 3,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        payload = await probe_candidate_media_file_visibility(
+            storage_path="uploads/rust/photo.png"
+        )
+
+    assert payload == {
+        "storage_path": "uploads/rust/photo.png",
+        "exists": True,
+        "is_file": True,
+        "byte_size": 3,
+    }
+    client.post.assert_awaited_once_with(
+        "http://media-rust.internal:68080/_internal/media/file/visibility",
         json={"storage_path": "uploads/rust/photo.png"},
     )
 

@@ -55,7 +55,8 @@ use crate::{
     ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
     MediaAssetDeleteRequest, MediaAssetDeleteResponseContract, MediaAssetListRequest,
     MediaAssetListResponseContract, MediaAssetLookupRequest, MediaFileDeleteRequest,
-    MediaFileDeleteResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
+    MediaFileDeleteResponseContract, MediaFileVisibilityRequest,
+    MediaFileVisibilityResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
     MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
     MediaUploadPublicRouteCandidateValidationContract, MemoryRebuildActiveLookupRequest,
@@ -118,11 +119,12 @@ use crate::{
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
     memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
     model_preset_http_error_contracts, model_preset_read_contracts, plan_restore_archive_preflight,
-    plan_restore_runtime_closeout, prompt_default_scaffolding_contracts,
-    prompt_http_error_contracts, prompt_read_contracts, prompt_variable_catalog_contracts,
-    provider_credential_http_error_contracts, provider_credential_read_contracts,
-    provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
-    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    plan_restore_runtime_closeout, probe_media_file_visibility,
+    prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
+    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
+    provider_credential_read_contracts, provider_model_policy_contracts,
+    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
@@ -527,6 +529,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/_internal/media/file/write", post(media_file_write))
         .route("/_internal/media/file/delete", post(media_file_delete))
+        .route(
+            "/_internal/media/file/visibility",
+            post(media_file_visibility),
+        )
         .route("/_internal/media/asset/create", post(media_asset_create))
         .route("/_internal/media/asset/delete", post(media_asset_delete))
         .route("/_internal/media/asset/list", post(media_asset_list))
@@ -1392,6 +1398,15 @@ async fn media_file_delete(
     Json(request): Json<MediaFileDeleteRequest>,
 ) -> Result<Json<MediaFileDeleteResponseContract>, (StatusCode, Json<ErrorPayload>)> {
     delete_media_file(Path::new(&state.storage_path), &request)
+        .map(Json)
+        .map_err(map_media_file_error)
+}
+
+async fn media_file_visibility(
+    State(state): State<AppState>,
+    Json(request): Json<MediaFileVisibilityRequest>,
+) -> Result<Json<MediaFileVisibilityResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    probe_media_file_visibility(Path::new(&state.storage_path), &request)
         .map(Json)
         .map_err(map_media_file_error)
 }
@@ -5821,6 +5836,74 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/_internal/media/asset/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Invalid storage path");
+    }
+
+    #[tokio::test]
+    async fn router_probes_internal_media_file_visibility_without_db_pool() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-route-probe-{}", Uuid::new_v4()));
+        let media_path = storage_root.join("uploads/user/photo.txt");
+        fs::create_dir_all(media_path.parent().expect("parent")).expect("parent dirs");
+        fs::write(&media_path, b"hello").expect("probe file");
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("storage root"),
+        ));
+        let body = serde_json::json!({
+            "storage_path": "uploads/user/photo.txt"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/file/visibility")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["exists"], true);
+        assert_eq!(json["is_file"], true);
+        assert_eq!(json["byte_size"], 5);
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_file_visibility_path_escape() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "storage_path": "../escape.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/file/visibility")
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

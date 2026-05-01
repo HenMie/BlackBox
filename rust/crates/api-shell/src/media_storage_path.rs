@@ -45,6 +45,19 @@ pub struct MediaFileDeleteResponseContract {
     pub deleted: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaFileVisibilityRequest {
+    pub storage_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaFileVisibilityResponseContract {
+    pub storage_path: String,
+    pub exists: bool,
+    pub is_file: bool,
+    pub byte_size: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaStoragePathValidationError {
     DangerousExtension(String),
@@ -322,6 +335,59 @@ pub fn delete_media_file(
     })
 }
 
+fn resolve_existing_media_storage_path(
+    storage_root: &Path,
+    relative_path: &str,
+) -> Result<Option<PathBuf>, MediaFileError> {
+    if relative_path_has_unsafe_component(relative_path) {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+    let canonical_root = match storage_root.canonicalize() {
+        Ok(path) => path,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(MediaFileError::Io(err)),
+    };
+    let mut current = canonical_root.clone();
+    for component in Path::new(relative_path).components() {
+        let Component::Normal(part) = component else {
+            return Err(MediaFileError::InvalidStoragePath);
+        };
+        current.push(part);
+        if !current.exists() {
+            return Ok(None);
+        }
+        let canonical_current = current.canonicalize()?;
+        if !canonical_current.starts_with(&canonical_root) {
+            return Err(MediaFileError::InvalidStoragePath);
+        }
+        current = canonical_current;
+    }
+    Ok(Some(current))
+}
+
+pub fn probe_media_file_visibility(
+    storage_root: &Path,
+    request: &MediaFileVisibilityRequest,
+) -> Result<MediaFileVisibilityResponseContract, MediaFileError> {
+    let Some(full_path) = resolve_existing_media_storage_path(storage_root, &request.storage_path)?
+    else {
+        return Ok(MediaFileVisibilityResponseContract {
+            storage_path: request.storage_path.clone(),
+            exists: false,
+            is_file: false,
+            byte_size: None,
+        });
+    };
+    let metadata = fs::metadata(full_path)?;
+    let is_file = metadata.is_file();
+    Ok(MediaFileVisibilityResponseContract {
+        storage_path: request.storage_path.clone(),
+        exists: true,
+        is_file,
+        byte_size: is_file.then_some(metadata.len()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -329,10 +395,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaFileDeleteRequest, MediaFileWriteRequest, MediaStoragePathMaterializeRequest,
-        MediaStoragePathValidationError, delete_media_file, materialize_media_storage_path,
-        materialize_media_storage_path_with_parts, resolve_media_storage_path_for_write,
-        sanitize_media_filename, validate_media_storage_metadata, write_media_file,
+        MediaFileDeleteRequest, MediaFileVisibilityRequest, MediaFileWriteRequest,
+        MediaStoragePathMaterializeRequest, MediaStoragePathValidationError, delete_media_file,
+        materialize_media_storage_path, materialize_media_storage_path_with_parts,
+        probe_media_file_visibility, resolve_media_storage_path_for_write, sanitize_media_filename,
+        validate_media_storage_metadata, write_media_file,
     };
 
     #[test]
@@ -516,6 +583,93 @@ mod tests {
             !outside_file.exists(),
             "write should not create or follow the outside symlink target"
         );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+        fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
+    }
+
+    #[test]
+    fn probe_media_file_visibility_reports_existing_file_size_without_writing() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-probe-{}", Uuid::new_v4()));
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/photo.txt".to_string(),
+            content_bytes: b"hello".to_vec(),
+        };
+        write_media_file(&storage_root, &request).expect("write should succeed");
+
+        let response = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: request.storage_path,
+            },
+        )
+        .expect("probe should succeed");
+
+        assert!(response.exists);
+        assert!(response.is_file);
+        assert_eq!(response.byte_size, Some(5));
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn probe_media_file_visibility_is_missing_when_storage_root_is_absent() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-probe-{}", Uuid::new_v4()));
+
+        let response = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("missing storage root should be a non-existing probe");
+
+        assert!(!response.exists);
+        assert!(!response.is_file);
+        assert_eq!(response.byte_size, None);
+    }
+
+    #[test]
+    fn probe_media_file_visibility_rejects_path_traversal() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-probe-{}", Uuid::new_v4()));
+
+        let error = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: "../outside.txt".to_string(),
+            },
+        )
+        .expect_err("path traversal should be rejected");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_media_file_visibility_rejects_existing_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-probe-{}", Uuid::new_v4()));
+        let outside_dir =
+            std::env::temp_dir().join(format!("blackbox-media-outside-{}", Uuid::new_v4()));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        fs::create_dir_all(&outside_dir).expect("outside dir should be created");
+        let outside_file = outside_dir.join("outside.txt");
+        fs::write(&outside_file, b"outside").expect("outside file should be written");
+        symlink(&outside_file, parent.join("photo.txt")).expect("escape symlink should be created");
+
+        let error = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect_err("escape symlink should fail");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
     }

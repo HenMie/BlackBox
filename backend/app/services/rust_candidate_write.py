@@ -53,6 +53,7 @@ _MEDIA_CONTROL_PLANE_PATHS = {
     "/_internal/media/storage-path/materialize",
     "/_internal/media/file/write",
     "/_internal/media/file/delete",
+    "/_internal/media/file/visibility",
     "/_internal/media/asset/create",
     "/_internal/media/asset/delete",
     "/_internal/media/asset/list",
@@ -511,6 +512,19 @@ async def delete_candidate_media_file(
             "storage_path": storage_path,
         },
         "Rust media file delete endpoint returned non-object JSON",
+    )
+
+
+async def probe_candidate_media_file_visibility(
+    *,
+    storage_path: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/media/file/visibility",
+        {
+            "storage_path": storage_path,
+        },
+        "Rust media file visibility endpoint returned non-object JSON",
     )
 
 
