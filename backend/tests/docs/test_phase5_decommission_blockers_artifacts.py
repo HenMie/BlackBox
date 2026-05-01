@@ -131,7 +131,7 @@ def test_phase5_blocker_matrix_keeps_backup_restore_followup_anchor_narrow():
     assert (
         "The landed `backup_restore_vector_rebuild_followup` anchor plus "
         "candidate_write restore-start job-emitter prep helper plus its "
-        "non-basename archive filename guard plus internal restore archive "
+        "route-level non-basename archive filename guard before service lookup plus internal restore archive "
         "preflight adapter plus internal restore closeout-plan adapter plus "
         "public restore trigger route-prep helper plus restore_archive "
         "readability/import/profile/normalization/preflight/stage prep "

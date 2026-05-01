@@ -131,7 +131,7 @@ def test_phase5_blocker_missing_restore_filename_guard_context_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            " plus its non-basename archive filename guard",
+            " plus its route-level non-basename archive filename guard before service lookup",
             "",
             1,
         ),
@@ -869,7 +869,7 @@ def test_verification_missing_restore_filename_guard_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "with the restore-start helper rejecting non-basename archive filenames before ownership gate/enqueue and Python byte-level MIME / dangerous-extension validation still gating uploads before Rust",
+            "with the restore-start helper rejecting non-basename archive filenames before ownership gate/service lookup/enqueue and Python byte-level MIME / dangerous-extension validation still gating uploads before Rust",
             "with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust",
             1,
         ),

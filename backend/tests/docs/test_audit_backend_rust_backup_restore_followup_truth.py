@@ -140,6 +140,23 @@ def test_phase5_blockers_missing_restore_prep_followup_scope_fails_audit():
     assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
 
 
+def test_phase5_blockers_missing_restore_route_validation_scope_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "route-level non-basename archive filename guard before service lookup",
+            "non-basename archive filename guard",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
 def test_phase5_blockers_missing_restore_execution_nonclaim_fails_audit():
     module = _load_module()
     phase5_blockers = (

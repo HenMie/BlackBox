@@ -1256,6 +1256,9 @@ async fn candidate_write_restore_start(
     State(state): State<AppState>,
     Json(request): Json<CandidateRestoreStartRequest>,
 ) -> Result<Json<CandidateRestoreStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    if !is_restore_archive_filename(&request.filename) {
+        return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
+    }
     let service = state
         .candidate_write
         .clone()
@@ -5023,6 +5026,34 @@ mod tests {
                 "message": "Restore job started. Your data will be read-only during restore.",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_restore_start_invalid_filename_before_service_lookup() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "filename": "../escape.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR);
     }
 
     #[tokio::test]

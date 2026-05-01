@@ -212,6 +212,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "phase5_keeps_followup_beneath_storage_stop_lines": _has_all(
             truthful_statement,
             "The landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper",
+            "route-level non-basename archive filename guard before service lookup",
             "still stay beneath those Python-owned export/restore worker-closeout and storage/artifact stop lines",
             "internal prep reductions only",
             "not restore execution handoff",

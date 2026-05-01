@@ -77,7 +77,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
 
     assert summary["landed_rust_slice"] == (
         "backup_restore_vector_rebuild_followup + "
-        "restore_start_job_emitter_prep + "
+        "restore_start_job_emitter_route_validation_prep + "
         "restore_archive_preflight_adapter_prep + "
         "restore_closeout_plan_adapter_prep + "
         "restore_public_trigger_route_prep + "
@@ -110,7 +110,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     }
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
-    assert "rejects non-basename archive filenames before ownership gate/enqueue" in summary["conclusion"]
+    assert "rejects non-basename archive filenames before ownership gate/service lookup/enqueue" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]
@@ -227,6 +227,41 @@ def test_rust_public_restore_route_missing_fails_audit():
         rust_public_api_mod=rust_public_api_mod.replace(
             '"/api/v1/data/restore"',
             '"/api/v1/data/restore-removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_start_route_validation_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "if !is_restore_archive_filename(&request.filename) {\n"
+            "        return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));\n"
+            "    }\n"
+            "    let service = state",
+            "// restore-start route validation removed\n    let service = state",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_start_route_validation_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_candidate_write_restore_start_invalid_filename_before_service_lookup",
+            "router_removed_candidate_write_restore_start_validation_order_regression",
             1,
         ),
     )
