@@ -20,6 +20,7 @@ from app.services.media import (
     delete_media_upload_for_candidate_runtime,
     list_media_assets_for_candidate_runtime,
     lookup_media_asset_for_candidate_runtime,
+    probe_file_visibility_for_candidate_runtime,
     get_image_dimensions,
     read_upload,
     resolve_storage_path,
@@ -167,6 +168,25 @@ async def serve_media(
         storage_path = str(asset["storage_path"])
         mime_type = str(asset["mime_type"])
         filename = str(asset["filename"])
+        try:
+            visibility = await probe_file_visibility_for_candidate_runtime(storage_path)
+        except CandidateWriteClientError as err:
+            if err.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="File not found on disk",
+                ) from err
+            _raise_media_control_plane_error(err)
+        if visibility["storage_path"] != storage_path:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust media visibility returned storage path mismatch",
+            )
+        if not visibility["exists"] or not visibility["is_file"]:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="File not found on disk",
+            )
     else:
         result = await db.execute(select(MediaAsset).where(MediaAsset.id == media_id))
         asset = result.scalar_one_or_none()

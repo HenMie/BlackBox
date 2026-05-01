@@ -247,12 +247,23 @@ async def test_serve_media_candidate_write_uses_rust_lookup_metadata_without_pyt
              new_callable=AsyncMock,
              return_value=rust_asset,
          ) as mock_rust_lookup, \
+         patch(
+             "app.routers.media.probe_file_visibility_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value={
+                 "storage_path": "uploads/rust-truth/test.png",
+                 "exists": True,
+                 "is_file": True,
+                 "byte_size": 9,
+             },
+         ) as mock_visibility, \
          patch("app.routers.media.resolve_storage_path", return_value=file_path) as mock_resolve:
         resp = await client.get(f"/api/v1/media/{asset.id}")
 
     assert resp.status_code == 200
     assert resp.content == b"rust-file"
     mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_visibility.assert_awaited_once_with("uploads/rust-truth/test.png")
     mock_resolve.assert_called_once_with("uploads/rust-truth/test.png")
     mock_db.execute.assert_not_awaited()
 
@@ -683,6 +694,73 @@ async def test_upload_file_candidate_write_path_error_returns_502_without_python
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
+
+@pytest.mark.asyncio
+async def test_serve_media_candidate_write_missing_rust_visibility_returns_404_before_file_lookup(
+    client,
+    mock_db,
+):
+    asset = _make_media_asset(storage_path="uploads/rust-missing/test.png")
+
+    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ) as mock_rust_lookup, \
+         patch(
+             "app.routers.media.probe_file_visibility_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value={
+                 "storage_path": "uploads/rust-missing/test.png",
+                 "exists": False,
+                 "is_file": False,
+                 "byte_size": None,
+             },
+         ) as mock_visibility, \
+         patch("app.routers.media.resolve_storage_path") as mock_resolve:
+        resp = await client.get(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "File not found on disk"
+    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_visibility.assert_awaited_once_with("uploads/rust-missing/test.png")
+    mock_resolve.assert_not_called()
+    mock_db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_serve_media_candidate_write_visibility_path_mismatch_returns_502(
+    client,
+    mock_db,
+):
+    asset = _make_media_asset(storage_path="uploads/rust/test.png")
+
+    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ), \
+         patch(
+             "app.routers.media.probe_file_visibility_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value={
+                 "storage_path": "uploads/rust/other.png",
+                 "exists": True,
+                 "is_file": True,
+                 "byte_size": 10,
+             },
+         ), \
+         patch("app.routers.media.resolve_storage_path") as mock_resolve:
+        resp = await client.get(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust media visibility returned storage path mismatch"
+    mock_resolve.assert_not_called()
+    mock_db.execute.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_serve_media_candidate_write_missing_rust_lookup_returns_404_before_file_lookup(
     client,
@@ -713,17 +791,29 @@ async def test_serve_media_candidate_write_rejects_rust_storage_path_escape(
 ):
     asset = _make_media_asset(storage_path="../outside.txt")
 
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
          patch(
              "app.routers.media.lookup_media_asset_for_candidate_runtime",
              new_callable=AsyncMock,
              return_value=_make_rust_media_asset(asset),
-         ) as mock_rust_lookup:
+         ) as mock_rust_lookup, \
+         patch(
+             "app.routers.media.probe_file_visibility_for_candidate_runtime",
+             new_callable=AsyncMock,
+             side_effect=CandidateWriteClientError(
+                 "Invalid storage path",
+                 status_code=422,
+                 body={"error": "Invalid storage path"},
+             ),
+         ) as mock_visibility:
         resp = await client.get(f"/api/v1/media/{asset.id}")
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "File not found on disk"
     mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_visibility.assert_awaited_once_with("../outside.txt")
     mock_db.execute.assert_not_awaited()
 
 
