@@ -122,6 +122,25 @@ def test_phase5_blocker_missing_phase_e_batch_b_prep_truth_reference_fails_audit
     assert summary["stop_line"]["phase5_blockers_ready"] is False
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
+
+def test_phase5_blocker_missing_restore_filename_guard_context_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            " plus its non-basename archive filename guard",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_backup_public_read_review_evidence_reference_fails_audit():
     module = _load_module()
     blockers = (
@@ -836,6 +855,22 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
         verification_evidence=verification.replace(
             "optional Rust cleanup-owner candidate mount scaffold and optional Rust artifact-worker storage scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional Rust cleanup-owner candidate mount scaffold",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_restore_filename_guard_context_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "with the restore-start helper rejecting non-basename archive filenames before ownership gate/enqueue and Python byte-level MIME / dangerous-extension validation still gating uploads before Rust",
+            "with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust",
             1,
         ),
     )
