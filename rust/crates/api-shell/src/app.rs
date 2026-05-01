@@ -33,7 +33,8 @@ use crate::candidate_write::{
     CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
     CandidateRestoreStartRequest, CandidateRestoreStartResponse, CandidateTextGenerateRequest,
     CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateWriteConfig,
-    CandidateWriteError, CandidateWritePort, build_live_candidate_write_service,
+    CandidateWriteError, CandidateWritePort, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+    build_live_candidate_write_service, is_restore_archive_filename,
 };
 use crate::{
     AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
@@ -1278,17 +1279,6 @@ fn backup_archive_path(storage_path: &str, user_id: uuid::Uuid, filename: &str) 
         .join(filename)
 }
 
-fn is_restore_archive_filename(filename: &str) -> bool {
-    !filename.is_empty()
-        && filename.ends_with(".tar.gz")
-        && !filename.contains('/')
-        && !filename.contains('\\')
-        && Path::new(filename)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == filename)
-}
-
 fn restore_uploads_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
     PathBuf::from(storage_path)
         .join("uploads")
@@ -1300,9 +1290,7 @@ async fn candidate_write_restore_archive_preflight(
     Json(request): Json<RestoreArchivePreflightRequest>,
 ) -> Result<Json<RestoreArchivePreflight>, (StatusCode, Json<ErrorPayload>)> {
     if !is_restore_archive_filename(&request.filename) {
-        return Err(validation_error(
-            "restore archive filename must be a .tar.gz basename",
-        ));
+        return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
     }
     let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
@@ -1854,6 +1842,7 @@ mod tests {
         CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
         CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
+        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
     };
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -5250,7 +5239,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_rejects_restore_archive_preflight_non_basename_filename() {
+    async fn router_rejects_restore_archive_preflight_invalid_filenames() {
         let user_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
         let storage_root = std::env::temp_dir().join(format!(
@@ -5260,35 +5249,42 @@ mod tests {
         fs::create_dir_all(storage_root.join("backups").join(user_id.to_string()))
             .expect("backup dir should exist");
 
-        let app = build_router(state_with_storage_path(
-            storage_root.to_str().expect("utf8 path"),
-        ));
-        let body = serde_json::json!({
-            "user_id": user_id,
-            "filename": "../escape.tar.gz"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/restore/archive-preflight")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
+        for filename in [
+            "",
+            "2026-04-16.zip",
+            "../escape.tar.gz",
+            "nested/escape.tar.gz",
+            "nested\\escape.tar.gz",
+            " 2026-04-16.tar.gz",
+            "2026-04-16.tar.gz ",
+        ] {
+            let app = build_router(state_with_storage_path(
+                storage_root.to_str().expect("utf8 path"),
+            ));
+            let body = serde_json::json!({
+                "user_id": user_id,
+                "filename": filename
+            });
+            let response = app
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(Method::POST)
+                        .uri("/_internal/candidate-write/restore/archive-preflight")
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .expect("request"),
+                )
                 .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json["error"],
-            "restore archive filename must be a .tar.gz basename"
-        );
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let json: Value = serde_json::from_slice(
+                &to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .expect("body bytes"),
+            )
+            .expect("json");
+            assert_eq!(json["error"], RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR);
+        }
 
         let _ = fs::remove_dir_all(storage_root);
     }

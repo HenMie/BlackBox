@@ -35,6 +35,21 @@ use walkdir::WalkDir;
 
 use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
 
+pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
+    "restore archive filename must be a .tar.gz basename";
+
+pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
+    filename.trim() == filename
+        && !filename.is_empty()
+        && filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && Path::new(filename)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == filename)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateMessageStartRequest {
     pub conversation_id: Uuid,
@@ -606,18 +621,9 @@ fn build_restore_execute_payload(request: &CandidateRestoreStartRequest) -> serd
 }
 
 fn validate_restore_archive_filename(filename: &str) -> Result<(), CandidateWriteError> {
-    if filename.trim() != filename
-        || filename.is_empty()
-        || !filename.ends_with(".tar.gz")
-        || filename.contains('/')
-        || filename.contains('\\')
-        || Path::new(filename)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_none_or(|name| name != filename)
-    {
+    if !is_restore_archive_filename(filename) {
         return Err(CandidateWriteError::InvalidInput(
-            "restore archive filename must be a .tar.gz basename".to_string(),
+            RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR.to_string(),
         ));
     }
     Ok(())
@@ -5306,32 +5312,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn start_restore_runtime_rejects_non_basename_filename_before_job_or_enqueue() {
+    async fn start_restore_runtime_rejects_invalid_archive_filenames_before_job_or_enqueue() {
         let repo = StubRepository::default();
         let queue = StubQueue::default();
         let service =
             CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
         let user_id = Uuid::new_v4();
 
-        let err = service
-            .start_restore_runtime(&CandidateRestoreStartRequest {
-                user_id,
-                filename: "../2026-04-15.tar.gz".to_string(),
-            })
-            .await
-            .expect_err("restore start should reject unsafe filenames");
+        for filename in [
+            "",
+            "2026-04-15.zip",
+            "../2026-04-15.tar.gz",
+            "nested/2026-04-15.tar.gz",
+            "nested\\2026-04-15.tar.gz",
+            " 2026-04-15.tar.gz",
+            "2026-04-15.tar.gz ",
+        ] {
+            let err = service
+                .start_restore_runtime(&CandidateRestoreStartRequest {
+                    user_id,
+                    filename: filename.to_string(),
+                })
+                .await
+                .expect_err("restore start should reject unsafe filenames");
 
-        match err {
-            CandidateWriteError::InvalidInput(detail) => {
-                assert_eq!(
-                    detail,
-                    "restore archive filename must be a .tar.gz basename"
-                );
+            match err {
+                CandidateWriteError::InvalidInput(detail) => {
+                    assert_eq!(detail, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR);
+                }
+                other => panic!("unexpected error for {filename:?}: {other}"),
             }
-            other => panic!("unexpected error: {other}"),
+            assert!(repo.records.lock().unwrap().is_empty());
+            assert!(queue.restore_entries.lock().unwrap().is_empty());
         }
-        assert!(repo.records.lock().unwrap().is_empty());
-        assert!(queue.restore_entries.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
