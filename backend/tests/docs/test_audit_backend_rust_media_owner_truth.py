@@ -307,6 +307,40 @@ def test_missing_rust_upload_unknown_common_signature_guard_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_rust_message_media_link_validation_order_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "validate_message_media_link_request(&request).map_err(map_message_media_error)?;",
+            "// message-media validation moved after database pool lookup",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_message_media_link_validation_order_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _build_summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_internal_message_media_link_invalid_display_order_before_db_pool",
+            "router_removed_internal_message_media_link_validation_order_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 
 def test_rust_upload_delete_route_validation_order_missing_fails_audit():
     module = _load_module()
@@ -589,7 +623,7 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
             "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
             1,
         ),

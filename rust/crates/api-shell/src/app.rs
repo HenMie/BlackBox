@@ -122,7 +122,7 @@ use crate::{
     restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
     validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, write_media_file,
+    validate_memory_rebuild_start_mode, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -1454,6 +1454,7 @@ async fn message_media_link(
     State(state): State<AppState>,
     Json(request): Json<MessageMediaLinkRequest>,
 ) -> Result<Json<MessageMediaLinkResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    validate_message_media_link_request(&request).map_err(map_message_media_error)?;
     let pool = state
         .db_pool
         .as_ref()
@@ -5800,6 +5801,38 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_message_media_link_invalid_display_order_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "message_id": "00000000-0000-0000-0000-000000000123",
+            "media_asset_id": "00000000-0000-0000-0000-000000000456",
+            "display_order": -1
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/message-media/link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "display_order must be non-negative");
     }
 
     #[tokio::test]

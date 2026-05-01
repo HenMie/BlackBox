@@ -86,7 +86,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "media_metadata_guarded_storage_path_materializer + "
         "media_file_write_delete_prep + "
         "media_asset_create_delete_list_lookup_prep + "
-        "message_media_link_prep + media_upload_composite_prep + "
+        "message_media_link_display_order_validation_prep + media_upload_composite_prep + "
         "common_media_upload_image_pdf_video_audio_signature_guard + "
         "media_upload_same_user_delete_gate_prep"
     )
@@ -507,6 +507,40 @@ def test_media_router_missing_upload_create_invalid_payload_order_regression_fai
         rust_api_app=rust_api_app.replace(
             "router_rejects_internal_media_upload_create_invalid_payload_before_db_pool",
             "router_removed_internal_media_upload_create_validation_order_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_message_media_link_validation_order_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "validate_message_media_link_request(&request).map_err(map_message_media_error)?;",
+            "// message-media validation moved after database pool lookup",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_message_media_link_validation_order_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_internal_message_media_link_invalid_display_order_before_db_pool",
+            "router_removed_internal_message_media_link_validation_order_regression",
             1,
         ),
     )
