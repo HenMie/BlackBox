@@ -41,6 +41,9 @@ def _summary(module, **overrides):
         "rust_api_candidate_write": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
+        "rust_api_app": (
+            REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+        ).read_text(),
         "rust_public_api_mod": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
@@ -166,6 +169,60 @@ def test_cron_candidate_write_missing_python_archive_cleanup_guard_fails_audit()
 
     assert summary["stop_line"]["branch_level_backup_non_python_writer_guards_ready"] is False
     assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+def test_backup_start_route_validation_missing_fails_audit():
+    module = _load_module()
+    rust_api_candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_api_candidate_write=rust_api_candidate_write.replace(
+            "pub(crate) fn validate_backup_target_date(",
+            "fn removed_backup_target_date_validator(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_backup_writer_gap_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
+def test_backup_start_route_validation_order_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (
+        REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "validate_backup_target_date(&request.target_date).map_err(map_candidate_write_error)?",
+            "// backup target date validation moved after service lookup",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_backup_writer_gap_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
+def test_backup_start_route_validation_regression_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (
+        REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "router_rejects_candidate_write_backup_start_invalid_target_date_before_service_lookup",
+            "router_removed_candidate_write_backup_start_validation_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_backup_writer_gap_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
 
 def test_constants_missing_backup_job_type_fails_audit():
     module = _load_module()

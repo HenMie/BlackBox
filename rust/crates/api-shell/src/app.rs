@@ -34,7 +34,7 @@ use crate::candidate_write::{
     CandidateRestoreStartRequest, CandidateRestoreStartResponse, CandidateTextGenerateRequest,
     CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateWriteConfig,
     CandidateWriteError, CandidateWritePort, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
-    build_live_candidate_write_service, is_restore_archive_filename,
+    build_live_candidate_write_service, is_restore_archive_filename, validate_backup_target_date,
 };
 use crate::{
     AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
@@ -1227,6 +1227,7 @@ async fn candidate_write_backup_start(
     State(state): State<AppState>,
     Json(request): Json<CandidateBackupStartRequest>,
 ) -> Result<Json<CandidateBackupStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    validate_backup_target_date(&request.target_date).map_err(map_candidate_write_error)?;
     let service = state
         .candidate_write
         .clone()
@@ -4950,6 +4951,38 @@ mod tests {
                 "status": "pending",
                 "target_date": "2026-04-15",
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_backup_start_invalid_target_date_before_service_lookup()
+    {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "target_date": "2026/04/15"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/backup/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "invalid input: backup target_date must use YYYY-MM-DD"
         );
     }
 

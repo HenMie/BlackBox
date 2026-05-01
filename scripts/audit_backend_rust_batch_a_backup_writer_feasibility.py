@@ -16,6 +16,7 @@ TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 CONSTANTS = REPO_ROOT / "backend/app/constants.py"
 RUST_RUNTIME_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
 RUST_API_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
 RUST_STORAGE_PROBE = REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
@@ -184,12 +185,14 @@ def audit_python_backup_owner_chain(
 def audit_rust_backup_writer_gap(
     runtime_candidate_write: str,
     api_candidate_write: str,
+    rust_api_app: str,
     public_api_mod: str,
     public_api_backup: str,
     rust_main: str,
 ) -> dict[str, bool]:
     variants = _extract_candidate_variants(runtime_candidate_write)
     normalized_api_candidate = _normalize(api_candidate_write)
+    normalized_api_app = _normalize(rust_api_app)
     normalized_public_mod = _normalize(public_api_mod)
     normalized_public_backup = _normalize(public_api_backup)
     return {
@@ -220,11 +223,19 @@ def audit_rust_backup_writer_gap(
         "rust_internal_backup_start_execute_queue_and_worker_are_landed": _has_all(
             normalized_api_candidate,
             "pub struct CandidateBackupStartRequest",
+            "pub(crate) fn validate_backup_target_date(",
+            "backup target_date must use YYYY-MM-DD",
             "pub struct CandidateBackupExecuteRequest",
             "async fn start_backup_runtime(",
             "async fn execute_backup_runtime(",
             "async fn enqueue_backup_runtime(",
             "pub async fn run_backup_worker(",
+        )
+        and _has_all(
+            normalized_api_app,
+            "async fn candidate_write_backup_start(",
+            "validate_backup_target_date(&request.target_date).map_err(map_candidate_write_error)?",
+            "router_rejects_candidate_write_backup_start_invalid_target_date_before_service_lookup",
         )
         and 'Some("backup-worker")' in rust_main,
     }
@@ -458,6 +469,7 @@ def build_summary(
     constants: str,
     rust_runtime_candidate_write: str,
     rust_api_candidate_write: str,
+    rust_api_app: str,
     rust_public_api_mod: str,
     rust_public_api_backup: str,
     rust_storage_probe: str,
@@ -479,6 +491,7 @@ def build_summary(
     rust_gap = audit_rust_backup_writer_gap(
         rust_runtime_candidate_write,
         rust_api_candidate_write,
+        rust_api_app,
         rust_public_api_mod,
         rust_public_api_backup,
         rust_main,
@@ -556,6 +569,7 @@ def build_summary(
             "backup_router": display_path(BACKUP_ROUTER),
             "rust_runtime_candidate_write": display_path(RUST_RUNTIME_CANDIDATE_WRITE),
             "rust_api_candidate_write": display_path(RUST_API_CANDIDATE_WRITE),
+            "rust_api_app": display_path(RUST_API_APP),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
             "rust_storage_probe": display_path(RUST_STORAGE_PROBE),
@@ -621,6 +635,7 @@ def main() -> int:
         constants=_read(CONSTANTS),
         rust_runtime_candidate_write=_read(RUST_RUNTIME_CANDIDATE_WRITE),
         rust_api_candidate_write=_read(RUST_API_CANDIDATE_WRITE),
+        rust_api_app=_read(RUST_API_APP),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
         rust_storage_probe=_read(RUST_STORAGE_PROBE),

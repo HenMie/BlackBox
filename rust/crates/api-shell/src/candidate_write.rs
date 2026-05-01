@@ -620,6 +620,17 @@ fn build_restore_execute_payload(request: &CandidateRestoreStartRequest) -> serd
     )
 }
 
+pub(crate) fn validate_backup_target_date(
+    target_date: &str,
+) -> Result<String, CandidateWriteError> {
+    Ok(NaiveDate::parse_from_str(target_date, "%Y-%m-%d")
+        .map_err(|_| {
+            CandidateWriteError::InvalidInput("backup target_date must use YYYY-MM-DD".to_string())
+        })?
+        .format("%Y-%m-%d")
+        .to_string())
+}
+
 fn validate_restore_archive_filename(filename: &str) -> Result<(), CandidateWriteError> {
     if !is_restore_archive_filename(filename) {
         return Err(CandidateWriteError::InvalidInput(
@@ -1152,17 +1163,6 @@ pub fn write_storage_archive(
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
-    }
-
-    fn normalize_backup_target_date(target_date: &str) -> Result<String, CandidateWriteError> {
-        Ok(NaiveDate::parse_from_str(target_date, "%Y-%m-%d")
-            .map_err(|_| {
-                CandidateWriteError::InvalidInput(
-                    "backup target_date must use YYYY-MM-DD".to_string(),
-                )
-            })?
-            .format("%Y-%m-%d")
-            .to_string())
     }
 
     async fn load_export_archive_data(
@@ -2257,7 +2257,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         &self,
         request: &CandidateBackupStartRequest,
     ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
-        let target_date = Self::normalize_backup_target_date(&request.target_date)?;
+        let target_date = validate_backup_target_date(&request.target_date)?;
         let job_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO async_jobs
@@ -2282,7 +2282,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         request: &CandidateBackupExecuteRequest,
         storage_path: &str,
     ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
-        let target_date = Self::normalize_backup_target_date(&request.target_date)?;
+        let target_date = validate_backup_target_date(&request.target_date)?;
         let updated = sqlx::query(
             "UPDATE async_jobs
              SET status = 'running',
@@ -5657,12 +5657,11 @@ mod tests {
     #[test]
     fn backup_target_date_must_use_yyyy_mm_dd() {
         assert_eq!(
-            SqlxCandidateWriteRepository::normalize_backup_target_date("2026-04-15")
-                .expect("date should normalize"),
+            validate_backup_target_date("2026-04-15").expect("date should normalize"),
             "2026-04-15"
         );
-        let err = SqlxCandidateWriteRepository::normalize_backup_target_date("2026/04/15")
-            .expect_err("invalid backup date should fail");
+        let err =
+            validate_backup_target_date("2026/04/15").expect_err("invalid backup date should fail");
         assert!(
             err.to_string()
                 .contains("backup target_date must use YYYY-MM-DD")
