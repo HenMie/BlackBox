@@ -129,10 +129,20 @@ def test_phase5_blocker_matrix_keeps_backup_restore_followup_anchor_narrow():
 
     assert "scripts/audit_backend_rust_backup_restore_followup_truth.py" in content
     assert (
-        "The landed `backup_restore_vector_rebuild_followup` anchor still stays "
-        "beneath those Python-owned export/restore and storage/artifact stop "
-        "lines; it is an internal follow-up reduction only, not public "
-        "`/api/v1/data` cutover or storage/artifact rollback handoff."
+        "The landed `backup_restore_vector_rebuild_followup` anchor plus "
+        "candidate_write restore-start job-emitter prep helper plus its "
+        "non-basename archive filename guard plus internal restore archive "
+        "preflight adapter plus internal restore closeout-plan adapter plus "
+        "public restore trigger route-prep helper plus restore_archive "
+        "readability/import/profile/normalization/preflight/stage prep "
+        "(including Python import-row normalization for legacy sticker tags, "
+        "AICharacter profile-field clears, default conversation profile "
+        "backfill, and restorable user metadata fields) plus "
+        "restore_closeout_plan completed/failed closeout shape plus "
+        "user-status reset prep still stay beneath those Python-owned "
+        "export/restore worker-closeout and storage/artifact stop lines; they "
+        "are internal prep reductions only, not restore execution handoff, "
+        "public `/api/v1/data` cutover, or storage/artifact rollback handoff."
         in normalized
     )
 

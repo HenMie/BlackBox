@@ -122,6 +122,42 @@ def test_phase5_blockers_missing_followup_audit_reference_fails_audit():
     assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
 
 
+def test_phase5_blockers_missing_restore_prep_followup_scope_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "The landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper",
+            "The landed `backup_restore_vector_rebuild_followup` anchor without restore-start prep helper scope",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_restore_execution_nonclaim_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "not restore execution handoff",
+            "not restore route drift",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
 def test_manifest_missing_export_trigger_download_split_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()

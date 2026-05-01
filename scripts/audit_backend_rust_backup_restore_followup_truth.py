@@ -211,9 +211,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "phase5_keeps_followup_beneath_storage_stop_lines": _has_all(
             truthful_statement,
-            "The landed `backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
-            "internal follow-up reduction only",
-            "not public `/api/v1/data` cutover",
+            "The landed `backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper",
+            "still stay beneath those Python-owned export/restore worker-closeout and storage/artifact stop lines",
+            "internal prep reductions only",
+            "not restore execution handoff",
+            "public `/api/v1/data` cutover",
             "storage/artifact rollback handoff",
         ),
     }
