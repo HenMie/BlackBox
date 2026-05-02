@@ -438,11 +438,20 @@ def _validate_candidate_media_asset_list(payload: dict[str, object]) -> list[dic
 
 def _validate_candidate_media_asset_lookup(
     payload: dict[str, object] | None,
+    *,
+    expected_asset_id: uuid.UUID,
 ) -> dict[str, object] | None:
     if payload is None:
         return None
     try:
-        return _validate_candidate_media_asset_payload(payload)
+        asset = _validate_candidate_media_asset_payload(payload)
+        if uuid.UUID(str(asset["id"])) != expected_asset_id:
+            raise CandidateWriteClientError(
+                "Rust media asset response validation failed",
+                status_code=502,
+                body={"error": "Rust media asset response validation failed"},
+            )
+        return asset
     except CandidateWriteClientError as exc:
         raise CandidateWriteClientError(
             "Rust media asset lookup response validation failed",
@@ -858,7 +867,7 @@ async def lookup_media_asset_for_candidate_runtime(
 ) -> dict[str, object] | None:
     """Read Rust media asset metadata for candidate-write serve/delete ownership gates."""
     payload = await lookup_candidate_media_asset(asset_id=asset_id)
-    return _validate_candidate_media_asset_lookup(payload)
+    return _validate_candidate_media_asset_lookup(payload, expected_asset_id=asset_id)
 
 
 async def validate_media_upload_public_route_candidate_for_candidate_runtime(

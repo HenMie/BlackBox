@@ -856,6 +856,37 @@ class TestCandidateRuntimeFilePrimitives:
                     asset_id=asset_id
                 )
 
+    @pytest.mark.asyncio
+    async def test_lookup_media_asset_for_candidate_runtime_rejects_id_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        requested_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        returned_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000078")
+        with patch(
+            "app.services.media.lookup_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "id": str(returned_asset_id),
+                "user_id": str(USER_ID),
+                "filename": "photo.png",
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "file_size": 3,
+                "checksum": "abc123",
+                "width": 1,
+                "height": 2,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media asset lookup response validation failed",
+            ):
+                await media_service.lookup_media_asset_for_candidate_runtime(
+                    asset_id=requested_asset_id
+                )
+
 
     @pytest.mark.asyncio
     async def test_validate_media_upload_public_route_candidate_for_candidate_runtime_validates_payload(self):
