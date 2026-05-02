@@ -13,6 +13,7 @@ from app.schemas.media import MediaAssetResponse
 from app.shortcuts import get_or_404
 from app.services.rust_candidate_write import CandidateWriteClientError, rust_candidate_write_enabled
 from app.services.media import (
+    _is_non_nil_uuid,
     build_storage_path_for_runtime,
     compute_checksum,
     create_media_upload_for_candidate_runtime,
@@ -93,6 +94,11 @@ async def upload_file(
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Rust media upload created asset owner mismatch",
+            )
+        if not _is_non_nil_uuid(asset.id):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust media upload created nil asset id",
             )
         if (
             asset.filename != file.filename

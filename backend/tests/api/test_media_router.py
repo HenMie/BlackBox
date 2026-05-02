@@ -620,6 +620,43 @@ async def test_upload_file_candidate_write_upload_composite_owner_mismatch_retur
 
 
 @pytest.mark.asyncio
+async def test_upload_file_candidate_write_upload_composite_nil_asset_id_returns_502(
+    client,
+    mock_db,
+):
+    asset = _make_media_asset(id=uuid.UUID("00000000-0000-0000-0000-000000000000"))
+
+    with patch("app.routers.media.read_upload", new_callable=AsyncMock) as mock_read, \
+         patch("app.routers.media.validate_mime_type", return_value="image/png"), \
+         patch("app.routers.media.compute_checksum", return_value="abc123"), \
+         patch("app.routers.media.get_image_dimensions", return_value=(100, 100)), \
+         patch(
+             "app.routers.media.build_storage_path_for_runtime",
+             new_callable=AsyncMock,
+             return_value="uploads/test.png",
+         ), \
+         patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.create_media_upload_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=asset,
+         ), \
+         patch("app.routers.media.save_file", new_callable=AsyncMock) as mock_save:
+        mock_read.return_value = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+
+        resp = await client.post(
+            "/api/v1/media/upload",
+            files={"file": ("test.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 100, "image/png")},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust media upload created nil asset id"
+    mock_save.assert_not_awaited()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_upload_file_candidate_write_upload_composite_storage_path_mismatch_returns_502(
     client,
     mock_db,

@@ -209,6 +209,10 @@ def _is_strict_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _is_non_nil_uuid(value: uuid.UUID) -> bool:
+    return value.int != 0
+
+
 def _validate_candidate_media_file_write(
     payload: dict[str, object],
     *,
@@ -321,8 +325,8 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
                 body={"error": "Rust media asset response validation failed"},
             )
     try:
-        uuid.UUID(payload["id"])
-        uuid.UUID(payload["user_id"])
+        asset_id = uuid.UUID(payload["id"])
+        user_id = uuid.UUID(payload["user_id"])
         datetime.fromisoformat(payload["created_at"].replace("Z", "+00:00"))
     except ValueError:
         raise CandidateWriteClientError(
@@ -330,6 +334,12 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
             status_code=502,
             body={"error": "Rust media asset response validation failed"},
         ) from None
+    if not _is_non_nil_uuid(asset_id) or not _is_non_nil_uuid(user_id):
+        raise CandidateWriteClientError(
+            "Rust media asset response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset response validation failed"},
+        )
     return payload
 
 
@@ -782,6 +792,16 @@ def _validate_candidate_message_media_link(
             status_code=502,
             body={"error": "Rust message media link response validation failed"},
         ) from None
+    if (
+        not _is_non_nil_uuid(created_id)
+        or not _is_non_nil_uuid(message_id)
+        or not _is_non_nil_uuid(media_asset_id)
+    ):
+        raise CandidateWriteClientError(
+            "Rust message media link response validation failed",
+            status_code=502,
+            body={"error": "Rust message media link response validation failed"},
+        )
     if (
         message_id != expected_message_id
         or media_asset_id != expected_media_asset_id

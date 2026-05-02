@@ -272,6 +272,65 @@ async def test_store_generated_image_candidate_write_rejects_owner_mismatch_with
 
 
 @pytest.mark.asyncio
+async def test_store_generated_image_candidate_write_rejects_nil_asset_id_without_python_db_read():
+    from app.models.media import MediaAsset
+    from app.services import image_gen as image_gen_service
+
+    db = MagicMock()
+    db.add = MagicMock()
+    db.flush = AsyncMock()
+    db.execute = AsyncMock()
+    asset = MediaAsset()
+    asset.id = uuid.UUID("00000000-0000-0000-0000-000000000000")
+    asset.user_id = USER_ID
+    asset.filename = "generated_abcd1234.png"
+    asset.storage_path = "uploads/rust/generated.png"
+    asset.mime_type = "image/png"
+    asset.file_size = 9
+    asset.checksum = "abc123"
+    asset.width = 832
+    asset.height = 1216
+    asset.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    with patch(
+        "app.services.image_gen.build_storage_path_for_runtime",
+        new_callable=AsyncMock,
+        return_value="uploads/rust/generated.png",
+    ), patch(
+        "app.services.image_gen.save_file",
+        new_callable=AsyncMock,
+    ) as mock_save, patch(
+        "app.services.image_gen.compute_checksum",
+        return_value="abc123",
+    ), patch(
+        "app.services.image_gen.get_image_dimensions",
+        return_value=(832, 1216),
+    ), patch(
+        "app.services.image_gen.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.services.image_gen.create_media_upload_for_candidate_runtime",
+        new_callable=AsyncMock,
+        return_value=asset,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Rust generated image upload created nil asset id",
+        ):
+            await image_gen_service._store_generated_image(
+                db,
+                USER_ID,
+                b"png-bytes",
+                "image/png",
+            )
+
+    mock_save.assert_not_awaited()
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_store_generated_image_candidate_write_rejects_metadata_mismatch_without_python_db_read():
     from app.models.media import MediaAsset
     from app.services import image_gen as image_gen_service

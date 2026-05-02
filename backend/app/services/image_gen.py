@@ -25,6 +25,7 @@ from app.models.media import MediaAsset
 from app.models.token_usage import AsyncJob
 from app.services.llm.gateway import ModelPolicy
 from app.services.media import (
+    _is_non_nil_uuid,
     build_storage_path_for_runtime,
     compute_checksum,
     create_media_upload_for_candidate_runtime,
@@ -423,6 +424,8 @@ async def _store_generated_image(
         )
         if asset.user_id != user_id:
             raise RuntimeError("Rust generated image upload created asset owner mismatch")
+        if not _is_non_nil_uuid(asset.id):
+            raise RuntimeError("Rust generated image upload created nil asset id")
         if (
             asset.filename != filename
             or asset.storage_path != storage_path
