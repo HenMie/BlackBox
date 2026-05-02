@@ -954,6 +954,25 @@ def test_media_upload_false_ack_regressions_missing_fail_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_media_upload_file_delete_false_ack_regression_missing_fails_audit():
+    module = _load_module()
+    media_service_tests = (
+        REPO_ROOT / "backend/tests/unit/services/test_media_service.py"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        media_service_tests=media_service_tests.replace(
+            "test_delete_media_upload_for_candidate_runtime_returns_false_when_file_delete_misses",
+            "test_removed_delete_upload_file_delete_miss_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_generated_image_upload_metadata_gate_missing_fails_audit():
     module = _load_module()
     image_gen_service = (REPO_ROOT / "backend/app/services/image_gen.py").read_text()
