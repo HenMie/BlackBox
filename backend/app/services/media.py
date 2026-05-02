@@ -171,6 +171,10 @@ def _candidate_media_file_response_error(operation: str) -> CandidateWriteClient
     )
 
 
+def _is_strict_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _validate_candidate_media_file_write(
     payload: dict[str, object],
     *,
@@ -183,7 +187,7 @@ def _validate_candidate_media_file_write(
         raise _candidate_media_file_response_error("write")
     bytes_written = payload["bytes_written"]
     if (
-        not isinstance(bytes_written, int)
+        not _is_strict_int(bytes_written)
         or bytes_written < 0
         or bytes_written != expected_bytes_written
     ):
@@ -539,7 +543,7 @@ def _validate_candidate_media_upload_create(
     rollback = payload["rollback_on_db_failure"]
     if (
         not isinstance(asset, dict)
-        or not isinstance(bytes_written, int)
+        or not _is_strict_int(bytes_written)
         or bytes_written < 0
         or bytes_written != expected_file_size
         or rollback is not True

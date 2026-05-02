@@ -383,6 +383,25 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_write_file_for_candidate_runtime_rejects_bool_byte_count(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.write_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "bytes_written": True},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file write response validation failed",
+            ):
+                await media_service.write_file_for_candidate_runtime(
+                    "uploads/rust/photo.png",
+                    b"\x00",
+                )
+
+    @pytest.mark.asyncio
     async def test_delete_file_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
 
@@ -1027,6 +1046,48 @@ class TestCandidateRuntimeFilePrimitives:
                     width=1,
                     height=2,
                     data=b"abc",
+                )
+
+    @pytest.mark.asyncio
+    async def test_create_media_upload_for_candidate_runtime_rejects_bool_written_size(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.create_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "id": str(asset_id),
+                    "user_id": str(USER_ID),
+                    "filename": "photo.png",
+                    "storage_path": "uploads/rust/photo.png",
+                    "mime_type": "image/png",
+                    "file_size": 1,
+                    "checksum": "abc123",
+                    "width": 1,
+                    "height": 2,
+                    "created_at": "2026-01-01T00:00:00Z",
+                },
+                "bytes_written": True,
+                "rollback_on_db_failure": True,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media upload create response validation failed",
+            ):
+                await media_service.create_media_upload_for_candidate_runtime(
+                    user_id=USER_ID,
+                    filename="photo.png",
+                    storage_path="uploads/rust/photo.png",
+                    mime_type="image/png",
+                    file_size=1,
+                    checksum="abc123",
+                    width=1,
+                    height=2,
+                    data=b"\x00",
                 )
 
     @pytest.mark.asyncio
