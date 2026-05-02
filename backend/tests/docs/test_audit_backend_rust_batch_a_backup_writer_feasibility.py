@@ -67,6 +67,9 @@ def _summary(module, **overrides):
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
         "backend_rust_readme": (
             REPO_ROOT / "docs/backend-rust/README.md"
         ).read_text(),
@@ -100,6 +103,7 @@ def test_repo_backup_writer_feasibility_audit_is_ready():
         "branch_level_backup_non_python_writer_guards_ready": True,
         "phase_e_execution_board_ready": True,
         "phase5_blockers_ready": True,
+        "route_owner_manifest_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "batch_a_backup_writer_feasibility_ready": True,
@@ -325,6 +329,27 @@ def test_phase5_missing_backup_local_rollback_supplement_reference_fails_audit()
     )
 
     assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
+def test_route_owner_manifest_missing_backup_storage_python_owner_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | Rust | Rust | Rust | "
+            "Rust | Python | Gateway:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
 
 

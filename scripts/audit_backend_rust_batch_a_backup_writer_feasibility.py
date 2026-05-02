@@ -27,6 +27,7 @@ PHASE_E_EXECUTION_BOARD = (
     REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
 )
 PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -385,6 +386,25 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "manifest_keeps_backup_producer_below_storage_handoff": _has_all(
+            normalized,
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "backup artifact internal runtime primitive",
+            "gateway exact-match `POST /api/v1/data/backup` can now land on Rust",
+            "cron now delegates to Rust backup start in `candidate_write`",
+            "repo-local Rust archive/list parity exists through `write_storage_archive(...)`",
+            "live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+        )
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     backup_item = _normalize(
         _slice_between(
@@ -480,6 +500,7 @@ def build_summary(
     backup_router_test: str,
     phase_e_execution_board: str,
     phase5_blockers: str,
+    route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
@@ -511,6 +532,7 @@ def build_summary(
     )
     phase_e_board = audit_phase_e_execution_board(phase_e_execution_board)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -525,6 +547,7 @@ def build_summary(
         ),
         "phase_e_execution_board_ready": all(phase_e_board.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -540,7 +563,7 @@ def build_summary(
             "Batch A backup-writer feasibility is now explicit and executable across the "
             "current Python backup owner chain, landed Rust backup public/internal primitive, "
             "repo-local Rust-produced backup archive/list parity, Phase E execution board, "
-            "top-level Phase 5 blocker wording, README index, and verification map. Backups "
+            "top-level Phase 5 blocker wording, route-owner manifest, README index, and verification map. Backups "
             "now have public/manual + cron producer transfer on the exact-match shipped path, "
             "and repo-local Rust-produced archive visibility parity now exists through the "
             "shared Rust archive writer under the normal backup root. Isolated local "
@@ -580,6 +603,7 @@ def build_summary(
             "backup_router_test": display_path(BACKUP_ROUTER_TEST),
             "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -601,6 +625,7 @@ def build_summary(
             "branch_level_backup_non_python_writer_guards": branch_level_backup_non_python_writer_guards,
             "phase_e_execution_board": phase_e_board,
             "phase5_blockers": phase5,
+            "route_owner_manifest": manifest,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -646,6 +671,7 @@ def main() -> int:
         backup_router_test=_read(BACKUP_ROUTER_TEST),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )
