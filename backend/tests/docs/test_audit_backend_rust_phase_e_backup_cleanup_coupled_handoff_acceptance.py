@@ -45,6 +45,7 @@ def _summary(module, **overrides):
         "cleanup_missing_primitives_script": module.CLEANUP_MISSING_PRIMITIVES_AUDIT.read_text(),
         "storage_migration_adr": module.STORAGE_MIGRATION_ADR.read_text(),
         "route_owner_approval_packet": module.ROUTE_OWNER_APPROVAL_PACKET.read_text(),
+        "route_owner_manifest": module.ROUTE_OWNER_MANIFEST.read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -72,6 +73,7 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
         "cleanup_window_duplicate_or_orphan_safety_ready": True,
         "cleanup_handoff_prerequisite_docs_ready": True,
         "docs_index_ready": True,
+        "route_owner_manifest_boundary_ready": True,
         "remaining_proof_shape_truth_ready": True,
         "phase_e_backup_cleanup_coupled_handoff_acceptance_ready": False,
         "backup_cleanup_coupled_handoff_acceptance_shape_ready": True,
@@ -170,6 +172,30 @@ def test_backup_cleanup_coupled_handoff_requires_external_signoff_pending_bounda
         "route_owner_packet_keeps_external_storage_signoff_pending"
     ] is False
     assert summary["stop_line"]["cleanup_handoff_prerequisite_docs_ready"] is False
+
+
+def test_backup_cleanup_coupled_handoff_requires_route_owner_manifest_to_keep_storage_owner_python():
+    module = _load_module()
+    manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
+        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+        "(gateway exact-match → Rust) | production | hybrid (Rust public "
+        "trigger handler; Python router still mounted for rollback) | Rust | "
+        "Rust | Python | Python | Gateway:",
+        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+        "(gateway exact-match → Rust) | production | hybrid (Rust public "
+        "trigger handler; Python router still mounted for rollback) | Rust | "
+        "Rust | Rust | Python | Gateway:",
+        1,
+    )
+    summary = _summary(module, route_owner_manifest=manifest)
+
+    assert summary["checks"]["route_owner_manifest_boundary"][
+        "route_owner_manifest_keeps_backup_storage_owner_python_until_signoff"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_boundary_ready"] is False
+    assert summary["stop_line"][
+        "backup_cleanup_coupled_handoff_acceptance_shape_ready"
+    ] is False
 
 
 def test_backup_cleanup_coupled_handoff_stays_not_ready_until_real_evidence_exists():

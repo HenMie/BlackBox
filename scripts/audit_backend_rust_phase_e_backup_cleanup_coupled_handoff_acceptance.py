@@ -35,6 +35,7 @@ STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-tem
 ROUTE_OWNER_APPROVAL_PACKET = (
     REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 
 def now_utc_compact() -> str:
@@ -215,6 +216,20 @@ def audit_prerequisite_docs(
     }
 
 
+def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[str, bool]:
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "route_owner_manifest_keeps_backup_storage_owner_python_until_signoff": _has_all(
+            manifest,
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+        )
+    }
+
+
 def audit_docs_index(
     *,
     backup_plan: str,
@@ -318,6 +333,7 @@ def build_summary(
     cleanup_missing_primitives_script: str,
     storage_migration_adr: str,
     route_owner_approval_packet: str,
+    route_owner_manifest: str,
 ) -> dict[str, Any]:
     baseline_checks, accepted_backup_baseline = audit_existing_stop_writing_baseline(
         acceptance_gap_summary=acceptance_gap_summary,
@@ -335,6 +351,9 @@ def build_summary(
         completion_plan=completion_plan,
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    manifest_boundary = audit_route_owner_manifest_boundary(
+        route_owner_manifest=route_owner_manifest,
     )
 
     required_proof_shape = build_required_proof_shape()
@@ -356,6 +375,7 @@ def build_summary(
         all(baseline_checks.values())
         and all(prerequisite_docs.values())
         and all(docs_index.values())
+        and all(manifest_boundary.values())
         and remaining_proof_shape_truth_ready
         and not backup_cleanup_coupled_handoff_acceptance_ready
     )
@@ -370,6 +390,7 @@ def build_summary(
         in ready_proof_ids,
         "cleanup_handoff_prerequisite_docs_ready": all(prerequisite_docs.values()),
         "docs_index_ready": all(docs_index.values()),
+        "route_owner_manifest_boundary_ready": all(manifest_boundary.values()),
         "remaining_proof_shape_truth_ready": remaining_proof_shape_truth_ready,
         "phase_e_backup_cleanup_coupled_handoff_acceptance_ready": backup_cleanup_coupled_handoff_acceptance_ready,
         "backup_cleanup_coupled_handoff_acceptance_shape_ready": acceptance_shape_truth_ready,
@@ -394,12 +415,14 @@ def build_summary(
             "cleanup_missing_primitives_audit": display_path(CLEANUP_MISSING_PRIMITIVES_AUDIT),
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
         },
         "accepted_backup_baseline": accepted_backup_baseline,
         "checks": {
             "existing_backup_stop_writing_baseline": baseline_checks,
             "cleanup_handoff_prerequisite_docs": prerequisite_docs,
             "docs_index": docs_index,
+            "route_owner_manifest_boundary": manifest_boundary,
         },
         "required_proof_shape": required_proof_shape,
         "stop_line": stop_line,
@@ -466,6 +489,7 @@ def main() -> int:
         cleanup_missing_primitives_script=_read(CLEANUP_MISSING_PRIMITIVES_AUDIT),
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
