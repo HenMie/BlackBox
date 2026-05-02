@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ROUTE_OWNER_APPROVAL_PACKET = (
     REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 CONTROL_PLANE_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 ROLLBACK_DRILL_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 ROUTE_OWNER_SWITCH_LIVE_EXERCISE = (
@@ -157,6 +158,43 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_manifest_as_draft_pending_and_narrow": _has_all(
+            normalized,
+            "Status: draft v0",
+            "Until a domain is explicitly approved for migration:",
+            "- traffic owner = Python",
+            "- storage/artifact owner = Python",
+            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | "
+            "production | hybrid (Rust public handlers; Python router still mounted) | "
+            "Python | n/a | Python | Python | Gateway:",
+            "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, "
+            "`/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | "
+            "hybrid (Rust public-read query handlers; Python router still mounted "
+            "for rollback) | Python | Python | Python | Python | Gateway:",
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
+            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
+            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+            "If storage/artifact owner changes, the storage migration ADR must be linked",
+        )
+    }
+
+
 def audit_control_plane_runbook(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -279,6 +317,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 def build_summary(
     *,
     route_owner_approval_packet: str,
+    route_owner_manifest: str,
     control_plane_runbook: str,
     rollback_drill_plan: str,
     route_owner_switch_live_exercise: str,
@@ -287,6 +326,7 @@ def build_summary(
     verification_evidence: str,
 ) -> dict[str, Any]:
     packet = audit_route_owner_packet(route_owner_approval_packet)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     runbook = audit_control_plane_runbook(control_plane_runbook)
     plan = audit_rollback_drill_plan(rollback_drill_plan)
     live_exercise = audit_switch_live_exercise(route_owner_switch_live_exercise)
@@ -296,6 +336,7 @@ def build_summary(
 
     stop_line = {
         "route_owner_packet_ready": all(packet.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "control_plane_runbook_ready": all(runbook.values()),
         "rollback_drill_plan_ready": all(plan.values()),
         "route_owner_switch_live_exercise_ready": all(live_exercise.values()),
@@ -311,7 +352,7 @@ def build_summary(
         if name != "route_owner_artifact_readiness_truth_ready" and not ok
     ]
     if stop_line["route_owner_artifact_readiness_truth_ready"]:
-        conclusion = """Route-owner artifact readiness truth is now explicit and executable across the approval packet, runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 blocker matrix still points back to executable storage/artifact blocker decomposition and the pending storage sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."""
+        conclusion = """Route-owner artifact readiness truth is now explicit and executable across the approval packet, route-owner manifest, runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. The repo keeps this lane grounded as approval-ready with external verdict pending only while the manifest keeps broad public route ownership narrow, export/backup/restore/media storage/artifact owner rows Python-owned, the Phase 5 blocker matrix still points back to executable storage/artifact blocker decomposition, and the pending storage sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."""
     else:
         conclusion = (
             "Route-owner artifact readiness truth still drifts across repo-facing artifacts: "
@@ -322,6 +363,7 @@ def build_summary(
     return {
         "files": {
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "control_plane_runbook": display_path(CONTROL_PLANE_RUNBOOK),
             "rollback_drill_plan": display_path(ROLLBACK_DRILL_PLAN),
             "route_owner_switch_live_exercise": display_path(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),
@@ -331,6 +373,7 @@ def build_summary(
         },
         "checks": {
             "route_owner_approval_packet": packet,
+            "route_owner_manifest": manifest,
             "control_plane_runbook": runbook,
             "rollback_drill_plan": plan,
             "route_owner_switch_live_exercise": live_exercise,
@@ -356,6 +399,7 @@ def main() -> int:
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         control_plane_runbook=_read(CONTROL_PLANE_RUNBOOK),
         rollback_drill_plan=_read(ROLLBACK_DRILL_PLAN),
         route_owner_switch_live_exercise=_read(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),

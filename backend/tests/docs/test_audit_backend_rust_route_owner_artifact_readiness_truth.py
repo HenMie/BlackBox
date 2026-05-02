@@ -29,6 +29,9 @@ def _summary(module, **overrides):
         "route_owner_approval_packet": (
             REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
         ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
         "control_plane_runbook": (
             REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
         ).read_text(),
@@ -81,6 +84,7 @@ def test_repo_route_owner_artifact_readiness_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "route_owner_packet_ready": True,
+        "route_owner_manifest_ready": True,
         "control_plane_runbook_ready": True,
         "rollback_drill_plan_ready": True,
         "route_owner_switch_live_exercise_ready": True,
@@ -108,6 +112,24 @@ def test_packet_missing_external_verdict_pending_fails_audit():
     )
 
     assert summary["stop_line"]["route_owner_packet_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
+def test_manifest_missing_storage_owner_pending_boundary_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "storage/artifact ownership remains Python until storage ADR approval",
+            "storage ownership is approved",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
 
 
