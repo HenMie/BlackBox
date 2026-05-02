@@ -615,6 +615,48 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_probe_file_visibility_for_candidate_runtime_rejects_bool_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.probe_candidate_media_file_visibility",
+            new_callable=AsyncMock,
+            return_value={
+                "storage_path": "uploads/rust/photo.png",
+                "exists": "true",
+                "is_file": True,
+                "byte_size": 3,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file visibility response validation failed",
+            ):
+                await media_service.probe_file_visibility_for_candidate_runtime(
+                    "uploads/rust/photo.png"
+                )
+
+        with patch(
+            "app.services.media.probe_candidate_media_file_visibility",
+            new_callable=AsyncMock,
+            return_value={
+                "storage_path": "uploads/rust/photo.png",
+                "exists": True,
+                "is_file": "true",
+                "byte_size": 3,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file visibility response validation failed",
+            ):
+                await media_service.probe_file_visibility_for_candidate_runtime(
+                    "uploads/rust/photo.png"
+                )
+
+
+    @pytest.mark.asyncio
     async def test_probe_file_visibility_for_candidate_runtime_rejects_bool_byte_size(self):
         from app.services import media as media_service
         from app.services.rust_candidate_write import CandidateWriteClientError
