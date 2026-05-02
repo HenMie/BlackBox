@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from datetime import datetime
 
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, StrictInt, model_validator
 
 
 class BackupInfo(BaseModel):
@@ -74,3 +74,12 @@ class JobStatusResponse(BaseModel):
     error_message: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def require_strict_export_size_bytes(self) -> "JobStatusResponse":
+        if self.job_type != "export" or not isinstance(self.result, dict):
+            return self
+        size_bytes = self.result.get("size_bytes")
+        if "size_bytes" in self.result and type(size_bytes) is not int:
+            raise ValueError("export result size_bytes must be an integer")
+        return self
