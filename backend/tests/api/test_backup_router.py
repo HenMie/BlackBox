@@ -540,6 +540,53 @@ async def test_get_backup_list_candidate_write_shadow_compare_surfaces_validatio
 
 
 @pytest.mark.asyncio
+async def test_get_backup_list_candidate_write_shadow_compare_rejects_bool_size_bytes(
+    client,
+    mock_db,
+):
+    rust_payload = {
+        "backups": [
+            {
+                "filename": "2026-02-09.tar.gz",
+                "date": "2026-02-09",
+                "size_bytes": True,
+                "size_human": "1 B",
+            }
+        ]
+    }
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+    ):
+        mock_list.return_value = BACKUP_LIST_FIXTURE["response_contract"]["backups"]
+        resp = await client.get("/api/v1/data/backups")
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust backup list shadow response validation failed",
+        "reason_code": "rust_shadow_validation_error",
+        "validation_error_count": 1,
+        "validation_errors_truncated": False,
+    }
+    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
+    assert shadow_event["internal_detail"]["validation_errors"] == [
+        {
+            "path": "backups.0.size_bytes",
+            "message": "Input should be a valid integer",
+            "type": "int_type",
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_get_backup_list_candidate_write_shadow_compare_transport_event_keeps_public_detail_minimal(
     client,
     mock_db,
@@ -1718,6 +1765,66 @@ async def test_get_export_history_candidate_write_shadow_compare_surfaces_valida
     assert shadow_event["public_detail"] == public_detail
     assert shadow_event["internal_detail"]["validation_error_count"] == 4
     assert shadow_event["internal_detail"]["validation_errors_truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_export_history_candidate_write_shadow_compare_rejects_bool_size_bytes(
+    client,
+    mock_db,
+):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="completed",
+        filename=f"{JOB_ID}.tar.gz",
+        size_bytes=2048,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=None,
+        download_ready=True,
+    )
+    rust_payload = {
+        "exports": [
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": True,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "download_ready": True,
+            }
+        ]
+    }
+
+    with (
+        patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_export_history",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+    ):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust export history shadow response validation failed",
+        "reason_code": "rust_shadow_validation_error",
+        "validation_error_count": 1,
+        "validation_errors_truncated": False,
+    }
+    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
+    assert shadow_event["internal_detail"]["validation_errors"] == [
+        {
+            "path": "exports.0.size_bytes",
+            "message": "Input should be a valid integer",
+            "type": "int_type",
+        }
+    ]
 
 
 @pytest.mark.asyncio

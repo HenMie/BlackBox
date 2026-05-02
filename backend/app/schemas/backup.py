@@ -2,13 +2,13 @@ import uuid
 from datetime import date
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 
 class BackupInfo(BaseModel):
     filename: str
     date: str
-    size_bytes: int
+    size_bytes: StrictInt
     size_human: str
 
 
@@ -48,7 +48,7 @@ class ExportHistoryItem(BaseModel):
     job_id: uuid.UUID
     status: str
     filename: str | None = None
-    size_bytes: int | None = None
+    size_bytes: StrictInt | None = None
     created_at: datetime
     updated_at: datetime
     error_message: str | None = None

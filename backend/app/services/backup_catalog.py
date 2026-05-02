@@ -65,6 +65,10 @@ class ExportRecord:
     download_ready: bool
 
 
+def _is_strict_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 _USER_TABLES = [
     UserProfile,
     PromptTemplate,
@@ -299,7 +303,7 @@ def list_backups(user_id: uuid.UUID) -> list[dict]:
 def export_record_from_job(job: AsyncJob) -> ExportRecord:
     result = job.result if isinstance(job.result, dict) else {}
     filename = result.get("filename") if isinstance(result.get("filename"), str) else None
-    size_bytes = result.get("size_bytes") if isinstance(result.get("size_bytes"), int) else None
+    size_bytes = result.get("size_bytes") if _is_strict_int(result.get("size_bytes")) else None
     file_exists = export_file_path(job.user_id, job.id).exists() if filename else False
     return ExportRecord(
         job_id=job.id,
@@ -340,7 +344,7 @@ def public_job_result(job: AsyncJob) -> dict | None:
     size_bytes = job.result.get("size_bytes")
     if isinstance(filename, str):
         result["filename"] = filename
-    if isinstance(size_bytes, int):
+    if _is_strict_int(size_bytes):
         result["size_bytes"] = size_bytes
     return result
 

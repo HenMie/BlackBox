@@ -426,6 +426,36 @@ class TestPublicExportErrors:
             "download_ready": True,
         }
 
+    def test_public_job_result_rejects_bool_size_bytes(self):
+        job = _make_job(
+            result={
+                "filename": "safe.tar.gz",
+                "size_bytes": True,
+            }
+        )
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = True
+            mock_path.return_value = mock_file
+            result = public_job_result(job)
+
+        assert result == {
+            "filename": "safe.tar.gz",
+            "download_ready": True,
+        }
+
+    def test_export_record_rejects_bool_size_bytes(self):
+        job = _make_job(result={"filename": "safe.tar.gz", "size_bytes": True})
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = True
+            mock_path.return_value = mock_file
+            record = export_record_from_job(job)
+
+        assert record.filename == "safe.tar.gz"
+        assert record.size_bytes is None
+        assert record.download_ready is True
+
     def test_public_job_result_marks_export_not_ready_when_archive_missing(self):
         job = _make_job(
             result={
