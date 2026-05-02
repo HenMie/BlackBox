@@ -266,6 +266,7 @@ def audit_media_route_sources(
             "test_validate_media_upload_public_route_candidate_rejects_bool_mismatch",
             "test_delete_media_upload_for_candidate_runtime_returns_false_when_file_delete_misses",
             "test_delete_media_upload_for_candidate_runtime_returns_false_when_asset_delete_misses",
+            "test_validate_message_media_owner_gate_for_candidate_runtime_rejects_bool_mismatch",
         )
         and _has_all(
             normalized_rust_candidate_write,
