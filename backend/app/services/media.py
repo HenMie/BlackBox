@@ -225,7 +225,7 @@ def _validate_candidate_media_file_visibility(
     if not isinstance(payload["is_file"], bool):
         raise _candidate_media_file_response_error("visibility")
     byte_size = payload["byte_size"]
-    if byte_size is not None and (not isinstance(byte_size, int) or byte_size < 0):
+    if byte_size is not None and (not _is_strict_int(byte_size) or byte_size < 0):
         raise _candidate_media_file_response_error("visibility")
     if not payload["is_file"] and byte_size is not None:
         raise _candidate_media_file_response_error("visibility")
