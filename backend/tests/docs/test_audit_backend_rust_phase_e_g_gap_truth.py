@@ -229,6 +229,30 @@ def test_phase_e_missing_batch_b_storage_blocker_phrase_fails_audit():
     assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
 
 
+def test_phase_e_gap_rejects_export_storage_owner_manifest_flip_before_signoff():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Rust | Python | Gateway:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_e_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
 def test_phase_e_g_overlay_fallback_resolves_parent_repo_plan(tmp_path, monkeypatch):
     module = _load_module()
     parent_repo = tmp_path / "repo-root"
