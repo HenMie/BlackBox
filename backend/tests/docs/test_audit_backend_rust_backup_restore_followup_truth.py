@@ -237,6 +237,38 @@ def test_followup_validator_missing_expected_character_guard_fails_audit():
     assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
 
 
+def test_followup_validator_missing_queue_order_guard_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "if queued_positions != sorted(queued_positions):",
+            "if queued_positions == sorted(queued_positions):",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
+def test_followup_validator_missing_warning_alignment_guard_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "if len(warnings) != len(missing_character_ids):",
+            "if len(warnings) < 0:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
 def test_verification_missing_followup_rollback_nonclaim_fails_audit():
     module = _load_module()
     verification = (

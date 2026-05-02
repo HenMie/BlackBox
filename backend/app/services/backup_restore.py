@@ -84,8 +84,12 @@ def _validate_backup_restore_rebuild_queue_result(
     if not isinstance(queued_jobs_raw, list) or not isinstance(warnings_raw, list):
         raise invalid_payload()
 
-    expected_character_id_set = set(expected_character_ids) if expected_character_ids is not None else None
+    expected_character_id_sequence = expected_character_ids or []
+    expected_character_id_set = (
+        set(expected_character_id_sequence) if expected_character_ids is not None else None
+    )
     queued_character_ids: set[uuid.UUID] = set()
+    queued_character_id_sequence: list[uuid.UUID] = []
     queued_jobs: list[dict[str, str]] = []
     for item in queued_jobs_raw:
         if not isinstance(item, dict):
@@ -107,6 +111,7 @@ def _validate_backup_restore_rebuild_queue_result(
             if character_uuid in queued_character_ids:
                 raise invalid_payload()
             queued_character_ids.add(character_uuid)
+            queued_character_id_sequence.append(character_uuid)
         queued_jobs.append(
             {
                 "character_id": character_id,
@@ -119,6 +124,25 @@ def _validate_backup_restore_rebuild_queue_result(
         if not isinstance(warning, str):
             raise invalid_payload()
         warnings.append(warning)
+
+    if expected_character_ids is not None:
+        expected_order = {
+            character_id: index for index, character_id in enumerate(expected_character_id_sequence)
+        }
+        queued_positions = [expected_order[character_id] for character_id in queued_character_id_sequence]
+        if queued_positions != sorted(queued_positions):
+            raise invalid_payload()
+
+        missing_character_ids = [
+            character_id
+            for character_id in expected_character_id_sequence
+            if character_id not in queued_character_ids
+        ]
+        if len(warnings) != len(missing_character_ids):
+            raise invalid_payload()
+        for warning, character_id in zip(warnings, missing_character_ids, strict=True):
+            if str(character_id) not in warning:
+                raise invalid_payload()
 
     return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
 

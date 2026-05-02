@@ -749,6 +749,10 @@ def audit_sources(
             normalized_backup_restore,
             'if settings.RUST_RUNTIME_MODE == "candidate_write":',
             "payload = await enqueue_candidate_backup_restore_vector_rebuilds(",
+            "expected_character_id_sequence = expected_character_ids or []",
+            "if queued_positions != sorted(queued_positions):",
+            "if len(warnings) != len(missing_character_ids):",
+            "for warning, character_id in zip(warnings, missing_character_ids, strict=True):",
             "Rust backup-restore vector rebuild enqueue response validation failed",
         )
         and _has_all(

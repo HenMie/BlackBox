@@ -104,8 +104,16 @@ def audit_sources(
             "payload = await enqueue_candidate_backup_restore_vector_rebuilds(",
             "_validate_backup_restore_rebuild_queue_result(",
             "expected_character_ids: list[uuid.UUID] | None = None",
-            "expected_character_id_set = set(expected_character_ids)",
+            "expected_character_id_sequence = expected_character_ids or []",
+            "set(expected_character_id_sequence) if expected_character_ids is not None else None",
             "if character_uuid not in expected_character_id_set:",
+            "queued_character_id_sequence: list[uuid.UUID] = []",
+            "queued_positions = [expected_order[character_id] for character_id in queued_character_id_sequence]",
+            "if queued_positions != sorted(queued_positions):",
+            "missing_character_ids = [ character_id for character_id in expected_character_id_sequence if character_id not in queued_character_ids ]",
+            "if len(warnings) != len(missing_character_ids):",
+            "for warning, character_id in zip(warnings, missing_character_ids, strict=True):",
+            "if str(character_id) not in warning:",
             "expected_character_ids=unique_character_ids",
             "Rust backup-restore vector rebuild enqueue response validation failed",
             "with tarfile.open(str(backup_path), \"r:gz\") as tar:",
@@ -328,7 +336,9 @@ def build_summary(
             "Backup/restore follow-up truth is now explicit and executable across "
             "the Python restore/import chain, Rust internal helper, route-owner "
             "manifest, Phase 3 closeout record, Phase 5 blocker matrix, README "
-            "index, and verification map. The repo keeps "
+            "index, and verification map. The Python response validator now pins "
+            "Rust queued_jobs to requested-character order and requires warning "
+            "alignment with missing requested characters. The repo keeps "
             "`backup_restore_vector_rebuild_followup` grounded as a Rust internal "
             "follow-up only while public `/api/v1/data`, archive/storage "
             "ownership, restore/import status closeout, storage/artifact rollback, "

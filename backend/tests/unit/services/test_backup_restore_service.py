@@ -279,7 +279,7 @@ async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
                     "job_id": "00000000-0000-0000-0000-000000000111",
                 },
             ],
-            "warnings": ["warn"],
+            "warnings": [],
         }
     )
     monkeypatch.setattr(
@@ -314,7 +314,7 @@ async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
             "job_id": "00000000-0000-0000-0000-000000000111",
         },
     ]
-    assert result.warnings == ["warn"]
+    assert result.warnings == []
     mock_db.commit.assert_not_awaited()
 
 
@@ -575,6 +575,112 @@ async def test_enqueue_vector_rebuilds_candidate_write_rejects_duplicate_charact
 
 
 @pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_rejects_reordered_queued_jobs(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        AsyncMock(
+            return_value={
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000011",
+                        "job_id": "00000000-0000-0000-0000-000000000111",
+                    },
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000010",
+                        "job_id": "00000000-0000-0000-0000-000000000110",
+                    },
+                ],
+                "warnings": [],
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust backup-restore vector rebuild enqueue response validation failed",
+    ):
+        await enqueue_vector_rebuilds(
+            mock_db,
+            USER_ID,
+            [
+                uuid.UUID("00000000-0000-0000-0000-000000000010"),
+                uuid.UUID("00000000-0000-0000-0000-000000000011"),
+            ],
+        )
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_rejects_missing_job_without_warning(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        AsyncMock(
+            return_value={
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000010",
+                        "job_id": "00000000-0000-0000-0000-000000000110",
+                    }
+                ],
+                "warnings": [],
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust backup-restore vector rebuild enqueue response validation failed",
+    ):
+        await enqueue_vector_rebuilds(
+            mock_db,
+            USER_ID,
+            [
+                uuid.UUID("00000000-0000-0000-0000-000000000010"),
+                uuid.UUID("00000000-0000-0000-0000-000000000011"),
+            ],
+        )
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_rejects_spurious_warning(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        AsyncMock(
+            return_value={
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000010",
+                        "job_id": "00000000-0000-0000-0000-000000000110",
+                    }
+                ],
+                "warnings": ["warning without a missing requested character"],
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust backup-restore vector rebuild enqueue response validation failed",
+    ):
+        await enqueue_vector_rebuilds(
+            mock_db,
+            USER_ID,
+            [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+        )
+
+
+@pytest.mark.asyncio
 async def test_enqueue_vector_rebuilds_candidate_write_accepts_partial_requested_jobs(
     mock_db,
     monkeypatch,
@@ -590,7 +696,9 @@ async def test_enqueue_vector_rebuilds_candidate_write_accepts_partial_requested
                         "job_id": "00000000-0000-0000-0000-000000000110",
                     }
                 ],
-                "warnings": ["failed to enqueue one character"],
+                "warnings": [
+                    "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000011: ownership gate violation"
+                ],
             }
         ),
     )
@@ -610,7 +718,9 @@ async def test_enqueue_vector_rebuilds_candidate_write_accepts_partial_requested
             "job_id": "00000000-0000-0000-0000-000000000110",
         }
     ]
-    assert result.warnings == ["failed to enqueue one character"]
+    assert result.warnings == [
+        "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000011: ownership gate violation"
+    ]
 
 
 @pytest.mark.asyncio

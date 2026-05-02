@@ -622,6 +622,38 @@ def test_python_restore_import_normalization_source_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_python_restore_followup_queue_order_guard_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "if queued_positions != sorted(queued_positions):",
+            "if queued_positions == sorted(queued_positions):",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_python_restore_followup_warning_alignment_guard_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "if len(warnings) != len(missing_character_ids):",
+            "if len(warnings) < 0:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_restore_archive_profile_retention_plan_missing_fails_audit():
     module = _load_module()
     rust_restore_archive = (
