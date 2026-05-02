@@ -91,6 +91,17 @@ def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and value != ""
 
 
+def _dict_payload(payload: dict[str, Any], *keys: str) -> tuple[dict[str, Any], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}, False
+        current = current.get(key)
+    if not isinstance(current, dict):
+        return {}, False
+    return current, True
+
+
 def audit_existing_export_baseline(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -98,11 +109,23 @@ def audit_existing_export_baseline(
     published_full_rollback_summary: dict[str, Any],
     export_same_artifact_python_rollback_summary: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, Any]]:
-    accepted_scope = export_stop_writing_summary.get("accepted_scope", {})
-    layers = acceptance_gap_summary.get("evidence_layers", {})
-    attribution = layers.get("rust_only_writer_attribution", {})
-    rollback_layer = layers.get("published_rollback_discoverability", {})
-    gaps = layers.get("acceptance_gaps", {})
+    accepted_scope, accepted_scope_shape_valid = _dict_payload(
+        export_stop_writing_summary,
+        "accepted_scope",
+    )
+    layers, layers_shape_valid = _dict_payload(
+        acceptance_gap_summary,
+        "evidence_layers",
+    )
+    attribution, attribution_shape_valid = _dict_payload(
+        layers,
+        "rust_only_writer_attribution",
+    )
+    rollback_layer, rollback_layer_shape_valid = _dict_payload(
+        layers,
+        "published_rollback_discoverability",
+    )
+    gaps, gaps_shape_valid = _dict_payload(layers, "acceptance_gaps")
 
     rollback_green = all(
         published_full_rollback_summary.get(key) == 200
@@ -130,6 +153,11 @@ def audit_existing_export_baseline(
             "stop_line", {}
         ).get("phase_e_export_stop_writing_acceptance_ready")
         is True,
+        "export_stop_writing_accepted_scope_is_object": accepted_scope_shape_valid,
+        "acceptance_gap_evidence_layers_are_objects": layers_shape_valid
+        and attribution_shape_valid
+        and rollback_layer_shape_valid
+        and gaps_shape_valid,
         "accepted_export_scope_matches_rust_only_attribution_job": accepted_job_id
         == attribution.get("export_job_id"),
         "published_rollback_bundle_is_green_for_export_read_surfaces": rollback_green,

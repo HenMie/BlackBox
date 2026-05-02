@@ -100,6 +100,30 @@ def test_backup_cleanup_coupled_handoff_requires_existing_stop_writing_baseline_
     assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
 
 
+def test_backup_cleanup_coupled_handoff_rejects_non_object_stop_writing_scope():
+    module = _load_module()
+    stop_writing = module._read_json(module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing["accepted_scope"] = ["not-an-object"]
+    summary = _summary(module, backup_stop_writing_summary=stop_writing)
+
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "backup_stop_writing_accepted_scope_is_object"
+    ] is False
+    assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
+
+
+def test_backup_cleanup_coupled_handoff_rejects_non_object_acceptance_gap_layers():
+    module = _load_module()
+    acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap["evidence_layers"] = ["not-an-object"]
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap)
+
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "acceptance_gap_evidence_layers_are_objects"
+    ] is False
+    assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
+
+
 def test_backup_cleanup_coupled_handoff_requires_same_artifact_python_rollback_probe():
     module = _load_module()
     same_artifact = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)

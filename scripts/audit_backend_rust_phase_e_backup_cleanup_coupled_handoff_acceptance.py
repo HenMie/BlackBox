@@ -86,6 +86,17 @@ def _is_strict_positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _dict_payload(payload: dict[str, Any], *keys: str) -> tuple[dict[str, Any], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}, False
+        current = current.get(key)
+    if not isinstance(current, dict):
+        return {}, False
+    return current, True
+
+
 def audit_existing_stop_writing_baseline(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -93,13 +104,22 @@ def audit_existing_stop_writing_baseline(
     backup_same_artifact_python_rollback_summary: dict[str, Any],
     backup_cleanup_disabled_window_summary: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, Any]]:
-    accepted_scope = backup_stop_writing_summary.get("accepted_scope", {})
-    gaps = acceptance_gap_summary.get("evidence_layers", {}).get("acceptance_gaps", {})
-    attribution = acceptance_gap_summary.get("evidence_layers", {}).get(
-        "rust_only_writer_attribution", {}
+    accepted_scope, accepted_scope_shape_valid = _dict_payload(
+        backup_stop_writing_summary,
+        "accepted_scope",
     )
-    rollback = acceptance_gap_summary.get("evidence_layers", {}).get(
-        "published_rollback_discoverability", {}
+    layers, layers_shape_valid = _dict_payload(
+        acceptance_gap_summary,
+        "evidence_layers",
+    )
+    gaps, gaps_shape_valid = _dict_payload(layers, "acceptance_gaps")
+    attribution, attribution_shape_valid = _dict_payload(
+        layers,
+        "rust_only_writer_attribution",
+    )
+    rollback, rollback_shape_valid = _dict_payload(
+        layers,
+        "published_rollback_discoverability",
     )
     same_artifact = backup_same_artifact_python_rollback_summary.get(
         "accepted_backup_artifact", {}
@@ -120,6 +140,11 @@ def audit_existing_stop_writing_baseline(
             "stop_line", {}
         ).get("phase_e_backup_stop_writing_acceptance_ready")
         is True,
+        "backup_stop_writing_accepted_scope_is_object": accepted_scope_shape_valid,
+        "acceptance_gap_evidence_layers_are_objects": layers_shape_valid
+        and gaps_shape_valid
+        and attribution_shape_valid
+        and rollback_shape_valid,
         "accepted_backup_scope_matches_rust_only_attribution_job": accepted_scope.get(
             "job_id"
         )

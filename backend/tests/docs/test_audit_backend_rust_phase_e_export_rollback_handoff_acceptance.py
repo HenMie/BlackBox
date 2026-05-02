@@ -100,6 +100,34 @@ def test_export_rollback_handoff_requires_export_stop_writing_baseline_ready():
     ] is False
 
 
+def test_export_rollback_handoff_rejects_non_object_stop_writing_scope():
+    module = _load_module()
+    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing["accepted_scope"] = ["not-an-object"]
+    summary = _summary(module, export_stop_writing_summary=stop_writing)
+
+    assert summary["checks"]["existing_export_stop_writing_and_rollback_baseline"][
+        "export_stop_writing_accepted_scope_is_object"
+    ] is False
+    assert summary["stop_line"][
+        "existing_export_stop_writing_and_rollback_baseline_ready"
+    ] is False
+
+
+def test_export_rollback_handoff_rejects_non_object_acceptance_gap_layers():
+    module = _load_module()
+    acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap["evidence_layers"] = ["not-an-object"]
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap)
+
+    assert summary["checks"]["existing_export_stop_writing_and_rollback_baseline"][
+        "acceptance_gap_evidence_layers_are_objects"
+    ] is False
+    assert summary["stop_line"][
+        "existing_export_stop_writing_and_rollback_baseline_ready"
+    ] is False
+
+
 def test_export_rollback_handoff_rejects_collapsed_rollback_and_stop_writing_jobs():
     module = _load_module()
     rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)
