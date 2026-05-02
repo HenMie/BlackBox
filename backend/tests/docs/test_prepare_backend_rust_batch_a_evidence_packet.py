@@ -528,6 +528,55 @@ def test_prepare_batch_a_packet_refuses_to_overwrite_nonempty_packet_root(tmp_pa
         )
 
 
+@pytest.mark.parametrize(
+    "packet_summary",
+    [
+        {
+            "artifact_class": "exports",
+            "candidate_ready": "false",
+            "ownership_handoff_claimable": False,
+            "rollback_target_explicit": True,
+            "rust_write_proof_ready": False,
+            "published_baseline_ready": False,
+            "python_stop_writing_ready": False,
+            "rollback_discoverability_ready": False,
+            "external_signoff_ready": False,
+        },
+        {
+            "exports": {
+                "candidate_ready": False,
+                "ownership_handoff_claimable": "false",
+                "rollback_target_explicit": True,
+                "rust_write_proof_ready": False,
+                "published_baseline_ready": False,
+                "python_stop_writing_ready": False,
+                "rollback_discoverability_ready": False,
+                "external_signoff_ready": False,
+            },
+            "backups": {
+                "candidate_ready": False,
+                "ownership_handoff_claimable": False,
+                "rollback_target_explicit": True,
+                "rust_write_proof_ready": False,
+                "published_baseline_ready": False,
+                "python_stop_writing_ready": False,
+                "rollback_discoverability_ready": False,
+                "external_signoff_ready": False,
+            },
+        },
+    ],
+    ids=["single-class", "combined"],
+)
+def test_packet_flags_rejects_non_boolean_readiness_values(packet_summary):
+    module = _load_module()
+
+    with pytest.raises(
+        ValueError,
+        match="Batch A packet summary .* must be a boolean",
+    ):
+        module._packet_flags(packet_summary)
+
+
 def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     module = _load_module()
 

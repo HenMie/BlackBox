@@ -1387,61 +1387,61 @@ def populate_local_artifact_bundle_baseline(
     return grounded_files, packet_summary, local_sources
 
 
+PACKET_FLAG_KEYS = (
+    "candidate_ready",
+    "ownership_handoff_claimable",
+    "rollback_target_explicit",
+    "rust_write_proof_ready",
+    "published_baseline_ready",
+    "python_stop_writing_ready",
+    "rollback_discoverability_ready",
+    "external_signoff_ready",
+)
+
+
+def _packet_bool_flag(
+    packet_summary: dict[str, Any],
+    key: str,
+    *,
+    artifact_class: str | None = None,
+) -> bool:
+    value = packet_summary[key]
+    if isinstance(value, bool):
+        return value
+    label = f"{artifact_class}.{key}" if artifact_class else key
+    raise ValueError(f"Batch A packet summary {label} must be a boolean")
+
+
+def _packet_class_flags(
+    packet_summary: dict[str, Any],
+    *,
+    artifact_class: str,
+) -> dict[str, bool]:
+    return {
+        key: _packet_bool_flag(
+            packet_summary,
+            key,
+            artifact_class=artifact_class,
+        )
+        for key in PACKET_FLAG_KEYS
+    }
+
+
 def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
     if "artifact_class" in packet_summary:
+        artifact_class = packet_summary["artifact_class"]
+        status = _packet_class_flags(
+            packet_summary,
+            artifact_class=artifact_class,
+        )
         return {
-            "candidate_ready": bool(packet_summary["candidate_ready"]),
-            "ownership_handoff_claimable": bool(
-                packet_summary["ownership_handoff_claimable"]
-            ),
-            "rollback_target_explicit": bool(packet_summary["rollback_target_explicit"]),
-            "rust_write_proof_ready": bool(packet_summary["rust_write_proof_ready"]),
-            "published_baseline_ready": bool(packet_summary["published_baseline_ready"]),
-            "python_stop_writing_ready": bool(
-                packet_summary["python_stop_writing_ready"]
-            ),
-            "rollback_discoverability_ready": bool(
-                packet_summary["rollback_discoverability_ready"]
-            ),
-            "external_signoff_ready": bool(packet_summary["external_signoff_ready"]),
-            "per_class_status": {
-                packet_summary["artifact_class"]: {
-                    "candidate_ready": bool(packet_summary["candidate_ready"]),
-                    "ownership_handoff_claimable": bool(
-                        packet_summary["ownership_handoff_claimable"]
-                    ),
-                    "rollback_target_explicit": bool(
-                        packet_summary["rollback_target_explicit"]
-                    ),
-                    "rust_write_proof_ready": bool(packet_summary["rust_write_proof_ready"]),
-                    "published_baseline_ready": bool(packet_summary["published_baseline_ready"]),
-                    "python_stop_writing_ready": bool(
-                        packet_summary["python_stop_writing_ready"]
-                    ),
-                    "rollback_discoverability_ready": bool(
-                        packet_summary["rollback_discoverability_ready"]
-                    ),
-                    "external_signoff_ready": bool(packet_summary["external_signoff_ready"]),
-                }
-            },
+            **status,
+            "per_class_status": {artifact_class: status},
         }
 
     class_keys = ("exports", "backups")
     per_class_status = {
-        key: {
-            "candidate_ready": bool(packet_summary[key]["candidate_ready"]),
-            "ownership_handoff_claimable": bool(
-                packet_summary[key]["ownership_handoff_claimable"]
-            ),
-            "rollback_target_explicit": bool(packet_summary[key]["rollback_target_explicit"]),
-            "rust_write_proof_ready": bool(packet_summary[key]["rust_write_proof_ready"]),
-            "published_baseline_ready": bool(packet_summary[key]["published_baseline_ready"]),
-            "python_stop_writing_ready": bool(packet_summary[key]["python_stop_writing_ready"]),
-            "rollback_discoverability_ready": bool(
-                packet_summary[key]["rollback_discoverability_ready"]
-            ),
-            "external_signoff_ready": bool(packet_summary[key]["external_signoff_ready"]),
-        }
+        key: _packet_class_flags(packet_summary[key], artifact_class=key)
         for key in class_keys
     }
     return {
