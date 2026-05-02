@@ -23,6 +23,7 @@ ROUTE_OWNER_APPROVAL_PACKET = (
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
@@ -240,6 +241,27 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "manifest_keeps_cleanup_under_python_storage_artifact_owner": _has_all(
+            normalized,
+            "- storage/artifact owner = Python",
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+        )
+    }
+
+
 def audit_rollback_artifacts(runbook: str, template: str) -> dict[str, bool]:
     normalized_runbook = _normalize(runbook)
     normalized_template = _normalize(template)
@@ -317,6 +339,7 @@ def build_summary(
     storage_mixed_drill: str,
     route_owner_approval_packet: str,
     phase5_blockers: str,
+    route_owner_manifest: str,
     rollback_runbook: str,
     rollback_dry_run_template: str,
     backend_rust_readme: str,
@@ -327,6 +350,7 @@ def build_summary(
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
     packet = audit_route_owner_packet(route_owner_approval_packet)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     rollback = audit_rollback_artifacts(rollback_runbook, rollback_dry_run_template)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
@@ -336,6 +360,7 @@ def build_summary(
         "storage_mixed_drill_ready": all(mixed_drill.values()),
         "route_owner_approval_packet_ready": all(packet.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "rollback_artifacts_ready": all(rollback.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -351,7 +376,7 @@ def build_summary(
         conclusion = (
             "Cleanup-authority truth is now explicit and executable across the "
             "live Python cleanup call sites, storage ADR, mixed old/new storage drill, "
-            "route-owner approval packet, Phase 5 blocker matrix, rollback artifacts, "
+            "route-owner approval packet, Phase 5 blocker matrix, route-owner manifest, rollback artifacts, "
             "README index, and verification map. The repo keeps cleanup authority "
             "Python-only and still treats old-cleaner disablement as a missing future "
             "proof rather than a completed handoff."
@@ -372,6 +397,7 @@ def build_summary(
             "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
             "rollback_dry_run_template": display_path(ROLLBACK_DRY_RUN_TEMPLATE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -383,6 +409,7 @@ def build_summary(
             "storage_mixed_drill": mixed_drill,
             "route_owner_approval_packet": packet,
             "phase5_blockers": phase5,
+            "route_owner_manifest": manifest,
             "rollback_artifacts": rollback,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
@@ -410,6 +437,7 @@ def main() -> int:
         storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         rollback_runbook=_read(ROLLBACK_RUNBOOK),
         rollback_dry_run_template=_read(ROLLBACK_DRY_RUN_TEMPLATE),
         backend_rust_readme=_read(BACKEND_RUST_README),
