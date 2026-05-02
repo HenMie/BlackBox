@@ -17,6 +17,7 @@ STORAGE_MIGRATION_ADR = (
 ROUTE_OWNER_APPROVAL_PACKET = (
     REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
@@ -191,6 +192,31 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_storage_artifact_chain_python_owned_until_adr": _has_all(
+            normalized,
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
+            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
+            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
+            "storage/artifact ownership remains Python until storage ADR approval",
+        )
+    }
+
+
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     matrix_rows = _table_rows(content, "## Current blocker matrix")
     storage_row = next(
@@ -268,6 +294,7 @@ def build_summary(
     storage_mixed_drill: str,
     storage_migration_adr: str,
     route_owner_approval_packet: str,
+    route_owner_manifest: str,
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -275,6 +302,7 @@ def build_summary(
     drill = audit_storage_mixed_drill(storage_mixed_drill)
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     approval_packet = audit_route_owner_packet(route_owner_approval_packet)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
@@ -282,6 +310,7 @@ def build_summary(
         "storage_mixed_drill_ready": all(drill.values()),
         "storage_migration_adr_ready": all(storage_adr.values()),
         "route_owner_approval_packet_ready": all(approval_packet.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -297,10 +326,11 @@ def build_summary(
         conclusion = (
             "Storage mixed old/new artifact compatibility truth is now explicit and executable "
             "across the recorded drill, storage ADR, route-owner approval packet, "
-            "Phase 5 blocker matrix, README index, and verification map. The repo "
-            "keeps this evidence as compatibility-only support for a still-Python-owned "
-            "storage chain; cleanup-handoff, artifact owner transfer, broad public `/api` "
-            "cutover, Phase 5 decommission, and Python retirement remain outside the current scope."
+            "route-owner manifest, Phase 5 blocker matrix, README index, and verification "
+            "map. The repo keeps this evidence as compatibility-only support for a "
+            "still-Python-owned storage chain; cleanup-handoff, artifact owner transfer, "
+            "broad public `/api` cutover, Phase 5 decommission, and Python retirement "
+            "remain outside the current scope."
         )
     else:
         conclusion = (
@@ -313,6 +343,7 @@ def build_summary(
             "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
@@ -321,6 +352,7 @@ def build_summary(
             "storage_mixed_drill": drill,
             "storage_migration_adr": storage_adr,
             "route_owner_approval_packet": approval_packet,
+            "route_owner_manifest": manifest,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
@@ -345,6 +377,7 @@ def main() -> int:
         storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
