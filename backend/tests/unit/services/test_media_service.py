@@ -809,6 +809,32 @@ class TestCandidateRuntimeFilePrimitives:
                     storage_path="uploads/rust/photo.png",
                 )
 
+
+    @pytest.mark.asyncio
+    async def test_delete_media_asset_for_candidate_runtime_rejects_nil_asset_id(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000000")
+        with patch(
+            "app.services.media.delete_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "asset_id": str(asset_id),
+                "storage_path": "uploads/rust/photo.png",
+                "asset_deleted": True,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media asset delete response validation failed",
+            ):
+                await media_service.delete_media_asset_for_candidate_runtime(
+                    user_id=USER_ID,
+                    asset_id=asset_id,
+                    storage_path="uploads/rust/photo.png",
+                )
+
     @pytest.mark.asyncio
     async def test_delete_media_asset_for_candidate_runtime_rejects_response_mismatch(self):
         from app.services import media as media_service
@@ -1440,6 +1466,35 @@ class TestCandidateRuntimeFilePrimitives:
                     storage_path="uploads/rust/photo.png",
                 )
 
+
+    @pytest.mark.asyncio
+    async def test_delete_media_upload_for_candidate_runtime_rejects_nil_asset_id(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000000")
+        with patch(
+            "app.services.media.delete_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "asset_id": str(asset_id),
+                    "storage_path": "uploads/rust/photo.png",
+                    "asset_deleted": True,
+                },
+                "file_deleted": True,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media upload delete response validation failed",
+            ):
+                await media_service.delete_media_upload_for_candidate_runtime(
+                    user_id=USER_ID,
+                    asset_id=asset_id,
+                    storage_path="uploads/rust/photo.png",
+                )
+
     @pytest.mark.asyncio
     async def test_delete_media_upload_for_candidate_runtime_rejects_response_mismatch(self):
         from app.services import media as media_service
@@ -1535,6 +1590,34 @@ class TestCandidateRuntimeFilePrimitives:
             return_value={"user_id": "not-a-uuid", "message_id": str(message_id), "media_asset_id": str(media_asset_id), "same_user_owner": True},
         ):
             with pytest.raises(CandidateWriteClientError, match="message media owner-gate response validation failed"):
+                await media_service.validate_message_media_owner_gate_for_candidate_runtime(
+                    user_id=USER_ID,
+                    message_id=message_id,
+                    media_asset_id=media_asset_id,
+                )
+
+
+    @pytest.mark.asyncio
+    async def test_validate_message_media_owner_gate_for_candidate_runtime_rejects_nil_message_id(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000000")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.validate_candidate_message_media_owner_gate",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "message_id": str(message_id),
+                "media_asset_id": str(media_asset_id),
+                "same_user_owner": True,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="message media owner-gate response validation failed",
+            ):
                 await media_service.validate_message_media_owner_gate_for_candidate_runtime(
                     user_id=USER_ID,
                     message_id=message_id,

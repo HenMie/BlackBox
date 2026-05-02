@@ -438,7 +438,12 @@ def _validate_candidate_media_asset_delete(
             status_code=502,
             body={"error": "Rust media asset delete response validation failed"},
         ) from None
-    if asset_id != expected_asset_id or payload["storage_path"] != expected_storage_path:
+    if (
+        not _is_non_nil_uuid(asset_id)
+        or not _is_non_nil_uuid(expected_asset_id)
+        or asset_id != expected_asset_id
+        or payload["storage_path"] != expected_storage_path
+    ):
         raise CandidateWriteClientError(
             "Rust media asset delete response validation failed",
             status_code=502,
@@ -691,7 +696,12 @@ def _validate_candidate_media_upload_delete(
             status_code=502,
             body={"error": "Rust media upload delete response validation failed"},
         ) from None
-    if asset_id != expected_asset_id or asset["storage_path"] != expected_storage_path:
+    if (
+        not _is_non_nil_uuid(asset_id)
+        or not _is_non_nil_uuid(expected_asset_id)
+        or asset_id != expected_asset_id
+        or asset["storage_path"] != expected_storage_path
+    ):
         raise CandidateWriteClientError(
             "Rust media upload delete response validation failed",
             status_code=502,
@@ -736,7 +746,13 @@ def _validate_candidate_message_media_owner_gate(
             body={"error": "Rust message media owner-gate response validation failed"},
         ) from None
     if (
-        user_id != expected_user_id
+        not _is_non_nil_uuid(user_id)
+        or not _is_non_nil_uuid(expected_user_id)
+        or not _is_non_nil_uuid(message_id)
+        or not _is_non_nil_uuid(expected_message_id)
+        or not _is_non_nil_uuid(media_asset_id)
+        or not _is_non_nil_uuid(expected_media_asset_id)
+        or user_id != expected_user_id
         or message_id != expected_message_id
         or media_asset_id != expected_media_asset_id
     ):

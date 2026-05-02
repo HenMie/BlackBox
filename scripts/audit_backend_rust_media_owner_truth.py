@@ -245,6 +245,7 @@ def audit_media_route_sources(
             "def _is_non_nil_uuid(",
             "not _is_non_nil_uuid(asset_id)",
             "not _is_non_nil_uuid(user_id)",
+            "not _is_non_nil_uuid(expected_asset_id)",
             "bytes_written != expected_file_size",
             "allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES)",
             "async def delete_file_for_candidate_runtime(",
@@ -344,6 +345,8 @@ def audit_media_route_sources(
             "payload = await link_candidate_message_media(",
             "user_id=user_id",
             "expected_display_order=display_order",
+            "not _is_non_nil_uuid(expected_message_id)",
+            "not _is_non_nil_uuid(expected_media_asset_id)",
             "async def create_media_upload_for_candidate_runtime(",
             "payload = await create_candidate_media_upload(",
         )
