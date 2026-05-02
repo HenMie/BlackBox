@@ -457,6 +457,54 @@ def test_acceptance_gap_collapsing_rollback_backup_into_rust_only_id_fails_audit
     assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
 
 
+def test_acceptance_gap_rejects_non_string_distinct_job_ids():
+    module = _load_module()
+    rollback = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
+        ).read_text()
+    )
+    export_trigger = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
+        ).read_text()
+    )
+    backup_trigger = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/05-backup-trigger.json"
+        ).read_text()
+    )
+    modified_rollback = json.loads(json.dumps(rollback))
+    modified_export_trigger = json.loads(json.dumps(export_trigger))
+    modified_backup_trigger = json.loads(json.dumps(backup_trigger))
+    modified_rollback["export_job_id"] = 1
+    modified_export_trigger["body"]["job_id"] = 2
+    modified_rollback["backup_job_id"] = 3
+    modified_backup_trigger["body"]["job_id"] = 4
+
+    summary = _summary(
+        module,
+        published_rollback=modified_rollback,
+        rust_only_export_trigger=modified_export_trigger,
+        rust_only_backup_trigger=modified_backup_trigger,
+    )
+
+    assert summary["checks"]["published_acceptance_gap"][
+        "published_acceptance_gap_keeps_rollback_export_distinct_from_rust_only_attribution"
+    ] is False
+    assert summary["checks"]["published_acceptance_gap"][
+        "published_acceptance_gap_keeps_rollback_backup_distinct_from_rust_only_attribution"
+    ] is False
+    assert summary["checks"]["published_acceptance_gap"][
+        "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim"
+    ] is False
+    assert summary["stop_line"]["published_acceptance_gap_truth_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
 def test_acceptance_gap_without_same_backup_filename_note_fails_audit():
     module = _load_module()
     backup_polls = json.loads(

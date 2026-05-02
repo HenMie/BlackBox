@@ -155,15 +155,15 @@ def audit_published_acceptance_gap(
     restore_body = rust_only_restore_trigger.get("body") or ""
     restore_raw = rust_only_restore_trigger.get("raw") or ""
     return {
-        "published_acceptance_gap_keeps_rollback_export_distinct_from_rust_only_attribution": bool(
+        "published_acceptance_gap_keeps_rollback_export_distinct_from_rust_only_attribution": _is_nonempty_str(
             rollback_export_job_id
         )
-        and bool(rust_only_export_job_id)
+        and _is_nonempty_str(rust_only_export_job_id)
         and rollback_export_job_id != rust_only_export_job_id,
-        "published_acceptance_gap_keeps_rollback_backup_distinct_from_rust_only_attribution": bool(
+        "published_acceptance_gap_keeps_rollback_backup_distinct_from_rust_only_attribution": _is_nonempty_str(
             rollback_backup_job_id
         )
-        and bool(rust_only_backup_job_id)
+        and _is_nonempty_str(rust_only_backup_job_id)
         and rollback_backup_job_id != rust_only_backup_job_id,
         "published_acceptance_gap_keeps_restore_python_bound_below_completion": rust_only_restore_trigger.get(
             "status"
@@ -172,10 +172,10 @@ def audit_published_acceptance_gap(
         "published_acceptance_gap_records_restore_bad_gateway_body": "502 Bad Gateway"
         in restore_body
         and "502 Bad Gateway" in restore_raw,
-        "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim": bool(
+        "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim": _is_nonempty_str(
             rollback_backup_job_id
         )
-        and bool(rust_only_backup_job_id)
+        and _is_nonempty_str(rust_only_backup_job_id)
         and rollback_backup_job_id != rust_only_backup_job_id
         and published_rollback.get("backup_filename")
         == rust_only_backup_result.get("filename"),
