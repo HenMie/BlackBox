@@ -76,6 +76,10 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _is_strict_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def _final_export_poll(export_polls: list[dict[str, Any]]) -> dict[str, Any]:
     if not export_polls:
         return {}
@@ -154,8 +158,7 @@ def audit_rust_only_export_stop_writing(
         and job_body.get("status") == "completed"
         and job_result.get("download_ready") is True
         and observed_filename == expected_filename
-        and isinstance(observed_size, int)
-        and observed_size > 0,
+        and _is_strict_positive_int(observed_size),
         "same_export_job_visible_in_history": bool(matching_history_item)
         and matching_history_item.get("status") == "completed"
         and matching_history_item.get("filename") == observed_filename

@@ -74,6 +74,10 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _is_strict_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def _final_backup_poll(backup_polls: list[dict[str, Any]]) -> dict[str, Any]:
     if not backup_polls:
         return {}
@@ -152,8 +156,7 @@ def audit_rust_only_backup_stop_writing(
         and job_body.get("status") == "completed"
         and job_result.get("target_date") == target_date
         and job_result.get("filename") == expected_filename
-        and isinstance(observed_size, int)
-        and observed_size > 0,
+        and _is_strict_positive_int(observed_size),
         "same_backup_archive_visible_in_backup_list": bool(matching_backup)
         and matching_backup.get("date") == target_date
         and matching_backup.get("size_bytes") == observed_size,

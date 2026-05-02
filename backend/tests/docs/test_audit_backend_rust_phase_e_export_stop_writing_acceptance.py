@@ -109,6 +109,25 @@ def test_export_stop_writing_acceptance_requires_same_job_history_and_download()
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
 
 
+def test_export_stop_writing_acceptance_rejects_bool_size_bytes():
+    module = _load_module()
+    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls[-1]["job_status"]["body"]["result"]["size_bytes"] = True
+    export_polls[-1]["exports"]["body"]["exports"][0]["size_bytes"] = True
+    export_download = module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD)
+    export_download["body_bytes"] = True
+    summary = _summary(
+        module,
+        export_polls=export_polls,
+        export_download=export_download,
+    )
+
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_job_completed_with_job_id_filename_and_size"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
 def test_export_stop_writing_acceptance_requires_router_non_python_boundary_test():
     module = _load_module()
     backup_router_test = module.BACKUP_ROUTER_TEST.read_text().replace(

@@ -105,6 +105,19 @@ def test_backup_stop_writing_acceptance_requires_same_archive_list_visibility():
     assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
 
 
+def test_backup_stop_writing_acceptance_rejects_bool_size_bytes():
+    module = _load_module()
+    backup_polls = module._read_json(module.RUST_ONLY_BACKUP_POLLS)
+    backup_polls[-1]["job_status"]["body"]["result"]["size_bytes"] = True
+    backup_polls[-1]["backups"]["body"]["backups"][0]["size_bytes"] = True
+    summary = _summary(module, backup_polls=backup_polls)
+
+    assert summary["checks"]["published_rust_only_backup_stop_writing_acceptance"][
+        "same_backup_job_completed_with_target_date_filename_and_size"
+    ] is False
+    assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
+
+
 def test_backup_stop_writing_acceptance_requires_cron_non_python_boundary():
     module = _load_module()
     backup_service_test = module.BACKUP_SERVICE_TEST.read_text().replace(
