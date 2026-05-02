@@ -1427,6 +1427,30 @@ class TestCandidateRuntimeFilePrimitives:
                     storage_path="uploads/rust/photo.png",
                 )
 
+    @pytest.mark.asyncio
+    async def test_delete_media_upload_for_candidate_runtime_returns_false_when_file_delete_misses(self):
+        from app.services import media as media_service
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "asset_id": str(asset_id),
+                    "storage_path": "uploads/rust/photo.png",
+                    "asset_deleted": True,
+                },
+                "file_deleted": False,
+            },
+        ):
+            deleted = await media_service.delete_media_upload_for_candidate_runtime(
+                user_id=USER_ID,
+                asset_id=asset_id,
+                storage_path="uploads/rust/photo.png",
+            )
+
+        assert deleted is False
 
     @pytest.mark.asyncio
     async def test_validate_message_media_owner_gate_for_candidate_runtime_validates_rust_payload(self):

@@ -846,6 +846,23 @@ def test_python_storage_path_filename_contract_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_media_upload_delete_file_delete_ack_missing_fails_audit():
+    module = _load_module()
+    media_service = (REPO_ROOT / "backend/app/services/media.py").read_text()
+
+    summary = _summary(
+        module,
+        media_service=media_service.replace(
+            "return asset_deleted and file_deleted",
+            "return asset_deleted",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_media_asset_create_route_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

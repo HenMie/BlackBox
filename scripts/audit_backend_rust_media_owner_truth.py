@@ -229,6 +229,7 @@ def audit_media_route_sources(
             "payload = await delete_candidate_media_file(",
             "async def delete_media_upload_for_candidate_runtime(",
             "payload = await delete_candidate_media_upload(",
+            "return asset_deleted and file_deleted",
         )
         and _has_all(
             normalized_rust_candidate_write,

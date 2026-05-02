@@ -687,7 +687,7 @@ def _validate_candidate_media_upload_delete(
             status_code=502,
             body={"error": "Rust media upload delete response validation failed"},
         )
-    return asset_deleted
+    return asset_deleted and file_deleted
 
 
 def _validate_candidate_message_media_owner_gate(

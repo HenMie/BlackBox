@@ -519,6 +519,9 @@ def audit_sources(
             "payload = await create_candidate_media_upload(",
             "bytes_written != expected_file_size",
             "allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES)",
+            "async def delete_media_upload_for_candidate_runtime(",
+            "payload = await delete_candidate_media_upload(",
+            "return asset_deleted and file_deleted",
         )
         and _has_all(
             normalized_media_router,
