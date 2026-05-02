@@ -14,6 +14,9 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
 use crate::app::AppState;
+use crate::candidate_write::{
+    RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, is_restore_archive_filename,
+};
 use crate::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
@@ -146,6 +149,12 @@ pub async fn trigger_restore(
     user: AuthUser,
     Json(body): Json<RestoreStartPublicRequest>,
 ) -> Result<Json<RestoreStartResponseContract>, ApiError> {
+    if !is_restore_archive_filename(&body.filename) {
+        return Err(ApiError::unprocessable(
+            RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+        ));
+    }
+
     let list_service = backup_list_lookup_service(&state)?;
     let backups = list_service
         .load_backup_list(&BackupListLookupRequest { user_id: user.id })
@@ -321,6 +330,7 @@ mod tests {
         get_export_history, get_job_status, trigger_backup, trigger_export, trigger_restore,
     };
     use crate::app::AppState;
+    use crate::candidate_write::RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR;
     use crate::public_api::middleware::AuthUser;
     use crate::{
         AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError,
@@ -859,6 +869,32 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::NOT_FOUND);
         assert_eq!(err.detail, "Backup not found");
+    }
+
+    #[tokio::test]
+    async fn public_restore_trigger_handler_rejects_invalid_filename_before_lookup_services() {
+        for filename in [
+            "",
+            "2026-02-09.zip",
+            "../2026-02-09.tar.gz",
+            "nested/2026-02-09.tar.gz",
+            "nested\\2026-02-09.tar.gz",
+            " 2026-02-09.tar.gz",
+            "2026-02-09.tar.gz ",
+        ] {
+            let err = trigger_restore(
+                State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+                sample_user(),
+                Json(RestoreStartPublicRequest {
+                    filename: filename.to_string(),
+                }),
+            )
+            .await
+            .expect_err("invalid restore filename should fail before services are required");
+
+            assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(err.detail, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR);
+        }
     }
 
     #[tokio::test]

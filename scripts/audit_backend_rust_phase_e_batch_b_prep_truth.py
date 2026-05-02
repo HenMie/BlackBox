@@ -198,10 +198,14 @@ def audit_sources(
             normalized_rust_public_api_backup,
             "pub struct RestoreStartPublicRequest",
             "pub async fn trigger_restore(",
+            "RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR",
+            "is_restore_archive_filename",
+            "if !is_restore_archive_filename(&body.filename)",
             "BackupListLookupRequest { user_id: user.id }",
             "materialize_restore_backup_not_found_detail()",
             "start_restore_runtime(&CandidateRestoreStartRequest",
             "materialize_restore_start_response(&response.job_id)",
+            "public_restore_trigger_handler_rejects_invalid_filename_before_lookup_services",
         )
         and _has_all(
             normalized_backup_service,
@@ -659,8 +663,9 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout",
             "Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状，`plan_restore_runtime_closeout(...)` 只预演 `restoring -> active` user-status reset plus job closeout 形状，并通过 internal `/_internal/candidate-write/restore/closeout-plan` adapter 暴露 non-mutating closeout plan；保持在 prep-only 层，未接管 `restore_user_task`",
             "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
-            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper（会在 service lookup / ownership gate / enqueue 前拒绝非 basename `.tar.gz` archive filename） + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public `/api/v1/data/restore` handler route-prep + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
+            "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper（会在 service lookup / ownership gate / enqueue 前拒绝非 basename `.tar.gz` archive filename） + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public `/api/v1/data/restore` handler route-prep（会在 backup-list lookup / restore-start service lookup 前拒绝非 basename `.tar.gz` archive filename） + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
+            "会先拒绝非 basename `.tar.gz` archive filename，再用 Rust backup-list truth 验证存在性，然后调用 candidate_write restore-start",
             "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff",
@@ -702,6 +707,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "rejects non-basename archive filenames before ownership gate/service lookup/enqueue",
             "internal `/_internal/candidate-write/restore/archive-preflight` adapter",
             "Rust public restore trigger handler is route-prep only",
+            "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
             "Python import-row normalization",
             "legacy sticker tags",
@@ -739,6 +745,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit",
             "POST /api/v1/data/restore",
             "Rust public restore trigger handler remains route-prep only",
+            "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
             "Python import-row normalization",
             "legacy sticker tags",
@@ -849,6 +856,7 @@ def build_summary(
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
             "that helper rejects non-basename archive filenames before ownership gate/service lookup/enqueue, "
+            "the Rust public restore trigger route-prep helper also rejects non-basename archive filenames before backup-list lookup/restore-start service lookup, "
             "an internal `/_internal/candidate-write/restore/archive-preflight` adapter that exposes non-mutating archive/import/normalization/upload replacement-risk preflight only, "
             "an internal `/_internal/candidate-write/restore/closeout-plan` adapter that exposes non-mutating completed/failed closeout plus user-status reset planning only, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
@@ -861,7 +869,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore closeout-plan adapter plus the public restore trigger route-prep helper plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
+            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore closeout-plan adapter plus the public restore trigger route-prep helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
         )
     else:
         failing_checks = [

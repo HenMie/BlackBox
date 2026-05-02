@@ -113,6 +113,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "rejects non-basename archive filenames before ownership gate/service lookup/enqueue" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
+    assert "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/closeout-plan" in summary["conclusion"]
@@ -210,6 +211,24 @@ def test_rust_app_missing_internal_followup_route_fails_audit():
         rust_api_app=rust_api_app.replace(
             '"/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue"',
             '"/_internal/candidate-write/backup-restore/vector-rebuilds/removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_public_restore_route_filename_validation_missing_fails_audit():
+    module = _load_module()
+    rust_public_api_backup = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_backup=rust_public_api_backup.replace(
+            "if !is_restore_archive_filename(&body.filename)",
+            "if false",
             1,
         ),
     )
