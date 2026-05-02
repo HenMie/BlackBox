@@ -283,11 +283,11 @@ class TestBuildStoragePathForRuntime:
              patch(
                  "app.services.media.materialize_candidate_media_storage_path",
                  new_callable=AsyncMock,
-                 return_value={"storage_path": "uploads/rust/photo.png"},
+                 return_value={"storage_path": f"uploads/{USER_ID}/2026/05/photo.png"},
              ) as mock_rust:
             path = await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
 
-        assert path == "uploads/rust/photo.png"
+        assert path == f"uploads/{USER_ID}/2026/05/photo.png"
         mock_rust.assert_awaited_once_with(
             user_id=USER_ID,
             filename="photo.png",
@@ -305,6 +305,47 @@ class TestBuildStoragePathForRuntime:
                  "app.services.media.materialize_candidate_media_storage_path",
                  new_callable=AsyncMock,
                  return_value={"path": "uploads/rust/photo.png"},
+             ):
+            with pytest.raises(CandidateWriteClientError, match="storage-path response validation failed"):
+                await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_rejects_cross_user_materialized_storage_path(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        other_user_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=True), \
+             patch(
+                 "app.services.media.materialize_candidate_media_storage_path",
+                 new_callable=AsyncMock,
+                 return_value={
+                     "storage_path": f"uploads/{other_user_id}/2026/05/photo.png",
+                 },
+        ):
+            with pytest.raises(CandidateWriteClientError, match="storage-path response validation failed"):
+                await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "storage_path",
+        [
+            f"/uploads/{USER_ID}/2026/05/photo.png",
+            f"uploads/{USER_ID}/../photo.png",
+            f"uploads/{USER_ID}/./photo.png",
+            f"uploads/{USER_ID}//photo.png",
+            f"uploads/{USER_ID}/",
+        ],
+    )
+    async def test_candidate_write_rejects_unsafe_materialized_storage_path(self, storage_path: str):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=True), \
+             patch(
+                 "app.services.media.materialize_candidate_media_storage_path",
+                 new_callable=AsyncMock,
+                 return_value={"storage_path": storage_path},
              ):
             with pytest.raises(CandidateWriteClientError, match="storage-path response validation failed"):
                 await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", "image/png")

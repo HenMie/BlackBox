@@ -275,7 +275,7 @@ def audit_media_route_sources(
             "payload = await materialize_candidate_media_storage_path(",
             "detected_mime_type=detected_mime_type",
             "allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES)",
-            "return _validate_candidate_storage_path(payload)",
+            "return _validate_candidate_storage_path(payload, expected_user_id=user_id)",
             "def _validate_candidate_media_file_write(",
             "expected_storage_path: str",
             'payload["storage_path"] != expected_storage_path',

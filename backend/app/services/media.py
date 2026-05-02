@@ -145,20 +145,43 @@ def build_storage_path(user_id: uuid.UUID, filename: str) -> str:
     return f"uploads/{user_id}/{now.year}/{now.month:02d}/{safe_name}"
 
 
-def _validate_candidate_storage_path(payload: dict[str, object]) -> str:
+def _raise_candidate_storage_path_response_error() -> None:
+    raise CandidateWriteClientError(
+        "Rust media storage-path response validation failed",
+        status_code=502,
+        body={"error": "Rust media storage-path response validation failed"},
+    )
+
+
+def _candidate_storage_path_matches_user(
+    storage_path: str,
+    expected_user_id: uuid.UUID,
+) -> bool:
+    parts = storage_path.split("/")
+    path = PurePosixPath(storage_path)
+    return (
+        not path.is_absolute()
+        and len(parts) > 2
+        and parts[0] == "uploads"
+        and parts[1] == str(expected_user_id)
+        and all(part not in {"", ".", ".."} for part in parts[2:])
+    )
+
+
+def _validate_candidate_storage_path(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+) -> str:
     if set(payload.keys()) != {"storage_path"}:
-        raise CandidateWriteClientError(
-            "Rust media storage-path response validation failed",
-            status_code=502,
-            body={"error": "Rust media storage-path response validation failed"},
-        )
+        _raise_candidate_storage_path_response_error()
     storage_path = payload["storage_path"]
-    if not isinstance(storage_path, str) or not storage_path:
-        raise CandidateWriteClientError(
-            "Rust media storage-path response validation failed",
-            status_code=502,
-            body={"error": "Rust media storage-path response validation failed"},
-        )
+    if (
+        not isinstance(storage_path, str)
+        or not storage_path
+        or not _candidate_storage_path_matches_user(storage_path, expected_user_id)
+    ):
+        _raise_candidate_storage_path_response_error()
     return storage_path
 
 
@@ -775,7 +798,7 @@ async def build_storage_path_for_runtime(
         detected_mime_type=detected_mime_type,
         allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES),
     )
-    return _validate_candidate_storage_path(payload)
+    return _validate_candidate_storage_path(payload, expected_user_id=user_id)
 
 
 async def write_file_for_candidate_runtime(relative_path: str, data: bytes) -> int:
