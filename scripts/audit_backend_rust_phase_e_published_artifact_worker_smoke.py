@@ -345,7 +345,7 @@ def audit_rust_only_export_same_artifact_writer_attribution(
 
     trigger_body = export_trigger.get("body", {})
     job_id = trigger_body.get("job_id")
-    expected_filename = f"{job_id}.tar.gz" if job_id else None
+    expected_filename = f"{job_id}.tar.gz" if _is_nonempty_str(job_id) else None
     job_status_body = final_export.get("job_status", {}).get("body", {})
     job_result = job_status_body.get("result") or {}
     export_records = final_export.get("exports", {}).get("body", {}).get("exports") or []
@@ -361,7 +361,9 @@ def audit_rust_only_export_same_artifact_writer_attribution(
     observed_size = job_result.get("size_bytes")
 
     return {
-        "published_rust_only_export_same_artifact_writer_attribution_ready": bool(job_id)
+        "published_rust_only_export_same_artifact_writer_attribution_ready": _is_nonempty_str(
+            job_id
+        )
         and rust_services_ready
         and python_write_services_absent
         and export_trigger.get("status") == 200

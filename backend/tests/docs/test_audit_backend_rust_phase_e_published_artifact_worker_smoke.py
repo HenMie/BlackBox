@@ -339,6 +339,50 @@ def test_rust_only_export_writer_rejects_bool_size_bytes_fails_audit():
     assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
 
 
+def test_rust_only_export_writer_rejects_non_string_job_id():
+    module = _load_module()
+    export_trigger = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
+        ).read_text()
+    )
+    export_polls = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
+        ).read_text()
+    )
+    export_download = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
+        ).read_text()
+    )
+    modified_trigger = json.loads(json.dumps(export_trigger))
+    modified_polls = json.loads(json.dumps(export_polls))
+    modified_download = json.loads(json.dumps(export_download))
+    modified_trigger["body"]["job_id"] = 1
+    modified_polls[-1]["job_status"]["body"]["id"] = 1
+    modified_polls[-1]["job_status"]["body"]["result"]["filename"] = "1.tar.gz"
+    modified_polls[-1]["exports"]["body"]["exports"][0]["job_id"] = 1
+    modified_polls[-1]["exports"]["body"]["exports"][0]["filename"] = "1.tar.gz"
+    modified_download["headers"]["content-disposition"] = 'attachment; filename="1.tar.gz"'
+
+    summary = _summary(
+        module,
+        rust_only_export_trigger=modified_trigger,
+        rust_only_export_polls=modified_polls,
+        rust_only_export_download=modified_download,
+    )
+
+    assert summary["checks"]["rust_only_export_same_artifact_writer"][
+        "published_rust_only_export_same_artifact_writer_attribution_ready"
+    ] is False
+    assert summary["stop_line"]["published_rust_only_export_same_artifact_writer_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
 def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
     module = _load_module()
     backup_polls = json.loads(
