@@ -155,6 +155,22 @@ def test_restore_router_missing_candidate_start_identity_validation_fails_audit(
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_restore_router_missing_exact_start_key_validation_fails_audit():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=router.replace(
+            'expected_keys={"job_id", "status", "message"}',
+            'expected_keys={"job_id", "status", "message", "warnings"}',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_import_route_missing_request_scoped_closeout_fails_audit():
     module = _load_module()
     router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()

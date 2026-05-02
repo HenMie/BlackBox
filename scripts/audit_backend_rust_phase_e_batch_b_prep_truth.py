@@ -248,6 +248,7 @@ def audit_sources(
             '@router.post("/restore", response_model=RestoreResponse)',
             "rust_payload = await create_candidate_restore_start(",
             "def _validate_candidate_restore_start_payload(",
+            'expected_keys={"job_id", "status", "message"}',
             "job_id = _validate_candidate_restore_start_payload(rust_payload)",
             "expected_message=\"Restore job started. Your data will be read-only during restore.\"",
             'detail="Rust restore start response validation failed"',
@@ -256,6 +257,7 @@ def audit_sources(
             "status=JobStatus.PENDING",
             "await restore_user_task.kiq(str(user.id), body.filename)",
         )
+        and normalized_backup_router.count('expected_keys={"job_id", "status", "message"}') >= 2
         and _has_all(
             normalized_rust_candidate_write,
             "async def create_candidate_restore_start(",

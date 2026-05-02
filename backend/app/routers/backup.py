@@ -136,6 +136,16 @@ def _validate_candidate_start_message(
         raise ValueError(error_detail)
 
 
+def _validate_candidate_start_keys(
+    payload: object,
+    *,
+    expected_keys: set[str],
+    error_detail: str,
+) -> None:
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise ValueError(error_detail)
+
+
 def _parse_candidate_start_job_id(
     payload: dict[str, object],
     *,
@@ -153,6 +163,11 @@ def _validate_candidate_backup_start_payload(
     target_date: str,
 ) -> uuid.UUID:
     error_detail = "Rust backup start response validation failed"
+    _validate_candidate_start_keys(
+        payload,
+        expected_keys={"job_id", "status", "target_date"},
+        error_detail=error_detail,
+    )
     job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
     _validate_candidate_start_status(
         payload,
@@ -166,6 +181,11 @@ def _validate_candidate_backup_start_payload(
 
 def _validate_candidate_export_start_payload(payload: dict[str, object]) -> uuid.UUID:
     error_detail = "Rust export start response validation failed"
+    _validate_candidate_start_keys(
+        payload,
+        expected_keys={"job_id", "status", "message"},
+        error_detail=error_detail,
+    )
     job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
     _validate_candidate_start_status(
         payload,
@@ -181,6 +201,11 @@ def _validate_candidate_export_start_payload(payload: dict[str, object]) -> uuid
 
 def _validate_candidate_restore_start_payload(payload: dict[str, object]) -> uuid.UUID:
     error_detail = "Rust restore start response validation failed"
+    _validate_candidate_start_keys(
+        payload,
+        expected_keys={"job_id", "status", "message"},
+        error_detail=error_detail,
+    )
     job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
     _validate_candidate_start_status(
         payload,

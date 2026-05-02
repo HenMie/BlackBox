@@ -950,6 +950,68 @@ async def test_trigger_backup_candidate_write_rejects_nil_candidate_job_id(
 
 
 @pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_unexpected_candidate_keys(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+                "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start response validation failed"
+    materialize_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_missing_candidate_key(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start response validation failed"
+    materialize_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_trigger_backup_candidate_write_rejects_wrong_materialized_message(
     client,
     mock_db,
@@ -1131,6 +1193,62 @@ async def test_trigger_export_candidate_write_rejects_wrong_candidate_message(
                 "job_id": str(JOB_ID),
                 "status": "pending",
                 "message": "Export queued successfully",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export start response validation failed"
+    materialize_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_export_candidate_write_rejects_unexpected_candidate_keys(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_export_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+                "warnings": [],
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export start response validation failed"
+    materialize_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_export_candidate_write_rejects_missing_candidate_key(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_export_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
             },
         ),
         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
@@ -2103,6 +2221,106 @@ async def test_trigger_restore_success_candidate_write_rejects_wrong_candidate_m
                 "job_id": str(JOB_ID),
                 "status": "pending",
                 "message": "Restore queued successfully",
+            },
+        ),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={
+                "backups": [
+                    {
+                        "filename": "backup-2026.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 1024,
+                        "size_human": "1.0 KB",
+                    }
+                ]
+            },
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_list.return_value = [
+            {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
+        ]
+        mock_task.kiq = AsyncMock()
+
+        resp = await client.post("/api/v1/data/restore", json={"filename": "backup-2026.tar.gz"})
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust restore start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_success_candidate_write_rejects_unexpected_candidate_keys(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Restore job started. Your data will be read-only during restore.",
+                "warnings": None,
+            },
+        ),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={
+                "backups": [
+                    {
+                        "filename": "backup-2026.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 1024,
+                        "size_human": "1.0 KB",
+                    }
+                ]
+            },
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_list.return_value = [
+            {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
+        ]
+        mock_task.kiq = AsyncMock()
+
+        resp = await client.post("/api/v1/data/restore", json={"filename": "backup-2026.tar.gz"})
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust restore start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_success_candidate_write_rejects_missing_candidate_key(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
             },
         ),
         patch(
