@@ -14,6 +14,7 @@ STORAGE_MIGRATION_ADR = (
 ROUTE_OWNER_APPROVAL_PACKET = (
     REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
@@ -278,6 +279,31 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "route_owner_manifest_keeps_storage_columns_pending": _has_all(
+            normalized,
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
+            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
+            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
+            "storage/artifact ownership remains Python until storage ADR approval",
+        )
+    }
+
+
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -364,6 +390,7 @@ def build_summary(
     *,
     storage_migration_adr: str,
     route_owner_approval_packet: str,
+    route_owner_manifest: str,
     phase5_blockers: str,
     live_field_evidence: str,
     cleanup_authority_truth: str,
@@ -373,6 +400,7 @@ def build_summary(
 ) -> dict[str, Any]:
     adr = audit_storage_adr(storage_migration_adr)
     packet = audit_approval_packet(route_owner_approval_packet)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     phase5 = audit_phase5_blockers(phase5_blockers)
     live_evidence = audit_live_field_evidence(live_field_evidence)
     cleanup_truth = audit_cleanup_authority_truth(cleanup_authority_truth)
@@ -385,6 +413,7 @@ def build_summary(
     stop_line = {
         "storage_migration_adr_ready": all(adr.values()),
         "route_owner_approval_packet_ready": all(packet.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "live_field_evidence_ready": all(live_evidence.values()),
         "cleanup_authority_truth_ready": all(cleanup_truth.values()),
@@ -404,9 +433,10 @@ def build_summary(
     if stop_line["storage_approval_readiness_truth_ready"]:
         conclusion = (
             "Storage approval-readiness truth is now explicit and executable across the "
-            "storage ADR, route-owner approval packet, Phase 5 blocker matrix, README index, "
-            "and verification map. The repo keeps storage migration at approval-ready plus "
-            "approver-pending state rather than drifting into owner handoff or decommission claims."
+            "storage ADR, route-owner approval packet, route-owner manifest, Phase 5 "
+            "blocker matrix, README index, and verification map. The repo keeps storage "
+            "migration at approval-ready plus approver-pending state rather than drifting "
+            "into owner handoff or decommission claims."
         )
     else:
         conclusion = (
@@ -419,6 +449,7 @@ def build_summary(
         "files": {
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "live_field_evidence": display_path(LIVE_FIELD_EVIDENCE),
             "cleanup_authority_truth": display_path(CLEANUP_AUTHORITY_TRUTH),
@@ -431,6 +462,7 @@ def build_summary(
         "checks": {
             "storage_migration_adr": adr,
             "route_owner_approval_packet": packet,
+            "route_owner_manifest": manifest,
             "phase5_blockers": phase5,
             "live_field_evidence": live_evidence,
             "cleanup_authority_truth": cleanup_truth,
@@ -457,6 +489,7 @@ def main() -> int:
     summary = build_summary(
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         live_field_evidence=_read(LIVE_FIELD_EVIDENCE),
         cleanup_authority_truth=_read(CLEANUP_AUTHORITY_TRUTH),
