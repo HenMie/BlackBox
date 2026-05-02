@@ -65,6 +65,7 @@ def _validate_backup_restore_rebuild_queue_result(
     payload: object,
     *,
     error_message: str,
+    expected_character_ids: list[uuid.UUID] | None = None,
 ) -> RebuildQueueResult:
     def invalid_payload() -> CandidateWriteClientError:
         return CandidateWriteClientError(
@@ -83,6 +84,8 @@ def _validate_backup_restore_rebuild_queue_result(
     if not isinstance(queued_jobs_raw, list) or not isinstance(warnings_raw, list):
         raise invalid_payload()
 
+    expected_character_id_set = set(expected_character_ids) if expected_character_ids is not None else None
+    queued_character_ids: set[uuid.UUID] = set()
     queued_jobs: list[dict[str, str]] = []
     for item in queued_jobs_raw:
         if not isinstance(item, dict):
@@ -94,10 +97,16 @@ def _validate_backup_restore_rebuild_queue_result(
         if not isinstance(character_id, str) or not isinstance(job_id, str):
             raise invalid_payload()
         try:
-            uuid.UUID(character_id)
+            character_uuid = uuid.UUID(character_id)
             uuid.UUID(job_id)
         except (TypeError, ValueError, AttributeError) as exc:
             raise invalid_payload() from exc
+        if expected_character_id_set is not None:
+            if character_uuid not in expected_character_id_set:
+                raise invalid_payload()
+            if character_uuid in queued_character_ids:
+                raise invalid_payload()
+            queued_character_ids.add(character_uuid)
         queued_jobs.append(
             {
                 "character_id": character_id,
@@ -462,6 +471,7 @@ async def enqueue_vector_rebuilds(
         return _validate_backup_restore_rebuild_queue_result(
             payload,
             error_message="Rust backup-restore vector rebuild enqueue response validation failed",
+            expected_character_ids=unique_character_ids,
         )
 
     from app.services.memory_rebuild import memory_rebuild_task

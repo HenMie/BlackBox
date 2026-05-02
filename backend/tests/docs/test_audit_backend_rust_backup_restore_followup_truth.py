@@ -221,6 +221,22 @@ def test_import_branch_missing_import_closeout_line_fails_audit():
     assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
 
 
+def test_followup_validator_missing_expected_character_guard_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "expected_character_ids=unique_character_ids,",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is False
+
+
 def test_verification_missing_followup_rollback_nonclaim_fails_audit():
     module = _load_module()
     verification = (
