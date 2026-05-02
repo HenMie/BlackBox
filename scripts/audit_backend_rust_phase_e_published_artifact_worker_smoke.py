@@ -107,6 +107,17 @@ def _nested_list_payload(
     return current, True
 
 
+def _dict_payload(payload: dict[str, Any], *keys: str) -> tuple[dict[str, Any], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}, False
+        current = current.get(key)
+    if not isinstance(current, dict):
+        return {}, False
+    return current, True
+
+
 def build_evidence_layers(
     *,
     published_rollback: dict[str, Any],
@@ -363,7 +374,7 @@ def audit_rust_only_export_same_artifact_writer_attribution(
     job_id = trigger_body.get("job_id")
     expected_filename = f"{job_id}.tar.gz" if _is_nonempty_str(job_id) else None
     job_status_body = final_export.get("job_status", {}).get("body", {})
-    job_result = job_status_body.get("result") or {}
+    job_result, job_result_shape_valid = _dict_payload(job_status_body, "result")
     export_records, export_records_shape_valid = _nested_list_payload(
         final_export,
         "exports",
@@ -391,6 +402,7 @@ def audit_rust_only_export_same_artifact_writer_attribution(
         and job_status_body.get("id") == job_id
         and job_status_body.get("job_type") == "export"
         and job_status_body.get("status") == "completed"
+        and job_result_shape_valid
         and job_result.get("download_ready") is True
         and job_result.get("filename") == expected_filename
         and _is_strict_positive_int(observed_size)
@@ -433,7 +445,7 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
     job_id = trigger_body.get("job_id")
     target_date = trigger_body.get("target_date")
     job_status_body = final_backup.get("job_status", {}).get("body", {})
-    job_result = job_status_body.get("result") or {}
+    job_result, job_result_shape_valid = _dict_payload(job_status_body, "result")
     backup_records, backup_records_shape_valid = _nested_list_payload(
         final_backup,
         "backups",
@@ -462,6 +474,7 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
         and job_status_body.get("id") == job_id
         and job_status_body.get("job_type") == "backup"
         and job_status_body.get("status") == "completed"
+        and job_result_shape_valid
         and job_result.get("target_date") == target_date
         and _is_strict_positive_int(observed_size)
         and backup_records_shape_valid
