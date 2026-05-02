@@ -94,6 +94,19 @@ async def upload_file(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Rust media upload created asset owner mismatch",
             )
+        if (
+            asset.filename != file.filename
+            or asset.storage_path != relative_path
+            or asset.mime_type != mime_type
+            or asset.file_size != len(data)
+            or asset.checksum != checksum
+            or asset.width != width
+            or asset.height != height
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust media upload created asset metadata mismatch",
+            )
         return asset
 
     await save_file(relative_path, data)

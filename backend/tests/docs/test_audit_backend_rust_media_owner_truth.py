@@ -1026,6 +1026,40 @@ def test_media_router_missing_candidate_write_byte_size_gate_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_media_router_missing_candidate_write_upload_metadata_gate_fails_audit():
+    module = _load_module()
+    media_router = (REPO_ROOT / "backend/app/routers/media.py").read_text()
+
+    summary = _build_summary(
+        module,
+        media_router=media_router.replace(
+            "asset.storage_path != relative_path",
+            "asset.storage_path == relative_path",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_media_router_missing_candidate_write_upload_metadata_regression_fails_audit():
+    module = _load_module()
+    router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
+
+    summary = _build_summary(
+        module,
+        media_router_tests=router_tests.replace(
+            "test_upload_file_candidate_write_upload_composite_storage_path_mismatch_returns_502",
+            "test_removed_candidate_write_upload_composite_storage_path_mismatch_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_media_router_missing_candidate_write_byte_size_regression_fails_audit():
     module = _load_module()
     router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
