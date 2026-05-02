@@ -156,6 +156,7 @@ def _raise_candidate_storage_path_response_error() -> None:
 def _candidate_storage_path_matches_user(
     storage_path: str,
     expected_user_id: uuid.UUID,
+    expected_filename: str,
 ) -> bool:
     parts = storage_path.split("/")
     path = PurePosixPath(storage_path)
@@ -168,13 +169,16 @@ def _candidate_storage_path_matches_user(
         return False
     if not 1 <= int(month) <= 12:
         return False
-    return filename not in {"", ".", ".."}
+    expected_safe_name = _sanitize_filename(expected_filename)
+    expected_filename_pattern = rf"[0-9a-f]{{8}}_{re.escape(expected_safe_name)}"
+    return re.fullmatch(expected_filename_pattern, filename) is not None
 
 
 def _validate_candidate_storage_path(
     payload: dict[str, object],
     *,
     expected_user_id: uuid.UUID,
+    expected_filename: str,
 ) -> str:
     if set(payload.keys()) != {"storage_path"}:
         _raise_candidate_storage_path_response_error()
@@ -182,7 +186,11 @@ def _validate_candidate_storage_path(
     if (
         not isinstance(storage_path, str)
         or not storage_path
-        or not _candidate_storage_path_matches_user(storage_path, expected_user_id)
+        or not _candidate_storage_path_matches_user(
+            storage_path,
+            expected_user_id,
+            expected_filename,
+        )
     ):
         _raise_candidate_storage_path_response_error()
     return storage_path
@@ -801,7 +809,11 @@ async def build_storage_path_for_runtime(
         detected_mime_type=detected_mime_type,
         allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES),
     )
-    return _validate_candidate_storage_path(payload, expected_user_id=user_id)
+    return _validate_candidate_storage_path(
+        payload,
+        expected_user_id=user_id,
+        expected_filename=filename,
+    )
 
 
 async def write_file_for_candidate_runtime(relative_path: str, data: bytes) -> int:
