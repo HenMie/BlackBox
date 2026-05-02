@@ -309,6 +309,36 @@ def test_rust_only_export_writer_without_same_download_filename_fails_audit():
     assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
 
 
+def test_rust_only_export_writer_rejects_bool_size_bytes_fails_audit():
+    module = _load_module()
+    export_polls = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
+        ).read_text()
+    )
+    export_download = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
+        ).read_text()
+    )
+    modified_polls = json.loads(json.dumps(export_polls))
+    modified_download = json.loads(json.dumps(export_download))
+    modified_polls[-1]["job_status"]["body"]["result"]["size_bytes"] = True
+    modified_polls[-1]["exports"]["body"]["exports"][0]["size_bytes"] = True
+    modified_download["body_bytes"] = True
+
+    summary = _summary(
+        module,
+        rust_only_export_polls=modified_polls,
+        rust_only_export_download=modified_download,
+    )
+
+    assert summary["stop_line"]["published_rust_only_export_same_artifact_writer_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
 def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
     module = _load_module()
     backup_polls = json.loads(
@@ -319,6 +349,24 @@ def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
     )
     modified = json.loads(json.dumps(backup_polls))
     modified[-1]["backups"]["body"]["backups"][0]["size_bytes"] = 1
+
+    summary = _summary(module, rust_only_backup_polls=modified)
+
+    assert summary["stop_line"]["published_rust_only_backup_same_artifact_writer_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
+def test_rust_only_backup_writer_rejects_bool_size_bytes_fails_audit():
+    module = _load_module()
+    backup_polls = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
+        ).read_text()
+    )
+    modified = json.loads(json.dumps(backup_polls))
+    modified[-1]["job_status"]["body"]["result"]["size_bytes"] = True
+    modified[-1]["backups"]["body"]["backups"][0]["size_bytes"] = True
 
     summary = _summary(module, rust_only_backup_polls=modified)
 

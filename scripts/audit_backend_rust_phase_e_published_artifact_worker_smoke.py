@@ -83,6 +83,10 @@ def _final_backup_body(backup_polls: list[dict[str, Any]]) -> dict[str, Any]:
     return backup_polls[-1].get("job_status", {}).get("body", {})
 
 
+def _is_strict_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def build_evidence_layers(
     *,
     published_rollback: dict[str, Any],
@@ -350,6 +354,8 @@ def audit_rust_only_export_same_artifact_writer_attribution(
     }
     content_disposition = download_headers.get("content-disposition")
 
+    observed_size = job_result.get("size_bytes")
+
     return {
         "published_rust_only_export_same_artifact_writer_attribution_ready": bool(job_id)
         and rust_services_ready
@@ -360,12 +366,13 @@ def audit_rust_only_export_same_artifact_writer_attribution(
         and job_status_body.get("status") == "completed"
         and job_result.get("download_ready") is True
         and job_result.get("filename") == expected_filename
+        and _is_strict_positive_int(observed_size)
         and matching_export.get("status") == "completed"
         and matching_export.get("filename") == expected_filename
         and matching_export.get("download_ready") is True
-        and matching_export.get("size_bytes") == job_result.get("size_bytes")
+        and matching_export.get("size_bytes") == observed_size
         and export_download.get("status") == 200
-        and export_download.get("body_bytes") == job_result.get("size_bytes")
+        and export_download.get("body_bytes") == observed_size
         and content_disposition == f'attachment; filename="{expected_filename}"',
     }
 
@@ -409,6 +416,8 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
         {},
     )
 
+    observed_size = job_result.get("size_bytes")
+
     return {
         "published_rust_only_backup_same_artifact_writer_attribution_ready": bool(job_id)
         and bool(target_date)
@@ -419,8 +428,9 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
         and job_status_body.get("job_type") == "backup"
         and job_status_body.get("status") == "completed"
         and job_result.get("target_date") == target_date
+        and _is_strict_positive_int(observed_size)
         and matching_backup.get("date") == target_date
-        and matching_backup.get("size_bytes") == job_result.get("size_bytes")
+        and matching_backup.get("size_bytes") == observed_size
         and matching_backup.get("filename") == job_result.get("filename"),
     }
 
