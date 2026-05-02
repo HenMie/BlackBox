@@ -162,73 +162,64 @@ def _validate_candidate_storage_path(payload: dict[str, object]) -> str:
     return storage_path
 
 
-def _validate_candidate_media_file_write(payload: dict[str, object]) -> int:
+def _candidate_media_file_response_error(operation: str) -> CandidateWriteClientError:
+    message = f"Rust media file {operation} response validation failed"
+    return CandidateWriteClientError(
+        message,
+        status_code=502,
+        body={"error": message},
+    )
+
+
+def _validate_candidate_media_file_write(
+    payload: dict[str, object],
+    *,
+    expected_storage_path: str,
+) -> int:
     if set(payload.keys()) != {"storage_path", "bytes_written"}:
-        raise CandidateWriteClientError(
-            "Rust media file write response validation failed",
-            status_code=502,
-            body={"error": "Rust media file write response validation failed"},
-        )
+        raise _candidate_media_file_response_error("write")
+    if payload["storage_path"] != expected_storage_path:
+        raise _candidate_media_file_response_error("write")
     bytes_written = payload["bytes_written"]
     if not isinstance(bytes_written, int) or bytes_written < 0:
-        raise CandidateWriteClientError(
-            "Rust media file write response validation failed",
-            status_code=502,
-            body={"error": "Rust media file write response validation failed"},
-        )
+        raise _candidate_media_file_response_error("write")
     return bytes_written
 
 
-def _validate_candidate_media_file_delete(payload: dict[str, object]) -> bool:
+def _validate_candidate_media_file_delete(
+    payload: dict[str, object],
+    *,
+    expected_storage_path: str,
+) -> bool:
     if set(payload.keys()) != {"storage_path", "deleted"}:
-        raise CandidateWriteClientError(
-            "Rust media file delete response validation failed",
-            status_code=502,
-            body={"error": "Rust media file delete response validation failed"},
-        )
+        raise _candidate_media_file_response_error("delete")
+    if payload["storage_path"] != expected_storage_path:
+        raise _candidate_media_file_response_error("delete")
     deleted = payload["deleted"]
     if not isinstance(deleted, bool):
-        raise CandidateWriteClientError(
-            "Rust media file delete response validation failed",
-            status_code=502,
-            body={"error": "Rust media file delete response validation failed"},
-        )
+        raise _candidate_media_file_response_error("delete")
     return deleted
 
 
-def _validate_candidate_media_file_visibility(payload: dict[str, object]) -> dict[str, object]:
+def _validate_candidate_media_file_visibility(
+    payload: dict[str, object],
+    *,
+    expected_storage_path: str,
+) -> dict[str, object]:
     expected_keys = {"storage_path", "exists", "is_file", "byte_size"}
     if set(payload.keys()) != expected_keys:
-        raise CandidateWriteClientError(
-            "Rust media file visibility response validation failed",
-            status_code=502,
-            body={"error": "Rust media file visibility response validation failed"},
-        )
+        raise _candidate_media_file_response_error("visibility")
     if not isinstance(payload["storage_path"], str) or not isinstance(payload["exists"], bool):
-        raise CandidateWriteClientError(
-            "Rust media file visibility response validation failed",
-            status_code=502,
-            body={"error": "Rust media file visibility response validation failed"},
-        )
+        raise _candidate_media_file_response_error("visibility")
+    if payload["storage_path"] != expected_storage_path:
+        raise _candidate_media_file_response_error("visibility")
     if not isinstance(payload["is_file"], bool):
-        raise CandidateWriteClientError(
-            "Rust media file visibility response validation failed",
-            status_code=502,
-            body={"error": "Rust media file visibility response validation failed"},
-        )
+        raise _candidate_media_file_response_error("visibility")
     byte_size = payload["byte_size"]
     if byte_size is not None and (not isinstance(byte_size, int) or byte_size < 0):
-        raise CandidateWriteClientError(
-            "Rust media file visibility response validation failed",
-            status_code=502,
-            body={"error": "Rust media file visibility response validation failed"},
-        )
+        raise _candidate_media_file_response_error("visibility")
     if not payload["is_file"] and byte_size is not None:
-        raise CandidateWriteClientError(
-            "Rust media file visibility response validation failed",
-            status_code=502,
-            body={"error": "Rust media file visibility response validation failed"},
-        )
+        raise _candidate_media_file_response_error("visibility")
     return payload
 
 
@@ -604,19 +595,28 @@ async def write_file_for_candidate_runtime(relative_path: str, data: bytes) -> i
         storage_path=relative_path,
         content_bytes=list(data),
     )
-    return _validate_candidate_media_file_write(payload)
+    return _validate_candidate_media_file_write(
+        payload,
+        expected_storage_path=relative_path,
+    )
 
 
 async def delete_file_for_candidate_runtime(relative_path: str) -> bool:
     """Exercise the Rust media file-delete primitive without changing public media ownership."""
     payload = await delete_candidate_media_file(storage_path=relative_path)
-    return _validate_candidate_media_file_delete(payload)
+    return _validate_candidate_media_file_delete(
+        payload,
+        expected_storage_path=relative_path,
+    )
 
 
 async def probe_file_visibility_for_candidate_runtime(relative_path: str) -> dict[str, object]:
     """Exercise the Rust media file visibility probe without reading Python storage directly."""
     payload = await probe_candidate_media_file_visibility(storage_path=relative_path)
-    return _validate_candidate_media_file_visibility(payload)
+    return _validate_candidate_media_file_visibility(
+        payload,
+        expected_storage_path=relative_path,
+    )
 
 
 async def create_media_asset_for_candidate_runtime(
