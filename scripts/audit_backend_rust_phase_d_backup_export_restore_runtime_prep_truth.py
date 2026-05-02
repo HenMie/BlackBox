@@ -165,15 +165,22 @@ def audit_sources(
             'owner: "rust".to_string()',
             "Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
         ),
-        "backup_creation_stays_blocked_on_cron_boundary": _has_all(
+        "backup_creation_has_manual_and_cron_producer_transfer_below_storage_handoff": _has_all(
             normalized_service,
             "async def backup_user_task(",
             "async def backup_cron_task() -> dict:",
-            "path = await create_backup(db, uid, target)",
-            "path = await create_backup(db, user.id, today)",
+            "rust_job = await create_candidate_backup_start(",
+            "validated_job = _validate_candidate_backup_cron_start_payload(",
+            "continue",
         )
-        and "backup_user_task.kiq(" not in router_and_service
-        and '@router.post("/backup"' not in normalized_router,
+        and _has_all(
+            normalized_router,
+            '@router.post("/backup", response_model=BackupCreateResponse)',
+            "rust_payload = await create_candidate_backup_start(",
+            "job_id = _validate_candidate_backup_start_payload(",
+            "return await _materialize_backup_start_public_response(",
+            "await backup_user_task.kiq(str(user.id), target_date)",
+        ),
     }
 
 
@@ -186,10 +193,11 @@ def audit_doc(content: str) -> dict[str, bool]:
             "2. restore execution runtime",
             "3. import closeout hardening only",
             "4. backup creation runtime",
-            "the first new D2 runtime candidate is export execution parity",
+            "the first D2 runtime owner transfer was export execution parity",
             "restore execution comes after export",
             "import remains request-scoped closeout",
-            "backup creation runtime stays blocked on the cron boundary",
+            "backup creation runtime now has manual + cron producer transfer",
+            "not a global storage/artifact owner flip",
         ),
         "doc_keeps_landed_rust_slice_narrow": _has_all(
             normalized,
@@ -203,7 +211,7 @@ def audit_doc(content: str) -> dict[str, bool]:
             "backup/export/restore runtime ownership handoff",
             "archive/storage ownership handoff",
             "public `/api/v1/data` cutover",
-            "backup cron migration",
+            "global backup storage/artifact owner flip",
             "Phase 5 decommission",
             "Python retirement",
             "This prep note does **not** prove:",
@@ -246,8 +254,9 @@ def build_summary(
             "Phase D backup/export/restore runtime prep truth is explicit and executable: "
             "export remains the first truthful D2 runtime candidate, restore remains second, "
             "import stays request-scoped closeout instead of a standalone TaskIQ lane, "
-            "backup creation stays blocked on the cron boundary, and the only landed Rust "
-            "slice remains the internal backup_restore_vector_rebuild_followup helper."
+            "backup creation now has manual + cron producer transfer without a global "
+            "storage/artifact owner flip, and the restore-side landed Rust slice remains "
+            "the internal backup_restore_vector_rebuild_followup helper."
         )
     else:
         failing_checks = [
@@ -278,7 +287,7 @@ def build_summary(
             "export_execution_runtime",
             "restore_execution_runtime",
             "import_closeout_hardening_only",
-            "backup_creation_runtime_after_cron_boundary_split",
+            "backup_creation_runtime_manual_and_cron_producer_transfer",
         ],
         "landed_rust_slice": "backup_restore_vector_rebuild_followup",
         "stop_line": stop_line,

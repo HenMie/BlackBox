@@ -20,7 +20,7 @@ It is **not**:
 - backup/export/restore runtime ownership handoff
 - archive/storage ownership handoff
 - public `/api/v1/data` cutover
-- backup cron migration
+- global backup storage/artifact owner flip
 - Phase 5 decommission
 - Python retirement
 
@@ -96,17 +96,21 @@ Repo evidence:
 This slice is still beneath Python-owned export/restore runtime, archive I/O,
 restore/import closeout, and storage/artifact rollback.
 
-### 5. Backup creation runtime is not a D2-first candidate
+### 5. Backup creation runtime has producer transfer, not storage handoff
 
 Inside the current repo:
 
 - `backup_user_task` exists in `backend/app/services/backup.py`
-- but there is no route-driven `backup_user_task.kiq(...)` call
-- the visible scheduled owner is still `backup_cron_task()`
+- public `POST /api/v1/data/backup` can call
+  `create_candidate_backup_start(...)` in `candidate_write` mode before the
+  Python fallback creates a local `AsyncJob` and enqueues `backup_user_task.kiq(...)`
+- `backup_cron_task()` can call `create_candidate_backup_start(...)` in
+  `candidate_write` mode and skip Python `create_backup(...)` plus cleanup for
+  that cron branch
 
-That means backup creation owner work is still entangled with the cron lane and
-should stay aligned with the separate D3 cron-domains prep rather than being
-overclaimed as a standalone D2-ready runtime flip.
+That means backup creation has manual + cron producer transfer on the narrow
+candidate path, but it is still below a global storage/artifact owner flip,
+cleanup handoff, and Phase 5 completion claim.
 
 ## Candidate ordering inside the D2 lane
 
@@ -120,7 +124,8 @@ overclaimed as a standalone D2-ready runtime flip.
 3. import closeout hardening only
    - request-scoped path, not a separate TaskIQ runtime lane
 4. backup creation runtime
-   - blocked behind cron/manual owner split; keep with D3 cron boundary work
+   - manual + cron producer transfer exists on the narrow candidate path
+   - still not a global storage/artifact owner flip
 
 ## Current truthful stop line
 
@@ -130,11 +135,11 @@ statement is:
 - the already-landed Rust slice remains only the internal
   `backup_restore_vector_rebuild_followup`
 - export remains the first truthful D2 runtime candidate
-- the first new D2 runtime candidate is export execution parity
 - restore execution comes after export
 - import remains request-scoped closeout
-- backup creation runtime stays blocked on the cron boundary rather than being
-  claimed as a D2-only ready-now lane
+- the first D2 runtime owner transfer was export execution parity
+- backup creation runtime now has manual + cron producer transfer but is not a
+  global storage/artifact owner flip
 
 ## Non-claims
 
@@ -144,7 +149,7 @@ This prep note does **not** prove:
 - archive/storage ownership handoff
 - restore/import status closeout handoff
 - public `/api/v1/data` cutover
-- backup cron migration
+- global backup storage/artifact owner flip
 - storage/artifact rollback handoff
 - Phase 5 decommission
 - Python retirement

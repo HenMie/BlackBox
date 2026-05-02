@@ -57,7 +57,7 @@ def test_repo_phase_d_backup_export_restore_runtime_prep_truth_is_ready():
         "export_execution_runtime",
         "restore_execution_runtime",
         "import_closeout_hardening_only",
-        "backup_creation_runtime_after_cron_boundary_split",
+        "backup_creation_runtime_manual_and_cron_producer_transfer",
     ]
     assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup"
     assert summary["stop_line"] == {
@@ -135,4 +135,39 @@ def test_doc_missing_public_cutover_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["doc_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_doc_missing_backup_producer_transfer_stop_line_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_prep_doc=doc.replace(
+            "backup creation runtime now has manual + cron producer transfer",
+            "backup creation runtime is summarized elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["doc_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_backup_cron_missing_candidate_write_transfer_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=service.replace(
+            "rust_job = await create_candidate_backup_start(",
+            "rust_job = await create_backup(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
