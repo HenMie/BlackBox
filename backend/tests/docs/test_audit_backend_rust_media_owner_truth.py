@@ -1187,6 +1187,25 @@ def test_media_service_missing_file_visibility_bool_regression_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_media_service_missing_create_upload_bool_rollback_regression_fails_audit():
+    module = _load_module()
+    media_service_tests = (
+        REPO_ROOT / "backend/tests/unit/services/test_media_service.py"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        media_service_tests=media_service_tests.replace(
+            "test_create_media_upload_for_candidate_runtime_rejects_bool_rollback",
+            "test_removed_media_upload_create_bool_rollback_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_media_service_missing_asset_delete_bool_regression_fails_audit():
     module = _load_module()
     media_service_tests = (

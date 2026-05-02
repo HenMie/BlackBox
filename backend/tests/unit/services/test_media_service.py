@@ -1527,6 +1527,47 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_create_media_upload_for_candidate_runtime_rejects_bool_rollback(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.create_candidate_media_upload",
+            new_callable=AsyncMock,
+            return_value={
+                "asset": {
+                    "id": str(asset_id),
+                    "user_id": str(USER_ID),
+                    "filename": "photo.png",
+                    "storage_path": "uploads/rust/photo.png",
+                    "mime_type": "image/png",
+                    "file_size": 3,
+                    "checksum": "abc123",
+                    "width": 1,
+                    "height": 2,
+                    "created_at": "2026-01-01T00:00:00Z",
+                },
+                "bytes_written": 3,
+                "rollback_on_db_failure": "true",
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media upload create response validation failed",
+            ):
+                await media_service.create_media_upload_for_candidate_runtime(
+                    user_id=USER_ID,
+                    filename="photo.png",
+                    storage_path="uploads/rust/photo.png",
+                    mime_type="image/png",
+                    file_size=3,
+                    checksum="abc123",
+                    data=b"abc",
+                )
+
+
+    @pytest.mark.asyncio
     async def test_create_media_upload_for_candidate_runtime_rejects_nil_asset_id(self):
         from app.services import media as media_service
         from app.services.rust_candidate_write import CandidateWriteClientError
