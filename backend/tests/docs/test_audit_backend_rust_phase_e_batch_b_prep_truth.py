@@ -780,6 +780,23 @@ def test_rust_media_upload_public_gate_missing_fails_audit():
 
 
 
+def test_python_storage_path_shape_guard_missing_fails_audit():
+    module = _load_module()
+    media_service = (REPO_ROOT / "backend/app/services/media.py").read_text()
+
+    summary = _summary(
+        module,
+        media_service=media_service.replace(
+            "len(parts) != 5",
+            "len(parts) > 2",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_media_asset_create_route_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

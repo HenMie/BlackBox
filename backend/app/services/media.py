@@ -159,13 +159,16 @@ def _candidate_storage_path_matches_user(
 ) -> bool:
     parts = storage_path.split("/")
     path = PurePosixPath(storage_path)
-    return (
-        not path.is_absolute()
-        and len(parts) > 2
-        and parts[0] == "uploads"
-        and parts[1] == str(expected_user_id)
-        and all(part not in {"", ".", ".."} for part in parts[2:])
-    )
+    if path.is_absolute() or len(parts) != 5:
+        return False
+    if parts[0] != "uploads" or parts[1] != str(expected_user_id):
+        return False
+    year, month, filename = parts[2], parts[3], parts[4]
+    if not re.fullmatch(r"\d{4}", year) or not re.fullmatch(r"\d{2}", month):
+        return False
+    if not 1 <= int(month) <= 12:
+        return False
+    return filename not in {"", ".", ".."}
 
 
 def _validate_candidate_storage_path(

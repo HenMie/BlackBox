@@ -287,6 +287,23 @@ def test_missing_rust_storage_path_materializer_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_python_storage_path_shape_guard_missing_fails_audit():
+    module = _load_module()
+    media_service = (REPO_ROOT / "backend/app/services/media.py").read_text()
+
+    summary = _build_summary(
+        module,
+        media_service=media_service.replace(
+            "len(parts) != 5",
+            "len(parts) > 2",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_missing_rust_upload_byte_signature_guard_fails_audit():
     module = _load_module()
     rust_media_upload = (
