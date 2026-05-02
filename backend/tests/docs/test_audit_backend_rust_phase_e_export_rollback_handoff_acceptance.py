@@ -44,6 +44,7 @@ def _summary(module, **overrides):
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
         "route_owner_approval_packet": module.ROUTE_OWNER_APPROVAL_PACKET.read_text(),
+        "route_owner_manifest": module.ROUTE_OWNER_MANIFEST.read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -69,6 +70,7 @@ def test_export_rollback_handoff_acceptance_audit_defines_missing_proof_shape():
         "same_accepted_export_artifact_rollback_ready": True,
         "docs_index_ready": True,
         "external_signoff_boundary_ready": True,
+        "route_owner_manifest_boundary_ready": True,
         "remaining_proof_shape_truth_ready": True,
         "phase_e_export_rollback_handoff_acceptance_ready": False,
         "export_rollback_handoff_acceptance_shape_ready": True,
@@ -173,6 +175,22 @@ def test_export_rollback_handoff_requires_external_signoff_pending_boundary():
         "route_owner_packet_keeps_storage_signoff_pending"
     ] is False
     assert summary["stop_line"]["external_signoff_boundary_ready"] is False
+
+
+def test_export_rollback_handoff_requires_route_owner_manifest_to_keep_storage_owner_python():
+    module = _load_module()
+    manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
+        "| Rust | Rust | Python | Python | Gateway:",
+        "| Rust | Rust | Rust | Python | Gateway:",
+        1,
+    )
+    summary = _summary(module, route_owner_manifest=manifest)
+
+    assert summary["checks"]["route_owner_manifest_boundary"][
+        "route_owner_manifest_keeps_export_storage_owner_python_until_signoff"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_boundary_ready"] is False
+    assert summary["stop_line"]["export_rollback_handoff_acceptance_shape_ready"] is False
 
 
 def test_export_rollback_handoff_stays_not_ready_until_real_evidence_exists():

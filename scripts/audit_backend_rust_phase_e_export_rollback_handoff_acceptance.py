@@ -36,6 +36,7 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 ROUTE_OWNER_APPROVAL_PACKET = (
     REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 
 def now_utc_compact() -> str:
@@ -176,6 +177,20 @@ def audit_external_signoff_boundary(*, route_owner_approval_packet: str) -> dict
     }
 
 
+def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[str, bool]:
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "route_owner_manifest_keeps_export_storage_owner_python_until_signoff": _has_all(
+            manifest,
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+        )
+    }
+
+
 def audit_docs_index(
     *,
     completion_plan: str,
@@ -274,6 +289,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     route_owner_approval_packet: str,
+    route_owner_manifest: str,
 ) -> dict[str, Any]:
     baseline_checks, export_baseline = audit_existing_export_baseline(
         acceptance_gap_summary=acceptance_gap_summary,
@@ -291,6 +307,9 @@ def build_summary(
     external_signoff = audit_external_signoff_boundary(
         route_owner_approval_packet=route_owner_approval_packet,
     )
+    manifest_boundary = audit_route_owner_manifest_boundary(
+        route_owner_manifest=route_owner_manifest,
+    )
 
     required_proof_shape = build_required_proof_shape()
     same_artifact_rollback_ready = (
@@ -306,6 +325,7 @@ def build_summary(
         all(baseline_checks.values())
         and all(docs_index.values())
         and all(external_signoff.values())
+        and all(manifest_boundary.values())
         and remaining_proof_shape_truth_ready
         and not export_rollback_handoff_acceptance_ready
     )
@@ -317,6 +337,7 @@ def build_summary(
         "same_accepted_export_artifact_rollback_ready": same_artifact_rollback_ready,
         "docs_index_ready": all(docs_index.values()),
         "external_signoff_boundary_ready": all(external_signoff.values()),
+        "route_owner_manifest_boundary_ready": all(manifest_boundary.values()),
         "remaining_proof_shape_truth_ready": remaining_proof_shape_truth_ready,
         "phase_e_export_rollback_handoff_acceptance_ready": export_rollback_handoff_acceptance_ready,
         "export_rollback_handoff_acceptance_shape_ready": acceptance_shape_truth_ready,
@@ -338,12 +359,14 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
         },
         "export_baseline": export_baseline,
         "checks": {
             "existing_export_stop_writing_and_rollback_baseline": baseline_checks,
             "docs_index": docs_index,
             "external_signoff_boundary": external_signoff,
+            "route_owner_manifest_boundary": manifest_boundary,
         },
         "required_proof_shape": required_proof_shape,
         "stop_line": stop_line,
@@ -407,6 +430,7 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
