@@ -1365,6 +1365,23 @@ def test_media_router_missing_candidate_write_upload_metadata_gate_fails_audit()
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_media_router_missing_candidate_write_upload_nil_asset_guard_fails_audit():
+    module = _load_module()
+    media_router = (REPO_ROOT / "backend/app/routers/media.py").read_text()
+
+    summary = _summary(
+        module,
+        media_router=media_router.replace(
+            "Rust media upload created nil asset id",
+            "Rust media upload accepted nil asset id",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_media_router_missing_candidate_write_upload_metadata_regression_fails_audit():
     module = _load_module()
     router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
@@ -1374,6 +1391,23 @@ def test_media_router_missing_candidate_write_upload_metadata_regression_fails_a
         media_router_tests=router_tests.replace(
             "test_upload_file_candidate_write_upload_composite_storage_path_mismatch_returns_502",
             "test_removed_candidate_write_upload_composite_storage_path_mismatch_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_media_router_missing_candidate_write_upload_nil_asset_regression_fails_audit():
+    module = _load_module()
+    router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
+
+    summary = _summary(
+        module,
+        media_router_tests=router_tests.replace(
+            "test_upload_file_candidate_write_upload_composite_nil_asset_id_returns_502",
+            "test_removed_candidate_write_upload_composite_nil_asset_regression",
             1,
         ),
     )
