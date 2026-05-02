@@ -107,6 +107,28 @@ def _build_job_status_response(job: AsyncJob) -> JobStatusResponse:
     )
 
 
+def _build_export_history_response(exports) -> ExportHistoryResponse:
+    return ExportHistoryResponse(
+        exports=[
+            ExportHistoryItem(
+                job_id=item.job_id,
+                status=item.status,
+                filename=item.filename,
+                size_bytes=item.size_bytes,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+                error_message=item.error_message,
+                download_ready=item.download_ready,
+            )
+            for item in exports
+        ]
+    )
+
+
+def _build_backup_list_response(backups: list[dict]) -> BackupListResponse:
+    return BackupListResponse(backups=backups)
+
+
 def _raise_backup_control_plane_error(err: CandidateWriteClientError) -> None:
     detail = None
     if isinstance(err.body, dict):
@@ -282,8 +304,12 @@ async def _materialize_export_history_response(exports) -> ExportHistoryResponse
         ]
     )
     try:
-        return ExportHistoryResponse.model_validate(payload)
-    except ValidationError as exc:
+        response = ExportHistoryResponse.model_validate(payload)
+        expected_response = _build_export_history_response(exports)
+        if response.model_dump(mode="json") != expected_response.model_dump(mode="json"):
+            raise ValueError("Rust materialized export-history response did not match Python truth")
+        return response
+    except (ValidationError, ValueError) as exc:
         raise CandidateWriteClientError(
             "Rust export history materialize response validation failed",
             status_code=502,
@@ -302,8 +328,12 @@ async def _materialize_backup_list_response(backups: list[dict]) -> BackupListRe
         ]
     )
     try:
-        return BackupListResponse.model_validate(payload)
-    except ValidationError as exc:
+        response = BackupListResponse.model_validate(payload)
+        expected_response = _build_backup_list_response(backups)
+        if response.model_dump(mode="json") != expected_response.model_dump(mode="json"):
+            raise ValueError("Rust materialized backup-list response did not match Python truth")
+        return response
+    except (ValidationError, ValueError) as exc:
         raise CandidateWriteClientError(
             "Rust backup list materialize response validation failed",
             status_code=502,
@@ -1093,7 +1123,7 @@ async def _load_backup_list_with_candidate_shadow(
     user_id: uuid.UUID,
 ) -> tuple[list[dict], BackupListResponse]:
     backups = list_backups(user_id)
-    response = BackupListResponse(backups=backups)
+    response = _build_backup_list_response(backups)
     if rust_candidate_write_enabled():
         shadow_context = _build_backup_list_shadow_context(user_id=user_id)
         try:
@@ -1277,21 +1307,7 @@ async def get_export_history(
 ):
     """List recent manual export jobs for the current user."""
     exports = await list_export_records(db, user.id)
-    response = ExportHistoryResponse(
-        exports=[
-            ExportHistoryItem(
-                job_id=item.job_id,
-                status=item.status,
-                filename=item.filename,
-                size_bytes=item.size_bytes,
-                created_at=item.created_at,
-                updated_at=item.updated_at,
-                error_message=item.error_message,
-                download_ready=item.download_ready,
-            )
-            for item in exports
-        ]
-    )
+    response = _build_export_history_response(exports)
     if rust_candidate_write_enabled():
         shadow_context = _build_export_history_shadow_context(user_id=user.id)
         try:

@@ -655,6 +655,50 @@ async def test_get_backup_list_maps_materialize_control_plane_error(
 
 
 @pytest.mark.asyncio
+async def test_get_backup_list_rejects_materialized_response_mismatch(
+    client,
+    mock_db,
+):
+    rust_payload = BACKUP_LIST_FIXTURE["response_contract"]
+    materialized_payload = {
+        "backups": [
+            {
+                "filename": "2026-02-09.tar.gz",
+                "date": "2026-02-09",
+                "size_bytes": 2097152,
+                "size_human": "2.0 MB",
+            },
+            {
+                "filename": "2026-02-08.tar.gz",
+                "date": "2026-02-08",
+                "size_bytes": 512,
+                "size_human": "513 B",
+            },
+        ]
+    }
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_list_response",
+            new_callable=AsyncMock,
+            return_value=materialized_payload,
+        ),
+    ):
+        mock_list.return_value = BACKUP_LIST_FIXTURE["response_contract"]["backups"]
+        resp = await client.get("/api/v1/data/backups")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup list materialize response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_get_backup_list_candidate_write_shadow_compare_validation_event_keeps_public_detail_minimal(
     client,
     mock_db,
@@ -1947,6 +1991,70 @@ async def test_get_export_history_maps_materialize_control_plane_error(
 
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
+async def test_get_export_history_rejects_materialized_response_mismatch(
+    client,
+    mock_db,
+):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="completed",
+        filename=f"{JOB_ID}.tar.gz",
+        size_bytes=2048,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=None,
+        download_ready=True,
+    )
+    rust_payload = {
+        "exports": [
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 2048,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "download_ready": True,
+            }
+        ]
+    }
+    materialized_payload = {
+        "exports": [
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 2048,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "download_ready": False,
+            }
+        ]
+    }
+
+    with (
+        patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_export_history",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_export_history_response",
+            new_callable=AsyncMock,
+            return_value=materialized_payload,
+        ),
+    ):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export history materialize response validation failed"
 
 
 @pytest.mark.asyncio
