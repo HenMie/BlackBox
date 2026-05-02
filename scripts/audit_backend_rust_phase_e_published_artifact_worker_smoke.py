@@ -87,6 +87,10 @@ def _is_strict_positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _is_nonempty_str(value: object) -> bool:
+    return isinstance(value, str) and value != ""
+
+
 def build_evidence_layers(
     *,
     published_rollback: dict[str, Any],
@@ -419,8 +423,10 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
     observed_size = job_result.get("size_bytes")
 
     return {
-        "published_rust_only_backup_same_artifact_writer_attribution_ready": bool(job_id)
-        and bool(target_date)
+        "published_rust_only_backup_same_artifact_writer_attribution_ready": _is_nonempty_str(
+            job_id
+        )
+        and _is_nonempty_str(target_date)
         and rust_services_ready
         and python_write_services_absent
         and backup_trigger.get("status") == 200
