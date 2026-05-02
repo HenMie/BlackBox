@@ -518,8 +518,10 @@ work:
    `phase5-decommission-blockers-20260329.md`, and
    `phase3-prereq-execution-plan.md` so backup creation / cron stays grounded
    as a split producer/runtime boundary: exact-match public backup trigger plus
-   candidate_write cron producer delegation can land on Rust, while backup
-   artifact creation/cleanup/storage owner chain and scheduler wiring remain
+   candidate_write cron producer delegation can land on Rust, with the cron
+   branch now validating the Rust start response identity before reporting
+   success; backup artifact creation/cleanup/storage owner chain and scheduler
+   wiring remain
    Python-owned / Python-gated rather than drifting into backup artifact
    handoff, scheduler ownership transfer, or Phase 5 decommission claims.
 28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits
@@ -1091,8 +1093,10 @@ work:
    `backup_artifact` candidate domain plus internal backup start/execute
    queue/worker plumbing beneath `/_internal/candidate-write/backup/start`.
    Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)`
-   in `candidate_write` mode, and repo-local Rust-produced archive/list
-   visibility parity now exists: `storage_mixed_artifact_probe` reuses Rust
+   in `candidate_write` mode and validates the returned `job_id`, `status`, and
+   `target_date` before recording a cron success result. Repo-local
+   Rust-produced archive/list visibility parity now exists:
+   `storage_mixed_artifact_probe` reuses Rust
    `write_storage_archive(...)` to materialize a compatible archive under the
    normal backup root, and Python `list_backups(...)` can discover it. The
    remaining stop-line is live shipped-worker handoff proof plus

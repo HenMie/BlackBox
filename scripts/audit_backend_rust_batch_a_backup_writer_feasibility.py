@@ -304,9 +304,11 @@ def audit_branch_level_backup_non_python_writer_guards(
         "cron_candidate_backup_producer_skips_python_archive_create_and_cleanup": _has_all(
             normalized_service_test,
             "async def test_candidate_write_cron_delegates_to_rust_backup_start",
+            "async def test_candidate_write_cron_rejects_invalid_rust_start_response_before_success_result",
             '"app.services.backup.create_candidate_backup_start"',
             '"app.services.backup.create_backup"',
             '"app.services.backup.cleanup_old_backups_if_enabled"',
+            '"Rust backup start response validation failed"',
             "mock_create_backup.assert_not_awaited()",
             "mock_cleanup.assert_not_called()",
         ),

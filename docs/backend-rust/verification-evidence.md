@@ -1149,9 +1149,10 @@ to confirm `backend/app/services/backup.py`,
 `phase5-decommission-blockers-20260329.md`, and
 `phase3-prereq-execution-plan.md` still keep the current split boundary
 grounded: exact-match public backup trigger plus candidate_write cron producer
-delegation can now land on Rust, while backup artifact creation/cleanup/storage
-owner chain and scheduler wiring remain Python-owned / Python-gated rather than
-drifting into owner-transfer claims.
+delegation can now land on Rust, and the cron producer branch validates the Rust
+start response identity before reporting a success result. Backup artifact
+creation/cleanup/storage owner chain and scheduler wiring remain Python-owned /
+Python-gated rather than drifting into owner-transfer claims.
 
 This verification maps backup creation / cron owner-boundary truth only:
 
@@ -1543,7 +1544,10 @@ to confirm Python `backup_cron_task` now delegates to `create_candidate_backup_s
 `POST /api/v1/data/backup` route plus `JobType.BACKUP` now exist, Rust now has
 public/internal backup start materialization plus a `backup_artifact` candidate
 domain, internal `backup_artifact` candidate domain plus backup start/execute queue and
-worker plumbing beneath `/_internal/candidate-write/backup/start`, and the remaining stop-line is storage/artifact proof plus rollback discoverability rather than missing producer transfer.
+worker plumbing beneath `/_internal/candidate-write/backup/start`, the cron
+candidate branch now rejects mismatched Rust start responses before recording a
+success result, and the remaining stop-line is storage/artifact proof plus
+rollback discoverability rather than missing producer transfer.
 
 Focused repo-local Rust-produced archive/list parity now also exists for the
 still-Python-owned backup archive visibility surface:

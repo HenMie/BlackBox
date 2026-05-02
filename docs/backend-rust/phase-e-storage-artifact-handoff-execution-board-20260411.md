@@ -91,7 +91,7 @@ export write path，无 cron/manual 多生产者问题。
 迁移协调。
 
 **当前 repo truth / remaining stop-lines**：
-- Python `backup_cron_task` 在 `candidate_write` 模式下已改为调用 `create_candidate_backup_start(...)`，不再直接调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`；focused regression now guards that cron candidate branch skips Python archive creation and cleanup
+- Python `backup_cron_task` 在 `candidate_write` 模式下已改为调用 `create_candidate_backup_start(...)`，不再直接调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`；focused regression now guards that cron candidate branch skips Python archive creation and cleanup, and repo-head now validates the Rust backup-start response identity (`job_id` / `status` / `target_date`) before recording cron success
 - 当前 shipped public `/api/v1/data/backup` exact-match route 已落到 Rust，`backend/app/constants.py` 已有 `JobType.BACKUP`
 - Rust 已有 backup public trigger + internal backup artifact primitive：public `trigger_backup`、`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`
 - Python candidate-write backup start acceptance now validates the Rust start

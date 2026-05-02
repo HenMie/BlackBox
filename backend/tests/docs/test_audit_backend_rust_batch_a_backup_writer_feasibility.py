@@ -163,7 +163,6 @@ def test_cron_candidate_write_missing_python_archive_cleanup_guard_fails_audit()
         backup_service_test=backup_service_test.replace(
             "mock_create_backup.assert_not_awaited()",
             "assert mock_create_backup.called is False",
-            1,
         ),
     )
 

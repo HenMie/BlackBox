@@ -118,8 +118,10 @@ Python materializes public responses: backup start validates non-nil `job_id`,
 `status == "pending"`, and exact `target_date`; export start validates non-nil
 `job_id`, `status == "pending"`, and exact public start message; restore start
 validates non-nil `job_id`, `status == "pending"`, and exact restore-start
-public message. This is response-identity hardening for producer/route prep
-only, not a storage/artifact owner flip or external sign-off substitute.
+public message. The cron backup producer branch now applies the same non-nil
+`job_id`, pending status, and exact `target_date` guard before reporting Rust
+backup-start success. This is response-identity hardening for producer/route
+prep only, not a storage/artifact owner flip or external sign-off substitute.
 
 Repo-head upload/media internal file-write acceptance is now stricter before
 Python treats a Rust candidate file write as usable: the wrapper validates the

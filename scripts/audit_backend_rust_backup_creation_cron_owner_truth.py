@@ -85,8 +85,15 @@ def audit_backup_service(content: str) -> dict[str, bool]:
             "@broker.task async def backup_cron_task(",
             "stmt = select(User).where(User.status == \"active\")",
             "candidate_write_active = rust_candidate_write_enabled()",
+            "def _validate_candidate_backup_cron_start_payload(",
+            "not isinstance(payload, dict)",
+            "set(payload.keys()) != {\"job_id\", \"status\", \"target_date\"}",
+            "if job_id.int == 0:",
+            "payload.get(\"status\") != \"pending\"",
+            "str(payload.get(\"target_date\")) != target_date",
             "rust_job = await create_candidate_backup_start(",
-            "\"target_date\": rust_job.get(\"target_date\", target_date)",
+            "validated_job = _validate_candidate_backup_cron_start_payload(",
+            "**validated_job",
             "path = await create_backup(db, user.id, today)",
             "cleaned = cleanup_old_backups_if_enabled(user.id)",
             "\"old_backups_cleaned\": cleaned",
@@ -189,7 +196,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, while backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
+            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success; backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -216,7 +223,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "phase3-prereq-execution-plan.md",
             "exact-match public backup trigger plus candidate_write cron producer delegation can now land on Rust",
-            "backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
+            "cron producer branch validates the Rust start response identity before reporting a success result",
+            "Backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
         ),
         "verification_keeps_backup_creation_cron_stop_line": _has_all(
             section,
@@ -273,8 +281,9 @@ def build_summary(
             "wiring, route-owner manifest, Phase 5 blocker matrix, Phase 3 execution "
             "plan stop-line, README index, and verification map. The repo now keeps "
             "the split boundary explicit: exact-match public backup trigger plus "
-            "candidate_write cron producer delegation can land on Rust, while backup "
-            "artifact creation/cleanup/storage ownership and scheduler wiring remain "
+            "candidate_write cron producer delegation can land on Rust, the cron "
+            "branch validates Rust start response identity before reporting success, "
+            "and backup artifact creation/cleanup/storage ownership and scheduler wiring remain "
             "Python-owned / Python-gated until a later handoff."
         )
     else:

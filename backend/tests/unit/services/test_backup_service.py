@@ -883,6 +883,87 @@ class TestBackupCronTask:
         mock_cleanup.assert_not_called()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "rust_payload",
+        [
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "completed",
+                "target_date": "2026-04-19",
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "pending",
+                "target_date": "2026-04-18",
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000000",
+                "status": "pending",
+                "target_date": "2026-04-19",
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "pending",
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "pending",
+                "target_date": "2026-04-19",
+                "extra": "ignored",
+            },
+            ["not", "an", "object"],
+        ],
+    )
+    async def test_candidate_write_cron_rejects_invalid_rust_start_response_before_success_result(
+        self,
+        rust_payload,
+    ):
+        from app.services.backup import backup_cron_task
+
+        worker_user = MagicMock(id=USER_ID, status="active")
+        initial_session = AsyncMock()
+        initial_result = MagicMock()
+        initial_result.scalars.return_value.all.return_value = [worker_user]
+        initial_session.execute = AsyncMock(return_value=initial_result)
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(initial_session))
+
+        today = date(2026, 4, 19)
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.backup.create_candidate_backup_start",
+                new_callable=AsyncMock,
+                return_value=rust_payload,
+            ) as mock_start,
+            patch(
+                "app.services.backup.create_backup",
+                new_callable=AsyncMock,
+            ) as mock_create_backup,
+            patch(
+                "app.services.backup.cleanup_old_backups_if_enabled",
+            ) as mock_cleanup,
+            patch("app.services.backup.date") as mock_date,
+        ):
+            mock_date.today.return_value = today
+            result = await backup_cron_task()
+
+        assert result == {
+            "total": 1,
+            "results": [
+                {
+                    "user_id": str(USER_ID),
+                    "status": "error",
+                    "error": "Rust backup start response validation failed",
+                }
+            ],
+        }
+        mock_start.assert_awaited_once_with(user_id=USER_ID, target_date=today.isoformat())
+        mock_create_backup.assert_not_awaited()
+        mock_cleanup.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_legacy_cron_path_keeps_python_backup_creation(self):
         from app.services.backup import backup_cron_task
 
