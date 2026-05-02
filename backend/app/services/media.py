@@ -709,7 +709,7 @@ def _validate_candidate_message_media_link(
         not isinstance(link_id, str)
         or not isinstance(payload["message_id"], str)
         or not isinstance(payload["media_asset_id"], str)
-        or not isinstance(payload["display_order"], int)
+        or not _is_strict_int(payload["display_order"])
         or not isinstance(payload["created_at"], str)
     ):
         raise CandidateWriteClientError(

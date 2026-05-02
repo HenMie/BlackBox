@@ -1431,3 +1431,33 @@ class TestCandidateRuntimeFilePrimitives:
                     media_asset_id=media_asset_id,
                     display_order=0,
                 )
+
+    @pytest.mark.asyncio
+    async def test_link_message_media_for_candidate_runtime_rejects_bool_display_order(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        link_id = uuid.UUID("00000000-0000-0000-0000-000000000088")
+        message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+        media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+        with patch(
+            "app.services.media.link_candidate_message_media",
+            new_callable=AsyncMock,
+            return_value={
+                "id": str(link_id),
+                "message_id": str(message_id),
+                "media_asset_id": str(media_asset_id),
+                "display_order": True,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="message media link response validation failed",
+            ):
+                await media_service.link_message_media_for_candidate_runtime(
+                    user_id=USER_ID,
+                    message_id=message_id,
+                    media_asset_id=media_asset_id,
+                    display_order=0,
+                )
