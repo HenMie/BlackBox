@@ -14,6 +14,7 @@ BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -164,6 +165,22 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_export_restore_route_storage_boundary_python_owned": _has_all(
+            normalized,
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+        )
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -220,16 +237,19 @@ def build_summary(
     backup_catalog: str,
     backup_restore: str,
     phase5_blockers: str,
+    route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     sources = audit_export_restore_sources(backup_service, backup_catalog, backup_restore)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     stop_line = {
         "export_restore_sources_ready": all(sources.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -245,7 +265,7 @@ def build_summary(
             "Export/restore owner-boundary truth is now explicit and executable "
             "across the Python runtime tasks, archive/storage helpers, focused "
             "restore_user_task completed/failed closeout regressions, restore closeout "
-            "path, Phase 5 blocker matrix, README index, and verification map. The repo "
+            "path, Phase 5 blocker matrix, route-owner manifest, README index, and verification map. The repo "
             "keeps backup/export/restore runtime, archive/storage visibility, and restore/import "
             "status closeout on Python while broader handoff remains out of scope."
         )
@@ -262,12 +282,14 @@ def build_summary(
             "backup_catalog": display_path(BACKUP_CATALOG),
             "backup_restore": display_path(BACKUP_RESTORE),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "export_restore_sources": sources,
             "phase5_blockers": phase5,
+            "route_owner_manifest": manifest,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -292,6 +314,7 @@ def main() -> int:
         backup_catalog=_read(BACKUP_CATALOG),
         backup_restore=_read(BACKUP_RESTORE),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )
