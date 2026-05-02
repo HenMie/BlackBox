@@ -117,6 +117,83 @@ def _raise_backup_control_plane_error(err: CandidateWriteClientError) -> None:
     )
 
 
+def _validate_candidate_start_status(
+    payload: dict[str, object],
+    *,
+    error_detail: str,
+) -> None:
+    if payload.get("status") != "pending":
+        raise ValueError(error_detail)
+
+
+def _validate_candidate_start_message(
+    payload: dict[str, object],
+    *,
+    expected_message: str,
+    error_detail: str,
+) -> None:
+    if payload.get("message") != expected_message:
+        raise ValueError(error_detail)
+
+
+def _parse_candidate_start_job_id(
+    payload: dict[str, object],
+    *,
+    error_detail: str,
+) -> uuid.UUID:
+    job_id = uuid.UUID(str(payload.get("job_id")))
+    if job_id.int == 0:
+        raise ValueError(error_detail)
+    return job_id
+
+
+def _validate_candidate_backup_start_payload(
+    payload: dict[str, object],
+    *,
+    target_date: str,
+) -> uuid.UUID:
+    error_detail = "Rust backup start response validation failed"
+    job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
+    _validate_candidate_start_status(
+        payload,
+        error_detail=error_detail,
+    )
+    rust_target_date = str(payload.get("target_date"))
+    if rust_target_date != target_date:
+        raise ValueError(error_detail)
+    return job_id
+
+
+def _validate_candidate_export_start_payload(payload: dict[str, object]) -> uuid.UUID:
+    error_detail = "Rust export start response validation failed"
+    job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
+    _validate_candidate_start_status(
+        payload,
+        error_detail=error_detail,
+    )
+    _validate_candidate_start_message(
+        payload,
+        expected_message="Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+        error_detail=error_detail,
+    )
+    return job_id
+
+
+def _validate_candidate_restore_start_payload(payload: dict[str, object]) -> uuid.UUID:
+    error_detail = "Rust restore start response validation failed"
+    job_id = _parse_candidate_start_job_id(payload, error_detail=error_detail)
+    _validate_candidate_start_status(
+        payload,
+        error_detail=error_detail,
+    )
+    _validate_candidate_start_message(
+        payload,
+        expected_message="Restore job started. Your data will be read-only during restore.",
+        error_detail=error_detail,
+    )
+    return job_id
+
+
 def _json_datetime(value) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
@@ -1034,13 +1111,13 @@ async def trigger_backup(
                 user_id=user.id,
                 target_date=target_date,
             )
-            job_id = uuid.UUID(str(rust_payload.get("job_id")))
-            rust_target_date = str(rust_payload.get("target_date"))
-            if rust_target_date != target_date:
-                raise ValueError("target_date mismatch")
+            job_id = _validate_candidate_backup_start_payload(
+                rust_payload,
+                target_date=target_date,
+            )
             return await _materialize_backup_start_public_response(
                 job_id=job_id,
-                target_date=rust_target_date,
+                target_date=target_date,
             )
         except (TypeError, ValueError) as exc:
             raise HTTPException(
@@ -1094,7 +1171,7 @@ async def trigger_restore(
                 user_id=user.id,
                 filename=body.filename,
             )
-            job_id = uuid.UUID(str(rust_payload.get("job_id")))
+            job_id = _validate_candidate_restore_start_payload(rust_payload)
             return await _materialize_restore_start_public_response(job_id)
         except (TypeError, ValueError) as exc:
             raise HTTPException(
@@ -1135,7 +1212,7 @@ async def trigger_export(
     if rust_candidate_write_enabled():
         try:
             rust_payload = await create_candidate_export_start(user_id=user.id)
-            job_id = uuid.UUID(str(rust_payload.get("job_id")))
+            job_id = _validate_candidate_export_start_payload(rust_payload)
             return await _materialize_export_start_public_response(job_id)
         except (TypeError, ValueError) as exc:
             raise HTTPException(

@@ -94,6 +94,11 @@ export write path，无 cron/manual 多生产者问题。
 - Python `backup_cron_task` 在 `candidate_write` 模式下已改为调用 `create_candidate_backup_start(...)`，不再直接调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`；focused regression now guards that cron candidate branch skips Python archive creation and cleanup
 - 当前 shipped public `/api/v1/data/backup` exact-match route 已落到 Rust，`backend/app/constants.py` 已有 `JobType.BACKUP`
 - Rust 已有 backup public trigger + internal backup artifact primitive：public `trigger_backup`、`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`
+- Python candidate-write backup start acceptance now validates the Rust start
+  response identity before public materialization: non-nil `job_id`,
+  `status == "pending"`, and exact `target_date` must match the request. This
+  hardens producer-transfer prep only; it is not storage/artifact ownership
+  handoff.
 - repo-local shipped backup root 现在已有一条更窄的 Rust archive writer + list-visibility parity regression：`storage_mixed_artifact_probe` 复用 Rust `write_storage_archive(...)` 在正常 backup root 下产出 Rust-compatible archive，随后 Python `list_backups(...)` 与 `GET /api/v1/data/backups` 都能列出该 archive shape
 - isolated local repo-head backup live proof 已记录：`.omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json` 证明本地 `blackbox-rust-api` + `blackbox-rust-backup-worker` + `blackbox-gateway` 可完成 gateway exact-match backup 并让 job/list 可见
 - isolated local repo-head backup rollback discoverability proof 已记录：`.omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json` 证明同一 repo-head drill 中切回 Python rollback target 后，separate rollback-supplement Rust-produced backup job/list/restore trigger 均返回 200；但这仍不是 published/shipped release-path proof、Python stop-writing proof、external sign-off、或 full storage/artifact handoff
@@ -114,6 +119,12 @@ export write path，无 cron/manual 多生产者问题。
 
 **当前 repo truth / remaining stop-lines**：
 - Python `POST /api/v1/data/restore` public ingress 仍是生产 traffic/route-owner；candidate_write 模式下，backup 存在性校验通过后会委托 Rust internal `/_internal/candidate-write/restore/start` 创建 `AsyncJob(job_type=restore)` 并把 `app.services.backup:restore_user_task` 投递回 Python TaskIQ 队列；candidate_write 关闭时仍保留原 Python 本地 job 创建 + `restore_user_task.kiq(...)` fallback
+- Python candidate-write restore start acceptance now validates the Rust start
+  response identity before public materialization: non-nil `job_id`,
+  `status == "pending"`, and the exact restore-start public message must match
+  the route contract. Export start uses the same non-nil job/status/message
+  guard. These are route-prep response guards only; restore runtime, import
+  closeout, and storage/artifact ownership remain Python-owned.
 - Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout；focused service regression 现在锁定 completed/failed job result/error closeout 仍由 Python task 执行，作为 future restore runtime transfer 前的 closeout parity guard
 - Rust `restore_closeout_plan::plan_restore_job_closeout(...)` 现在只预演 completed/failed result/error_message closeout 形状，`plan_restore_runtime_closeout(...)` 只预演 `restoring -> active` user-status reset plus job closeout 形状，并通过 internal `/_internal/candidate-write/restore/closeout-plan` adapter 暴露 non-mutating closeout plan；保持在 prep-only 层，未接管 `restore_user_task`
 - `restore_from_backup(...)` 仍负责 `user.status = "restoring" -> "active"`、`_wipe_and_import(...)`、`_extract_upload_files(...)`、以及 post-restore vector rebuild enqueue

@@ -113,6 +113,14 @@ completion-grade rollback/discoverability acceptance after real handoff,
 restore/upload/media, cleanup single-owner proof, external storage sign-off,
 and the route-owner manifest storage/artifact flip.
 
+Repo-head candidate-write start response acceptance is now stricter before
+Python materializes public responses: backup start validates non-nil `job_id`,
+`status == "pending"`, and exact `target_date`; export start validates non-nil
+`job_id`, `status == "pending"`, and exact public start message; restore start
+validates non-nil `job_id`, `status == "pending"`, and exact restore-start
+public message. This is response-identity hardening for producer/route prep
+only, not a storage/artifact owner flip or external sign-off substitute.
+
 The follow-on
 `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
 now records the same accepted backup artifact rollback/restore and disabled
