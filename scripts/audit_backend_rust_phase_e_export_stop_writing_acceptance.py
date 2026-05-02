@@ -33,6 +33,7 @@ EXPORT_PROOF_CHECKLIST = (
 EXPORT_PROOF_HARNESS = REPO_ROOT / ".omx/plans/phase-e-export-proof-harness-slice-20260421.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 
 def now_utc_compact() -> str:
@@ -65,6 +66,14 @@ def display_path(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
 
 
 def _final_export_poll(export_polls: list[dict[str, Any]]) -> dict[str, Any]:
@@ -291,6 +300,22 @@ def audit_docs_acceptance(
     }
 
 
+def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[str, bool]:
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "route_owner_manifest_keeps_export_storage_owner_python_below_handoff": _has_all(
+            manifest,
+            "- storage/artifact owner = Python",
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+        )
+    }
+
+
 def build_summary(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -305,6 +330,7 @@ def build_summary(
     export_proof_harness: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    route_owner_manifest: str,
 ) -> dict[str, Any]:
     export_acceptance, accepted_scope = audit_rust_only_export_stop_writing(
         runtime=runtime,
@@ -327,6 +353,9 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    manifest_boundary = audit_route_owner_manifest_boundary(
+        route_owner_manifest=route_owner_manifest,
+    )
 
     stop_line = {
         "published_rust_only_export_stop_writing_acceptance_ready": all(
@@ -335,6 +364,7 @@ def build_summary(
         "router_non_python_writer_boundary_ready": all(router_boundary.values()),
         "acceptance_layering_ready": all(acceptance_layering.values()),
         "docs_acceptance_ready": all(docs_acceptance.values()),
+        "route_owner_manifest_boundary_ready": all(manifest_boundary.values()),
     }
     stop_line["phase_e_export_stop_writing_acceptance_ready"] = all(stop_line.values())
 
@@ -352,6 +382,7 @@ def build_summary(
             "export_proof_harness": display_path(EXPORT_PROOF_HARNESS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
         },
         "accepted_scope": accepted_scope,
         "checks": {
@@ -359,6 +390,7 @@ def build_summary(
             "router_non_python_writer_boundary": router_boundary,
             "acceptance_layering": acceptance_layering,
             "docs_acceptance": docs_acceptance,
+            "route_owner_manifest_boundary": manifest_boundary,
         },
         "stop_line": stop_line,
         "phase_e_complete": False,
@@ -423,6 +455,7 @@ def main() -> int:
         export_proof_harness=EXPORT_PROOF_HARNESS.read_text(),
         backend_rust_readme=BACKEND_RUST_README.read_text(),
         verification_evidence=VERIFICATION_EVIDENCE.read_text(),
+        route_owner_manifest=ROUTE_OWNER_MANIFEST.read_text(),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

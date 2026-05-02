@@ -38,6 +38,7 @@ def _summary(module, **overrides):
         "export_proof_harness": module.EXPORT_PROOF_HARNESS.read_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
+        "route_owner_manifest": module.ROUTE_OWNER_MANIFEST.read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -66,6 +67,7 @@ def test_export_stop_writing_acceptance_audit_is_ready():
         "router_non_python_writer_boundary_ready": True,
         "acceptance_layering_ready": True,
         "docs_acceptance_ready": True,
+        "route_owner_manifest_boundary_ready": True,
         "phase_e_export_stop_writing_acceptance_ready": True,
     }
     assert summary["phase_e_complete"] is False
@@ -146,4 +148,20 @@ def test_export_stop_writing_acceptance_requires_docs_index():
     assert summary["checks"]["docs_acceptance"][
         "completion_plan_records_export_stop_writing_acceptance_closed_narrowly"
     ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_requires_route_owner_manifest_storage_boundary():
+    module = _load_module()
+    manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
+        "| Rust | Rust | Python | Python | Gateway:",
+        "| Rust | Rust | Rust | Python | Gateway:",
+        1,
+    )
+    summary = _summary(module, route_owner_manifest=manifest)
+
+    assert summary["checks"]["route_owner_manifest_boundary"][
+        "route_owner_manifest_keeps_export_storage_owner_python_below_handoff"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_boundary_ready"] is False
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False

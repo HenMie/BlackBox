@@ -38,6 +38,7 @@ def _summary(module, **overrides):
         "backup_plan": module.BACKUP_PLAN.read_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
+        "route_owner_manifest": module.ROUTE_OWNER_MANIFEST.read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -67,6 +68,7 @@ def test_backup_stop_writing_acceptance_audit_is_ready():
         "manual_and_cron_non_python_writer_boundaries_ready": True,
         "acceptance_layering_ready": True,
         "docs_acceptance_ready": True,
+        "route_owner_manifest_boundary_ready": True,
         "phase_e_backup_stop_writing_acceptance_ready": True,
     }
     assert summary["phase_e_complete"] is False
@@ -142,4 +144,26 @@ def test_backup_stop_writing_acceptance_requires_docs_index():
     assert summary["checks"]["docs_acceptance"][
         "backup_plan_records_backup_stop_writing_acceptance_without_cleanup_handoff"
     ] is False
+    assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
+
+
+def test_backup_stop_writing_acceptance_requires_route_owner_manifest_storage_boundary():
+    module = _load_module()
+    manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
+        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+        "(gateway exact-match → Rust) | production | hybrid (Rust public "
+        "trigger handler; Python router still mounted for rollback) | Rust | "
+        "Rust | Python | Python | Gateway:",
+        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+        "(gateway exact-match → Rust) | production | hybrid (Rust public "
+        "trigger handler; Python router still mounted for rollback) | Rust | "
+        "Rust | Rust | Python | Gateway:",
+        1,
+    )
+    summary = _summary(module, route_owner_manifest=manifest)
+
+    assert summary["checks"]["route_owner_manifest_boundary"][
+        "route_owner_manifest_keeps_backup_storage_owner_python_below_handoff"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_boundary_ready"] is False
     assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False

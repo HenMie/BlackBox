@@ -31,6 +31,7 @@ COMPLETION_PLAN = (
 BACKUP_PLAN = REPO_ROOT / ".omx/plans/phase-e-backup-post-producer-transfer-plan-20260419.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 
 def now_utc_compact() -> str:
@@ -63,6 +64,14 @@ def display_path(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
 
 
 def _final_backup_poll(backup_polls: list[dict[str, Any]]) -> dict[str, Any]:
@@ -298,6 +307,22 @@ def audit_docs_acceptance(
     }
 
 
+def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[str, bool]:
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "route_owner_manifest_keeps_backup_storage_owner_python_below_handoff": _has_all(
+            manifest,
+            "- storage/artifact owner = Python",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+        )
+    }
+
+
 def build_summary(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -312,6 +337,7 @@ def build_summary(
     backup_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    route_owner_manifest: str,
 ) -> dict[str, Any]:
     backup_acceptance, accepted_scope = audit_rust_only_backup_stop_writing(
         runtime=runtime,
@@ -334,6 +360,9 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    manifest_boundary = audit_route_owner_manifest_boundary(
+        route_owner_manifest=route_owner_manifest,
+    )
 
     stop_line = {
         "published_rust_only_backup_stop_writing_acceptance_ready": all(
@@ -344,6 +373,7 @@ def build_summary(
         ),
         "acceptance_layering_ready": all(acceptance_layering.values()),
         "docs_acceptance_ready": all(docs_acceptance.values()),
+        "route_owner_manifest_boundary_ready": all(manifest_boundary.values()),
     }
     stop_line["phase_e_backup_stop_writing_acceptance_ready"] = all(stop_line.values())
 
@@ -361,6 +391,7 @@ def build_summary(
             "backup_plan": display_path(BACKUP_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
         },
         "accepted_scope": accepted_scope,
         "checks": {
@@ -368,6 +399,7 @@ def build_summary(
             "manual_and_cron_non_python_writer_boundaries": non_python_boundaries,
             "acceptance_layering": acceptance_layering,
             "docs_acceptance": docs_acceptance,
+            "route_owner_manifest_boundary": manifest_boundary,
         },
         "stop_line": stop_line,
         "phase_e_complete": False,
@@ -432,6 +464,7 @@ def main() -> int:
         backup_plan=BACKUP_PLAN.read_text(),
         backend_rust_readme=BACKEND_RUST_README.read_text(),
         verification_evidence=VERIFICATION_EVIDENCE.read_text(),
+        route_owner_manifest=ROUTE_OWNER_MANIFEST.read_text(),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
