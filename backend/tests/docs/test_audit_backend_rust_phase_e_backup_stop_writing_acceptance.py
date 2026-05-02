@@ -118,6 +118,21 @@ def test_backup_stop_writing_acceptance_rejects_bool_size_bytes():
     assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
 
 
+def test_backup_stop_writing_acceptance_rejects_non_object_job_result_shape():
+    module = _load_module()
+    backup_polls = module._read_json(module.RUST_ONLY_BACKUP_POLLS)
+    backup_polls[-1]["job_status"]["body"]["result"] = ["not-an-object"]
+    summary = _summary(module, backup_polls=backup_polls)
+
+    assert summary["checks"]["published_rust_only_backup_stop_writing_acceptance"][
+        "same_backup_job_result_is_object"
+    ] is False
+    assert summary["checks"]["published_rust_only_backup_stop_writing_acceptance"][
+        "same_backup_job_completed_with_target_date_filename_and_size"
+    ] is False
+    assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
+
+
 def test_backup_stop_writing_acceptance_rejects_non_string_job_id_and_target_date():
     module = _load_module()
     backup_trigger = module._read_json(module.RUST_ONLY_BACKUP_TRIGGER)

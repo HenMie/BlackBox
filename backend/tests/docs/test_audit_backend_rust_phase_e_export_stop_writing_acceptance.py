@@ -128,6 +128,21 @@ def test_export_stop_writing_acceptance_rejects_bool_size_bytes():
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
 
 
+def test_export_stop_writing_acceptance_rejects_non_object_job_result_shape():
+    module = _load_module()
+    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls[-1]["job_status"]["body"]["result"] = ["not-an-object"]
+    summary = _summary(module, export_polls=export_polls)
+
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_job_result_is_object"
+    ] is False
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_job_completed_with_job_id_filename_and_size"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
 def test_export_stop_writing_acceptance_rejects_non_string_job_id_and_filename():
     module = _load_module()
     export_trigger = module._read_json(module.RUST_ONLY_EXPORT_TRIGGER)

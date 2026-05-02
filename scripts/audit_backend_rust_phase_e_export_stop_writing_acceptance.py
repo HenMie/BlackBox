@@ -84,6 +84,17 @@ def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and value != ""
 
 
+def _dict_payload(payload: dict[str, Any], *keys: str) -> tuple[dict[str, Any], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}, False
+        current = current.get(key)
+    if not isinstance(current, dict):
+        return {}, False
+    return current, True
+
+
 def _final_export_poll(export_polls: list[dict[str, Any]]) -> dict[str, Any]:
     if not export_polls:
         return {}
@@ -133,7 +144,7 @@ def audit_rust_only_export_stop_writing(
     trigger_job_id = trigger_body.get("job_id")
     expected_filename = _artifact_name(trigger_job_id)
     job_body = _final_export_job_body(export_polls)
-    job_result = job_body.get("result") or {}
+    job_result, job_result_shape_valid = _dict_payload(job_body, "result")
     history_items = _final_export_history_items(export_polls)
     matching_history_item = next(
         (item for item in history_items if item.get("job_id") == trigger_job_id),
@@ -156,11 +167,13 @@ def audit_rust_only_export_stop_writing(
         == 200
         and trigger_body.get("status") == "pending"
         and _is_nonempty_str(trigger_job_id),
+        "same_export_job_result_is_object": job_result_shape_valid,
         "same_export_job_completed_with_job_id_filename_and_size": job_body.get("id")
         == trigger_job_id
         and _is_nonempty_str(trigger_job_id)
         and job_body.get("job_type") == "export"
         and job_body.get("status") == "completed"
+        and job_result_shape_valid
         and job_result.get("download_ready") is True
         and observed_filename == expected_filename
         and _is_nonempty_str(observed_filename)

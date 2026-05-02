@@ -82,6 +82,17 @@ def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and value != ""
 
 
+def _dict_payload(payload: dict[str, Any], *keys: str) -> tuple[dict[str, Any], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}, False
+        current = current.get(key)
+    if not isinstance(current, dict):
+        return {}, False
+    return current, True
+
+
 def _final_backup_poll(backup_polls: list[dict[str, Any]]) -> dict[str, Any]:
     if not backup_polls:
         return {}
@@ -135,7 +146,7 @@ def audit_rust_only_backup_stop_writing(
     target_date = trigger_body.get("target_date")
     expected_filename = f"{target_date}.tar.gz" if _is_nonempty_str(target_date) else None
     job_body = _final_backup_job_body(backup_polls)
-    job_result = job_body.get("result") or {}
+    job_result, job_result_shape_valid = _dict_payload(job_body, "result")
     backup_items = _final_backup_list_items(backup_polls)
     matching_backup = next(
         (item for item in backup_items if item.get("filename") == expected_filename),
@@ -154,12 +165,14 @@ def audit_rust_only_backup_stop_writing(
         and trigger_body.get("status") == "pending"
         and _is_nonempty_str(trigger_job_id)
         and _is_nonempty_str(target_date),
+        "same_backup_job_result_is_object": job_result_shape_valid,
         "same_backup_job_completed_with_target_date_filename_and_size": job_body.get("id")
         == trigger_job_id
         and _is_nonempty_str(trigger_job_id)
         and _is_nonempty_str(target_date)
         and job_body.get("job_type") == "backup"
         and job_body.get("status") == "completed"
+        and job_result_shape_valid
         and job_result.get("target_date") == target_date
         and job_result.get("filename") == expected_filename
         and _is_strict_positive_int(observed_size),
