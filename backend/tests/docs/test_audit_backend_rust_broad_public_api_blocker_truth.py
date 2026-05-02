@@ -103,6 +103,40 @@ def test_gateway_extra_public_rust_exception_fails_audit():
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
 
 
+def test_gateway_missing_exact_backup_trigger_exception_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "        location = /api/v1/data/backup {\n",
+            "        location = /api/v1/data/backup-disabled {\n",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_gateway_wrong_exact_backup_trigger_upstream_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "        location = /api/v1/data/backup {\n"
+            "            proxy_pass http://${RUST_API_UPSTREAM};",
+            "        location = /api/v1/data/backup {\n"
+            "            proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
 def test_entrypoint_missing_default_public_api_upstream_fails_audit():
     module = _load_module()
     entrypoint = (REPO_ROOT / "docker-entrypoint.sh").read_text()

@@ -165,9 +165,11 @@ def audit_backup_creation_cron_audit(content: str) -> dict[str, bool]:
         "keeps_backup_creation_cron_lane_python_owned": _has_all(
             content,
             '"Backup creation / cron owner-boundary truth is explicit and executable "',
-            '"creation runtime, cleanup authority, and scheduler ownership on Python "',
-            '"while any Rust backup-runtime or artifact handoff remains out of scope."',
+            '"candidate_write cron producer delegation can land on Rust, the cron "',
+            '"branch validates Rust start response identity before reporting success, "',
+            '"Python-owned / Python-gated until a later handoff."',
             '"The backup creation / cron owner-boundary truth audit is **not** backup runtime migration to Rust"',
+            '"**not** backup artifact ownership handoff"',
             '"**not** scheduler owner transfer"',
         )
     }

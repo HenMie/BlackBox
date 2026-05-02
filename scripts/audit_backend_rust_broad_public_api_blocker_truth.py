@@ -99,6 +99,28 @@ def _public_api_location_lines(nginx_conf: str) -> list[str]:
     ]
 
 
+def _location_block(nginx_conf: str, location_line: str) -> str:
+    lines = nginx_conf.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip() != location_line:
+            continue
+        block_lines = [line]
+        for block_line in lines[idx + 1 :]:
+            block_lines.append(block_line)
+            if block_line.strip() == "}":
+                break
+        return "\n".join(block_lines)
+    return ""
+
+
+def _location_has_proxy(
+    nginx_conf: str,
+    location_line: str,
+    proxy_upstream: str,
+) -> bool:
+    return proxy_upstream in _location_block(nginx_conf, location_line)
+
+
 def audit_gateway(nginx_conf: str) -> dict[str, bool]:
     normalized = _normalize(nginx_conf)
     public_locations = _public_api_location_lines(nginx_conf)
@@ -106,6 +128,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/data/backups {",
         "location = /api/v1/data/exports {",
         "location = /api/v1/data/export {",
+        "location = /api/v1/data/backup {",
         "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
         "location ^~ /api/v1/auth/ {",
@@ -125,6 +148,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/data/backups {",
             "location = /api/v1/data/exports {",
             "location = /api/v1/data/export {",
+            "location = /api/v1/data/backup {",
             "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
@@ -132,6 +156,50 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         )
         and set(public_locations) == expected_locations
         and len(public_locations) == len(expected_locations),
+        "keeps_expected_public_route_upstreams": all(
+            [
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/data/backups {",
+                    "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/data/exports {",
+                    "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/data/export {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/data/backup {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+                    "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ^~ /api/v1/auth/ {",
+                    "proxy_pass http://${AUTH_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location /api/ {",
+                    "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+                ),
+            ]
+        ),
         "keeps_no_extra_public_rust_route_exceptions": not any(
             line not in expected_locations for line in public_locations
         ),
@@ -178,10 +246,20 @@ def audit_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     rows = _table_rows(content, "## Domain manifest v0")
     auth_row = next(row for row in rows if "/api/v1/auth" in row["Route prefix / domain"])
-    backup_row = next(
+    backup_read_row = next(
         row
         for row in rows
         if "backup public-read GET family" in row["Route prefix / domain"]
+    )
+    export_trigger_row = next(
+        row
+        for row in rows
+        if "export trigger + download" in row["Route prefix / domain"]
+    )
+    backup_trigger_row = next(
+        row
+        for row in rows
+        if "backup trigger (`POST /backup`)" in row["Route prefix / domain"]
     )
     return {
         "keeps_default_rule_python_until_explicit_approval": _has_all(
@@ -193,9 +271,15 @@ def audit_manifest(content: str) -> dict[str, bool]:
         ),
         "keeps_auth_and_backup_rows_as_exceptions_only": (
             auth_row["Traffic owner"] == "hybrid (gateway default → Rust)"
-            and backup_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and backup_read_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and export_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+            and backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and auth_row["Rollback target"] == "Python"
-            and backup_row["Rollback target"] == "Python"
+            and backup_read_row["Rollback target"] == "Python"
+            and export_trigger_row["Rollback target"] == "Python"
+            and backup_trigger_row["Rollback target"] == "Python"
+            and export_trigger_row["Storage / artifact owner"] == "Python"
+            and backup_trigger_row["Storage / artifact owner"] == "Python"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -203,9 +287,19 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "without widening auth hybrid into broad `/api` owner flip",
         )
         and _has_all(
-            backup_row["Evidence"],
+            backup_read_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into POST/download/file-serving cutover",
+        )
+        and _has_all(
+            export_trigger_row["Evidence"],
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+        )
+        and _has_all(
+            backup_trigger_row["Evidence"],
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into broad `/api` cutover or storage/artifact owner handoff",
         ),
     }
 
@@ -252,8 +346,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_broad_public_api_blocker_row_explicit": _has_all(
             broad_row["Current ownership truth"],
             "default public traffic owner",
-            "gateway default → Rust hybrid exception",
+            "gateway default/exact-match → Rust hybrid exceptions",
             "narrow backup public-read GET family",
+            "exact backup/export trigger exceptions",
         )
         and _has_all(
             broad_row["Exact repo evidence"],
@@ -273,12 +368,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "default public `/api` gateway surface still lands on Python",
-            "route-family-specific hybrid exceptions only",
+            "route-family-specific exceptions only",
         ),
         "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": _has_all(
             truthful_statement,
             "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family",
+            "exact export trigger/download and exact backup trigger remain route-family-specific exceptions",
             "route-family-specific confidence only",
         ),
     }
@@ -375,8 +471,9 @@ def build_summary(
         "gateway wiring, entrypoint defaults, Python router mounting, owner "
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
-        "still lands on Python while auth and backup public-read remain narrow "
-        "hybrid exceptions only."
+        "still lands on Python while auth, backup public-read, exact export "
+        "trigger/download, and exact backup trigger remain narrow hybrid "
+        "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."
     )
