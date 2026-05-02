@@ -102,9 +102,11 @@ def _validate_backup_restore_rebuild_queue_result(
             raise invalid_payload()
         try:
             character_uuid = uuid.UUID(character_id)
-            uuid.UUID(job_id)
+            job_uuid = uuid.UUID(job_id)
         except (TypeError, ValueError, AttributeError) as exc:
             raise invalid_payload() from exc
+        if character_uuid.int == 0 or job_uuid.int == 0:
+            raise invalid_payload()
         if expected_character_id_set is not None:
             if character_uuid not in expected_character_id_set:
                 raise invalid_payload()
@@ -413,9 +415,12 @@ def _character_ids_from_backup(backup_data: dict) -> list[uuid.UUID]:
         if not isinstance(raw_id, str):
             continue
         try:
-            result.append(uuid.UUID(raw_id))
+            character_id = uuid.UUID(raw_id)
         except ValueError:
             continue
+        if character_id.int == 0:
+            continue
+        result.append(character_id)
     return result
 
 
@@ -483,7 +488,9 @@ async def enqueue_vector_rebuilds(
 ) -> RebuildQueueResult:
     queued_jobs: list[dict] = []
     warnings: list[str] = []
-    unique_character_ids = list(dict.fromkeys(character_ids))
+    unique_character_ids = [
+        character_id for character_id in dict.fromkeys(character_ids) if character_id.int != 0
+    ]
     if not unique_character_ids:
         return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
 

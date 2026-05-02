@@ -507,6 +507,82 @@ async def test_enqueue_vector_rebuilds_candidate_write_rejects_invalid_job_id_uu
 
 
 @pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_rejects_nil_followup_ids(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        AsyncMock(
+            return_value={
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000010",
+                        "job_id": "00000000-0000-0000-0000-000000000000",
+                    }
+                ],
+                "warnings": [],
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust backup-restore vector rebuild enqueue response validation failed",
+    ):
+        await enqueue_vector_rebuilds(
+            mock_db,
+            USER_ID,
+            [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+        )
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_filters_nil_character_ids_before_rust_followup(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    rust_enqueue = AsyncMock(
+        return_value={
+            "queued_jobs": [
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000010",
+                    "job_id": "00000000-0000-0000-0000-000000000110",
+                }
+            ],
+            "warnings": [],
+        }
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        rust_enqueue,
+    )
+
+    result = await enqueue_vector_rebuilds(
+        mock_db,
+        USER_ID,
+        [
+            uuid.UUID("00000000-0000-0000-0000-000000000000"),
+            uuid.UUID("00000000-0000-0000-0000-000000000010"),
+        ],
+    )
+
+    rust_enqueue.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_ids=[uuid.UUID("00000000-0000-0000-0000-000000000010")],
+    )
+    assert result.queued_jobs == [
+        {
+            "character_id": "00000000-0000-0000-0000-000000000010",
+            "job_id": "00000000-0000-0000-0000-000000000110",
+        }
+    ]
+    assert result.warnings == []
+
+
+@pytest.mark.asyncio
 async def test_enqueue_vector_rebuilds_candidate_write_rejects_unrequested_character_id(
     mock_db,
     monkeypatch,

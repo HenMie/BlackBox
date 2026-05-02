@@ -827,6 +827,8 @@ def audit_sources(
             'if settings.RUST_RUNTIME_MODE == "candidate_write":',
             "payload = await enqueue_candidate_backup_restore_vector_rebuilds(",
             "expected_character_id_sequence = expected_character_ids or []",
+            "if character_uuid.int == 0 or job_uuid.int == 0:",
+            "character_id for character_id in dict.fromkeys(character_ids) if character_id.int != 0",
             "if queued_positions != sorted(queued_positions):",
             "if len(warnings) != len(missing_character_ids):",
             "for warning, character_id in zip(warnings, missing_character_ids, strict=True):",

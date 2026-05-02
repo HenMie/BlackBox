@@ -710,6 +710,38 @@ def test_python_restore_followup_queue_order_guard_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_python_restore_followup_nil_id_guard_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "if character_uuid.int == 0 or job_uuid.int == 0:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_python_restore_followup_nil_requested_id_filter_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "character_id for character_id in dict.fromkeys(character_ids) if character_id.int != 0",
+            "list(dict.fromkeys(character_ids))",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_python_restore_followup_warning_alignment_guard_missing_fails_audit():
     module = _load_module()
     backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
