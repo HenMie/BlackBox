@@ -28,6 +28,7 @@ from app.services.media import (
     build_storage_path_for_runtime,
     compute_checksum,
     create_media_upload_for_candidate_runtime,
+    delete_media_upload_for_candidate_runtime,
     get_image_dimensions,
     link_message_media_for_candidate_runtime,
     save_file,
@@ -301,12 +302,23 @@ async def execute_image_job(
             if message_id:
                 message_uuid = uuid.UUID(message_id)
                 if rust_candidate_write_enabled():
-                    await link_message_media_for_candidate_runtime(
-                        user_id=job.user_id,
-                        message_id=message_uuid,
-                        media_asset_id=asset.id,
-                        display_order=0,
-                    )
+                    try:
+                        await link_message_media_for_candidate_runtime(
+                            user_id=job.user_id,
+                            message_id=message_uuid,
+                            media_asset_id=asset.id,
+                            display_order=0,
+                        )
+                    except Exception as link_error:
+                        try:
+                            await _rollback_generated_image_candidate_upload(job.user_id, asset)
+                        except Exception as rollback_error:
+                            raise RuntimeError(
+                                "Rust generated image MessageMedia link failed "
+                                "and upload rollback failed: "
+                                f"{link_error}; rollback: {rollback_error}"
+                            ) from link_error
+                        raise
                 else:
                     db.add(MessageMedia(
                         message_id=message_uuid,
@@ -428,3 +440,17 @@ async def _store_generated_image(
     db.add(asset)
     await db.flush()
     return asset
+
+
+async def _rollback_generated_image_candidate_upload(
+    user_id: uuid.UUID,
+    asset: MediaAsset,
+) -> None:
+    """Undo a Rust candidate-write generated image upload after link failure."""
+    deleted = await delete_media_upload_for_candidate_runtime(
+        user_id=user_id,
+        asset_id=asset.id,
+        storage_path=asset.storage_path,
+    )
+    if not deleted:
+        raise RuntimeError("Rust generated image upload rollback did not delete visible asset")

@@ -299,6 +299,100 @@ async def test_execute_image_job_candidate_write_links_message_media_via_rust_pr
 
 
 @pytest.mark.asyncio
+async def test_execute_image_job_candidate_write_rolls_back_generated_image_upload_on_link_failure():
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 1})
+    adapter = _ScriptedAdapter(["success"])
+    asset = SimpleNamespace(
+        id=ASSET_ID,
+        user_id=USER_ID,
+        storage_path="uploads/rust/generated.png",
+        width=832,
+        height=1216,
+    )
+
+    with (
+        patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
+        patch("app.services.image_gen._store_generated_image", AsyncMock(return_value=asset)),
+        patch("app.services.image_gen.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.services.image_gen.link_message_media_for_candidate_runtime",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("link failed"),
+        ) as mock_link,
+        patch(
+            "app.services.image_gen.delete_media_upload_for_candidate_runtime",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_delete,
+    ):
+        updated = await execute_image_job(db, job)
+
+    assert updated.status == "failed"
+    assert updated.error_message == "link failed"
+    mock_link.assert_awaited_once_with(
+        user_id=USER_ID,
+        message_id=MESSAGE_ID,
+        media_asset_id=ASSET_ID,
+        display_order=0,
+    )
+    mock_delete.assert_awaited_once_with(
+        user_id=USER_ID,
+        asset_id=ASSET_ID,
+        storage_path="uploads/rust/generated.png",
+    )
+    db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_execute_image_job_candidate_write_reports_generated_image_upload_rollback_failure():
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 1})
+    adapter = _ScriptedAdapter(["success"])
+    asset = SimpleNamespace(
+        id=ASSET_ID,
+        user_id=USER_ID,
+        storage_path="uploads/rust/generated.png",
+        width=832,
+        height=1216,
+    )
+
+    with (
+        patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
+        patch("app.services.image_gen._store_generated_image", AsyncMock(return_value=asset)),
+        patch("app.services.image_gen.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.services.image_gen.link_message_media_for_candidate_runtime",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("link failed"),
+        ),
+        patch(
+            "app.services.image_gen.delete_media_upload_for_candidate_runtime",
+            new_callable=AsyncMock,
+            return_value=False,
+        ) as mock_delete,
+    ):
+        updated = await execute_image_job(db, job)
+
+    assert updated.status == "failed"
+    assert updated.error_message.startswith(
+        "Rust generated image MessageMedia link failed and upload rollback failed: "
+    )
+    assert "link failed" in updated.error_message
+    assert "rollback did not delete visible asset" in updated.error_message
+    mock_delete.assert_awaited_once_with(
+        user_id=USER_ID,
+        asset_id=ASSET_ID,
+        storage_path="uploads/rust/generated.png",
+    )
+    db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_execute_image_job_without_candidate_write_keeps_python_message_media_link():
     db = MagicMock()
     db.commit = AsyncMock()

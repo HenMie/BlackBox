@@ -204,7 +204,7 @@ Still missing:
 1. Public-route-wired Rust upload/media primitive surface beyond the internal prep helpers
 2. byte-level MIME / dangerous extension parity beyond Python-detected MIME metadata guard
 3. route-family-complete file save/delete + `MediaAsset` / `MessageMedia` DB-write ownership beyond the current user-upload candidate_write composite create/delete/list/lookup prep branch
-4. generated-image storage migration proof
+4. generated-image storage migration proof; current repo-local prep now includes candidate_write link-failure rollback of the just-created Rust upload composite asset/file, but that remains below migration proof
 5. route-family-complete public list/upload/delete owner flip and rollback/visibility proof; the current Rust `MediaAsset` list plus Rust lookup-gated serve/delete slice remains below full public route-family ownership
 
 ### R5. Cleanup single-owner handoff
