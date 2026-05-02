@@ -872,6 +872,32 @@ class TestCandidateRuntimeFilePrimitives:
 
 
     @pytest.mark.asyncio
+    async def test_delete_media_asset_for_candidate_runtime_rejects_bool_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        with patch(
+            "app.services.media.delete_candidate_media_asset",
+            new_callable=AsyncMock,
+            return_value={
+                "asset_id": str(asset_id),
+                "storage_path": "uploads/rust/photo.png",
+                "asset_deleted": "true",
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media asset delete response validation failed",
+            ):
+                await media_service.delete_media_asset_for_candidate_runtime(
+                    user_id=USER_ID,
+                    asset_id=asset_id,
+                    storage_path="uploads/rust/photo.png",
+                )
+
+
+    @pytest.mark.asyncio
     async def test_delete_media_asset_for_candidate_runtime_rejects_nil_asset_id(self):
         from app.services import media as media_service
         from app.services.rust_candidate_write import CandidateWriteClientError
