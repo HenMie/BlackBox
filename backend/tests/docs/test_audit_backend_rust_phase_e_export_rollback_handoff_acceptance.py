@@ -114,6 +114,26 @@ def test_export_rollback_handoff_rejects_collapsed_rollback_and_stop_writing_job
     ] is False
 
 
+def test_export_rollback_handoff_rejects_non_string_distinct_job_ids():
+    module = _load_module()
+    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
+    rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)
+    stop_writing["accepted_scope"]["job_id"] = 1
+    rollback["export_job_id"] = 2
+    summary = _summary(
+        module,
+        export_stop_writing_summary=stop_writing,
+        published_full_rollback_summary=rollback,
+    )
+
+    assert summary["checks"]["existing_export_stop_writing_and_rollback_baseline"][
+        "published_rollback_job_stays_distinct_from_stop_writing_artifact"
+    ] is False
+    assert summary["stop_line"][
+        "existing_export_stop_writing_and_rollback_baseline_ready"
+    ] is False
+
+
 def test_export_rollback_handoff_requires_green_rollback_download_surfaces():
     module = _load_module()
     rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)

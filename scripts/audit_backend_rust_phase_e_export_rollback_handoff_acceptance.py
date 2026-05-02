@@ -87,6 +87,10 @@ def _is_strict_positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _is_nonempty_str(value: object) -> bool:
+    return isinstance(value, str) and value != ""
+
+
 def audit_existing_export_baseline(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -129,10 +133,10 @@ def audit_existing_export_baseline(
         "accepted_export_scope_matches_rust_only_attribution_job": accepted_job_id
         == attribution.get("export_job_id"),
         "published_rollback_bundle_is_green_for_export_read_surfaces": rollback_green,
-        "published_rollback_job_stays_distinct_from_stop_writing_artifact": bool(
+        "published_rollback_job_stays_distinct_from_stop_writing_artifact": _is_nonempty_str(
             rollback_job_id
         )
-        and bool(accepted_job_id)
+        and _is_nonempty_str(accepted_job_id)
         and rollback_job_id != accepted_job_id,
         "same_accepted_export_artifact_python_rollback_is_green": same_artifact_stop_line.get(
             "same_accepted_export_artifact_python_rollback_discoverable"
