@@ -424,6 +424,9 @@ def audit_media_route_sources(
             "audio/mpeg",
             "audio/wav",
             "audio/x-wav",
+            "audio/ogg",
+            "video/ogg",
+            "application/ogg",
             "fn declared_mime_type_matches_detected(",
             "fn declared_mime_type_requires_known_signature(",
             "content_bytes do not match mime_type",
@@ -436,6 +439,7 @@ def audit_media_route_sources(
             "rejects_disallowed_mime_prefix_before_composite_write",
             "accepts_matching_common_video_and_audio_signatures",
             "accepts_audio_wav_alias_for_wav_signature",
+            "accepts_ogg_container_signature_for_audio_and_video_claims",
             "rejects_declared_common_mime_type_with_unknown_signature",
             "rejects_declared_common_video_audio_mime_types_with_unknown_signatures",
             "allows_unrecognized_signature_for_uncovered_mime_type",
@@ -680,7 +684,7 @@ def build_summary(
             "manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
             "the `/api/v1/media` public router and generated-image ownership stay on Python while candidate_write list uses Rust list truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
-            "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/MP3/WAV signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
+            "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/Ogg/MP3/WAV signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
             "candidate_write public list can use Rust MediaAsset list truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement and display-order validation before the message-media route requires a database pool below handoff, and generated-image link-failure rollback deletes the just-created Rust upload composite asset/file below handoff, while the Rust metadata guard + storage-path "

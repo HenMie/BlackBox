@@ -143,6 +143,9 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     {
         return Some("audio/wav");
     }
+    if content_bytes.starts_with(b"OggS") {
+        return Some("application/ogg");
+    }
     None
 }
 
@@ -166,6 +169,7 @@ fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
         || matches!(
             (declared, detected),
             ("audio/x-wav" | "audio/wave" | "audio/vnd.wave", "audio/wav")
+                | ("audio/ogg" | "video/ogg", "application/ogg")
         )
 }
 
@@ -184,6 +188,9 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
             | "audio/x-wav"
             | "audio/wave"
             | "audio/vnd.wave"
+            | "audio/ogg"
+            | "video/ogg"
+            | "application/ogg"
     )
 }
 
@@ -492,6 +499,18 @@ mod tests {
     }
 
     #[test]
+    fn accepts_ogg_container_signature_for_audio_and_video_claims() {
+        for mime_type in ["audio/ogg", "video/ogg"] {
+            let mut request = valid_request();
+            request.mime_type = mime_type.to_string();
+            request.content_bytes = b"OggS\x00\x02candidate".to_vec();
+            request.file_size = request.content_bytes.len() as i64;
+
+            validate_media_upload_create_request(&request).expect("ogg signature should pass");
+        }
+    }
+
+    #[test]
     fn rejects_detected_mime_type_mismatch() {
         let mut request = valid_request();
         request.content_bytes = b"%PDF-1.7\n".to_vec();
@@ -523,7 +542,14 @@ mod tests {
 
     #[test]
     fn rejects_declared_common_video_audio_mime_types_with_unknown_signatures() {
-        for mime_type in ["video/mp4", "video/webm", "audio/mpeg", "audio/wav"] {
+        for mime_type in [
+            "video/mp4",
+            "video/webm",
+            "audio/mpeg",
+            "audio/wav",
+            "audio/ogg",
+            "video/ogg",
+        ] {
             let mut request = valid_request();
             request.content_bytes = b"unknown-media-payload".to_vec();
             request.file_size = request.content_bytes.len() as i64;
@@ -543,7 +569,7 @@ mod tests {
         let mut request = valid_request();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
-        request.mime_type = "audio/ogg".to_string();
+        request.mime_type = "audio/flac".to_string();
 
         validate_media_upload_create_request(&request)
             .expect("uncovered mime type remains Python-libmagic gated before Rust");

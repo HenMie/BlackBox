@@ -119,6 +119,7 @@ def test_repo_media_owner_truth_audit_is_ready():
     assert "media/image owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert "MP4/WebM/Ogg/MP3/WAV signatures" in summary["conclusion"]
 
 
 def test_chat_service_missing_candidate_write_stop_line_fails_audit():
