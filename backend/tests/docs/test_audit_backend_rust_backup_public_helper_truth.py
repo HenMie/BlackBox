@@ -25,6 +25,9 @@ def _load_module():
 def _summary(module, **overrides):
     payload = {
         "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "backup_router_tests": (
+            REPO_ROOT / "backend/tests/api/test_backup_router.py"
+        ).read_text(),
         "rust_candidate_write": (
             REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
@@ -135,6 +138,24 @@ def test_backup_router_missing_candidate_start_db_identity_guard_fails_audit():
         backup_router=backup_router.replace(
             "async def _validate_candidate_start_job_identity(",
             "async def _validate_candidate_start_job_identity_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_router_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_backup_router_tests_missing_start_identity_regressions_fail_audit():
+    module = _load_module()
+    backup_router_tests = (
+        REPO_ROOT / "backend/tests/api/test_backup_router.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_router_tests=backup_router_tests.replace(
+            "test_trigger_export_candidate_write_rejects_invalid_persisted_start_job_identity",
+            "removed_export_start_identity_regression",
             1,
         ),
     )

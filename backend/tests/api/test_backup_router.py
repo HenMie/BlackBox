@@ -1027,6 +1027,77 @@ async def test_trigger_backup_candidate_write_rejects_unowned_job_id(
     materialize_mock.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("scenario", "job_overrides"),
+    [
+        ("missing_job", None),
+        (
+            "wrong_job_type",
+            {
+                "job_type": "export",
+                "payload": {"target_date": "2026-04-15"},
+            },
+        ),
+        (
+            "wrong_status",
+            {
+                "job_type": "backup",
+                "status": "running",
+                "payload": {"target_date": "2026-04-15"},
+            },
+        ),
+        (
+            "payload_mismatch",
+            {
+                "job_type": "backup",
+                "payload": {"target_date": "2026-04-14"},
+            },
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_invalid_persisted_start_job_identity(
+    scenario,
+    job_overrides,
+    client,
+    mock_db,
+):
+    if job_overrides is None:
+        result = MagicMock()
+        result.scalar_one_or_none = MagicMock(return_value=None)
+        mock_db.execute = AsyncMock(return_value=result)
+    else:
+        _mock_candidate_start_job(mock_db, **job_overrides)
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.backup_user_task") as mock_backup_task,
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_backup_task.kiq = AsyncMock()
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502, scenario
+    assert resp.json()["detail"] == "Rust backup start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_backup_task.kiq.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_trigger_backup_candidate_write_rejects_target_date_mismatch(client, mock_db):
     with (
@@ -1357,6 +1428,73 @@ async def test_trigger_export_candidate_write_rejects_wrong_job_type(
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust export start response validation failed"
     materialize_mock.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("scenario", "job_overrides"),
+    [
+        ("missing_job", None),
+        (
+            "wrong_user",
+            {
+                "user_id": uuid.UUID("00000000-0000-0000-0000-000000000099"),
+                "job_type": "export",
+            },
+        ),
+        (
+            "wrong_status",
+            {
+                "job_type": "export",
+                "status": "running",
+            },
+        ),
+        (
+            "payload_mismatch",
+            {
+                "job_type": "export",
+                "payload": {"unexpected": True},
+            },
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_trigger_export_candidate_write_rejects_invalid_persisted_start_job_identity(
+    scenario,
+    job_overrides,
+    client,
+    mock_db,
+):
+    if job_overrides is None:
+        result = MagicMock()
+        result.scalar_one_or_none = MagicMock(return_value=None)
+        mock_db.execute = AsyncMock(return_value=result)
+    else:
+        _mock_candidate_start_job(mock_db, **job_overrides)
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_export_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.export_user_task") as mock_export_task,
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_export_task.kiq = AsyncMock()
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 502, scenario
+    assert resp.json()["detail"] == "Rust export start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_export_task.kiq.assert_not_awaited()
 
 
 @pytest.mark.asyncio

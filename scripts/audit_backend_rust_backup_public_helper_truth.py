@@ -9,6 +9,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+BACKUP_ROUTER_TEST = REPO_ROOT / "backend/tests/api/test_backup_router.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -100,8 +101,9 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
     return rows
 
 
-def audit_backup_router(content: str) -> dict[str, bool]:
+def audit_backup_router(content: str, tests: str) -> dict[str, bool]:
     normalized = _normalize(content)
+    normalized_tests = _normalize(tests)
     return {
         "router_keeps_exact_start_materializers_beneath_python_public_routes": _has_all(
             normalized,
@@ -166,6 +168,20 @@ def audit_backup_router(content: str) -> dict[str, bool]:
             "job_id = _validate_candidate_restore_start_payload(rust_payload)",
             "expected_job_type=JobType.RESTORE",
             "expected_payload={\"filename\": body.filename}",
+        )
+        and _has_all(
+            normalized_tests,
+            "test_trigger_backup_candidate_write_rejects_invalid_persisted_start_job_identity",
+            "test_trigger_export_candidate_write_rejects_invalid_persisted_start_job_identity",
+            "test_trigger_restore_success_candidate_write_rejects_invalid_persisted_start_job_identity",
+            '"missing_job"',
+            '"wrong_user"',
+            '"wrong_status"',
+            '"payload_mismatch"',
+            "materialize_mock.assert_not_awaited()",
+            "mock_backup_task.kiq.assert_not_awaited()",
+            "mock_export_task.kiq.assert_not_awaited()",
+            "mock_task.kiq.assert_not_awaited()",
         )
         and normalized.count('expected_keys={"job_id", "status", "message"}') >= 2,
         "router_keeps_helpers_out_of_owner_flip_claims": _has_all(
@@ -415,6 +431,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 def build_summary(
     *,
     backup_router: str,
+    backup_router_tests: str,
     rust_candidate_write: str,
     rust_api_app: str,
     rust_public_backup_api: str,
@@ -425,7 +442,7 @@ def build_summary(
     verification_evidence: str,
     rust_contract_texts: dict[str, str],
 ) -> dict[str, Any]:
-    router = audit_backup_router(backup_router)
+    router = audit_backup_router(backup_router, backup_router_tests)
     rust_client = audit_rust_candidate_write(rust_candidate_write)
     rust_api_app_audit = audit_rust_api_app(rust_api_app)
     rust_contracts = audit_rust_contracts(rust_contract_texts)
@@ -476,6 +493,7 @@ def build_summary(
     return {
         "files": {
             "backup_router": display_path(BACKUP_ROUTER),
+            "backup_router_tests": display_path(BACKUP_ROUTER_TEST),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
             "rust_api_app": display_path(RUST_API_APP),
             "rust_public_backup_api": display_path(RUST_PUBLIC_BACKUP_API),
@@ -521,6 +539,7 @@ def main() -> int:
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
         backup_router=_read(BACKUP_ROUTER),
+        backup_router_tests=_read(BACKUP_ROUTER_TEST),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
         rust_api_app=_read(RUST_API_APP),
         rust_public_backup_api=_read(RUST_PUBLIC_BACKUP_API),
