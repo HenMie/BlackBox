@@ -181,7 +181,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "keeps_media_pipeline_python_owned": _has_all(
             normalized,
             "`/api/v1/media` media/image pipeline",
-            "| Python | production | Python | Python | n/a | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
+            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
+            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
         ),
     }
 

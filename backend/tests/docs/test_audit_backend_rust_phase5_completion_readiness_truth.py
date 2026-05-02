@@ -111,6 +111,23 @@ def test_route_owner_manifest_missing_media_python_owner_fails_audit():
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False
 
 
+def test_route_owner_manifest_media_storage_owner_flip_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
+            "n/a | Rust | Python |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is False
+
+
 def test_route_owner_manifest_missing_split_backup_trigger_row_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
