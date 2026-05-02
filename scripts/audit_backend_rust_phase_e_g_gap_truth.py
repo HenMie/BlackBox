@@ -135,7 +135,7 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
         ) and _has_all(
             feasibility,
             "the Python old-cleaner scaffold remains default-enabled",
-            "Rust cleanup owner path is recorded.",
+            "no standalone cleanup owner switch or cleanup-handoff runner is recorded",
         ) and _has_all(
             _normalize(storage_artifact_blocker_audit),
             "The Phase E Batch B restore/upload prep truth audit now freezes restore as",

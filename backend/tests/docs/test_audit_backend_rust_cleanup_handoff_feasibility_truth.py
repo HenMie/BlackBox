@@ -49,6 +49,9 @@ def _summary(module, **overrides):
         "rust_cleanup_planner": (
             REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
         ).read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -60,6 +63,7 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "rust_cleanup_planner_ready": True,
+        "rust_candidate_writer_cleanup_ready": True,
         "python_cleanup_sources_ready": True,
         "storage_migration_adr_ready": True,
         "storage_mixed_drift_ready": True,
@@ -80,6 +84,39 @@ def test_rust_cleanup_planner_deletion_call_fails_audit():
     summary = _summary(module, rust_cleanup_planner=planner + "\nfn bad() { std::fs::remove_file(\"x\"); }\n")
 
     assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_rust_cleanup_tar_gz_glob_parity_missing_fails_audit():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(
+        module,
+        rust_cleanup_planner=planner.replace(
+            'filename.ends_with(".tar.gz")',
+            'filename.ends_with(".gz")',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_rust_candidate_writer_cleanup_primitive_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "fs::remove_file(&candidate.path)?",
+            "// cleanup intentionally omitted",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_writer_cleanup_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 

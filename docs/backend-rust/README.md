@@ -416,14 +416,17 @@ work:
    `backend/app/config.py`,
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,
+   `rust/crates/api-shell/src/cleanup_plan.rs`,
+   `rust/crates/api-shell/src/candidate_write.rs`,
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the repo explicitly records
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
-   exists with default `True`, while Rust cleanup dry-run planner now computes
-   backup/export retention candidates without deleting files, and no
-   repo-executable Rust cleanup owner path is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
+   exists with default `True`, while Rust cleanup candidate collection now
+   mirrors Python `*.tar.gz` archive selection and Rust candidate backup/export
+   workers have an executable retention cleanup primitive, but no standalone
+   cleanup owner switch or cleanup-handoff runner is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
    preparation-only context rather than live docker inspect evidence or
    owner-switch proof, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live

@@ -948,6 +948,8 @@ Run
 `python3 scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py --artifacts-dir .omx/artifacts/cleanup-handoff-feasibility-truth-audit`
 to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `backend/app/services/backup_catalog.py`,
+`rust/crates/api-shell/src/cleanup_plan.rs`,
+`rust/crates/api-shell/src/candidate_write.rs`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
 `route-owner-manifest-v0.md`,
@@ -956,9 +958,10 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 as a blocked future step rather than an executable current handoff path.
 Today the repo records an operator-controlled
 `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, while Rust
-cleanup dry-run planner now computes backup/export retention candidates without
-deleting files, but still no repo-executable Rust cleanup owner path. The
-optional Rust cleanup-owner candidate
+cleanup candidate collection now mirrors Python `*.tar.gz` archive selection and
+Rust candidate backup/export workers have an executable retention cleanup
+primitive, but still no standalone cleanup owner switch or cleanup-handoff
+runner. The optional Rust cleanup-owner candidate
 scaffold remains preparation-only context rather than live docker inspect
 evidence or owner-switch proof, and the optional resolved compose storage
 visibility remains scaffold-only compose shape rather than live docker inspect

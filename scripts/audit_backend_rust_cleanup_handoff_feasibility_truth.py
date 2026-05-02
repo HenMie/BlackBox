@@ -24,6 +24,7 @@ PHASE5_BLOCKERS = (
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 RUST_CLEANUP_PLAN = REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 
 
 def now_utc_compact() -> str:
@@ -152,6 +153,32 @@ def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
         )
         and "remove_file" not in normalized
         and "unlink" not in normalized,
+        "rust_cleanup_candidate_selection_matches_python_tar_gz_glob": _has_all(
+            normalized,
+            "fn is_tar_gz_archive_candidate(filename: &str) -> bool",
+            'filename.ends_with(".tar.gz")',
+            "partial-backup.gz",
+            "partial-export.gz",
+        )
+        and 'path.extension().and_then(|ext| ext.to_str()) != Some("gz")' not in normalized,
+    }
+
+
+def audit_rust_candidate_writer_cleanup(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "rust_candidate_writer_executes_backup_export_retention_cleanup_only": _has_all(
+            normalized,
+            "async fn cleanup_old_backups(&self, backups_dir: &Path)",
+            "async fn cleanup_old_exports(&self, exports_dir: &Path)",
+            "plan_backup_cleanup_candidates(backups_dir, KEEP)?",
+            "plan_export_cleanup_candidates(exports_dir, KEEP)?",
+            "fs::remove_file(&candidate.path)?",
+            "cleanup_old_backups_removes_oldest_archives_beyond_keep_limit",
+            "cleanup_old_exports_removes_oldest_archives_beyond_keep_limit",
+            "partial-backup.gz",
+            "partial-export.gz",
+        ),
     }
 
 
@@ -172,8 +199,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_blockers_record_cleanup_handoff_runner_missing": _has_all(
             truthful_statement,
-            "Rust cleanup dry-run planner now computes backup/export retention candidates without deleting files.",
-            "No repo-executable Rust cleanup owner path is recorded yet.",
+            "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive selection.",
+            "Rust candidate backup/export workers have an executable retention cleanup primitive.",
+            "No standalone cleanup owner switch or cleanup-handoff runner is recorded yet.",
             "optional Rust cleanup-owner candidate scaffold",
             "optional resolved compose storage visibility",
             "scaffold-only compose shape",
@@ -182,7 +210,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "cleanup_old_backups_if_enabled(...)",
             "cleanup_old_exports_if_enabled(...)",
             "`storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not** enable any Rust cleanup path",
-            "That planner is preparation-only and is not old-cleaner disablement proof or cleanup-handoff completion.",
+            "Those Rust cleanup primitives are preparation-only and are not old-cleaner disablement proof or cleanup-handoff completion.",
             "`route-owner-manifest-v0.md` still keeps storage/artifact owner = Python",
             "That default-enabled scaffold is not old-cleaner disablement proof or cleanup-handoff completion.",
             "No truthful live cleanup-handoff proof runner can be claimed yet.",
@@ -200,13 +228,16 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/config.py`",
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
+            "`rust/crates/api-shell/src/cleanup_plan.rs`",
+            "`rust/crates/api-shell/src/candidate_write.rs`",
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now exists with default `True`",
-            "Rust cleanup dry-run planner now computes backup/export retention candidates without deleting files",
-            "no repo-executable Rust cleanup owner path is recorded yet",
+            "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive selection",
+            "Rust candidate backup/export workers have an executable retention cleanup primitive",
+            "no standalone cleanup owner switch or cleanup-handoff runner is recorded yet",
             "optional Rust cleanup-owner candidate scaffold remains preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional resolved compose storage visibility remains scaffold-only compose shape rather than live docker inspect evidence",
             "no truthful live cleanup-handoff proof runner",
@@ -231,13 +262,16 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/config.py",
             "backend/app/services/backup.py",
             "backend/app/services/backup_catalog.py",
+            "rust/crates/api-shell/src/cleanup_plan.rs",
+            "rust/crates/api-shell/src/candidate_write.rs",
             "storage-migration-adr-template.md",
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
-            "Rust cleanup dry-run planner now computes backup/export retention candidates without deleting files",
-            "still no repo-executable Rust cleanup owner path",
+            "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive selection",
+            "Rust candidate backup/export workers have an executable retention cleanup primitive",
+            "still no standalone cleanup owner switch or cleanup-handoff runner",
             "optional Rust cleanup-owner candidate scaffold remains preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional resolved compose storage visibility remains scaffold-only compose shape",
             "no truthful live cleanup-handoff proof runner can be claimed yet.",
@@ -264,8 +298,10 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     rust_cleanup_planner: str,
+    rust_candidate_write: str,
 ) -> dict[str, Any]:
     rust_planner = audit_rust_cleanup_planner(rust_cleanup_planner)
+    rust_candidate_writer = audit_rust_candidate_writer_cleanup(rust_candidate_write)
     python_sources = audit_python_cleanup_sources(backup_service, backup_catalog)
     storage_adr = audit_storage_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -276,6 +312,7 @@ def build_summary(
 
     stop_line = {
         "rust_cleanup_planner_ready": all(rust_planner.values()),
+        "rust_candidate_writer_cleanup_ready": all(rust_candidate_writer.values()),
         "python_cleanup_sources_ready": all(python_sources.values()),
         "storage_migration_adr_ready": all(storage_adr.values()),
         "storage_mixed_drift_ready": all(mixed_drill.values()),
@@ -297,9 +334,10 @@ def build_summary(
             "the Python cleanup call sites, storage ADR, mixed old/new storage drill, "
             "route-owner manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo still lacks a truthful live cleanup-handoff proof runner because "
-            "a Rust cleanup dry-run planner is available only for non-destructive candidate "
-            "planning, the Python old-cleaner scaffold remains default-enabled, and no "
-            "repo-executable Rust cleanup owner path is recorded."
+            "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive "
+            "selection and candidate backup/export workers can execute retention cleanup, "
+            "while the Python old-cleaner scaffold remains default-enabled and no "
+            "standalone cleanup owner switch or cleanup-handoff runner is recorded."
         )
     else:
         conclusion = (
@@ -320,9 +358,11 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "rust_cleanup_planner": display_path(RUST_CLEANUP_PLAN),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
         },
         "checks": {
             "rust_cleanup_planner": rust_planner,
+            "rust_candidate_write": rust_candidate_writer,
             "backup_service": python_sources,
             "storage_migration_adr": storage_adr,
             "storage_mixed_drill": mixed_drill,
@@ -357,6 +397,7 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         rust_cleanup_planner=_read(RUST_CLEANUP_PLAN),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

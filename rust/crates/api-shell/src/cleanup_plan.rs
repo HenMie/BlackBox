@@ -108,11 +108,11 @@ fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, 
             continue;
         };
         let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("gz") {
+        let filename = entry.file_name().to_string_lossy().to_string();
+        if !is_tar_gz_archive_candidate(&filename) {
             ignored_non_archive_count += 1;
             continue;
         }
-        let filename = entry.file_name().to_string_lossy().to_string();
         let modified_at = fs::metadata(&path).and_then(|meta| meta.modified()).ok();
         candidates.push(ArchiveCandidate {
             file: CleanupCandidateFile { filename, path },
@@ -120,6 +120,10 @@ fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, 
         });
     }
     Ok((candidates, ignored_non_archive_count))
+}
+
+fn is_tar_gz_archive_candidate(filename: &str) -> bool {
+    filename.ends_with(".tar.gz")
 }
 
 #[cfg(test)]
@@ -147,13 +151,14 @@ mod tests {
             std::fs::write(&file, format!("backup-{day}")).expect("backup file should be written");
         }
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+        std::fs::write(backups_dir.join("partial-backup.gz"), b"ignore").expect("non tar.gz file");
 
         let plan = plan_backup_cleanup_candidates(&backups_dir, 7).expect("planner should succeed");
 
         assert_eq!(plan.artifact_class, CleanupArtifactClass::Backup);
         assert!(plan.directory_exists);
         assert_eq!(plan.keep, 7);
-        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert_eq!(plan.ignored_non_archive_count, 2);
         assert_eq!(
             names(&plan.removal_candidates),
             vec![
@@ -173,6 +178,7 @@ mod tests {
             );
         }
         assert!(backups_dir.join("ignore.txt").exists());
+        assert!(backups_dir.join("partial-backup.gz").exists());
 
         let _ = std::fs::remove_dir_all(&backups_dir);
     }
@@ -190,6 +196,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+        std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
 
         let plan = plan_export_cleanup_candidates(&exports_dir, 10)
             .expect("export planner should succeed");
@@ -197,7 +204,7 @@ mod tests {
         assert_eq!(plan.artifact_class, CleanupArtifactClass::Export);
         assert!(plan.directory_exists);
         assert_eq!(plan.keep, 10);
-        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert_eq!(plan.ignored_non_archive_count, 2);
         assert_eq!(
             names(&plan.removal_candidates),
             vec!["00.tar.gz", "01.tar.gz"]
@@ -211,6 +218,7 @@ mod tests {
             );
         }
         assert!(exports_dir.join("ignore.txt").exists());
+        assert!(exports_dir.join("partial-export.gz").exists());
 
         let _ = std::fs::remove_dir_all(&exports_dir);
     }

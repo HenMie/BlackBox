@@ -286,14 +286,14 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             broader_row["Why Phase 5 is still blocked"],
             "still not broad public cutover or Python shutdown proof",
             "published auth-lane rollback proof is now closed for the reviewed trio",
-            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, artifact-worker published baseline/rollback proof, and approval/review gates remain open",
+            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
         )
         and _has_all(
             truthful_statement,
             "route-family-specific confidence only",
             "In Phase 5 closeout wording, that same runtime/scheduler blocker now also points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
             "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
-            "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
+            "`backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper",
             "storage/artifact rollback handoff",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
             "backup public-read reviewer-facing evidence audit now keeps the route-owner packet, blocker matrix, README index, and verification map synchronized around that same narrow GET-family hybrid",

@@ -5680,6 +5680,7 @@ mod tests {
             std::fs::write(&file, format!("backup-{day}")).expect("backup file should be written");
         }
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+        std::fs::write(backups_dir.join("partial-backup.gz"), b"ignore").expect("non tar.gz file");
 
         let removed = repo
             .cleanup_old_backups(&backups_dir)
@@ -5714,6 +5715,7 @@ mod tests {
             );
         }
         assert!(remaining.iter().any(|name| name == "ignore.txt"));
+        assert!(remaining.iter().any(|name| name == "partial-backup.gz"));
 
         let _ = std::fs::remove_dir_all(&backups_dir);
     }
@@ -5732,6 +5734,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+        std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
 
         let removed = repo
             .cleanup_old_exports(&exports_dir)
@@ -5761,6 +5764,7 @@ mod tests {
             );
         }
         assert!(remaining.iter().any(|name| name == "ignore.txt"));
+        assert!(remaining.iter().any(|name| name == "partial-export.gz"));
 
         let _ = std::fs::remove_dir_all(&exports_dir);
     }

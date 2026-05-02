@@ -350,9 +350,10 @@ remaining stop-line into a vague “approval pending” summary.
   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
   `/app/backend/storage` bind mount in `docker inspect`.
-- Rust cleanup dry-run planner now computes backup/export retention
-  candidates without deleting files. No repo-executable Rust cleanup owner
-  path is recorded yet.
+- Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive
+  selection. Rust candidate backup/export workers have an executable retention
+  cleanup primitive. No standalone cleanup owner switch or cleanup-handoff
+  runner is recorded yet.
   `backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with
   default `True`, and `backend/app/services/backup.py` routes cleanup through
   `cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`
@@ -361,7 +362,7 @@ remaining stop-line into a vague “approval pending” summary.
   env/override pair as scaffold-only compose shape rather than live docker
   inspect evidence;
   `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
-  enable any Rust cleanup path. That planner is preparation-only and is not old-cleaner disablement proof or cleanup-handoff completion.
+  enable any Rust cleanup path. Those Rust cleanup primitives are preparation-only and are not old-cleaner disablement proof or cleanup-handoff completion.
   `route-owner-manifest-v0.md` still keeps
   storage/artifact owner = Python.
   That default-enabled scaffold is not old-cleaner disablement proof or
