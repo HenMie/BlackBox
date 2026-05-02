@@ -403,7 +403,11 @@ def _validate_candidate_media_asset_delete(
     return payload["asset_deleted"]
 
 
-def _validate_candidate_media_asset_list(payload: dict[str, object]) -> list[dict[str, object]]:
+def _validate_candidate_media_asset_list(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+) -> list[dict[str, object]]:
     if set(payload.keys()) != {"assets"}:
         raise CandidateWriteClientError(
             "Rust media asset list response validation failed",
@@ -426,13 +430,20 @@ def _validate_candidate_media_asset_list(payload: dict[str, object]) -> list[dic
                 body={"error": "Rust media asset list response validation failed"},
             )
         try:
-            validated.append(_validate_candidate_media_asset_payload(asset))
+            validated_asset = _validate_candidate_media_asset_payload(asset)
         except CandidateWriteClientError as exc:
             raise CandidateWriteClientError(
                 "Rust media asset list response validation failed",
                 status_code=502,
                 body={"error": "Rust media asset list response validation failed"},
             ) from exc
+        if uuid.UUID(str(validated_asset["user_id"])) != expected_user_id:
+            raise CandidateWriteClientError(
+                "Rust media list returned asset owner mismatch",
+                status_code=502,
+                body={"error": "Rust media list returned asset owner mismatch"},
+            )
+        validated.append(validated_asset)
     return validated
 
 
@@ -858,7 +869,7 @@ async def list_media_assets_for_candidate_runtime(
 ) -> list[dict[str, object]]:
     """Exercise the Rust media asset list primitive without flipping media list ownership."""
     payload = await list_candidate_media_assets(user_id=user_id)
-    return _validate_candidate_media_asset_list(payload)
+    return _validate_candidate_media_asset_list(payload, expected_user_id=user_id)
 
 
 async def lookup_media_asset_for_candidate_runtime(

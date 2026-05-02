@@ -793,6 +793,39 @@ class TestCandidateRuntimeFilePrimitives:
                 await media_service.list_media_assets_for_candidate_runtime(user_id=USER_ID)
 
     @pytest.mark.asyncio
+    async def test_list_media_assets_for_candidate_runtime_rejects_owner_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        other_user_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+        with patch(
+            "app.services.media.list_candidate_media_assets",
+            new_callable=AsyncMock,
+            return_value={
+                "assets": [
+                    {
+                        "id": str(asset_id),
+                        "user_id": str(other_user_id),
+                        "filename": "photo.png",
+                        "storage_path": "uploads/rust/photo.png",
+                        "mime_type": "image/png",
+                        "file_size": 3,
+                        "checksum": "abc123",
+                        "width": 1,
+                        "height": 2,
+                        "created_at": "2026-01-01T00:00:00Z",
+                    }
+                ]
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media list returned asset owner mismatch",
+            ):
+                await media_service.list_media_assets_for_candidate_runtime(user_id=USER_ID)
+
+    @pytest.mark.asyncio
     async def test_lookup_media_asset_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
 
