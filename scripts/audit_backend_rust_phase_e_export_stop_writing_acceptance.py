@@ -80,6 +80,10 @@ def _is_strict_positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _is_nonempty_str(value: object) -> bool:
+    return isinstance(value, str) and value != ""
+
+
 def _final_export_poll(export_polls: list[dict[str, Any]]) -> dict[str, Any]:
     if not export_polls:
         return {}
@@ -96,8 +100,8 @@ def _final_export_history_items(export_polls: list[dict[str, Any]]) -> list[dict
     )
 
 
-def _artifact_name(job_id: str | None) -> str | None:
-    if not job_id:
+def _artifact_name(job_id: object) -> str | None:
+    if not _is_nonempty_str(job_id):
         return None
     return f"{job_id}.tar.gz"
 
@@ -151,13 +155,15 @@ def audit_rust_only_export_stop_writing(
         "published_rust_only_trigger_accepted_export_request": export_trigger.get("status")
         == 200
         and trigger_body.get("status") == "pending"
-        and bool(trigger_job_id),
+        and _is_nonempty_str(trigger_job_id),
         "same_export_job_completed_with_job_id_filename_and_size": job_body.get("id")
         == trigger_job_id
+        and _is_nonempty_str(trigger_job_id)
         and job_body.get("job_type") == "export"
         and job_body.get("status") == "completed"
         and job_result.get("download_ready") is True
         and observed_filename == expected_filename
+        and _is_nonempty_str(observed_filename)
         and _is_strict_positive_int(observed_size),
         "same_export_job_visible_in_history": bool(matching_history_item)
         and matching_history_item.get("status") == "completed"
@@ -169,7 +175,7 @@ def audit_rust_only_export_stop_writing(
         )
         == 200
         and export_download.get("body_bytes") == observed_size
-        and bool(observed_filename)
+        and _is_nonempty_str(observed_filename)
         and observed_filename in download_disposition,
     }
 

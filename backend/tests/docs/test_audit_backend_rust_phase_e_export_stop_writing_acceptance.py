@@ -128,6 +128,38 @@ def test_export_stop_writing_acceptance_rejects_bool_size_bytes():
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
 
 
+def test_export_stop_writing_acceptance_rejects_non_string_job_id_and_filename():
+    module = _load_module()
+    export_trigger = module._read_json(module.RUST_ONLY_EXPORT_TRIGGER)
+    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_download = module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD)
+    export_trigger["body"]["job_id"] = 1
+    export_polls[-1]["job_status"]["body"]["id"] = 1
+    export_polls[-1]["job_status"]["body"]["result"]["filename"] = 2
+    export_polls[-1]["exports"]["body"]["exports"][0]["job_id"] = 1
+    export_polls[-1]["exports"]["body"]["exports"][0]["filename"] = 2
+    export_download["headers"]["content-disposition"] = 'attachment; filename="2"'
+    summary = _summary(
+        module,
+        export_trigger=export_trigger,
+        export_polls=export_polls,
+        export_download=export_download,
+    )
+
+    assert summary["accepted_scope"]["job_id"] == 1
+    assert summary["accepted_scope"]["filename"] == 2
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "published_rust_only_trigger_accepted_export_request"
+    ] is False
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_job_completed_with_job_id_filename_and_size"
+    ] is False
+    assert summary["checks"]["published_rust_only_export_stop_writing_acceptance"][
+        "same_export_artifact_download_matches_status_and_history"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
 def test_export_stop_writing_acceptance_requires_router_non_python_boundary_test():
     module = _load_module()
     backup_router_test = module.BACKUP_ROUTER_TEST.read_text().replace(
