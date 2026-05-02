@@ -255,12 +255,13 @@ def audit_acceptance_layering(
         and acceptance_gap_summary.get("phase_e_complete") is False,
         "backup_stop_writing_uses_rust_only_attribution_job": accepted_scope.get("job_id")
         == attribution_layer.get("backup_job_id"),
-        "rollback_discoverability_remains_distinct_job_layer": bool(
+        "rollback_discoverability_remains_distinct_job_layer": _is_nonempty_str(
             rollback_layer.get("backup_job_id")
         )
         and rollback_layer.get("backup_job_id") != accepted_scope.get("job_id"),
         "same_backup_filename_remains_below_cleanup_coupled_handoff": (
-            rollback_layer.get("backup_filename") == accepted_scope.get("filename")
+            _is_nonempty_str(rollback_layer.get("backup_job_id"))
+            and rollback_layer.get("backup_filename") == accepted_scope.get("filename")
             and rollback_layer.get("backup_job_id") != accepted_scope.get("job_id")
         ),
         "full_phase_e_gates_remain_explicitly_missing": acceptance_gaps

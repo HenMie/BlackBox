@@ -188,6 +188,20 @@ def test_export_stop_writing_acceptance_requires_layer_separation():
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
 
 
+def test_export_stop_writing_acceptance_rejects_non_string_rollback_layer_job_id():
+    module = _load_module()
+    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary["evidence_layers"]["published_rollback_discoverability"][
+        "export_job_id"
+    ] = 1
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
+
+    assert summary["checks"]["acceptance_layering"][
+        "rollback_discoverability_remains_distinct_job_layer"
+    ] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
 def test_export_stop_writing_acceptance_requires_docs_index():
     module = _load_module()
     completion_plan = module.COMPLETION_PLAN.read_text().replace(

@@ -247,7 +247,7 @@ def audit_acceptance_layering(
         and acceptance_gap_summary.get("phase_e_complete") is False,
         "export_stop_writing_uses_rust_only_attribution_job": accepted_scope.get("job_id")
         == attribution_layer.get("export_job_id"),
-        "rollback_discoverability_remains_distinct_job_layer": bool(
+        "rollback_discoverability_remains_distinct_job_layer": _is_nonempty_str(
             rollback_layer.get("export_job_id")
         )
         and rollback_layer.get("export_job_id") != accepted_scope.get("job_id"),
