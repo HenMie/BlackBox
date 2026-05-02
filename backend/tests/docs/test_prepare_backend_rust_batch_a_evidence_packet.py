@@ -433,6 +433,84 @@ def test_prepare_batch_a_packet_rejects_non_uuid_probe_identifiers_before_subpro
     assert not packet_root.exists()
 
 
+@pytest.mark.parametrize(
+    "export_exists_payload",
+    [
+        {"job_id": "00000000-0000-0000-0000-000000000555", "exists": "true"},
+        {"job_id": "00000000-0000-0000-0000-000000000555", "exists": 1},
+        {"job_id": "00000000-0000-0000-0000-000000000555"},
+    ],
+    ids=["string", "int", "missing"],
+)
+def test_prepare_batch_a_packet_rejects_non_boolean_export_exists_probe_payload(
+    tmp_path,
+    export_exists_payload,
+):
+    module = _load_module()
+
+    class _Result:
+        def __init__(self, stdout: str):
+            self.stdout = stdout
+
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str]):
+        calls.append(command)
+        if "write-compatible-artifacts" in command:
+            return _Result(
+                json.dumps(
+                    {
+                        "backup_path": "/tmp/non-bool-probe-root/backups/00000000-0000-0000-0000-000000000222/rust-mixed-2026-04-11.tar.gz",
+                        "export_path": "/tmp/non-bool-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000555.tar.gz",
+                    }
+                )
+            )
+        if "list-backups" in command:
+            return _Result(
+                json.dumps(
+                    [
+                        {
+                            "filename": "rust-mixed-2026-04-11.tar.gz",
+                            "size_bytes": 321,
+                        }
+                    ]
+                )
+            )
+        if "export-exists" in command:
+            return _Result(json.dumps(export_exists_payload))
+        raise AssertionError(f"unexpected command: {command}")
+
+    artifact_dir = tmp_path / "artifacts"
+    packet_root = (
+        artifact_dir
+        / "p5-batch-a-export-first-live-evidence-non-bool-export-exists"
+    )
+    with pytest.raises(
+        ValueError,
+        match="storage_mixed_artifact_probe export-exists exists must be a boolean",
+    ):
+        module.prepare_batch_a_evidence_packet(
+            mode="export-only",
+            artifact_dir=artifact_dir,
+            attempt_token="non-bool-export-exists",
+            timestamp_utc="2026-04-11T06:30:00Z",
+            populate_compatibility_probe=True,
+            probe_storage_root=Path("/tmp/non-bool-probe-root"),
+            probe_user_id="00000000-0000-0000-0000-000000000222",
+            probe_export_job_id="00000000-0000-0000-0000-000000000555",
+            probe_backup_filename="rust-mixed-2026-04-11.tar.gz",
+            probe_label="non-bool-export-exists-label",
+            run_command=fake_run,
+        )
+
+    assert len(calls) == 3
+    export_visibility = (
+        packet_root / "exports/rust-write-proof/list-visibility-after-write.json"
+    )
+    if export_visibility.exists():
+        assert "exists_after_write" not in export_visibility.read_text()
+
+
 def test_prepare_batch_a_packet_refuses_to_overwrite_nonempty_packet_root(tmp_path):
     module = _load_module()
 

@@ -814,6 +814,10 @@ def populate_compatibility_probe_baseline(
     )
     if not isinstance(export_exists_payload, dict):
         raise ValueError("storage_mixed_artifact_probe export-exists must return an object")
+    if not isinstance(export_exists_payload.get("exists"), bool):
+        raise ValueError(
+            "storage_mixed_artifact_probe export-exists exists must be a boolean"
+        )
 
     grounded_files: list[str] = []
     commands = {
@@ -857,7 +861,7 @@ def populate_compatibility_probe_baseline(
         grounded_files.append(export_producer.relative_to(packet_root).as_posix())
 
         export_visibility = export_root / "list-visibility-after-write.json"
-        export_exists_after_write = bool(export_exists_payload.get("exists"))
+        export_exists_after_write = export_exists_payload["exists"]
         _write_json(
             export_visibility,
             {
