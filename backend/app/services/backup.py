@@ -138,15 +138,17 @@ def _validate_candidate_backup_cron_start_payload(
         raise ValueError(error_message)
     if set(payload.keys()) != {"job_id", "status", "target_date"}:
         raise ValueError(error_message)
+    if not all(isinstance(payload[key], str) for key in ("job_id", "status", "target_date")):
+        raise ValueError(error_message)
     try:
-        job_id = uuid.UUID(str(payload.get("job_id")))
+        job_id = uuid.UUID(payload["job_id"])
     except ValueError as exc:
         raise ValueError(error_message) from exc
     if job_id.int == 0:
         raise ValueError(error_message)
-    if payload.get("status") != "pending":
+    if payload["status"] != "pending":
         raise ValueError(error_message)
-    if str(payload.get("target_date")) != target_date:
+    if payload["target_date"] != target_date:
         raise ValueError(error_message)
     return {
         "status": "pending",

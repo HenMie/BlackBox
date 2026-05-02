@@ -731,6 +731,11 @@ class TestPythonCleanupDisablementScaffold:
         assert all(file_path.exists() for file_path in export_files)
 
 
+class _StringifiesToTargetDate:
+    def __str__(self) -> str:
+        return "2026-04-19"
+
+
 class _AsyncSessionContext:
     def __init__(self, session):
         self._session = session
@@ -940,6 +945,16 @@ class TestBackupCronTask:
                 "status": "pending",
                 "target_date": "2026-04-19",
                 "extra": "ignored",
+            },
+            {
+                "job_id": uuid.UUID("00000000-0000-0000-0000-000000000201"),
+                "status": "pending",
+                "target_date": "2026-04-19",
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "pending",
+                "target_date": _StringifiesToTargetDate(),
             },
             ["not", "an", "object"],
         ],

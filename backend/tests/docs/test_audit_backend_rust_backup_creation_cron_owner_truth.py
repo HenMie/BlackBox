@@ -97,6 +97,23 @@ def test_backup_service_missing_cron_start_response_validation_fails_audit():
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 
+def test_backup_service_missing_cron_start_string_type_guard_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            '    if not all(isinstance(payload[key], str) for key in ("job_id", "status", "target_date")):\n'
+            "        raise ValueError(error_message)\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_service_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
 def test_scheduler_missing_python_broker_binding_fails_audit():
     module = _load_module()
     scheduler = (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text()
