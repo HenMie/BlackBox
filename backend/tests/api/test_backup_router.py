@@ -2611,6 +2611,95 @@ async def test_trigger_restore_success_candidate_write_rejects_wrong_job_type(
     mock_task.kiq.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("scenario", "job_overrides"),
+    [
+        ("missing_job", None),
+        (
+            "wrong_user",
+            {
+                "user_id": uuid.UUID("00000000-0000-0000-0000-000000000099"),
+                "job_type": "restore",
+                "payload": {"filename": "backup-2026.tar.gz"},
+            },
+        ),
+        (
+            "wrong_status",
+            {
+                "job_type": "restore",
+                "status": "running",
+                "payload": {"filename": "backup-2026.tar.gz"},
+            },
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_trigger_restore_success_candidate_write_rejects_invalid_persisted_start_job_identity(
+    scenario,
+    job_overrides,
+    client,
+    mock_db,
+):
+    if job_overrides is None:
+        result = MagicMock()
+        result.scalar_one_or_none = MagicMock(return_value=None)
+        mock_db.execute = AsyncMock(return_value=result)
+    else:
+        _mock_candidate_start_job(mock_db, **job_overrides)
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Restore job started. Your data will be read-only during restore.",
+            },
+        ),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={
+                "backups": [
+                    {
+                        "filename": "backup-2026.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 1024,
+                        "size_human": "1.0 KB",
+                    }
+                ]
+            },
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_list.return_value = [
+            {
+                "filename": "backup-2026.tar.gz",
+                "date": "2026-02-09",
+                "size_bytes": 1024,
+                "size_human": "1.0 KB",
+            },
+        ]
+        mock_task.kiq = AsyncMock()
+
+        resp = await client.post(
+            "/api/v1/data/restore",
+            json={"filename": "backup-2026.tar.gz"},
+        )
+
+    assert resp.status_code == 502, scenario
+    assert resp.json()["detail"] == "Rust restore start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_task.kiq.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_trigger_restore_success_candidate_write_rejects_wrong_candidate_status(
     client,

@@ -254,7 +254,10 @@ def audit_sources(
             'expected_keys={"job_id", "status", "message"}',
             "job_id = _validate_candidate_restore_start_payload(rust_payload)",
             "await _validate_candidate_start_job_identity(",
+            "if job is None:",
+            "if job.user_id != user_id:",
             "expected_job_type=JobType.RESTORE",
+            "if job.status != JobStatus.PENDING:",
             'expected_payload={"filename": body.filename}',
             "expected_message=\"Restore job started. Your data will be read-only during restore.\"",
             'detail="Rust restore start response validation failed"',
@@ -267,7 +270,12 @@ def audit_sources(
         and _has_all(
             normalized_backup_router_tests,
             "test_trigger_restore_success_candidate_write_rejects_wrong_job_type",
+            "test_trigger_restore_success_candidate_write_rejects_invalid_persisted_start_job_identity",
+            '"missing_job"',
+            '"wrong_user"',
+            '"wrong_status"',
             "backup_materialize_mocks[\"restore_start\"].assert_not_awaited()",
+            "materialize_mock.assert_not_awaited()",
             "mock_task.kiq.assert_not_awaited()",
         )
         and _has_all(
