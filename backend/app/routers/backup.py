@@ -144,7 +144,7 @@ def _validate_candidate_start_status(
     *,
     error_detail: str,
 ) -> None:
-    if payload.get("status") != "pending":
+    if _candidate_start_string(payload, "status", error_detail=error_detail) != "pending":
         raise ValueError(error_detail)
 
 
@@ -154,7 +154,7 @@ def _validate_candidate_start_message(
     expected_message: str,
     error_detail: str,
 ) -> None:
-    if payload.get("message") != expected_message:
+    if _candidate_start_string(payload, "message", error_detail=error_detail) != expected_message:
         raise ValueError(error_detail)
 
 
@@ -168,12 +168,26 @@ def _validate_candidate_start_keys(
         raise ValueError(error_detail)
 
 
+def _candidate_start_string(
+    payload: dict[str, object],
+    key: str,
+    *,
+    error_detail: str,
+) -> str:
+    value = payload[key]
+    if not isinstance(value, str):
+        raise ValueError(error_detail)
+    return value
+
+
 def _parse_candidate_start_job_id(
     payload: dict[str, object],
     *,
     error_detail: str,
 ) -> uuid.UUID:
-    job_id = uuid.UUID(str(payload.get("job_id")))
+    job_id = uuid.UUID(
+        _candidate_start_string(payload, "job_id", error_detail=error_detail)
+    )
     if job_id.int == 0:
         raise ValueError(error_detail)
     return job_id
@@ -195,7 +209,11 @@ def _validate_candidate_backup_start_payload(
         payload,
         error_detail=error_detail,
     )
-    rust_target_date = str(payload.get("target_date"))
+    rust_target_date = _candidate_start_string(
+        payload,
+        "target_date",
+        error_detail=error_detail,
+    )
     if rust_target_date != target_date:
         raise ValueError(error_detail)
     return job_id

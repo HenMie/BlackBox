@@ -48,6 +48,14 @@ BACKUP_START_FIXTURE = json.loads(
 )
 
 
+class _StringifiesToExpectedStartValue:
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    def __str__(self) -> str:
+        return self.value
+
+
 def _make_job(**overrides) -> AsyncJob:
     defaults = dict(
         id=JOB_ID,
@@ -91,6 +99,60 @@ def _mock_candidate_start_job(
     result.scalar_one_or_none = MagicMock(return_value=job)
     mock_db.execute = AsyncMock(return_value=result)
     return job
+
+
+def test_candidate_start_payload_rejects_non_string_fields():
+    from app.routers import backup as backup_router
+
+    expected_export_message = "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+    expected_restore_message = "Restore job started. Your data will be read-only during restore."
+
+    cases = [
+        (
+            backup_router._validate_candidate_backup_start_payload,
+            {
+                "job_id": JOB_ID,
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+            {"target_date": "2026-04-15"},
+            "Rust backup start response validation failed",
+        ),
+        (
+            backup_router._validate_candidate_backup_start_payload,
+            {
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": _StringifiesToExpectedStartValue("2026-04-15"),
+            },
+            {"target_date": "2026-04-15"},
+            "Rust backup start response validation failed",
+        ),
+        (
+            backup_router._validate_candidate_export_start_payload,
+            {
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": _StringifiesToExpectedStartValue(expected_export_message),
+            },
+            {},
+            "Rust export start response validation failed",
+        ),
+        (
+            backup_router._validate_candidate_restore_start_payload,
+            {
+                "job_id": str(JOB_ID),
+                "status": _StringifiesToExpectedStartValue("pending"),
+                "message": expected_restore_message,
+            },
+            {},
+            "Rust restore start response validation failed",
+        ),
+    ]
+
+    for validator, payload, kwargs, error_detail in cases:
+        with pytest.raises(ValueError, match=error_detail):
+            validator(payload, **kwargs)
 
 
 def _materialize_backup_list_payload(*, backups: list[dict]) -> dict:
