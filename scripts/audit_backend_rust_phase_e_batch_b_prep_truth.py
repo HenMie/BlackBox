@@ -37,6 +37,7 @@ PHASE_E_EXECUTION_BOARD = (
     REPO_ROOT
     / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -885,6 +886,30 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest_boundary(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "restore_import_write_traffic_stays_python_owned_below_route_prep": _has_all(
+            normalized,
+            "| `/api/v1/data` restore/import writes (`POST /restore`, "
+            "`POST /import`) | Python | production | Python | Python | Python | "
+            "Python | Python |",
+            "Rust `rust/crates/api-shell/src/public_api/backup.rs::trigger_restore` "
+            "exists as route-prep only with no nginx/route-owner flip",
+        ),
+        "media_route_family_stays_python_owned_below_candidate_write_prep": _has_all(
+            normalized,
+            "| `/api/v1/media` media/image pipeline | Python | production with "
+            "candidate_write internal helpers | hybrid (Rust candidate_write "
+            "MediaAsset upload/delete helpers plus list truth; Python fallback/generated-image "
+            "runtime) | Python | n/a | Python (Rust candidate_write file "
+            "write/delete/visibility prep only; no storage handoff) | Python |",
+            "backend/app/routers/media.py",
+            "rust/crates/api-shell/src/media_storage_path.rs",
+        ),
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -1005,6 +1030,7 @@ def build_summary(
     rust_message_media: str,
     runtime_domain_ownership: str,
     phase_e_execution_board: str,
+    route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
     media_service_tests: str | None = None,
@@ -1033,12 +1059,14 @@ def build_summary(
         runtime_domain_ownership=runtime_domain_ownership,
     )
     phase_e_board_checks = audit_phase_e_execution_board(phase_e_execution_board)
+    manifest_checks = audit_route_owner_manifest_boundary(route_owner_manifest)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
 
     stop_line = {
         "sources_ready": all(source_checks.values()),
         "phase_e_board_ready": all(phase_e_board_checks.values()),
+        "route_owner_manifest_ready": all(manifest_checks.values()),
         "readme_ready": all(readme_checks.values()),
         "verification_ready": all(verification_checks.values()),
     }
@@ -1070,6 +1098,7 @@ def build_summary(
             for name, ok in {
                 **source_checks,
                 **phase_e_board_checks,
+                **manifest_checks,
                 **readme_checks,
                 **verification_checks,
             }.items()
@@ -1104,12 +1133,14 @@ def build_summary(
             "rust_media_upload": display_path(RUST_MEDIA_UPLOAD),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "sources": source_checks,
             "phase_e_execution_board": phase_e_board_checks,
+            "route_owner_manifest": manifest_checks,
             "readme": readme_checks,
             "verification": verification_checks,
         },
@@ -1165,6 +1196,7 @@ def main() -> int:
         rust_media_upload=_read(RUST_MEDIA_UPLOAD),
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

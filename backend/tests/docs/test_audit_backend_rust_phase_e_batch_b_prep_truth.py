@@ -65,6 +65,9 @@ def _summary(module, **overrides):
         ).read_text(),
         "runtime_domain_ownership": (REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs").read_text(),
         "phase_e_execution_board": (REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md").read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
     }
@@ -106,6 +109,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert summary["stop_line"] == {
         "sources_ready": True,
         "phase_e_board_ready": True,
+        "route_owner_manifest_ready": True,
         "readme_ready": True,
         "verification_ready": True,
         "phase_e_batch_b_prep_truth_ready": True,
@@ -217,6 +221,57 @@ def test_phase_e_doc_missing_restore_stop_line_fails_audit():
     )
 
     assert summary["stop_line"]["phase_e_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_route_owner_manifest_restore_import_flip_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` restore/import writes (`POST /restore`, "
+            "`POST /import`) | Python | production | Python | Python | Python | "
+            "Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, "
+            "`POST /import`) | hybrid (gateway exact-match → Rust) | production | "
+            "Rust | Rust | Rust | Rust | Python |",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["route_owner_manifest"][
+        "restore_import_write_traffic_stays_python_owned_below_route_prep"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_route_owner_manifest_media_storage_flip_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/media` media/image pipeline | Python | production with "
+            "candidate_write internal helpers | hybrid (Rust candidate_write "
+            "MediaAsset upload/delete helpers plus list truth; Python fallback/generated-image "
+            "runtime) | Python | n/a | Python (Rust candidate_write file "
+            "write/delete/visibility prep only; no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match → Rust) | "
+            "production | Rust | Rust | n/a | Rust | Python |",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["route_owner_manifest"][
+        "media_route_family_stays_python_owned_below_candidate_write_prep"
+    ] is False
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
