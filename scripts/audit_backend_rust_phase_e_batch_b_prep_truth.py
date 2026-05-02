@@ -14,6 +14,7 @@ BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
 MEDIA_ROUTER = REPO_ROOT / "backend/app/routers/media.py"
 MEDIA_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_media_router.py"
+MEDIA_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_media_service.py"
 MEDIA_SERVICE = REPO_ROOT / "backend/app/services/media.py"
 IMAGE_GEN_SERVICE = REPO_ROOT / "backend/app/services/image_gen.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
@@ -190,6 +191,7 @@ def audit_sources(
     backup_router_tests: str,
     media_router: str,
     media_router_tests: str,
+    media_service_tests: str,
     media_service: str,
     image_gen_service: str,
     rust_candidate_write: str,
@@ -211,6 +213,7 @@ def audit_sources(
     normalized_backup_router_tests = _normalize(backup_router_tests)
     normalized_media_router = _normalize(media_router)
     normalized_media_router_tests = _normalize(media_router_tests)
+    normalized_media_service_tests = _normalize(media_service_tests)
     normalized_media_service = _normalize(media_service)
     normalized_image_gen_service = _normalize(image_gen_service)
     normalized_rust_candidate_write = _normalize(rust_candidate_write)
@@ -527,6 +530,8 @@ def audit_sources(
             "async def validate_media_upload_public_route_candidate_for_candidate_runtime(",
             "payload = await validate_candidate_media_upload_public_route_candidate(",
             "expected_mime_type=mime_type",
+            'if not isinstance(payload["public_route_candidate_valid"], bool):',
+            'return payload["public_route_candidate_valid"]',
             "async def validate_message_media_owner_gate_for_candidate_runtime(",
             "payload = await validate_candidate_message_media_owner_gate(",
             "expected_message_id=message_id",
@@ -548,6 +553,12 @@ def audit_sources(
             "async def delete_media_upload_for_candidate_runtime(",
             "payload = await delete_candidate_media_upload(",
             "return asset_deleted and file_deleted",
+        )
+        and _has_all(
+            normalized_media_service_tests,
+            "test_validate_media_upload_public_route_candidate_for_candidate_runtime_returns_false_when_rust_rejects_public_route_candidate",
+            "test_validate_media_upload_public_route_candidate_rejects_bool_mismatch",
+            "test_delete_media_upload_for_candidate_runtime_returns_false_when_asset_delete_misses",
         )
         and _has_all(
             normalized_media_router,
@@ -996,6 +1007,7 @@ def build_summary(
     phase_e_execution_board: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    media_service_tests: str | None = None,
 ) -> dict[str, Any]:
     source_checks = audit_sources(
         backup_router=backup_router,
@@ -1004,6 +1016,7 @@ def build_summary(
         backup_router_tests=backup_router_tests,
         media_router=media_router,
         media_router_tests=media_router_tests,
+        media_service_tests=media_service_tests or _read(MEDIA_SERVICE_TESTS),
         media_service=media_service,
         image_gen_service=image_gen_service,
         rust_candidate_write=rust_candidate_write,
@@ -1075,6 +1088,7 @@ def build_summary(
             "backup_router_tests": display_path(BACKUP_ROUTER_TESTS),
             "media_router": display_path(MEDIA_ROUTER),
             "media_router_tests": display_path(MEDIA_ROUTER_TESTS),
+            "media_service_tests": display_path(MEDIA_SERVICE_TESTS),
             "media_service": display_path(MEDIA_SERVICE),
             "image_gen_service": display_path(IMAGE_GEN_SERVICE),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
@@ -1135,6 +1149,7 @@ def main() -> int:
         backup_router_tests=_read(BACKUP_ROUTER_TESTS),
         media_router=_read(MEDIA_ROUTER),
         media_router_tests=_read(MEDIA_ROUTER_TESTS),
+        media_service_tests=_read(MEDIA_SERVICE_TESTS),
         media_service=_read(MEDIA_SERVICE),
         image_gen_service=_read(IMAGE_GEN_SERVICE),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),

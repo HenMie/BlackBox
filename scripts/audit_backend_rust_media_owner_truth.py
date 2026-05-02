@@ -14,6 +14,7 @@ MEDIA_ROUTER = REPO_ROOT / "backend/app/routers/media.py"
 MEDIA_SERVICE = REPO_ROOT / "backend/app/services/media.py"
 MEDIA_MODEL = REPO_ROOT / "backend/app/models/media.py"
 MEDIA_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_media_router.py"
+MEDIA_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_media_service.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUST_MEDIA_STORAGE_PATH = REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
@@ -151,6 +152,7 @@ def audit_media_route_sources(
     *,
     media_router: str,
     media_router_tests: str,
+    media_service_tests: str,
     media_service: str,
     media_model: str,
     rust_candidate_write: str,
@@ -162,6 +164,7 @@ def audit_media_route_sources(
 ) -> dict[str, bool]:
     normalized_router = _normalize(media_router)
     normalized_router_tests = _normalize(media_router_tests)
+    normalized_service_tests = _normalize(media_service_tests)
     normalized_service = _normalize(media_service)
     normalized_model = _normalize(media_model)
     normalized_rust_candidate_write = _normalize(rust_candidate_write)
@@ -255,6 +258,12 @@ def audit_media_route_sources(
             "return asset_deleted and file_deleted",
         )
         and _has_all(
+            normalized_service_tests,
+            "test_validate_media_upload_public_route_candidate_for_candidate_runtime_returns_false_when_rust_rejects_public_route_candidate",
+            "test_validate_media_upload_public_route_candidate_rejects_bool_mismatch",
+            "test_delete_media_upload_for_candidate_runtime_returns_false_when_asset_delete_misses",
+        )
+        and _has_all(
             normalized_rust_candidate_write,
             "async def create_candidate_media_upload(",
             "allowed_mime_prefixes: list[str] | None = None",
@@ -337,6 +346,8 @@ def audit_media_route_sources(
             "async def validate_media_upload_public_route_candidate_for_candidate_runtime(",
             "payload = await validate_candidate_media_upload_public_route_candidate(",
             "expected_mime_type=mime_type",
+            'if not isinstance(payload["public_route_candidate_valid"], bool):',
+            'return payload["public_route_candidate_valid"]',
             "async def validate_message_media_owner_gate_for_candidate_runtime(",
             "payload = await validate_candidate_message_media_owner_gate(",
             "expected_message_id=message_id",
@@ -697,11 +708,13 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    media_service_tests: str | None = None,
 ) -> dict[str, Any]:
     runtime = audit_chat_and_image_runtime(chat_service, image_gen_service)
     route_sources = audit_media_route_sources(
         media_router=media_router,
         media_router_tests=media_router_tests,
+        media_service_tests=media_service_tests or _read(MEDIA_SERVICE_TESTS),
         media_service=media_service,
         media_model=media_model,
         rust_candidate_write=rust_candidate_write,
@@ -757,6 +770,7 @@ def build_summary(
             "image_gen_service": display_path(IMAGE_GEN_SERVICE),
             "media_router": display_path(MEDIA_ROUTER),
             "media_router_tests": display_path(MEDIA_ROUTER_TESTS),
+            "media_service_tests": display_path(MEDIA_SERVICE_TESTS),
             "media_service": display_path(MEDIA_SERVICE),
             "media_model": display_path(MEDIA_MODEL),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
@@ -799,6 +813,7 @@ def main() -> int:
         image_gen_service=_read(IMAGE_GEN_SERVICE),
         media_router=_read(MEDIA_ROUTER),
         media_router_tests=_read(MEDIA_ROUTER_TESTS),
+        media_service_tests=_read(MEDIA_SERVICE_TESTS),
         media_service=_read(MEDIA_SERVICE),
         media_model=_read(MEDIA_MODEL),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
