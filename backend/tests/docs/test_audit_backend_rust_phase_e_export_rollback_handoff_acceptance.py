@@ -146,6 +146,26 @@ def test_export_rollback_handoff_requires_same_artifact_python_rollback_probe():
     ] is False
 
 
+def test_export_rollback_handoff_rejects_bool_stop_writing_size():
+    module = _load_module()
+    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
+    same_artifact = module._read_json(module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    stop_writing["accepted_scope"]["size_bytes"] = True
+    same_artifact["accepted_export_artifact"]["expected_size_bytes"] = True
+    summary = _summary(
+        module,
+        export_stop_writing_summary=stop_writing,
+        export_same_artifact_python_rollback_summary=same_artifact,
+    )
+
+    assert summary["checks"]["existing_export_stop_writing_and_rollback_baseline"][
+        "same_accepted_export_artifact_python_rollback_is_green"
+    ] is False
+    assert summary["stop_line"][
+        "existing_export_stop_writing_and_rollback_baseline_ready"
+    ] is False
+
+
 def test_export_rollback_handoff_requires_docs_to_name_same_artifact_proof_shape():
     module = _load_module()
     checklist = module.EXPORT_PROOF_CHECKLIST.read_text().replace(

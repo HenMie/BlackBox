@@ -82,6 +82,10 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _is_strict_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def audit_existing_stop_writing_baseline(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -109,6 +113,7 @@ def audit_existing_stop_writing_baseline(
     cleanup_window_stop_line = backup_cleanup_disabled_window_summary.get(
         "stop_line", {}
     )
+    accepted_size = accepted_scope.get("size_bytes")
 
     checks = {
         "backup_stop_writing_acceptance_is_ready": backup_stop_writing_summary.get(
@@ -132,9 +137,10 @@ def audit_existing_stop_writing_baseline(
             "same_accepted_backup_artifact_python_rollback_discoverable"
         )
         is True
+        and _is_strict_positive_int(accepted_size)
         and same_artifact.get("job_id") == accepted_scope.get("job_id")
         and same_artifact.get("filename") == accepted_scope.get("filename")
-        and same_artifact.get("expected_size_bytes") == accepted_scope.get("size_bytes")
+        and same_artifact.get("expected_size_bytes") == accepted_size
         and same_artifact_stop_line.get("old_cleanup_disabled_after_backup_owner_transfer")
         is False
         and same_artifact_stop_line.get(
@@ -148,13 +154,14 @@ def audit_existing_stop_writing_baseline(
             "old_cleanup_disabled_after_backup_owner_transfer"
         )
         is True
+        and _is_strict_positive_int(accepted_size)
         and cleanup_window_stop_line.get(
             "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
         )
         is True
         and cleanup_window.get("job_id") == accepted_scope.get("job_id")
         and cleanup_window.get("filename") == accepted_scope.get("filename")
-        and cleanup_window.get("expected_size_bytes") == accepted_scope.get("size_bytes")
+        and cleanup_window.get("expected_size_bytes") == accepted_size
         and cleanup_window_stop_line.get("external_storage_signoff_for_backup_transfer")
         is False
         and cleanup_window_stop_line.get("phase_e_complete") is False,

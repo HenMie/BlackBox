@@ -130,6 +130,30 @@ def test_backup_cleanup_coupled_handoff_requires_disabled_cleanup_window_probe()
     assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
 
 
+def test_backup_cleanup_coupled_handoff_rejects_bool_stop_writing_size():
+    module = _load_module()
+    stop_writing = module._read_json(module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT)
+    same_artifact = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    cleanup_window = module._read_json(module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT)
+    stop_writing["accepted_scope"]["size_bytes"] = True
+    same_artifact["accepted_backup_artifact"]["expected_size_bytes"] = True
+    cleanup_window["accepted_backup_artifact"]["expected_size_bytes"] = True
+    summary = _summary(
+        module,
+        backup_stop_writing_summary=stop_writing,
+        backup_same_artifact_python_rollback_summary=same_artifact,
+        backup_cleanup_disabled_window_summary=cleanup_window,
+    )
+
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "same_accepted_backup_artifact_python_rollback_is_green"
+    ] is False
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "disabled_cleanup_window_preserves_same_backup_artifact"
+    ] is False
+    assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
+
+
 def test_backup_cleanup_coupled_handoff_rejects_collapsed_same_filename_layers():
     module = _load_module()
     acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)

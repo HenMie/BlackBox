@@ -83,6 +83,10 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _is_strict_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def audit_existing_export_baseline(
     *,
     acceptance_gap_summary: dict[str, Any],
@@ -115,6 +119,7 @@ def audit_existing_export_baseline(
     same_artifact_stop_line = export_same_artifact_python_rollback_summary.get(
         "stop_line", {}
     )
+    accepted_size = accepted_scope.get("size_bytes")
 
     checks = {
         "export_stop_writing_acceptance_is_ready": export_stop_writing_summary.get(
@@ -133,9 +138,10 @@ def audit_existing_export_baseline(
             "same_accepted_export_artifact_python_rollback_discoverable"
         )
         is True
+        and _is_strict_positive_int(accepted_size)
         and same_artifact.get("job_id") == accepted_job_id
         and same_artifact.get("filename") == accepted_scope.get("filename")
-        and same_artifact.get("expected_size_bytes") == accepted_scope.get("size_bytes")
+        and same_artifact.get("expected_size_bytes") == accepted_size
         and same_artifact_stop_line.get("external_storage_signoff_for_export_transfer")
         is False
         and same_artifact_stop_line.get("route_owner_manifest_export_storage_flip")
