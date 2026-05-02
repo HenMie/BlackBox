@@ -144,17 +144,20 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
     db.add = MagicMock()
     db.flush = AsyncMock()
     db.execute = AsyncMock()
-    asset = MediaAsset()
-    asset.id = ASSET_ID
-    asset.user_id = USER_ID
-    asset.filename = "generated_abcd1234.png"
-    asset.storage_path = "uploads/rust/generated.png"
-    asset.mime_type = "image/png"
-    asset.file_size = 9
-    asset.checksum = "abc123"
-    asset.width = 832
-    asset.height = 1216
-    asset.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    async def _return_matching_asset(**kwargs):
+        asset = MediaAsset()
+        asset.id = ASSET_ID
+        asset.user_id = kwargs["user_id"]
+        asset.filename = kwargs["filename"]
+        asset.storage_path = kwargs["storage_path"]
+        asset.mime_type = kwargs["mime_type"]
+        asset.file_size = kwargs["file_size"]
+        asset.checksum = kwargs["checksum"]
+        asset.width = kwargs["width"]
+        asset.height = kwargs["height"]
+        asset.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        return asset
 
     with patch(
         "app.services.image_gen.build_storage_path_for_runtime",
@@ -175,7 +178,7 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
     ), patch(
         "app.services.image_gen.create_media_upload_for_candidate_runtime",
         new_callable=AsyncMock,
-        return_value=asset,
+        side_effect=_return_matching_asset,
     ) as mock_upload:
         created = await image_gen_service._store_generated_image(
             db,
@@ -205,7 +208,8 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
     db.add.assert_not_called()
     db.flush.assert_not_awaited()
     db.execute.assert_not_awaited()
-    assert created is asset
+    assert created.id == ASSET_ID
+    assert created.filename == generated_filename
 
 
 @pytest.mark.asyncio
@@ -253,6 +257,65 @@ async def test_store_generated_image_candidate_write_rejects_owner_mismatch_with
         with pytest.raises(
             RuntimeError,
             match="Rust generated image upload created asset owner mismatch",
+        ):
+            await image_gen_service._store_generated_image(
+                db,
+                USER_ID,
+                b"png-bytes",
+                "image/png",
+            )
+
+    mock_save.assert_not_awaited()
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_store_generated_image_candidate_write_rejects_metadata_mismatch_without_python_db_read():
+    from app.models.media import MediaAsset
+    from app.services import image_gen as image_gen_service
+
+    db = MagicMock()
+    db.add = MagicMock()
+    db.flush = AsyncMock()
+    db.execute = AsyncMock()
+    asset = MediaAsset()
+    asset.id = ASSET_ID
+    asset.user_id = USER_ID
+    asset.filename = "generated_abcd1234.png"
+    asset.storage_path = "uploads/rust/generated-drift.png"
+    asset.mime_type = "image/png"
+    asset.file_size = 9
+    asset.checksum = "abc123"
+    asset.width = 832
+    asset.height = 1216
+    asset.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    with patch(
+        "app.services.image_gen.build_storage_path_for_runtime",
+        new_callable=AsyncMock,
+        return_value="uploads/rust/generated.png",
+    ), patch(
+        "app.services.image_gen.save_file",
+        new_callable=AsyncMock,
+    ) as mock_save, patch(
+        "app.services.image_gen.compute_checksum",
+        return_value="abc123",
+    ), patch(
+        "app.services.image_gen.get_image_dimensions",
+        return_value=(832, 1216),
+    ), patch(
+        "app.services.image_gen.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.services.image_gen.create_media_upload_for_candidate_runtime",
+        new_callable=AsyncMock,
+        return_value=asset,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Rust generated image upload created asset metadata mismatch",
         ):
             await image_gen_service._store_generated_image(
                 db,

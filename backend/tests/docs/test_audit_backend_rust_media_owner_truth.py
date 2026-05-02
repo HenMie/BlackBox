@@ -187,6 +187,23 @@ def test_image_runtime_missing_generated_upload_rollback_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_image_runtime_missing_generated_upload_metadata_gate_fails_audit():
+    module = _load_module()
+    image_gen_service = (REPO_ROOT / "backend/app/services/image_gen.py").read_text()
+
+    summary = _build_summary(
+        module,
+        image_gen_service=image_gen_service.replace(
+            "asset.storage_path != storage_path",
+            "asset.storage_path == storage_path",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_route_manifest_promoting_media_to_rust_owner_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()

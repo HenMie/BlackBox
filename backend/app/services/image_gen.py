@@ -423,6 +423,16 @@ async def _store_generated_image(
         )
         if asset.user_id != user_id:
             raise RuntimeError("Rust generated image upload created asset owner mismatch")
+        if (
+            asset.filename != filename
+            or asset.storage_path != storage_path
+            or asset.mime_type != content_type
+            or asset.file_size != len(image_data)
+            or asset.checksum != checksum
+            or asset.width != width
+            or asset.height != height
+        ):
+            raise RuntimeError("Rust generated image upload created asset metadata mismatch")
         return asset
 
     await save_file(storage_path, image_data)
