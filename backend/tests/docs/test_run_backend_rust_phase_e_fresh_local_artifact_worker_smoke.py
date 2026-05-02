@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = (
@@ -206,6 +208,42 @@ def test_capture_storage_file_attribution_detects_export_and_backup_paths(tmp_pa
     output = (tmp_path / "09-storage-file-attribution.txt").read_text()
     assert str(export_file) in output
     assert str(backup_file) in output
+
+
+def test_resolve_auth_context_rejects_non_boolean_public_registration_flag(
+    tmp_path,
+    monkeypatch,
+):
+    module = _load_module()
+
+    calls: list[str] = []
+
+    def fake_request_json(method, url, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(f"{method} {url}")
+        return {
+            "status": 200,
+            "body": {"allow_public_registration": "false"},
+            "raw": '{"allow_public_registration":"false"}',
+        }
+
+    def fake_register(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise AssertionError("non-boolean public registration flag must not register")
+
+    monkeypatch.setattr(module, "request_json", fake_request_json)
+    monkeypatch.setattr(module, "register", fake_register)
+
+    with pytest.raises(
+        RuntimeError,
+        match="register-status allow_public_registration must be a boolean",
+    ):
+        module.resolve_auth_context(
+            base_url="http://127.0.0.1:3311",
+            env_values={},
+            artifact_dir=tmp_path,
+        )
+
+    assert calls == ["GET http://127.0.0.1:3311/api/v1/auth/register-status"]
+    assert not (tmp_path / "01-register-redacted.json").exists()
 
 
 def test_capture_producer_log_attribution_ignores_python_restore_filename_only_hits(tmp_path):

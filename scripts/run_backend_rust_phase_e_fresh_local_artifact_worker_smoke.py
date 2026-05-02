@@ -211,7 +211,11 @@ def resolve_auth_context(
         write_json(artifact_dir / "01-login-redacted.json", redacted)
         return token, {"email": env_email, "strategy": "env_credentials"}
 
-    allow_public = bool(register_status.get("body", {}).get("allow_public_registration"))
+    allow_public = register_status.get("body", {}).get("allow_public_registration")
+    if not isinstance(allow_public, bool):
+        raise RuntimeError(
+            "register-status allow_public_registration must be a boolean"
+        )
     if allow_public:
         suffix = f"{int(time.time())}-{uuid.uuid4().hex[:8]}"
         email = f"phase-e-fresh-{suffix}@example.com"
