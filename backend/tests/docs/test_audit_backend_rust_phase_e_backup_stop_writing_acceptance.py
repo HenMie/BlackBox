@@ -118,6 +118,34 @@ def test_backup_stop_writing_acceptance_rejects_bool_size_bytes():
     assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
 
 
+def test_backup_stop_writing_acceptance_rejects_non_string_job_id_and_target_date():
+    module = _load_module()
+    backup_trigger = module._read_json(module.RUST_ONLY_BACKUP_TRIGGER)
+    backup_polls = module._read_json(module.RUST_ONLY_BACKUP_POLLS)
+    backup_trigger["body"]["job_id"] = 1
+    backup_trigger["body"]["target_date"] = True
+    backup_polls[-1]["job_status"]["body"]["id"] = 1
+    backup_polls[-1]["job_status"]["body"]["result"]["target_date"] = True
+    backup_polls[-1]["job_status"]["body"]["result"]["filename"] = "True.tar.gz"
+    backup_polls[-1]["backups"]["body"]["backups"][0]["filename"] = "True.tar.gz"
+    backup_polls[-1]["backups"]["body"]["backups"][0]["date"] = True
+    summary = _summary(
+        module,
+        backup_trigger=backup_trigger,
+        backup_polls=backup_polls,
+    )
+
+    assert summary["accepted_scope"]["job_id"] == 1
+    assert summary["accepted_scope"]["target_date"] is True
+    assert summary["checks"]["published_rust_only_backup_stop_writing_acceptance"][
+        "published_rust_only_trigger_accepted_backup_request"
+    ] is False
+    assert summary["checks"]["published_rust_only_backup_stop_writing_acceptance"][
+        "same_backup_job_completed_with_target_date_filename_and_size"
+    ] is False
+    assert summary["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] is False
+
+
 def test_backup_stop_writing_acceptance_requires_cron_non_python_boundary():
     module = _load_module()
     backup_service_test = module.BACKUP_SERVICE_TEST.read_text().replace(
