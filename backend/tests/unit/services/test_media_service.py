@@ -524,6 +524,25 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_delete_file_for_candidate_runtime_rejects_bool_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.delete_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "deleted": "true"},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file delete response validation failed",
+            ):
+                await media_service.delete_file_for_candidate_runtime(
+                    "uploads/rust/photo.png"
+                )
+
+
+    @pytest.mark.asyncio
     async def test_probe_file_visibility_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
 
