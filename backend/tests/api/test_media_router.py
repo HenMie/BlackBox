@@ -762,6 +762,43 @@ async def test_serve_media_candidate_write_visibility_path_mismatch_returns_502(
 
 
 @pytest.mark.asyncio
+async def test_serve_media_candidate_write_visibility_byte_size_mismatch_returns_502(
+    client,
+    mock_db,
+    tmp_path,
+):
+    asset = _make_media_asset(storage_path="uploads/rust/test.png")
+    file_path = tmp_path / "test.png"
+    file_path.write_bytes(b"rust-file")
+
+    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ) as mock_rust_lookup, \
+         patch(
+             "app.routers.media.probe_file_visibility_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value={
+                 "storage_path": "uploads/rust/test.png",
+                 "exists": True,
+                 "is_file": True,
+                 "byte_size": 1,
+             },
+         ) as mock_visibility, \
+         patch("app.routers.media.resolve_storage_path", return_value=file_path) as mock_resolve:
+        resp = await client.get(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust media visibility returned byte size mismatch"
+    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_visibility.assert_awaited_once_with("uploads/rust/test.png")
+    mock_resolve.assert_called_once_with("uploads/rust/test.png")
+    mock_db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_serve_media_candidate_write_missing_rust_lookup_returns_404_before_file_lookup(
     client,
     mock_db,

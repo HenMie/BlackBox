@@ -1007,3 +1007,37 @@ def test_media_router_missing_python_truth_regressions_fails_audit():
 
     assert summary["stop_line"]["media_route_sources_ready"] is False
     assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_media_router_missing_candidate_write_byte_size_gate_fails_audit():
+    module = _load_module()
+    media_router = (REPO_ROOT / "backend/app/routers/media.py").read_text()
+
+    summary = _build_summary(
+        module,
+        media_router=media_router.replace(
+            "file_path.stat().st_size != visible_byte_size",
+            "file_path.stat().st_size == visible_byte_size",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_media_router_missing_candidate_write_byte_size_regression_fails_audit():
+    module = _load_module()
+    router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()
+
+    summary = _build_summary(
+        module,
+        media_router_tests=router_tests.replace(
+            "test_serve_media_candidate_write_visibility_byte_size_mismatch_returns_502",
+            "test_removed_candidate_write_visibility_byte_size_mismatch_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False

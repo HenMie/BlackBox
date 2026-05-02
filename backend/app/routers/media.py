@@ -207,6 +207,14 @@ async def serve_media(
     if not file_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
+    if rust_candidate_write_enabled():
+        visible_byte_size = visibility["byte_size"]
+        if visible_byte_size is not None and file_path.stat().st_size != visible_byte_size:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust media visibility returned byte size mismatch",
+            )
+
     return FileResponse(
         path=str(file_path),
         media_type=mime_type,
