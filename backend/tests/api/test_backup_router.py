@@ -69,6 +69,30 @@ def _make_job(**overrides) -> AsyncJob:
     return job
 
 
+def _mock_candidate_start_job(
+    mock_db,
+    *,
+    job_id: uuid.UUID = JOB_ID,
+    user_id: uuid.UUID = USER_ID,
+    job_type: str,
+    status: str = "pending",
+    payload: dict | None = None,
+) -> AsyncJob:
+    job = _make_job(
+        id=job_id,
+        user_id=user_id,
+        job_type=job_type,
+        status=status,
+        payload=payload,
+        result=None,
+        error_message=None,
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+    return job
+
+
 def _materialize_backup_list_payload(*, backups: list[dict]) -> dict:
     return {
         "backups": [
@@ -881,6 +905,11 @@ async def test_trigger_backup(client, mock_db, backup_materialize_mocks):
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="backup",
+        payload={"target_date": "2026-04-15"},
+    )
 
     with (
         patch(
@@ -920,6 +949,11 @@ async def test_trigger_backup_candidate_write_path_skips_python_async_job_creati
     mock_db.add = MagicMock()
     mock_db.commit = AsyncMock()
     mock_db.refresh = AsyncMock()
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="backup",
+        payload={"target_date": "2026-04-15"},
+    )
 
     with (
         patch(
@@ -953,6 +987,44 @@ async def test_trigger_backup_candidate_write_path_skips_python_async_job_creati
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
     mock_db.refresh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_unowned_job_id(
+    client,
+    mock_db,
+):
+    _mock_candidate_start_job(
+        mock_db,
+        user_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+        job_type="backup",
+        payload={"target_date": "2026-04-15"},
+    )
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start response validation failed"
+    materialize_mock.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1107,6 +1179,12 @@ async def test_trigger_backup_candidate_write_rejects_wrong_materialized_message
     client,
     mock_db,
 ):
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="backup",
+        payload={"target_date": "2026-04-15"},
+    )
+
     with (
         patch(
             "app.routers.backup.create_candidate_backup_start",
@@ -1143,6 +1221,12 @@ async def test_trigger_backup_candidate_write_rejects_missing_target_date_key(
     client,
     mock_db,
 ):
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="backup",
+        payload={"target_date": "2026-04-15"},
+    )
+
     with (
         patch(
             "app.routers.backup.create_candidate_backup_start",
@@ -1184,6 +1268,7 @@ async def test_trigger_export(client, mock_db, backup_materialize_mocks):
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(mock_db, job_type="export")
 
     with patch(
         "app.routers.backup.create_candidate_export_start",
@@ -1218,6 +1303,7 @@ async def test_trigger_export_candidate_write_path_skips_python_async_job_creati
     mock_db.add = MagicMock()
     mock_db.commit = AsyncMock()
     mock_db.refresh = AsyncMock()
+    _mock_candidate_start_job(mock_db, job_type="export")
 
     with patch(
         "app.routers.backup.create_candidate_export_start",
@@ -1241,6 +1327,36 @@ async def test_trigger_export_candidate_write_path_skips_python_async_job_creati
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
     mock_db.refresh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_export_candidate_write_rejects_wrong_job_type(
+    client,
+    mock_db,
+):
+    _mock_candidate_start_job(mock_db, job_type="backup")
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_export_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export start response validation failed"
+    materialize_mock.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1367,6 +1483,7 @@ async def test_trigger_export_candidate_write_rejects_wrong_materialized_message
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(mock_db, job_type="export")
 
     with (
         patch(
@@ -1407,6 +1524,7 @@ async def test_trigger_export_candidate_write_rejects_unexpected_materialized_ke
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(mock_db, job_type="export")
 
     with (
         patch(
@@ -1448,6 +1566,7 @@ async def test_trigger_export_candidate_write_rejects_wrong_materialized_job_id(
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(mock_db, job_type="export")
 
     with (
         patch(
@@ -2350,6 +2469,11 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
                  ]
              },
          ):
+        _mock_candidate_start_job(
+            mock_db,
+            job_type="restore",
+            payload={"filename": "backup-2026.tar.gz"},
+        )
         mock_list.return_value = [
             {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
         ]
@@ -2368,6 +2492,62 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
     )
     mock_task.kiq.assert_not_awaited()
     backup_materialize_mocks["restore_start"].assert_awaited_once_with(job_id=str(JOB_ID))
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_success_candidate_write_rejects_payload_mismatch(
+    client,
+    mock_db,
+):
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="restore",
+        payload={"filename": "other-backup.tar.gz"},
+    )
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.create_candidate_restore_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Restore job started. Your data will be read-only during restore.",
+            },
+        ),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={
+                "backups": [
+                    {
+                        "filename": "backup-2026.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 1024,
+                        "size_human": "1.0 KB",
+                    }
+                ]
+            },
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+        ) as materialize_mock,
+    ):
+        mock_list.return_value = [
+            {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
+        ]
+        mock_task.kiq = AsyncMock()
+
+        resp = await client.post("/api/v1/data/restore", json={"filename": "backup-2026.tar.gz"})
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust restore start response validation failed"
+    materialize_mock.assert_not_awaited()
+    mock_task.kiq.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -2614,6 +2794,11 @@ async def test_trigger_restore_success_candidate_write_rejects_unexpected_warnin
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="restore",
+        payload={"filename": "backup-2026.tar.gz"},
+    )
 
     with (
         patch("app.routers.backup.list_backups") as mock_list,
@@ -2674,6 +2859,11 @@ async def test_trigger_restore_success_candidate_write_rejects_missing_warnings_
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="restore",
+        payload={"filename": "backup-2026.tar.gz"},
+    )
 
     with (
         patch("app.routers.backup.list_backups") as mock_list,
@@ -2733,6 +2923,11 @@ async def test_trigger_restore_success_candidate_write_rejects_wrong_status(
         obj.status = "pending"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    _mock_candidate_start_job(
+        mock_db,
+        job_type="restore",
+        payload={"filename": "backup-2026.tar.gz"},
+    )
 
     with (
         patch("app.routers.backup.list_backups") as mock_list,

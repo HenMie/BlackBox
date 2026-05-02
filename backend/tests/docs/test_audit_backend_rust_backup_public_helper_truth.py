@@ -127,6 +127,22 @@ def test_backup_router_missing_start_response_identity_validation_fails_audit():
     assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
 
 
+def test_backup_router_missing_candidate_start_db_identity_guard_fails_audit():
+    module = _load_module()
+    backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=backup_router.replace(
+            "async def _validate_candidate_start_job_identity(",
+            "async def _validate_candidate_start_job_identity_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_router_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
 def test_backup_router_missing_exact_start_key_validation_fails_audit():
     module = _load_module()
     backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()

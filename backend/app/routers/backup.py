@@ -241,6 +241,29 @@ def _validate_candidate_restore_start_payload(payload: dict[str, object]) -> uui
     return job_id
 
 
+async def _validate_candidate_start_job_identity(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    expected_job_type: JobType,
+    expected_payload: dict | None,
+    error_detail: str,
+) -> None:
+    result = await db.execute(select(AsyncJob).where(AsyncJob.id == job_id))
+    job = result.scalar_one_or_none()
+    if job is None:
+        raise ValueError(error_detail)
+    if job.user_id != user_id:
+        raise ValueError(error_detail)
+    if job.job_type != expected_job_type:
+        raise ValueError(error_detail)
+    if job.status != JobStatus.PENDING:
+        raise ValueError(error_detail)
+    if job.payload != expected_payload:
+        raise ValueError(error_detail)
+
+
 def _json_datetime(value) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
@@ -1174,6 +1197,14 @@ async def trigger_backup(
                 rust_payload,
                 target_date=target_date,
             )
+            await _validate_candidate_start_job_identity(
+                db,
+                user_id=user.id,
+                job_id=job_id,
+                expected_job_type=JobType.BACKUP,
+                expected_payload={"target_date": target_date},
+                error_detail="Rust backup start response validation failed",
+            )
             return await _materialize_backup_start_public_response(
                 job_id=job_id,
                 target_date=target_date,
@@ -1231,6 +1262,14 @@ async def trigger_restore(
                 filename=body.filename,
             )
             job_id = _validate_candidate_restore_start_payload(rust_payload)
+            await _validate_candidate_start_job_identity(
+                db,
+                user_id=user.id,
+                job_id=job_id,
+                expected_job_type=JobType.RESTORE,
+                expected_payload={"filename": body.filename},
+                error_detail="Rust restore start response validation failed",
+            )
             return await _materialize_restore_start_public_response(job_id)
         except (TypeError, ValueError) as exc:
             raise HTTPException(
@@ -1272,6 +1311,14 @@ async def trigger_export(
         try:
             rust_payload = await create_candidate_export_start(user_id=user.id)
             job_id = _validate_candidate_export_start_payload(rust_payload)
+            await _validate_candidate_start_job_identity(
+                db,
+                user_id=user.id,
+                job_id=job_id,
+                expected_job_type=JobType.EXPORT,
+                expected_payload=None,
+                error_detail="Rust export start response validation failed",
+            )
             return await _materialize_export_start_public_response(job_id)
         except (TypeError, ValueError) as exc:
             raise HTTPException(
