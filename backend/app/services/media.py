@@ -272,7 +272,7 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
             status_code=502,
             body={"error": "Rust media asset response validation failed"},
         )
-    if not isinstance(payload["file_size"], int) or payload["file_size"] < 0:
+    if not _is_strict_int(payload["file_size"]) or payload["file_size"] < 0:
         raise CandidateWriteClientError(
             "Rust media asset response validation failed",
             status_code=502,
@@ -280,7 +280,7 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
         )
     for dimension in ("width", "height"):
         value = payload[dimension]
-        if value is not None and (not isinstance(value, int) or value < 0):
+        if value is not None and (not _is_strict_int(value) or value < 0):
             raise CandidateWriteClientError(
                 "Rust media asset response validation failed",
                 status_code=502,

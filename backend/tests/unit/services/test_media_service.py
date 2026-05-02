@@ -629,6 +629,50 @@ class TestCandidateRuntimeFilePrimitives:
                     height=2,
                 )
 
+    @pytest.mark.asyncio
+    async def test_create_media_asset_for_candidate_runtime_rejects_bool_numeric_metadata(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+        base_payload = {
+            "id": str(asset_id),
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+        cases = [
+            ({"file_size": True}, {"file_size": 1, "width": 1, "height": 2}),
+            ({"width": True}, {"file_size": 3, "width": 1, "height": 2}),
+            ({"height": False}, {"file_size": 3, "width": 1, "height": 0}),
+        ]
+
+        for payload_override, call_override in cases:
+            payload = base_payload | payload_override
+            with patch(
+                "app.services.media.create_candidate_media_asset",
+                new_callable=AsyncMock,
+                return_value=payload,
+            ):
+                with pytest.raises(
+                    CandidateWriteClientError,
+                    match="media asset create response validation failed",
+                ):
+                    await media_service.create_media_asset_for_candidate_runtime(
+                        user_id=USER_ID,
+                        filename="photo.png",
+                        storage_path="uploads/rust/photo.png",
+                        mime_type="image/png",
+                        checksum="abc123",
+                        **call_override,
+                    )
+
 
     @pytest.mark.asyncio
     async def test_delete_media_asset_for_candidate_runtime_validates_rust_payload(self):
