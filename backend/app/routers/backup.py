@@ -242,8 +242,12 @@ async def _materialize_backup_job_status_response(job: AsyncJob) -> JobStatusRes
         }
     )
     try:
-        return JobStatusResponse.model_validate(payload)
-    except ValidationError as exc:
+        response = JobStatusResponse.model_validate(payload)
+        expected_response = _build_job_status_response(job)
+        if response.model_dump(mode="json") != expected_response.model_dump(mode="json"):
+            raise ValueError("Rust materialized job-status response did not match Python truth")
+        return response
+    except (ValidationError, ValueError) as exc:
         raise CandidateWriteClientError(
             "Rust backup job-status materialize response validation failed",
             status_code=502,

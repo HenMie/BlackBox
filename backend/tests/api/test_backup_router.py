@@ -4040,6 +4040,58 @@ async def test_get_job_status_rejects_bool_size_bytes_from_materialized_response
 
 
 @pytest.mark.asyncio
+async def test_get_job_status_rejects_identity_mismatch_from_materialized_response(
+    client,
+    mock_db,
+):
+    job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": True,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+    materialized_payload = {
+        **rust_payload,
+        "id": "00000000-0000-0000-0000-000000000071",
+    }
+
+    with (
+        patch("app.services.backup_catalog.export_file_path") as mock_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=materialized_payload,
+        ),
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = True
+        mock_path.return_value = mock_file
+
+        resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup job-status materialize response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_get_job_status_candidate_write_shadow_compare_surfaces_validation_error(
     client,
     mock_db,
