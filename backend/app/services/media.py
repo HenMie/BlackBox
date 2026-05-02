@@ -290,9 +290,60 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
     return payload
 
 
-def _validate_candidate_media_asset_create(payload: dict[str, object]) -> uuid.UUID:
+def _candidate_media_asset_matches_expected(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+    expected_filename: str,
+    expected_storage_path: str,
+    expected_mime_type: str,
+    expected_file_size: int,
+    expected_checksum: str,
+    expected_width: int | None,
+    expected_height: int | None,
+) -> bool:
+    return (
+        uuid.UUID(str(payload["user_id"])) == expected_user_id
+        and payload["filename"] == expected_filename
+        and payload["storage_path"] == expected_storage_path
+        and payload["mime_type"] == expected_mime_type
+        and payload["file_size"] == expected_file_size
+        and payload["checksum"] == expected_checksum
+        and payload["width"] == expected_width
+        and payload["height"] == expected_height
+    )
+
+
+def _validate_candidate_media_asset_create(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+    expected_filename: str,
+    expected_storage_path: str,
+    expected_mime_type: str,
+    expected_file_size: int,
+    expected_checksum: str,
+    expected_width: int | None,
+    expected_height: int | None,
+) -> uuid.UUID:
     try:
         asset = _validate_candidate_media_asset_payload(payload)
+        if not _candidate_media_asset_matches_expected(
+            asset,
+            expected_user_id=expected_user_id,
+            expected_filename=expected_filename,
+            expected_storage_path=expected_storage_path,
+            expected_mime_type=expected_mime_type,
+            expected_file_size=expected_file_size,
+            expected_checksum=expected_checksum,
+            expected_width=expected_width,
+            expected_height=expected_height,
+        ):
+            raise CandidateWriteClientError(
+                "Rust media asset response validation failed",
+                status_code=502,
+                body={"error": "Rust media asset response validation failed"},
+            )
         return uuid.UUID(asset["id"])
     except CandidateWriteClientError as exc:
         raise CandidateWriteClientError(
@@ -302,7 +353,12 @@ def _validate_candidate_media_asset_create(payload: dict[str, object]) -> uuid.U
         ) from exc
 
 
-def _validate_candidate_media_asset_delete(payload: dict[str, object]) -> bool:
+def _validate_candidate_media_asset_delete(
+    payload: dict[str, object],
+    *,
+    expected_asset_id: uuid.UUID,
+    expected_storage_path: str,
+) -> bool:
     if set(payload.keys()) != {"asset_id", "storage_path", "asset_deleted"}:
         raise CandidateWriteClientError(
             "Rust media asset delete response validation failed",
@@ -322,13 +378,19 @@ def _validate_candidate_media_asset_delete(payload: dict[str, object]) -> bool:
             body={"error": "Rust media asset delete response validation failed"},
         )
     try:
-        uuid.UUID(payload["asset_id"])
+        asset_id = uuid.UUID(payload["asset_id"])
     except ValueError:
         raise CandidateWriteClientError(
             "Rust media asset delete response validation failed",
             status_code=502,
             body={"error": "Rust media asset delete response validation failed"},
         ) from None
+    if asset_id != expected_asset_id or payload["storage_path"] != expected_storage_path:
+        raise CandidateWriteClientError(
+            "Rust media asset delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media asset delete response validation failed"},
+        )
     return payload["asset_deleted"]
 
 
@@ -396,7 +458,13 @@ def _media_asset_from_candidate_payload(payload: dict[str, object]) -> MediaAsse
     return asset
 
 
-def _validate_candidate_media_upload_public_route_candidate(payload: dict[str, object]) -> bool:
+def _validate_candidate_media_upload_public_route_candidate(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+    expected_storage_path: str,
+    expected_mime_type: str,
+) -> bool:
     expected_keys = {"user_id", "storage_path", "mime_type", "public_route_candidate_valid"}
     if set(payload.keys()) != expected_keys:
         raise CandidateWriteClientError(
@@ -423,17 +491,38 @@ def _validate_candidate_media_upload_public_route_candidate(payload: dict[str, o
             body={"error": "Rust media upload public-route candidate validation response failed"},
         )
     try:
-        uuid.UUID(payload["user_id"])
+        user_id = uuid.UUID(payload["user_id"])
     except ValueError:
         raise CandidateWriteClientError(
             "Rust media upload public-route candidate validation response failed",
             status_code=502,
             body={"error": "Rust media upload public-route candidate validation response failed"},
         ) from None
+    if (
+        user_id != expected_user_id
+        or payload["storage_path"] != expected_storage_path
+        or payload["mime_type"] != expected_mime_type
+    ):
+        raise CandidateWriteClientError(
+            "Rust media upload public-route candidate validation response failed",
+            status_code=502,
+            body={"error": "Rust media upload public-route candidate validation response failed"},
+        )
     return payload["public_route_candidate_valid"]
 
 
-def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[str, object]:
+def _validate_candidate_media_upload_create(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+    expected_filename: str,
+    expected_storage_path: str,
+    expected_mime_type: str,
+    expected_file_size: int,
+    expected_checksum: str,
+    expected_width: int | None,
+    expected_height: int | None,
+) -> dict[str, object]:
     if set(payload.keys()) != {"asset", "bytes_written", "rollback_on_db_failure"}:
         raise CandidateWriteClientError(
             "Rust media upload create response validation failed",
@@ -447,6 +536,7 @@ def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[
         not isinstance(asset, dict)
         or not isinstance(bytes_written, int)
         or bytes_written < 0
+        or bytes_written != expected_file_size
         or rollback is not True
     ):
         raise CandidateWriteClientError(
@@ -455,7 +545,24 @@ def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[
             body={"error": "Rust media upload create response validation failed"},
         )
     try:
-        return _validate_candidate_media_asset_payload(asset)
+        validated_asset = _validate_candidate_media_asset_payload(asset)
+        if not _candidate_media_asset_matches_expected(
+            validated_asset,
+            expected_user_id=expected_user_id,
+            expected_filename=expected_filename,
+            expected_storage_path=expected_storage_path,
+            expected_mime_type=expected_mime_type,
+            expected_file_size=expected_file_size,
+            expected_checksum=expected_checksum,
+            expected_width=expected_width,
+            expected_height=expected_height,
+        ):
+            raise CandidateWriteClientError(
+                "Rust media asset response validation failed",
+                status_code=502,
+                body={"error": "Rust media asset response validation failed"},
+            )
+        return validated_asset
     except CandidateWriteClientError as exc:
         raise CandidateWriteClientError(
             "Rust media upload create response validation failed",
@@ -464,7 +571,12 @@ def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[
         ) from exc
 
 
-def _validate_candidate_media_upload_delete(payload: dict[str, object]) -> bool:
+def _validate_candidate_media_upload_delete(
+    payload: dict[str, object],
+    *,
+    expected_asset_id: uuid.UUID,
+    expected_storage_path: str,
+) -> bool:
     if set(payload.keys()) != {"asset", "file_deleted"}:
         raise CandidateWriteClientError(
             "Rust media upload delete response validation failed",
@@ -499,17 +611,29 @@ def _validate_candidate_media_upload_delete(payload: dict[str, object]) -> bool:
             body={"error": "Rust media upload delete response validation failed"},
         )
     try:
-        uuid.UUID(asset["asset_id"])
+        asset_id = uuid.UUID(asset["asset_id"])
     except ValueError:
         raise CandidateWriteClientError(
             "Rust media upload delete response validation failed",
             status_code=502,
             body={"error": "Rust media upload delete response validation failed"},
         ) from None
+    if asset_id != expected_asset_id or asset["storage_path"] != expected_storage_path:
+        raise CandidateWriteClientError(
+            "Rust media upload delete response validation failed",
+            status_code=502,
+            body={"error": "Rust media upload delete response validation failed"},
+        )
     return asset_deleted
 
 
-def _validate_candidate_message_media_owner_gate(payload: dict[str, object]) -> bool:
+def _validate_candidate_message_media_owner_gate(
+    payload: dict[str, object],
+    *,
+    expected_user_id: uuid.UUID,
+    expected_message_id: uuid.UUID,
+    expected_media_asset_id: uuid.UUID,
+) -> bool:
     if set(payload.keys()) != {"user_id", "message_id", "media_asset_id", "same_user_owner"}:
         raise CandidateWriteClientError(
             "Rust message media owner-gate response validation failed",
@@ -529,19 +653,35 @@ def _validate_candidate_message_media_owner_gate(payload: dict[str, object]) -> 
             body={"error": "Rust message media owner-gate response validation failed"},
         )
     try:
-        uuid.UUID(payload["user_id"])
-        uuid.UUID(payload["message_id"])
-        uuid.UUID(payload["media_asset_id"])
+        user_id = uuid.UUID(payload["user_id"])
+        message_id = uuid.UUID(payload["message_id"])
+        media_asset_id = uuid.UUID(payload["media_asset_id"])
     except ValueError:
         raise CandidateWriteClientError(
             "Rust message media owner-gate response validation failed",
             status_code=502,
             body={"error": "Rust message media owner-gate response validation failed"},
         ) from None
+    if (
+        user_id != expected_user_id
+        or message_id != expected_message_id
+        or media_asset_id != expected_media_asset_id
+    ):
+        raise CandidateWriteClientError(
+            "Rust message media owner-gate response validation failed",
+            status_code=502,
+            body={"error": "Rust message media owner-gate response validation failed"},
+        )
     return payload["same_user_owner"]
 
 
-def _validate_candidate_message_media_link(payload: dict[str, object]) -> uuid.UUID:
+def _validate_candidate_message_media_link(
+    payload: dict[str, object],
+    *,
+    expected_message_id: uuid.UUID,
+    expected_media_asset_id: uuid.UUID,
+    expected_display_order: int,
+) -> uuid.UUID:
     expected_keys = {
         "id",
         "message_id",
@@ -556,20 +696,40 @@ def _validate_candidate_message_media_link(payload: dict[str, object]) -> uuid.U
             body={"error": "Rust message media link response validation failed"},
         )
     link_id = payload["id"]
-    if not isinstance(link_id, str):
+    if (
+        not isinstance(link_id, str)
+        or not isinstance(payload["message_id"], str)
+        or not isinstance(payload["media_asset_id"], str)
+        or not isinstance(payload["display_order"], int)
+        or not isinstance(payload["created_at"], str)
+    ):
         raise CandidateWriteClientError(
             "Rust message media link response validation failed",
             status_code=502,
             body={"error": "Rust message media link response validation failed"},
         )
     try:
-        return uuid.UUID(link_id)
+        created_id = uuid.UUID(link_id)
+        message_id = uuid.UUID(payload["message_id"])
+        media_asset_id = uuid.UUID(payload["media_asset_id"])
+        datetime.fromisoformat(payload["created_at"].replace("Z", "+00:00"))
     except ValueError:
         raise CandidateWriteClientError(
             "Rust message media link response validation failed",
             status_code=502,
             body={"error": "Rust message media link response validation failed"},
         ) from None
+    if (
+        message_id != expected_message_id
+        or media_asset_id != expected_media_asset_id
+        or payload["display_order"] != expected_display_order
+    ):
+        raise CandidateWriteClientError(
+            "Rust message media link response validation failed",
+            status_code=502,
+            body={"error": "Rust message media link response validation failed"},
+        )
+    return created_id
 
 
 async def build_storage_path_for_runtime(
@@ -641,7 +801,17 @@ async def create_media_asset_for_candidate_runtime(
         width=width,
         height=height,
     )
-    return _validate_candidate_media_asset_create(payload)
+    return _validate_candidate_media_asset_create(
+        payload,
+        expected_user_id=user_id,
+        expected_filename=filename,
+        expected_storage_path=storage_path,
+        expected_mime_type=mime_type,
+        expected_file_size=file_size,
+        expected_checksum=checksum,
+        expected_width=width,
+        expected_height=height,
+    )
 
 
 async def delete_media_asset_for_candidate_runtime(
@@ -656,7 +826,11 @@ async def delete_media_asset_for_candidate_runtime(
         asset_id=asset_id,
         storage_path=storage_path,
     )
-    return _validate_candidate_media_asset_delete(payload)
+    return _validate_candidate_media_asset_delete(
+        payload,
+        expected_asset_id=asset_id,
+        expected_storage_path=storage_path,
+    )
 
 
 async def list_media_assets_for_candidate_runtime(
@@ -702,7 +876,12 @@ async def validate_media_upload_public_route_candidate_for_candidate_runtime(
         height=height,
         content_bytes=list(data),
     )
-    return _validate_candidate_media_upload_public_route_candidate(payload)
+    return _validate_candidate_media_upload_public_route_candidate(
+        payload,
+        expected_user_id=user_id,
+        expected_storage_path=storage_path,
+        expected_mime_type=mime_type,
+    )
 
 
 async def create_media_upload_for_candidate_runtime(
@@ -730,8 +909,19 @@ async def create_media_upload_for_candidate_runtime(
         height=height,
         content_bytes=list(data),
     )
-    return _media_asset_from_candidate_payload(_validate_candidate_media_upload_create(payload))
-
+    return _media_asset_from_candidate_payload(
+        _validate_candidate_media_upload_create(
+            payload,
+            expected_user_id=user_id,
+            expected_filename=filename,
+            expected_storage_path=storage_path,
+            expected_mime_type=mime_type,
+            expected_file_size=file_size,
+            expected_checksum=checksum,
+            expected_width=width,
+            expected_height=height,
+        )
+    )
 
 
 async def delete_media_upload_for_candidate_runtime(
@@ -746,7 +936,11 @@ async def delete_media_upload_for_candidate_runtime(
         asset_id=asset_id,
         storage_path=storage_path,
     )
-    return _validate_candidate_media_upload_delete(payload)
+    return _validate_candidate_media_upload_delete(
+        payload,
+        expected_asset_id=asset_id,
+        expected_storage_path=storage_path,
+    )
 
 
 async def validate_message_media_owner_gate_for_candidate_runtime(
@@ -761,7 +955,12 @@ async def validate_message_media_owner_gate_for_candidate_runtime(
         message_id=message_id,
         media_asset_id=media_asset_id,
     )
-    return _validate_candidate_message_media_owner_gate(payload)
+    return _validate_candidate_message_media_owner_gate(
+        payload,
+        expected_user_id=user_id,
+        expected_message_id=message_id,
+        expected_media_asset_id=media_asset_id,
+    )
 
 
 async def link_message_media_for_candidate_runtime(
@@ -778,7 +977,12 @@ async def link_message_media_for_candidate_runtime(
         media_asset_id=media_asset_id,
         display_order=display_order,
     )
-    return _validate_candidate_message_media_link(payload)
+    return _validate_candidate_message_media_link(
+        payload,
+        expected_message_id=message_id,
+        expected_media_asset_id=media_asset_id,
+        expected_display_order=display_order,
+    )
 
 
 def resolve_storage_path(relative_path: str) -> Path:

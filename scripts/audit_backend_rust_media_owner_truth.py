@@ -223,6 +223,7 @@ def audit_media_route_sources(
             normalized_service,
             "async def create_media_upload_for_candidate_runtime(",
             "payload = await create_candidate_media_upload(",
+            "bytes_written != expected_file_size",
             "allowed_mime_prefixes=list(settings.ALLOWED_MIME_PREFIXES)",
             "async def delete_file_for_candidate_runtime(",
             "payload = await delete_candidate_media_file(",
@@ -278,6 +279,8 @@ def audit_media_route_sources(
             "def _validate_candidate_media_file_write(",
             "expected_storage_path: str",
             'payload["storage_path"] != expected_storage_path',
+            "def _candidate_media_asset_matches_expected(",
+            "expected_user_id: uuid.UUID",
             "async def write_file_for_candidate_runtime(",
             "payload = await write_candidate_media_file(",
             "expected_storage_path=relative_path",
@@ -287,20 +290,26 @@ def audit_media_route_sources(
             "payload = await probe_candidate_media_file_visibility(",
             "async def create_media_asset_for_candidate_runtime(",
             "payload = await create_candidate_media_asset(",
+            "expected_filename=filename",
+            "expected_checksum=checksum",
             "async def delete_media_asset_for_candidate_runtime(",
             "payload = await delete_candidate_media_asset(",
+            "expected_asset_id=asset_id",
             "async def list_media_assets_for_candidate_runtime(",
             "payload = await list_candidate_media_assets(",
             "async def lookup_media_asset_for_candidate_runtime(",
             "payload = await lookup_candidate_media_asset(",
             "async def validate_media_upload_public_route_candidate_for_candidate_runtime(",
             "payload = await validate_candidate_media_upload_public_route_candidate(",
+            "expected_mime_type=mime_type",
             "async def validate_message_media_owner_gate_for_candidate_runtime(",
             "payload = await validate_candidate_message_media_owner_gate(",
+            "expected_message_id=message_id",
             "async def link_message_media_for_candidate_runtime(",
             "user_id: uuid.UUID",
             "payload = await link_candidate_message_media(",
             "user_id=user_id",
+            "expected_display_order=display_order",
             "async def create_media_upload_for_candidate_runtime(",
             "payload = await create_candidate_media_upload(",
         )
@@ -695,7 +704,7 @@ def build_summary(
             "candidate_write public list can use Rust MediaAsset list truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement and display-order validation before the message-media route requires a database pool below handoff, and generated-image link-failure rollback deletes the just-created Rust upload composite asset/file below handoff, while the Rust metadata guard + storage-path "
-            "materializer plus internal file write/delete/visibility response path-match validation, MediaAsset create/delete/list/lookup, MessageMedia link display-order validation, "
+            "materializer plus response identity/path-match validation across internal file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, "
             "and upload create/delete composite helpers still stay below broader media/image handoff."
         )
     else:
