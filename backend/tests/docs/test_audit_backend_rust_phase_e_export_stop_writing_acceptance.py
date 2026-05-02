@@ -203,6 +203,35 @@ def test_export_stop_writing_acceptance_requires_layer_separation():
     assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
 
 
+def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_layers():
+    module = _load_module()
+    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary["evidence_layers"] = ["not-an-object"]
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
+
+    assert summary["checks"]["acceptance_layering"][
+        "acceptance_gap_summary_shape_is_valid"
+    ] is False
+    assert summary["stop_line"]["acceptance_layering_ready"] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
+def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_stop_line():
+    module = _load_module()
+    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary["stop_line"] = ["not-an-object"]
+    summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
+
+    assert summary["checks"]["acceptance_layering"][
+        "acceptance_gap_summary_shape_is_valid"
+    ] is False
+    assert summary["checks"]["acceptance_layering"][
+        "published_acceptance_gap_truth_is_ready"
+    ] is False
+    assert summary["stop_line"]["acceptance_layering_ready"] is False
+    assert summary["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] is False
+
+
 def test_export_stop_writing_acceptance_rejects_non_string_rollback_layer_job_id():
     module = _load_module()
     acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)

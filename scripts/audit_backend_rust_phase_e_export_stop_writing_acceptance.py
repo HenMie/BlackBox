@@ -246,13 +246,33 @@ def audit_acceptance_layering(
     acceptance_gap_summary: dict[str, Any],
     accepted_scope: dict[str, Any],
 ) -> dict[str, bool]:
-    layers = acceptance_gap_summary.get("evidence_layers", {})
-    rollback_layer = layers.get("published_rollback_discoverability", {})
-    attribution_layer = layers.get("rust_only_writer_attribution", {})
-    acceptance_gaps = layers.get("acceptance_gaps", {})
-    stop_line = acceptance_gap_summary.get("stop_line", {})
+    layers, layers_shape_valid = _dict_payload(
+        acceptance_gap_summary,
+        "evidence_layers",
+    )
+    rollback_layer, rollback_shape_valid = _dict_payload(
+        layers,
+        "published_rollback_discoverability",
+    )
+    attribution_layer, attribution_shape_valid = _dict_payload(
+        layers,
+        "rust_only_writer_attribution",
+    )
+    acceptance_gaps, acceptance_gaps_shape_valid = _dict_payload(
+        layers,
+        "acceptance_gaps",
+    )
+    stop_line, stop_line_shape_valid = _dict_payload(
+        acceptance_gap_summary,
+        "stop_line",
+    )
 
     return {
+        "acceptance_gap_summary_shape_is_valid": layers_shape_valid
+        and rollback_shape_valid
+        and attribution_shape_valid
+        and acceptance_gaps_shape_valid
+        and stop_line_shape_valid,
         "published_acceptance_gap_truth_is_ready": stop_line.get(
             "published_acceptance_gap_truth_ready"
         )
