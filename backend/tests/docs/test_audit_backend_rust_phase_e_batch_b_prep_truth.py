@@ -27,6 +27,7 @@ def _summary(module, **overrides):
         "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_restore": (REPO_ROOT / "backend/app/services/backup_restore.py").read_text(),
+        "backup_router_tests": (REPO_ROOT / "backend/tests/api/test_backup_router.py").read_text(),
         "media_router": (REPO_ROOT / "backend/app/routers/media.py").read_text(),
         "media_router_tests": (
             REPO_ROOT / "backend/tests/api/test_media_router.py"
@@ -147,6 +148,22 @@ def test_restore_router_missing_candidate_start_identity_validation_fails_audit(
         backup_router=router.replace(
             "job_id = _validate_candidate_restore_start_payload(rust_payload)",
             "job_id = uuid.UUID(str(rust_payload.get(\"job_id\")))",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_restore_router_missing_start_job_identity_validation_fails_audit():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=router.replace(
+            "expected_job_type=JobType.RESTORE",
+            "expected_job_type=JobType.BACKUP",
             1,
         ),
     )

@@ -9,6 +9,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+BACKUP_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_backup_router.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
 MEDIA_ROUTER = REPO_ROOT / "backend/app/routers/media.py"
@@ -186,6 +187,7 @@ def audit_sources(
     backup_router: str,
     backup_service: str,
     backup_restore: str,
+    backup_router_tests: str,
     media_router: str,
     media_router_tests: str,
     media_service: str,
@@ -206,6 +208,7 @@ def audit_sources(
     normalized_backup_router = _normalize(backup_router)
     normalized_backup_service = _normalize(backup_service)
     normalized_backup_restore = _normalize(backup_restore)
+    normalized_backup_router_tests = _normalize(backup_router_tests)
     normalized_media_router = _normalize(media_router)
     normalized_media_router_tests = _normalize(media_router_tests)
     normalized_media_service = _normalize(media_service)
@@ -250,6 +253,9 @@ def audit_sources(
             "def _validate_candidate_restore_start_payload(",
             'expected_keys={"job_id", "status", "message"}',
             "job_id = _validate_candidate_restore_start_payload(rust_payload)",
+            "await _validate_candidate_start_job_identity(",
+            "expected_job_type=JobType.RESTORE",
+            'expected_payload={"filename": body.filename}',
             "expected_message=\"Restore job started. Your data will be read-only during restore.\"",
             'detail="Rust restore start response validation failed"',
             "job = AsyncJob(",
@@ -258,6 +264,12 @@ def audit_sources(
             "await restore_user_task.kiq(str(user.id), body.filename)",
         )
         and normalized_backup_router.count('expected_keys={"job_id", "status", "message"}') >= 2
+        and _has_all(
+            normalized_backup_router_tests,
+            "test_trigger_restore_success_candidate_write_rejects_wrong_job_type",
+            "backup_materialize_mocks[\"restore_start\"].assert_not_awaited()",
+            "mock_task.kiq.assert_not_awaited()",
+        )
         and _has_all(
             normalized_rust_candidate_write,
             "async def create_candidate_restore_start(",
@@ -956,6 +968,7 @@ def build_summary(
     backup_router: str,
     backup_service: str,
     backup_restore: str,
+    backup_router_tests: str,
     media_router: str,
     media_router_tests: str,
     media_service: str,
@@ -980,6 +993,7 @@ def build_summary(
         backup_router=backup_router,
         backup_service=backup_service,
         backup_restore=backup_restore,
+        backup_router_tests=backup_router_tests,
         media_router=media_router,
         media_router_tests=media_router_tests,
         media_service=media_service,
@@ -1050,6 +1064,7 @@ def build_summary(
             "backup_router": display_path(BACKUP_ROUTER),
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_restore": display_path(BACKUP_RESTORE),
+            "backup_router_tests": display_path(BACKUP_ROUTER_TESTS),
             "media_router": display_path(MEDIA_ROUTER),
             "media_router_tests": display_path(MEDIA_ROUTER_TESTS),
             "media_service": display_path(MEDIA_SERVICE),
@@ -1109,6 +1124,7 @@ def main() -> int:
         backup_router=_read(BACKUP_ROUTER),
         backup_service=_read(BACKUP_SERVICE),
         backup_restore=_read(BACKUP_RESTORE),
+        backup_router_tests=_read(BACKUP_ROUTER_TESTS),
         media_router=_read(MEDIA_ROUTER),
         media_router_tests=_read(MEDIA_ROUTER_TESTS),
         media_service=_read(MEDIA_SERVICE),
