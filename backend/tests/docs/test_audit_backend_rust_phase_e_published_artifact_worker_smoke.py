@@ -383,6 +383,26 @@ def test_rust_only_export_writer_rejects_non_string_job_id():
     assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
 
 
+def test_rust_only_export_writer_rejects_non_list_export_history_shape():
+    module = _load_module()
+    export_polls = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
+        ).read_text()
+    )
+    modified = json.loads(json.dumps(export_polls))
+    modified[-1]["exports"]["body"]["exports"] = {"job_id": "not-a-list"}
+
+    summary = _summary(module, rust_only_export_polls=modified)
+
+    assert summary["checks"]["rust_only_export_same_artifact_writer"][
+        "published_rust_only_export_same_artifact_writer_attribution_ready"
+    ] is False
+    assert summary["stop_line"]["published_rust_only_export_same_artifact_writer_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
 def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
     module = _load_module()
     backup_polls = json.loads(
@@ -414,6 +434,26 @@ def test_rust_only_backup_writer_rejects_bool_size_bytes_fails_audit():
 
     summary = _summary(module, rust_only_backup_polls=modified)
 
+    assert summary["stop_line"]["published_rust_only_backup_same_artifact_writer_ready"] is False
+    assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
+
+
+def test_rust_only_backup_writer_rejects_non_list_backup_history_shape():
+    module = _load_module()
+    backup_polls = json.loads(
+        (
+            REPO_ROOT
+            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
+        ).read_text()
+    )
+    modified = json.loads(json.dumps(backup_polls))
+    modified[-1]["backups"]["body"]["backups"] = {"filename": "not-a-list"}
+
+    summary = _summary(module, rust_only_backup_polls=modified)
+
+    assert summary["checks"]["rust_only_backup_same_artifact_writer"][
+        "published_rust_only_backup_same_artifact_writer_attribution_ready"
+    ] is False
     assert summary["stop_line"]["published_rust_only_backup_same_artifact_writer_ready"] is False
     assert summary["stop_line"]["phase_e_published_artifact_worker_truth_ready"] is False
 

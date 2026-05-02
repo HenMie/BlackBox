@@ -91,6 +91,22 @@ def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and value != ""
 
 
+def _nested_list_payload(
+    payload: dict[str, Any],
+    *keys: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    current: Any = payload
+    for key in keys:
+        if not isinstance(current, dict):
+            return [], False
+        current = current.get(key)
+    if not isinstance(current, list):
+        return [], False
+    if not all(isinstance(item, dict) for item in current):
+        return [], False
+    return current, True
+
+
 def build_evidence_layers(
     *,
     published_rollback: dict[str, Any],
@@ -348,7 +364,12 @@ def audit_rust_only_export_same_artifact_writer_attribution(
     expected_filename = f"{job_id}.tar.gz" if _is_nonempty_str(job_id) else None
     job_status_body = final_export.get("job_status", {}).get("body", {})
     job_result = job_status_body.get("result") or {}
-    export_records = final_export.get("exports", {}).get("body", {}).get("exports") or []
+    export_records, export_records_shape_valid = _nested_list_payload(
+        final_export,
+        "exports",
+        "body",
+        "exports",
+    )
     matching_export = next(
         (record for record in export_records if record.get("job_id") == job_id),
         {},
@@ -373,6 +394,7 @@ def audit_rust_only_export_same_artifact_writer_attribution(
         and job_result.get("download_ready") is True
         and job_result.get("filename") == expected_filename
         and _is_strict_positive_int(observed_size)
+        and export_records_shape_valid
         and matching_export.get("status") == "completed"
         and matching_export.get("filename") == expected_filename
         and matching_export.get("download_ready") is True
@@ -412,7 +434,12 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
     target_date = trigger_body.get("target_date")
     job_status_body = final_backup.get("job_status", {}).get("body", {})
     job_result = job_status_body.get("result") or {}
-    backup_records = final_backup.get("backups", {}).get("body", {}).get("backups") or []
+    backup_records, backup_records_shape_valid = _nested_list_payload(
+        final_backup,
+        "backups",
+        "body",
+        "backups",
+    )
     matching_backup = next(
         (
             record
@@ -437,6 +464,7 @@ def audit_rust_only_backup_same_artifact_writer_attribution(
         and job_status_body.get("status") == "completed"
         and job_result.get("target_date") == target_date
         and _is_strict_positive_int(observed_size)
+        and backup_records_shape_valid
         and matching_backup.get("date") == target_date
         and matching_backup.get("size_bytes") == observed_size
         and matching_backup.get("filename") == job_result.get("filename"),
