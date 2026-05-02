@@ -147,6 +147,7 @@ def test_repo_published_phase_e_artifact_worker_audit_is_ready():
         "published_acceptance_gap_keeps_rollback_backup_distinct_from_rust_only_attribution": True,
         "published_acceptance_gap_keeps_restore_python_bound_below_completion": True,
         "published_acceptance_gap_records_restore_bad_gateway_body": True,
+        "published_acceptance_gap_backup_job_result_is_object": True,
         "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim": True,
     }
     assert summary["phase_e_complete"] is False
@@ -163,6 +164,10 @@ def test_repo_published_phase_e_artifact_worker_audit_is_ready():
         "backup_target_date": "2026-04-27",
         "backup_filename": "2026-04-27.tar.gz",
         "backup_size_bytes": 747,
+    }
+    assert summary["evidence_layers"]["evidence_shape"] == {
+        "rust_only_export_job_result_is_object": True,
+        "rust_only_backup_job_result_is_object": True,
     }
     assert summary["evidence_layers"]["acceptance_gaps"] == {
         "final_phase_e_wide_python_stop_writing_acceptance": "missing",
@@ -412,10 +417,13 @@ def test_rust_only_export_writer_rejects_non_object_job_result_shape():
         ).read_text()
     )
     modified = json.loads(json.dumps(export_polls))
-    modified[-1]["job_status"]["body"]["result"] = []
+    modified[-1]["job_status"]["body"]["result"] = ["not-an-object"]
 
     summary = _summary(module, rust_only_export_polls=modified)
 
+    assert summary["evidence_layers"]["evidence_shape"][
+        "rust_only_export_job_result_is_object"
+    ] is False
     assert summary["checks"]["rust_only_export_same_artifact_writer"][
         "published_rust_only_export_same_artifact_writer_attribution_ready"
     ] is False
@@ -487,10 +495,16 @@ def test_rust_only_backup_writer_rejects_non_object_job_result_shape():
         ).read_text()
     )
     modified = json.loads(json.dumps(backup_polls))
-    modified[-1]["job_status"]["body"]["result"] = []
+    modified[-1]["job_status"]["body"]["result"] = ["not-an-object"]
 
     summary = _summary(module, rust_only_backup_polls=modified)
 
+    assert summary["evidence_layers"]["evidence_shape"][
+        "rust_only_backup_job_result_is_object"
+    ] is False
+    assert summary["checks"]["published_acceptance_gap"][
+        "published_acceptance_gap_backup_job_result_is_object"
+    ] is False
     assert summary["checks"]["rust_only_backup_same_artifact_writer"][
         "published_rust_only_backup_same_artifact_writer_attribution_ready"
     ] is False

@@ -128,9 +128,9 @@ def build_evidence_layers(
     rust_only_backup_polls: list[dict[str, Any]],
 ) -> dict[str, Any]:
     export_body = _final_export_body(rust_only_export_polls)
-    export_result = export_body.get("result") or {}
+    export_result, export_result_shape_valid = _dict_payload(export_body, "result")
     backup_body = _final_backup_body(rust_only_backup_polls)
-    backup_result = backup_body.get("result") or {}
+    backup_result, backup_result_shape_valid = _dict_payload(backup_body, "result")
     return {
         "published_rollback_discoverability": {
             "export_job_id": published_rollback.get("export_job_id"),
@@ -147,6 +147,10 @@ def build_evidence_layers(
             ),
             "backup_filename": backup_result.get("filename"),
             "backup_size_bytes": backup_result.get("size_bytes"),
+        },
+        "evidence_shape": {
+            "rust_only_export_job_result_is_object": export_result_shape_valid,
+            "rust_only_backup_job_result_is_object": backup_result_shape_valid,
         },
         "acceptance_gaps": {
             "final_phase_e_wide_python_stop_writing_acceptance": "missing",
@@ -178,7 +182,10 @@ def audit_published_acceptance_gap(
     rust_only_export_job_id = rust_only_export_trigger.get("body", {}).get("job_id")
     rust_only_backup_job_id = rust_only_backup_trigger.get("body", {}).get("job_id")
     rust_only_backup_body = _final_backup_body(rust_only_backup_polls)
-    rust_only_backup_result = rust_only_backup_body.get("result") or {}
+    rust_only_backup_result, rust_only_backup_result_shape_valid = _dict_payload(
+        rust_only_backup_body,
+        "result",
+    )
     restore_body = rust_only_restore_trigger.get("body") or ""
     restore_raw = rust_only_restore_trigger.get("raw") or ""
     return {
@@ -199,11 +206,13 @@ def audit_published_acceptance_gap(
         "published_acceptance_gap_records_restore_bad_gateway_body": "502 Bad Gateway"
         in restore_body
         and "502 Bad Gateway" in restore_raw,
+        "published_acceptance_gap_backup_job_result_is_object": rust_only_backup_result_shape_valid,
         "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim": _is_nonempty_str(
             rollback_backup_job_id
         )
         and _is_nonempty_str(rust_only_backup_job_id)
         and rollback_backup_job_id != rust_only_backup_job_id
+        and rust_only_backup_result_shape_valid
         and published_rollback.get("backup_filename")
         == rust_only_backup_result.get("filename"),
     }
