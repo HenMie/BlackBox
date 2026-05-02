@@ -391,11 +391,14 @@ def audit_media_route_sources(
             "pub struct MediaFileVisibilityRequest",
             "pub struct MediaFileVisibilityResponseContract",
             "pub fn resolve_media_storage_path_for_write(",
+            "pub fn resolve_new_media_storage_path_for_write(",
+            "RefusingToOverwriteExistingFile",
             "pub fn write_media_file(",
             "pub fn delete_media_file(",
             "pub fn probe_media_file_visibility(",
             "probe_media_file_visibility_reports_existing_file_size_without_writing",
             "probe_media_file_visibility_rejects_path_traversal",
+            "write_media_file_refuses_to_overwrite_existing_regular_file",
         )
         and _has_all(
             normalized_rust_media_asset,

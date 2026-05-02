@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::Write,
     path::{Component, Path, PathBuf},
 };
 
@@ -86,6 +87,7 @@ impl std::error::Error for MediaStoragePathValidationError {}
 #[derive(Debug)]
 pub enum MediaFileError {
     InvalidStoragePath,
+    RefusingToOverwriteExistingFile,
     Io(std::io::Error),
 }
 
@@ -93,6 +95,9 @@ impl MediaFileError {
     pub fn message(&self) -> String {
         match self {
             Self::InvalidStoragePath => "Invalid storage path".to_string(),
+            Self::RefusingToOverwriteExistingFile => {
+                "Refusing to overwrite existing media file".to_string()
+            }
             Self::Io(err) => format!("Media file operation failed: {err}"),
         }
     }
@@ -288,12 +293,35 @@ pub fn resolve_media_storage_path_for_write(
     Ok(full_path)
 }
 
+pub fn resolve_new_media_storage_path_for_write(
+    storage_root: &Path,
+    relative_path: &str,
+) -> Result<PathBuf, MediaFileError> {
+    let full_path = resolve_media_storage_path_for_write(storage_root, relative_path)?;
+    match fs::symlink_metadata(&full_path) {
+        Ok(_) => Err(MediaFileError::RefusingToOverwriteExistingFile),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(full_path),
+        Err(err) => Err(MediaFileError::Io(err)),
+    }
+}
+
 pub fn write_media_file(
     storage_root: &Path,
     request: &MediaFileWriteRequest,
 ) -> Result<MediaFileWriteResponseContract, MediaFileError> {
-    let full_path = resolve_media_storage_path_for_write(storage_root, &request.storage_path)?;
-    fs::write(full_path, &request.content_bytes)?;
+    let full_path = resolve_new_media_storage_path_for_write(storage_root, &request.storage_path)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(full_path)
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::AlreadyExists {
+                MediaFileError::RefusingToOverwriteExistingFile
+            } else {
+                MediaFileError::Io(err)
+            }
+        })?;
+    file.write_all(&request.content_bytes)?;
     Ok(MediaFileWriteResponseContract {
         storage_path: request.storage_path.clone(),
         bytes_written: request.content_bytes.len(),
@@ -498,6 +526,33 @@ mod tests {
         assert_eq!(
             fs::read(storage_root.join("uploads/user/photo.txt")).expect("file should exist"),
             b"hello"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn write_media_file_refuses_to_overwrite_existing_regular_file() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-write-{}", Uuid::new_v4()));
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/photo.txt".to_string(),
+            content_bytes: b"new".to_vec(),
+        };
+        let existing_path = storage_root.join(&request.storage_path);
+        fs::create_dir_all(existing_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        fs::write(&existing_path, b"old").expect("existing file should be written");
+
+        let error =
+            write_media_file(&storage_root, &request).expect_err("existing file should fail");
+
+        assert_eq!(
+            error.to_string(),
+            "Refusing to overwrite existing media file"
+        );
+        assert_eq!(
+            fs::read(&existing_path).expect("existing file should remain"),
+            b"old"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }

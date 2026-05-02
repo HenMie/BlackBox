@@ -1688,6 +1688,9 @@ fn validation_error_owned(message: &str) -> (StatusCode, Json<ErrorPayload>) {
 fn map_media_file_error(err: crate::MediaFileError) -> (StatusCode, Json<ErrorPayload>) {
     match err {
         crate::MediaFileError::InvalidStoragePath => validation_error("Invalid storage path"),
+        crate::MediaFileError::RefusingToOverwriteExistingFile => {
+            validation_error("Refusing to overwrite existing media file")
+        }
         crate::MediaFileError::Io(_) => internal_error(&err.message()),
     }
 }
@@ -1704,6 +1707,9 @@ fn map_media_upload_error(err: crate::MediaUploadError) -> (StatusCode, Json<Err
         crate::MediaUploadError::InvalidInput(message) => validation_error_owned(&message),
         crate::MediaUploadError::File(crate::MediaFileError::InvalidStoragePath) => {
             validation_error("Invalid storage path")
+        }
+        crate::MediaUploadError::File(crate::MediaFileError::RefusingToOverwriteExistingFile) => {
+            validation_error("Refusing to overwrite existing media file")
         }
         crate::MediaUploadError::Asset(crate::MediaAssetError::InvalidInput(message)) => {
             validation_error_owned(&message)
@@ -5919,6 +5925,48 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "Invalid storage path");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_file_write_existing_file_without_overwrite() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-route-write-{}", Uuid::new_v4()));
+        let media_path = storage_root.join("uploads/user/photo.txt");
+        fs::create_dir_all(media_path.parent().expect("parent")).expect("parent dirs");
+        fs::write(&media_path, b"old").expect("existing file should be written");
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("storage root"),
+        ));
+        let body = serde_json::json!({
+            "storage_path": "uploads/user/photo.txt",
+            "content_bytes": [110, 101, 119]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/file/write")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Refusing to overwrite existing media file");
+        assert_eq!(
+            fs::read(&media_path).expect("existing file should survive"),
+            b"old"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
     #[tokio::test]
