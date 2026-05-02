@@ -78,6 +78,88 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_in_order(text: str, *needles: str) -> bool:
+    position = 0
+    for needle in needles:
+        found = text.find(needle, position)
+        if found == -1:
+            return False
+        position = found + len(needle)
+    return True
+
+
+def _stage_restore_upload_files_preflight_guarded(function_body: str) -> bool:
+    expected_pre_inspect = "\n".join(
+        [
+            "pub fn stage_restore_upload_files(",
+            "    archive_path: impl AsRef<Path>,",
+            "    uploads_dir: impl AsRef<Path>,",
+            "    stage_dir: impl AsRef<Path>,",
+            "    backup_dir: impl AsRef<Path>,",
+            ") -> Result<RestoreUploadStageResult, RestoreArchiveInspectionError> {",
+            "    let archive_path = archive_path.as_ref();",
+            "    let uploads_dir = uploads_dir.as_ref();",
+            "    let stage_dir = stage_dir.as_ref();",
+            "    let backup_dir = backup_dir.as_ref();",
+        ]
+    )
+    inspect_call = "let inspection = inspect_restore_archive(archive_path)?;"
+    no_upload_guard = "\n".join(
+        [
+            "if inspection.upload_file_entries.is_empty() {",
+            "        return Ok(RestoreUploadStageResult {",
+            "            staged_files: vec![],",
+            "            replaced_existing_uploads: false,",
+            "        });",
+            "    }",
+        ]
+    )
+    inspect_pos = function_body.find(inspect_call)
+    guard_pos = function_body.find(no_upload_guard, inspect_pos + len(inspect_call))
+    if inspect_pos == -1 or guard_pos == -1:
+        return False
+
+    if _normalize(function_body[:inspect_pos]) != _normalize(expected_pre_inspect):
+        return False
+    if function_body[inspect_pos + len(inspect_call) : guard_pos].strip():
+        return False
+
+    guard_end = guard_pos + len(no_upload_guard)
+    mutating_upload_stage_ops = (
+        "remove_dir_all(",
+        "create_dir_all(",
+        "rename(",
+        "remove_file(",
+        "copy(",
+        "fs::write(",
+        "File::create(",
+        "restore_uploads_from_backup(backup_dir, uploads_dir)",
+        ".unpack(",
+    )
+
+    ordered_stage_ops = (
+        "if stage_dir.exists()",
+        "fs::remove_dir_all(stage_dir)",
+        "if backup_dir.exists()",
+        "fs::remove_dir_all(backup_dir)",
+        "fs::create_dir_all(stage_dir)",
+        "entry\n                .unpack(&target)",
+        "fs::rename(uploads_dir, backup_dir)",
+        "fs::rename(stage_dir, uploads_dir)",
+    )
+    positions: list[int] = []
+    position = guard_end
+    for operation in ordered_stage_ops:
+        found = function_body.find(operation, position)
+        if found == -1:
+            return False
+        positions.append(found)
+        position = found + len(operation)
+
+    before_stage_cleanup = function_body[guard_end : positions[0]]
+    return not any(operation in before_stage_cleanup for operation in mutating_upload_stage_ops)
+
+
 def _between(text: str, start: str, end: str) -> str:
     start_pos = text.find(start)
     if start_pos == -1:
@@ -141,6 +223,11 @@ def audit_sources(
     normalized_rust_public_api_backup = _normalize(rust_public_api_backup)
     normalized_rust_public_api_mod = _normalize(rust_public_api_mod)
     normalized_rust_restore_archive = _normalize(rust_restore_archive)
+    stage_restore_upload_files = _between(
+        rust_restore_archive,
+        "pub fn stage_restore_upload_files(",
+        "#[cfg(test)]",
+    )
     normalized_rust_restore_closeout_plan = _normalize(rust_restore_closeout_plan)
     normalized_rust_media_storage_path = _normalize(rust_media_storage_path)
     normalized_rust_media_asset = _normalize(rust_media_asset)
@@ -277,8 +364,10 @@ def audit_sources(
             "plan_restore_archive_preflight_rejects_unsafe_upload_without_mutating_uploads",
             "stage_restore_upload_files_replaces_existing_uploads_via_stage_dir",
             "stage_restore_upload_files_removes_empty_stage_when_no_uploads_exist",
+            "stage_restore_upload_files_rejects_missing_data_before_touching_stage_dirs",
             "stage_restore_upload_files_rejects_unsafe_upload_before_swap",
         )
+        and _stage_restore_upload_files_preflight_guarded(stage_restore_upload_files)
         and _has_all(
             normalized_backup_restore,
             "def _migrate_old_sticker_rows(",
@@ -666,7 +755,7 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper（会在 service lookup / ownership gate / enqueue 前拒绝非 basename `.tar.gz` archive filename） + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public `/api/v1/data/restore` handler route-prep（会在 backup-list lookup / restore-start service lookup 前拒绝非 basename `.tar.gz` archive filename） + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在也存在为 route-prep",
             "会先拒绝非 basename `.tar.gz` archive filename，再用 Rust backup-list truth 验证存在性，然后调用 candidate_write restore-start",
-            "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap",
+            "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap，并且会在触碰 stage/backup/uploads 目录前复用 archive inspection 验证 `data.json` 与 upload entry safety",
             "nginx / route-owner manifest 仍未把 restore/import write traffic 交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff",
         ),
@@ -860,7 +949,7 @@ def build_summary(
             "an internal `/_internal/candidate-write/restore/archive-preflight` adapter that exposes non-mutating archive/import/normalization/upload replacement-risk preflight only, "
             "an internal `/_internal/candidate-write/restore/closeout-plan` adapter that exposes non-mutating completed/failed closeout plus user-status reset planning only, "
             "and the Rust public restore trigger handler is route-prep only with nginx/route-owner traffic still Python-owned, "
-            "Rust restore_archive readability/import/profile/normalization/preflight/stage prep can inspect data.json, plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization for legacy sticker tags / AICharacter profile-field clears / default conversation profile backfill / restorable user metadata fields, validate uploads/ entry safety, merge archive/import/normalization/upload replacement risk into a non-mutating preflight summary, and stage uploads through a deterministic stage/backup swap helper, "
+            "Rust restore_archive readability/import/profile/normalization/preflight/stage prep can inspect data.json, plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization for legacy sticker tags / AICharacter profile-field clears / default conversation profile backfill / restorable user metadata fields, validate uploads/ entry safety, merge archive/import/normalization/upload replacement risk into a non-mutating preflight summary, and stage uploads through a deterministic stage/backup swap helper that validates data.json plus upload entry safety before touching stage/backup/uploads directories, "
             "Rust restore_closeout_plan can preflight completed/failed result/error_message closeout shape plus restoring-to-active user-status reset shape without updating AsyncJob or User rows, now through the internal closeout-plan adapter as well as the pure planner, "
             "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "

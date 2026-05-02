@@ -432,6 +432,15 @@ pub fn stage_restore_upload_files(
     let stage_dir = stage_dir.as_ref();
     let backup_dir = backup_dir.as_ref();
 
+    let inspection = inspect_restore_archive(archive_path)?;
+
+    if inspection.upload_file_entries.is_empty() {
+        return Ok(RestoreUploadStageResult {
+            staged_files: vec![],
+            replaced_existing_uploads: false,
+        });
+    }
+
     if stage_dir.exists() {
         fs::remove_dir_all(stage_dir)
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
@@ -440,6 +449,7 @@ pub fn stage_restore_upload_files(
         fs::remove_dir_all(backup_dir)
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     }
+
     fs::create_dir_all(stage_dir)
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     let stage_root = stage_dir
@@ -489,15 +499,6 @@ pub fn stage_restore_upload_files(
         let _ = fs::remove_dir_all(stage_dir);
         let _ = restore_uploads_from_backup(backup_dir, uploads_dir);
         return Err(err);
-    }
-
-    if staged_files.is_empty() {
-        fs::remove_dir_all(stage_dir)
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        return Ok(RestoreUploadStageResult {
-            staged_files,
-            replaced_existing_uploads: false,
-        });
     }
 
     staged_files.sort();
@@ -980,6 +981,44 @@ mod tests {
         assert!(!uploads_dir.exists());
         assert!(!stage_dir.exists());
         assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stage_restore_upload_files_rejects_missing_data_before_touching_stage_dirs() {
+        let archive_path = temp_archive_path("stage-missing-data.tar.gz");
+        write_archive(
+            &archive_path,
+            &[("uploads/user/image.png", b"new-image".to_vec())],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+        fs::create_dir_all(&stage_dir).expect("stage dir should exist");
+        fs::write(stage_dir.join("sentinel.txt"), b"stage").expect("stage sentinel should write");
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        fs::write(backup_dir.join("sentinel.txt"), b"backup")
+            .expect("backup sentinel should write");
+
+        let err = stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+            .expect_err("missing data.json should fail before stage dirs are touched");
+
+        assert_eq!(err, RestoreArchiveInspectionError::MissingDataJson);
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert_eq!(
+            fs::read(stage_dir.join("sentinel.txt")).expect("stage sentinel should survive"),
+            b"stage"
+        );
+        assert_eq!(
+            fs::read(backup_dir.join("sentinel.txt")).expect("backup sentinel should survive"),
+            b"backup"
+        );
         let _ = fs::remove_dir_all(root);
     }
 

@@ -326,6 +326,218 @@ def test_rust_restore_archive_safety_reader_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_restore_upload_stage_missing_data_guard_missing_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = RestoreArchiveInspection { data_json_tables: vec![], upload_file_entries: vec![] };",
+            1,
+        )
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_stage_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    fs::remove_dir_all(stage_dir)\n"
+            "        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_backup_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let _ = fs::remove_dir_all(backup_dir);\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_upload_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let _ = fs::remove_dir_all(uploads_dir);\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_restore_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    restore_uploads_from_backup(backup_dir, uploads_dir)?;\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_same_domain_rename_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    fs::rename(stage_dir, backup_dir)\n"
+            "        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_unpack_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    open_restore_archive(archive_path)?.unpack(stage_dir)\n"
+            "        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_inspection_hard_link_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            "let backup_dir = backup_dir.as_ref();\n\n"
+            "    fs::hard_link(uploads_dir.join(\"x\"), stage_dir.join(\"x\"))\n"
+            "        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;\n"
+            "    let inspection = inspect_restore_archive(archive_path)?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_between_inspection_and_guard_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "let inspection = inspect_restore_archive(archive_path)?;\n\n"
+            "    if inspection.upload_file_entries.is_empty() {",
+            "let inspection = inspect_restore_archive(archive_path)?;\n\n"
+            "    let _ = fs::hard_link(uploads_dir.join(\"x\"), stage_dir.join(\"x\"));\n"
+            "    if inspection.upload_file_entries.is_empty() {",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_restore_upload_stage_pre_no_upload_swap_mutation_fails_audit():
+    module = _load_module()
+    rust_restore_archive = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_restore_archive=rust_restore_archive.replace(
+            "if stage_dir.exists() {",
+            "fs::rename(uploads_dir, backup_dir)\n"
+            "        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;\n"
+            "    if stage_dir.exists() {",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_restore_archive_import_plan_missing_fails_audit():
     module = _load_module()
     rust_restore_archive = (
