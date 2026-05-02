@@ -168,8 +168,26 @@ def test_storage_approval_missing_approver_pending_phrase_fails_audit():
     summary = _summary(
         module,
         storage_approval_readiness_audit=audit.replace(
-            '"approver-pending state rather than drifting into owner handoff or decommission claims."',
+            '"migration at approval-ready plus approver-pending state rather than drifting "',
             '"approval state handled elsewhere."',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_approval_readiness_audit_ready"] is False
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is False
+
+
+def test_storage_approval_missing_route_owner_manifest_binding_fails_audit():
+    module = _load_module()
+    audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_approval_readiness_audit=audit.replace(
+            '"storage ADR, route-owner approval packet, route-owner manifest, Phase 5 "',
+            '"storage ADR, route-owner approval packet, Phase 5 "',
             1,
         ),
     )

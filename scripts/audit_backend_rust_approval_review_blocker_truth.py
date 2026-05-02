@@ -149,11 +149,10 @@ def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
     return {
         "keeps_route_owner_lane_pending_only": _has_all(
             content,
-            '"Route-owner artifact readiness truth is now explicit and executable across the approval packet, "',
-            '"The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 "',
-            '"blocker matrix still points back to executable storage/artifact blocker decomposition and the pending storage "',
-            '"public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the "',
-            '"current scope."',
+            "Route-owner artifact readiness truth is now explicit and executable across the approval packet",
+            "approval-ready with external verdict pending only",
+            "pending storage sign-off row stays pending-state repo truth",
+            "approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope.",
         )
     }
 
@@ -175,9 +174,10 @@ def audit_storage_approval_audit(content: str) -> dict[str, bool]:
         "keeps_storage_approval_lane_pending_only": _has_all(
             content,
             '"Storage approval-readiness truth is now explicit and executable across the "',
-            '"storage ADR, route-owner approval packet, Phase 5 blocker matrix, README index, "',
-            '"and verification map. The repo keeps storage migration at approval-ready plus "',
-            '"approver-pending state rather than drifting into owner handoff or decommission claims."',
+            '"storage ADR, route-owner approval packet, route-owner manifest, Phase 5 "',
+            '"blocker matrix, README index, and verification map. The repo keeps storage "',
+            '"migration at approval-ready plus approver-pending state rather than drifting "',
+            '"into owner handoff or decommission claims."',
             '"does **not** prove storage/artifact ownership handoff"',
             '"does **not** prove external approver sign-off"',
             '"does **not** prove cleanup-handoff / old-cleaner-disablement proof completion"',
