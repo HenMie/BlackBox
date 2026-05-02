@@ -235,3 +235,21 @@ def test_phase5_blocker_audit_missing_executable_truth_phrase_fails_audit():
 
     assert summary["stop_line"]["phase5_blocker_audit_ready"] is False
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False
+
+
+def test_phase5_blocker_audit_missing_manifest_truth_anchor_fails_audit():
+    module = _load_module()
+    blocker_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blocker_audit=blocker_audit.replace(
+            '"blocker matrix, route-owner manifest, README index, and verification map: auth hybrid, "',
+            '"blocker matrix, README index, and verification map: auth hybrid, "',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blocker_audit_ready"] is False
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is False

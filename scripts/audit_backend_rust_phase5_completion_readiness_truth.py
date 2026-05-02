@@ -226,7 +226,7 @@ def audit_phase5_blocker_audit(content: str) -> dict[str, bool]:
         "keeps_phase5_blocker_truth_audit_ready": _has_all(
             normalized,
             '"Phase 5 blocker truth is now explicit and executable across the "',
-            '"blocker matrix, README index, and verification map: auth hybrid, "',
+            '"blocker matrix, route-owner manifest, README index, and verification map: auth hybrid, "',
             "storage/artifact ownership handoff",
             "Python retirement",
         )

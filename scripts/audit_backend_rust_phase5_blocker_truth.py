@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BROAD_PUBLIC_API_BLOCKER_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
 )
@@ -311,6 +312,30 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase5_storage_routes_python_owned": _has_all(
+            normalized,
+            "| `/api/v1/data` export trigger + download (`POST /export`, "
+            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
+            "production | hybrid (Rust public trigger/download handlers; Python router "
+            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust public "
+            "trigger handler; Python router still mounted for rollback) | Rust | "
+            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
+            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
+            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "no storage handoff) | Python |",
+            "storage/artifact ownership remains Python until storage ADR approval",
+        )
+    }
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -393,14 +418,17 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 def build_summary(
     *,
     phase5_blockers: str,
+    route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -414,7 +442,7 @@ def build_summary(
     if stop_line["phase5_blocker_truth_ready"]:
         conclusion = (
             "Phase 5 blocker truth is now explicit and executable across the "
-            "blocker matrix, README index, and verification map: auth hybrid, "
+            "blocker matrix, route-owner manifest, README index, and verification map: auth hybrid, "
             "the auth-retirement blocker, Phase A approval scaffolds, "
             "storage/artifact blocker decomposition, and Gate B.5 release-proof "
             "remain grounded without overstating decommission, broad public "
@@ -431,11 +459,13 @@ def build_summary(
     return {
         "files": {
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "phase5_blockers": blockers,
+            "route_owner_manifest": manifest,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -461,6 +491,7 @@ def main() -> int:
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )
