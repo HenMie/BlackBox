@@ -121,6 +121,12 @@ validates non-nil `job_id`, `status == "pending"`, and exact restore-start
 public message. This is response-identity hardening for producer/route prep
 only, not a storage/artifact owner flip or external sign-off substitute.
 
+Repo-head upload/media internal file-write acceptance is now stricter before
+Python treats a Rust candidate file write as usable: the wrapper validates the
+returned `storage_path` and also requires `bytes_written == len(data)`. This is
+internal media prep response-identity hardening only; it does not move
+`/api/v1/media`, generated-image storage, or filesystem boundary ownership.
+
 The follow-on
 `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
 now records the same accepted backup artifact rollback/restore and disabled

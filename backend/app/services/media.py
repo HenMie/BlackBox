@@ -175,13 +175,18 @@ def _validate_candidate_media_file_write(
     payload: dict[str, object],
     *,
     expected_storage_path: str,
+    expected_bytes_written: int,
 ) -> int:
     if set(payload.keys()) != {"storage_path", "bytes_written"}:
         raise _candidate_media_file_response_error("write")
     if payload["storage_path"] != expected_storage_path:
         raise _candidate_media_file_response_error("write")
     bytes_written = payload["bytes_written"]
-    if not isinstance(bytes_written, int) or bytes_written < 0:
+    if (
+        not isinstance(bytes_written, int)
+        or bytes_written < 0
+        or bytes_written != expected_bytes_written
+    ):
         raise _candidate_media_file_response_error("write")
     return bytes_written
 
@@ -758,6 +763,7 @@ async def write_file_for_candidate_runtime(relative_path: str, data: bytes) -> i
     return _validate_candidate_media_file_write(
         payload,
         expected_storage_path=relative_path,
+        expected_bytes_written=len(data),
     )
 
 

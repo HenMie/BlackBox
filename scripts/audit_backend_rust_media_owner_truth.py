@@ -284,6 +284,8 @@ def audit_media_route_sources(
             "async def write_file_for_candidate_runtime(",
             "payload = await write_candidate_media_file(",
             "expected_storage_path=relative_path",
+            "expected_bytes_written=len(data)",
+            "bytes_written != expected_bytes_written",
             "async def delete_file_for_candidate_runtime(",
             "payload = await delete_candidate_media_file(",
             "async def probe_file_visibility_for_candidate_runtime(",
@@ -704,7 +706,7 @@ def build_summary(
             "candidate_write public list can use Rust MediaAsset list truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement and display-order validation before the message-media route requires a database pool below handoff, and generated-image link-failure rollback deletes the just-created Rust upload composite asset/file below handoff, while the Rust metadata guard + storage-path "
-            "materializer plus response identity/path-match validation across internal file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, "
+            "materializer plus response identity/path/byte-count validation across internal file write and response identity/path-match validation across delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, "
             "and upload create/delete composite helpers still stay below broader media/image handoff."
         )
     else:

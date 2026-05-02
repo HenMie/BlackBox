@@ -364,6 +364,25 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_write_file_for_candidate_runtime_rejects_byte_count_mismatch(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.write_candidate_media_file",
+            new_callable=AsyncMock,
+            return_value={"storage_path": "uploads/rust/photo.png", "bytes_written": 2},
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file write response validation failed",
+            ):
+                await media_service.write_file_for_candidate_runtime(
+                    "uploads/rust/photo.png",
+                    b"abc",
+                )
+
+    @pytest.mark.asyncio
     async def test_delete_file_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
 
