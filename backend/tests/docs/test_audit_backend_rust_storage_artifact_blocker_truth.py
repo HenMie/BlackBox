@@ -29,6 +29,9 @@ def _summary(module, **overrides):
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -44,6 +47,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "phase5_blockers_ready": True,
+        "route_owner_manifest_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "storage_artifact_blocker_truth_ready": True,
@@ -101,6 +105,24 @@ def test_phase5_blocker_missing_backup_public_helper_audit_reference_fails_audit
     )
 
     assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_route_owner_manifest_missing_python_storage_boundary_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "storage/artifact ownership remains Python until storage ADR approval",
+            "storage ownership is approved",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
