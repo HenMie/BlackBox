@@ -591,7 +591,6 @@ def test_readme_missing_broad_public_api_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_broad_public_api_blocker_truth.py`",
             "`removed_broad_public_api_blocker_truth.py`",
-            1,
         ),
     )
 

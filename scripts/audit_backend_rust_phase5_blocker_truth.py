@@ -325,8 +325,14 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "(gateway exact-match → Rust) | production | hybrid (Rust public "
             "trigger handler; Python router still mounted for rollback) | Rust | "
             "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
+            "(gateway exact-match → Rust) | production | hybrid (Rust "
+            "restore-start AsyncJob creation; Python restore worker still owns "
+            "running/completed/failed closeout) | Rust | Python | Python | "
+            "Python | Gateway:",
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | Python | production | Python | Python | "
+            "Python | Python | Python |",
             "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
             "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
             "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
