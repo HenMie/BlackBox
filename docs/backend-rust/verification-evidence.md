@@ -751,14 +751,21 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `public-auth-gateway-verification.md`,
 `public-backup-read-gateway-verification.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the default public
-`/api` gateway surface on Python while auth and the narrow backup public-read
-GET family remain route-family-specific hybrid exceptions only.
+`/api` gateway surface on Python while auth, the narrow backup public-read GET
+family, exact export trigger/download, and exact backup/restore triggers remain
+route-family-specific hybrid exceptions only. The emitted Phase F readiness
+matrix must keep `phase_f_broad_cutover_ready=false` and
+`leader_only_f3_cutover_allowed_now=false`: current safe Phase F work is
+remaining public route-family matrix and parity/rollback prep, not F3 broad
+`/api` owner flip.
 
 This verification maps broad public `/api` blocker truth only:
 
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove auth retirement
 - it does **not** prove backup/export/restore write ownership handoff
+- it does **not** prove remaining public route-family matrix approval
+- it does **not** authorize F3 broad `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement

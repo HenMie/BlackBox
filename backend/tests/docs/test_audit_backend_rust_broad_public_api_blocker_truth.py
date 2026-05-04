@@ -66,6 +66,48 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
     assert "default public `/api` surface still lands on python" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase_f_readiness"][
+        "current_default_public_api_owner"
+    ] == "Python via DEFAULT_API_UPSTREAM"
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+
+
+def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families():
+    module = _load_module()
+    summary = _summary(module)
+    readiness = summary["phase_f_readiness"]
+
+    exception_routes = {
+        row["route_family"] for row in readiness["hybrid_public_route_exceptions"]
+    }
+    assert exception_routes == {
+        "/api/v1/auth",
+        "/api/v1/data backup public-read GET family",
+        "/api/v1/data export trigger + download",
+        "/api/v1/data backup trigger",
+        "/api/v1/data restore trigger",
+    }
+    assert all(
+        row["phase_f_status"] == "exception only; not broad cutover"
+        for row in readiness["hybrid_public_route_exceptions"]
+    )
+
+    python_routes = {
+        row["route_family"]
+        for row in readiness["remaining_public_python_route_families"]
+    }
+    for route in [
+        "/api/v1/conversations + chat import",
+        "/api/v1/memory",
+        "/api/v1/providers/credentials",
+        "/api/v1/media",
+        "/api/admin*",
+        "/api/v1/moments + /api/v1/diary",
+    ]:
+        assert route in python_routes
+    assert "Phase E storage/artifact handoff is not complete" in readiness["blocked_by"]
+    assert "F1/F2/F4 prep only" in readiness["safe_current_phase_f_lane"]
 
 
 def test_gateway_missing_default_api_proxy_fails_audit():
@@ -299,7 +341,6 @@ def test_readme_missing_broad_public_api_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_broad_public_api_blocker_truth.py`",
             "`removed_broad_public_api_blocker_truth.py`",
-            1,
         ),
     )
 

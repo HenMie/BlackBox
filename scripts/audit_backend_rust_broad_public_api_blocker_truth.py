@@ -24,6 +24,120 @@ PHASE5_BLOCKERS = (
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
+HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
+    {
+        "route_family": "/api/v1/auth",
+        "gateway_owner": "AUTH_API_UPSTREAM -> Rust by default",
+        "owner_truth": "hybrid route-family; Python router remains rollback target",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/data backup public-read GET family",
+        "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
+        "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/data export trigger + download",
+        "gateway_owner": "RUST_API_UPSTREAM exact-match/regex exception",
+        "owner_truth": "Rust trigger/download ingress; storage/artifact owner remains Python",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/data backup trigger",
+        "gateway_owner": "RUST_API_UPSTREAM exact-match exception",
+        "owner_truth": "Rust trigger/job emission; storage/artifact owner remains Python",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/data restore trigger",
+        "gateway_owner": "RUST_API_UPSTREAM exact-match exception",
+        "owner_truth": "Rust ingress/job emitter only; Python owns restore runtime/closeout",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+)
+
+REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
+    {
+        "route_family": "/api/v1/conversations + chat import",
+        "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
+        "phase_f_batch": "F-C conversations/SSE",
+    },
+    {
+        "route_family": "/api/v1/characters",
+        "python_router": "backend/app/routers/characters.py",
+        "phase_f_batch": "F-C characters",
+    },
+    {
+        "route_family": "/api/v1/memory",
+        "python_router": "backend/app/routers/memory.py",
+        "phase_f_batch": "F-D memory",
+    },
+    {
+        "route_family": "/api/v1/providers/credentials",
+        "python_router": "backend/app/routers/providers.py",
+        "phase_f_batch": "F-B model/prompt/provider CRUD",
+    },
+    {
+        "route_family": "/api/v1/prompts",
+        "python_router": "backend/app/routers/prompts.py",
+        "phase_f_batch": "F-B model/prompt/provider CRUD",
+    },
+    {
+        "route_family": "/api/v1/prompt-schemes",
+        "python_router": "backend/app/routers/prompt_schemes.py",
+        "phase_f_batch": "F-B model/prompt/provider CRUD",
+    },
+    {
+        "route_family": "/api/v1/model-presets + /api/v1/settings/models",
+        "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
+        "phase_f_batch": "F-B model/prompt/provider CRUD",
+    },
+    {
+        "route_family": "/api/v1/stickers",
+        "python_router": "backend/app/routers/stickers.py",
+        "phase_f_batch": "F-A simple CRUD",
+    },
+    {
+        "route_family": "/api/v1/user-profiles",
+        "python_router": "backend/app/routers/user_profiles.py",
+        "phase_f_batch": "F-A simple CRUD",
+    },
+    {
+        "route_family": "/api/v1/calendar",
+        "python_router": "backend/app/routers/calendar.py",
+        "phase_f_batch": "F-A simple CRUD",
+    },
+    {
+        "route_family": "/api/v1/media",
+        "python_router": "backend/app/routers/media.py",
+        "phase_f_batch": "F-F media upload/serve",
+    },
+    {
+        "route_family": "/api/v1/error-reports",
+        "python_router": "backend/app/routers/error_reports.py",
+        "phase_f_batch": "F-A simple create",
+    },
+    {
+        "route_family": "/api/admin*",
+        "python_router": "backend/app/routers/admin*.py",
+        "phase_f_batch": "F-G admin",
+    },
+    {
+        "route_family": "/api/v1/moments + /api/v1/diary",
+        "python_router": "backend/app/routers/moments.py; backend/app/routers/diary.py",
+        "phase_f_batch": "additional cron-backed public route families",
+    },
+)
+
+PHASE_F_BLOCKED_BY: tuple[str, ...] = (
+    "Phase E storage/artifact handoff is not complete",
+    "runtime/scheduler ownership still remains partly Python",
+    "route-owner / storage / shadow-review sign-offs remain pending",
+    "remaining public route-family parity matrix is not approved",
+    "DEFAULT_API_UPSTREAM and broad location /api/ still point to Python",
+)
+
 
 def now_utc_compact() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -420,6 +534,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Treat the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover.",
             "The auth hybrid truth audit is **not** broad public `/api` cutover",
             "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
+            "`audit_backend_rust_broad_public_api_blocker_truth.py` now also emits the current Phase F readiness matrix directly",
+            "Phase F broad cutover remains `phase_f_broad_cutover_ready=false`",
+            "F3 broad `/api` owner flip is not leader-allowed now",
+            "Remaining public route-family work should stay in matrix/parity/rollback prep",
         ),
     }
 
@@ -437,6 +555,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public-auth-gateway-verification.md",
             "public-backup-read-gateway-verification.md",
             "phase5-decommission-blockers-20260329.md",
+            "exact export trigger/download",
+            "exact backup/restore triggers",
+            "remaining public route-family matrix and parity/rollback prep",
         ),
         "keeps_broad_public_api_verification_nonclaims_explicit": _has_all(
             section,
@@ -446,6 +567,23 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
+        ),
+    }
+
+
+def phase_f_readiness() -> dict[str, Any]:
+    return {
+        "phase_f_broad_cutover_ready": False,
+        "leader_only_f3_cutover_allowed_now": False,
+        "current_default_public_api_owner": "Python via DEFAULT_API_UPSTREAM",
+        "safe_current_phase_f_lane": (
+            "F1/F2/F4 prep only: route-family matrix, parity coverage, and "
+            "rollback evidence; do not run F3 broad /api owner flip"
+        ),
+        "blocked_by": list(PHASE_F_BLOCKED_BY),
+        "hybrid_public_route_exceptions": list(HYBRID_PUBLIC_ROUTE_EXCEPTIONS),
+        "remaining_public_python_route_families": list(
+            REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES
         ),
     }
 
@@ -524,6 +662,7 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
+        "phase_f_readiness": phase_f_readiness(),
         "stop_line": stop_line,
         "conclusion": conclusion,
     }

@@ -1212,6 +1212,14 @@ work:
    README / verification summary layers so Python retirement stays executable
    as blocked-by-current-repo-truth rather than drifting into decommission or
    handoff claims.
+37v. `audit_backend_rust_broad_public_api_blocker_truth.py` now also emits the
+   current Phase F readiness matrix directly: Phase F broad cutover remains
+   `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not
+   leader-allowed now, and the only current Rust public exceptions are auth,
+   backup public-read GETs, exact export trigger/download, exact backup trigger,
+   and exact restore trigger ingress/job-emitter. Remaining public route-family
+   work should stay in matrix/parity/rollback prep until Phase E, approval,
+   runtime/scheduler, storage/artifact, and rollback gates close.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
