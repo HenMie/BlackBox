@@ -53,6 +53,7 @@ pub mod provider_credential_read_contracts;
 pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod public_api;
+pub mod public_route_family_contracts;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
@@ -317,6 +318,10 @@ pub use provider_validation::{
     ProviderValidationProbeHeader, ProviderValidationResultContract,
     materialize_provider_validation_plan, materialize_provider_validation_result,
     provider_validation_contracts,
+};
+pub use public_route_family_contracts::{
+    PublicRouteFamilyMigrationContract, PublicRouteFamilyMigrationContracts,
+    public_route_family_migration_contracts,
 };
 pub use restore_archive::{
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,

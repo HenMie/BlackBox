@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_ROUTE_FAMILY_CONTRACTS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_route_family_contracts.rs"
+)
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+RUST_PUBLIC_AUTH = REPO_ROOT / "rust/crates/api-shell/src/public_api/auth.rs"
+RUST_PUBLIC_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BROAD_PUBLIC_API_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_ROUTE_FAMILIES = [
+    "/api/v1/auth",
+    "/api/v1/data backup public-read GET family",
+    "/api/v1/data export trigger + download",
+    "/api/v1/data backup trigger",
+    "/api/v1/data restore trigger",
+    "/api/v1/data restore/import writes except trigger",
+    "/api/v1/conversations + chat import",
+    "/api/v1/characters",
+    "/api/v1/memory",
+    "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+    "/api/v1/usage/tokens",
+    "/api/v1/media",
+    "/api/v1/moments + /api/v1/diary",
+    "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+    "/api/v1/admin*",
+]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-public-route-family-matrix-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    return json.loads(fixture_json)["contracts"]
+
+
+def _rows_by_family(fixture_json: str) -> dict[str, dict[str, Any]]:
+    return {row["route_family"]: row for row in _fixture_rows(fixture_json)}
+
+
+def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    by_family = _rows_by_family(fixture_json)
+    route_families = [row["route_family"] for row in rows]
+    hybrid_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[:5]]
+    remaining_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[6:]]
+    restore_trigger = by_family["/api/v1/data restore trigger"]
+    restore_import = by_family["/api/v1/data restore/import writes except trigger"]
+    memory = by_family["/api/v1/memory"]
+    provider = by_family[
+        "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+    ]
+    media = by_family["/api/v1/media"]
+    moments_diary = by_family["/api/v1/moments + /api/v1/diary"]
+
+    return {
+        "has_expected_route_family_contracts": route_families
+        == EXPECTED_ROUTE_FAMILIES,
+        "source_exports_contract_payload": _has_all(
+            source,
+            "pub struct PublicRouteFamilyMigrationContract",
+            "pub struct PublicRouteFamilyMigrationContracts",
+            "pub fn public_route_family_migration_contracts() -> PublicRouteFamilyMigrationContracts",
+            "traffic_owner",
+            "storage_artifact_owner",
+            "rollback_target",
+            "cutover_ready",
+            "stop_line",
+        ),
+        "hybrid_exception_rows_are_cutover_blocked": all(
+            row["traffic_owner"].startswith("hybrid")
+            and row["rollback_target"].startswith("Python")
+            and row["storage_artifact_owner"] == "Python"
+            and row["cutover_ready"] is False
+            and "broad /api" in row["stop_line"]
+            for row in hybrid_rows
+        ),
+        "remaining_public_families_stay_python_owned": all(
+            row["traffic_owner"] == "Python"
+            and row["rollback_target"] == "Python"
+            and row["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            and row["cutover_ready"] is False
+            for row in remaining_rows
+        ),
+        "restore_runtime_and_import_stop_lines_are_explicit": _has_all(
+            json.dumps([restore_trigger, restore_import], sort_keys=True),
+            "not restore runtime",
+            "import closeout",
+            "uploads extraction",
+            "storage/artifact rollback",
+            "Restore/import writes are not migrated just because the exact restore trigger can land on Rust.",
+        ),
+        "blocked_dependency_rows_are_explicit": _has_all(
+            json.dumps([memory, provider, media, moments_diary], sort_keys=True),
+            "table_fill/all",
+            "public HTTPS-only custom base_url validation",
+            "storage/artifact handoff",
+            "Rust scheduler/cron duplicate-suppression proof",
+        ),
+    }
+
+
+def audit_rust_parity_surface(app_rs: str, lib_rs: str) -> dict[str, bool]:
+    return {
+        "lib_exports_public_route_family_contracts": _has_all(
+            lib_rs,
+            "pub mod public_route_family_contracts;",
+            "PublicRouteFamilyMigrationContract",
+            "PublicRouteFamilyMigrationContracts",
+            "public_route_family_migration_contracts",
+        ),
+        "parity_payload_exposes_public_route_family_contracts": _has_all(
+            app_rs,
+            "pub public_route_family_migration_contracts: PublicRouteFamilyMigrationContracts",
+            "public_route_family_migration_contracts: public_route_family_migration_contracts()",
+            "parity_contracts_payload_reports_public_route_family_boundaries",
+            "public_route_family_migration_contracts",
+        ),
+    }
+
+
+def audit_rust_public_routes(
+    public_mod: str, auth_rs: str, backup_rs: str
+) -> dict[str, bool]:
+    normalized = _normalize(public_mod)
+    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}"
+    remaining_public_prefixes = [
+        "/api/v1/conversations",
+        "/api/v1/characters",
+        "/api/v1/memory",
+        "/api/v1/providers/credentials",
+        "/api/v1/prompts",
+        "/api/v1/prompt-schemes",
+        "/api/v1/model-presets",
+        "/api/v1/settings/models",
+        "/api/v1/usage/tokens",
+        "/api/v1/media",
+        "/api/v1/moments",
+        "/api/v1/diary",
+        "/api/v1/calendar",
+        "/api/v1/stickers",
+        "/api/v1/user-profiles",
+        "/api/v1/error-reports",
+        "/api/v1/admin",
+    ]
+    return {
+        "rust_public_api_contains_only_current_public_exceptions": _has_all(
+            normalized,
+            '.route("/api/v1/auth/register", post(auth::register))',
+            '.route("/api/v1/data/backup", post(backup::trigger_backup))',
+            '.route("/api/v1/data/export", post(backup::trigger_export))',
+            '.route("/api/v1/data/restore", post(backup::trigger_restore))',
+            '.route("/api/v1/data/backups", get(backup::get_backup_list))',
+            '.route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))',
+        )
+        and not any(prefix in public_mod for prefix in remaining_public_prefixes),
+        "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
+            rust_public_api_source,
+            "trigger_restore",
+            "RestoreStartResponseContract",
+            "restore_start",
+        )
+        and "restore_user_task" not in public_mod,
+    }
+
+
+def audit_python_gateway_truth(
+    python_main: str,
+    nginx_conf: str,
+    entrypoint: str,
+) -> dict[str, bool]:
+    normalized_main = _normalize(python_main)
+    normalized_nginx = _normalize(nginx_conf)
+    normalized_entrypoint = _normalize(entrypoint)
+    return {
+        "python_main_keeps_remaining_public_routers_mounted": _has_all(
+            normalized_main,
+            "app.include_router(auth.router)",
+            "app.include_router(backup.router)",
+            "app.include_router(calendar.router)",
+            "app.include_router(characters.router)",
+            "app.include_router(chat_import.router)",
+            "app.include_router(conversations.router)",
+            "app.include_router(diary.router)",
+            "app.include_router(media.router)",
+            "app.include_router(memory.router)",
+            "app.include_router(moments.router)",
+            "app.include_router(providers.router)",
+            "app.include_router(stickers.router)",
+            "app.include_router(model_config.router)",
+            "app.include_router(model_presets.router)",
+            "app.include_router(prompt_schemes.router)",
+            "app.include_router(prompts.router)",
+            "app.include_router(token_usage.router)",
+            "app.include_router(user_profiles.router)",
+            "app.include_router(error_reports.router)",
+        ),
+        "gateway_keeps_default_public_api_python_and_only_known_exceptions": _has_all(
+            normalized_nginx,
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "location ^~ /api/v1/auth/ {",
+            "proxy_pass http://${AUTH_API_UPSTREAM};",
+            "location = /api/v1/data/backup {",
+            "location = /api/v1/data/restore {",
+            "location = /api/v1/data/export {",
+            "location = /api/v1/data/backups {",
+            "location = /api/v1/data/exports {",
+        ),
+        "entrypoint_keeps_default_public_api_on_python": _has_all(
+            normalized_entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+        ),
+    }
+
+
+def audit_manifest_and_broad_api(
+    manifest: str,
+    broad_public_api_audit: str,
+) -> dict[str, bool]:
+    rows = _table_rows(manifest, "## Domain manifest v0")
+    normalized_manifest = _normalize(manifest)
+    normalized_broad_audit = _normalize(broad_public_api_audit)
+    return {
+        "manifest_names_current_hybrid_and_python_families": _has_all(
+            normalized_manifest,
+            "/api/v1/auth` auth/session",
+            "backup public-read GET family",
+            "export trigger + download",
+            "backup trigger (`POST /backup`)",
+            "restore trigger (`POST /restore`)",
+            "restore/import writes except trigger",
+            "/api/v1/media` media/image pipeline",
+            "/api/v1/moments` social moments API + tasks",
+            "/api/v1/diary` diary API + tasks",
+            "/api/v1/admin*` admin surfaces",
+            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports`",
+        )
+        and any(
+            "/api/v1/conversations" in row["Route prefix / domain"]
+            and row["Traffic owner"] == "Python"
+            for row in rows
+        )
+        and any(
+            "/api/v1/memory" in row["Route prefix / domain"]
+            and row["Traffic owner"] == "Python"
+            for row in rows
+        )
+        and any(
+            "/api/v1/media" in row["Route prefix / domain"]
+            and row["Storage / artifact owner"].startswith("Python")
+            for row in rows
+        ),
+        "broad_public_api_audit_exports_matrix_prep_truth": _has_all(
+            normalized_broad_audit,
+            "HYBRID_PUBLIC_ROUTE_EXCEPTIONS",
+            "REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES",
+            "phase_f_broad_cutover_ready",
+            "leader_only_f3_cutover_allowed_now",
+            "remaining public route-family matrix and parity/rollback prep",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_public_route_family_matrix_truth": _has_all(
+            execution_addendum,
+            "`public_route_family_contracts.rs`",
+            "`public_route_family_migration_contracts.json`",
+            "`audit_backend_rust_public_route_family_matrix_truth.py`",
+            "remaining public route-family migration matrix executable",
+            "auth, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "conversations/SSE, characters, memory, provider/model/prompt/settings, token usage read, media, moments/diary, simple CRUD, and admin route families remain Python-owned",
+        ),
+        "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
+            normalized,
+            "public route-family matrix truth audit is **not** broad public `/api` cutover",
+            "**not** route-family owner transfer",
+            "**not** storage/artifact ownership handoff",
+            "**not** runtime/scheduler handoff",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Public route-family matrix truth audit")
+    return {
+        "indexes_public_route_family_matrix_truth_command": _has_all(
+            _normalize(section),
+            "python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-audit",
+            "public_route_family_contracts.rs",
+            "public_route_family_migration_contracts.json",
+            "backend/app/main.py",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "route-owner-manifest-v0.md",
+            "audit_backend_rust_broad_public_api_blocker_truth.py",
+            "remaining public route-family matrix",
+        ),
+        "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove route-family owner transfer",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    public_route_family_contracts_rs: str,
+    public_route_family_fixture: str,
+    app_rs: str,
+    lib_rs: str,
+    rust_public_api_mod: str,
+    rust_public_auth: str,
+    rust_public_backup: str,
+    python_main: str,
+    nginx_conf: str,
+    entrypoint: str,
+    route_owner_manifest: str,
+    broad_public_api_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    contract_audit = audit_contract_catalog(
+        public_route_family_contracts_rs,
+        public_route_family_fixture,
+    )
+    rust_parity_audit = audit_rust_parity_surface(app_rs, lib_rs)
+    rust_public_routes_audit = audit_rust_public_routes(
+        rust_public_api_mod,
+        rust_public_auth,
+        rust_public_backup,
+    )
+    python_gateway_audit = audit_python_gateway_truth(
+        python_main,
+        nginx_conf,
+        entrypoint,
+    )
+    manifest_broad_audit = audit_manifest_and_broad_api(
+        route_owner_manifest,
+        broad_public_api_audit,
+    )
+    readme_audit = audit_readme(backend_rust_readme)
+    verification_audit = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "public_route_family_contract_catalog_ready": _ready(contract_audit),
+        "rust_parity_surface_ready": _ready(rust_parity_audit),
+        "rust_public_routes_ready": _ready(rust_public_routes_audit),
+        "python_gateway_truth_ready": _ready(python_gateway_audit),
+        "manifest_and_broad_api_truth_ready": _ready(manifest_broad_audit),
+        "readme_ready": _ready(readme_audit),
+        "verification_evidence_ready": _ready(verification_audit),
+    }
+    stop_line["public_route_family_matrix_truth_ready"] = all(stop_line.values())
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "public_route_family_contracts_rs": display_path(
+                PUBLIC_ROUTE_FAMILY_CONTRACTS_RS
+            ),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "rust_public_auth": display_path(RUST_PUBLIC_AUTH),
+            "rust_public_backup": display_path(RUST_PUBLIC_BACKUP),
+            "python_main": display_path(PYTHON_MAIN),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "broad_public_api_audit": display_path(BROAD_PUBLIC_API_AUDIT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "public_route_family_contract_catalog": contract_audit,
+            "rust_parity_surface": rust_parity_audit,
+            "rust_public_routes": rust_public_routes_audit,
+            "python_gateway_truth": python_gateway_audit,
+            "manifest_and_broad_api_truth": manifest_broad_audit,
+            "readme": readme_audit,
+            "verification_evidence": verification_audit,
+        },
+        "stop_line": stop_line,
+        "conclusion": (
+            "Public route-family migration matrix truth is explicit and "
+            "executable for Phase 4 prep only: current Rust public traffic stays "
+            "limited to auth plus narrow /api/v1/data exceptions, remaining public "
+            "route families stay Python-owned, and this does not authorize broad "
+            "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
+            "or Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust Phase 4 public route-family migration matrix truth "
+            "without claiming broad /api cutover."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        public_route_family_contracts_rs=_read(PUBLIC_ROUTE_FAMILY_CONTRACTS_RS),
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        rust_public_auth=_read(RUST_PUBLIC_AUTH),
+        rust_public_backup=_read(RUST_PUBLIC_BACKUP),
+        python_main=_read(PYTHON_MAIN),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        broad_public_api_audit=_read(BROAD_PUBLIC_API_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "public-route-family-matrix-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["stop_line"]["public_route_family_matrix_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_public_route_family_matrix_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_public_route_family_matrix_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "public_route_family_contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_route_family_contracts.rs"
+        ).read_text(),
+        "public_route_family_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
+        "rust_public_api_mod": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
+        "rust_public_auth": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/auth.rs"
+        ).read_text(),
+        "rust_public_backup": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+        ).read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "broad_public_api_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_public_route_family_matrix_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "public_route_family_contract_catalog_ready": True,
+        "rust_parity_surface_ready": True,
+        "rust_public_routes_ready": True,
+        "python_gateway_truth_ready": True,
+        "manifest_and_broad_api_truth_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "public_route_family_matrix_truth_ready": True,
+    }
+    assert "phase 4 prep only" in summary["conclusion"].lower()
+
+
+def test_fixture_claiming_memory_public_cutover_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_route_family_fixture=fixture.replace(
+            '"route_family": "/api/v1/memory",\n      "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",\n      "python_router": "backend/app/routers/memory.py",\n      "rust_public_surface": "memory retrieve/table-fill error contracts plus vectors-only runtime/internal control-plane helpers; no Rust public memory router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Python"',
+            '"route_family": "/api/v1/memory",\n      "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",\n      "python_router": "backend/app/routers/memory.py",\n      "rust_public_surface": "memory retrieve/table-fill error contracts plus vectors-only runtime/internal control-plane helpers; no Rust public memory router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Rust"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_fixture_missing_restore_runtime_stop_line_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_route_family_fixture=fixture.replace(
+            "Exact restore trigger ingress is not restore runtime",
+            "Exact restore trigger details are tracked elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_app_missing_route_family_parity_payload_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "pub public_route_family_migration_contracts: PublicRouteFamilyMigrationContracts",
+            "pub public_route_family_contracts: PublicRouteFamilyMigrationContracts",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_adding_rust_public_memory_route_without_matrix_update_fails_audit():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod.replace(
+            '        .route("/api/v1/data/backups", get(backup::get_backup_list))',
+            '        .route("/api/v1/memory", get(backup::get_backup_list))\n        .route("/api/v1/data/backups", get(backup::get_backup_list))',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_python_main_removing_conversations_mount_fails_audit():
+    module = _load_module()
+    python_main = (REPO_ROOT / "backend/app/main.py").read_text()
+    summary = _summary(
+        module,
+        python_main=python_main.replace(
+            "app.include_router(conversations.router)",
+            "app.include_router(removed_conversations.router)",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_gateway_truth_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_readme_missing_route_family_matrix_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_public_route_family_matrix_truth.py`",
+            "`removed_public_route_family_matrix_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_verification_missing_route_family_matrix_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-audit",
+            "python3 scripts/removed_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-audit",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False

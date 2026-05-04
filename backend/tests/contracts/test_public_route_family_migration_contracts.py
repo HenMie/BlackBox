@@ -1,0 +1,93 @@
+import json
+from pathlib import Path
+
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
+MATRIX_FIXTURE = json.loads(
+    (FIXTURES_DIR / "public_route_family_migration_contracts.json").read_text()
+)
+
+
+def _row(route_family: str) -> dict:
+    return next(
+        item
+        for item in MATRIX_FIXTURE["contracts"]
+        if item["route_family"] == route_family
+    )
+
+
+def test_public_route_family_matrix_names_current_route_families_in_order():
+    route_families = [item["route_family"] for item in MATRIX_FIXTURE["contracts"]]
+
+    assert route_families == [
+        "/api/v1/auth",
+        "/api/v1/data backup public-read GET family",
+        "/api/v1/data export trigger + download",
+        "/api/v1/data backup trigger",
+        "/api/v1/data restore trigger",
+        "/api/v1/data restore/import writes except trigger",
+        "/api/v1/conversations + chat import",
+        "/api/v1/characters",
+        "/api/v1/memory",
+        "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+        "/api/v1/usage/tokens",
+        "/api/v1/media",
+        "/api/v1/moments + /api/v1/diary",
+        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+        "/api/v1/admin*",
+    ]
+
+
+def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
+    for route_family in [
+        "/api/v1/auth",
+        "/api/v1/data backup public-read GET family",
+        "/api/v1/data export trigger + download",
+        "/api/v1/data backup trigger",
+        "/api/v1/data restore trigger",
+    ]:
+        row = _row(route_family)
+        assert row["traffic_owner"].startswith("hybrid")
+        assert row["rollback_target"].startswith("Python")
+        assert row["cutover_ready"] is False
+        assert "broad /api" in row["stop_line"]
+
+    restore = _row("/api/v1/data restore trigger")
+    assert restore["storage_artifact_owner"] == "Python"
+    assert "restore runtime" in restore["stop_line"]
+    assert "uploads extraction" in restore["stop_line"]
+
+
+def test_public_route_family_matrix_keeps_remaining_families_python_owned():
+    remaining = [
+        "/api/v1/conversations + chat import",
+        "/api/v1/characters",
+        "/api/v1/memory",
+        "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+        "/api/v1/usage/tokens",
+        "/api/v1/media",
+        "/api/v1/moments + /api/v1/diary",
+        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+        "/api/v1/admin*",
+    ]
+
+    for route_family in remaining:
+        row = _row(route_family)
+        assert row["traffic_owner"] == "Python"
+        assert row["rollback_target"] == "Python"
+        assert row["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+        assert row["cutover_ready"] is False
+
+
+def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
+    memory = _row("/api/v1/memory")
+    media = _row("/api/v1/media")
+    moments_diary = _row("/api/v1/moments + /api/v1/diary")
+    provider = _row(
+        "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+    )
+
+    assert "table_fill/all" in memory["stop_line"]
+    assert "storage/artifact handoff" in media["stop_line"]
+    assert "Rust scheduler" in moments_diary["stop_line"]
+    assert "public HTTPS-only custom base_url validation" in provider["stop_line"]

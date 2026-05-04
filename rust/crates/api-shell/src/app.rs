@@ -77,22 +77,23 @@ use crate::{
     ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
     ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
-    ProviderValidationResultContract, RestoreArchiveInspectionError, RestoreArchivePreflight,
-    RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
-    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, RuntimeJobQueueContracts,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
-    delete_media_file, delete_media_upload, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    ProviderValidationResultContract, PublicRouteFamilyMigrationContracts,
+    RestoreArchiveInspectionError, RestoreArchivePreflight, RestoreErrorContracts,
+    RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan, RestoreStartContracts,
+    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -123,9 +124,9 @@ use crate::{
     prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
     provider_credential_read_contracts, provider_model_policy_contracts,
-    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
-    runtime_domain_ownership_contracts, runtime_job_queue_contracts,
-    runtime_state_ownership_surfaces, runtime_state_write_owner,
+    provider_validation_contracts, public_route_family_migration_contracts,
+    restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
+    runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
     settings_model_preset_validation_contracts, validate_media_asset_create_request,
     validate_media_asset_delete_request, validate_media_upload_create_request,
     validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
@@ -202,6 +203,7 @@ pub struct ParityContractsPayload {
     pub hybrid_candidate_domain_owner_chain: HybridCandidateDomainOwnerChainContracts,
     pub runtime_domain_ownership: RuntimeDomainOwnershipContracts,
     pub runtime_job_queue_contracts: RuntimeJobQueueContracts,
+    pub public_route_family_migration_contracts: PublicRouteFamilyMigrationContracts,
     pub backup_list_contracts: BackupListContracts,
     pub backup_job_status_contracts: AsyncJobBackupStatusContracts,
     pub backup_start_contracts: BackupStartContracts,
@@ -269,6 +271,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         hybrid_candidate_domain_owner_chain: hybrid_candidate_domain_owner_chain_contracts(),
         runtime_domain_ownership: runtime_domain_ownership_contracts(),
         runtime_job_queue_contracts: runtime_job_queue_contracts(),
+        public_route_family_migration_contracts: public_route_family_migration_contracts(),
         backup_list_contracts: backup_list_contracts(),
         backup_job_status_contracts: async_job_backup_job_status_contracts(),
         backup_start_contracts: backup_start_contracts(),
@@ -2593,6 +2596,39 @@ mod tests {
     }
 
     #[test]
+    fn parity_contracts_payload_reports_public_route_family_boundaries() {
+        let payload = parity_contracts_payload();
+        let contracts = &payload.public_route_family_migration_contracts.contracts;
+
+        assert_eq!(contracts.len(), 15);
+        let auth = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/auth")
+            .expect("auth route-family contract should exist");
+        let restore_trigger = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/data restore trigger")
+            .expect("restore trigger route-family contract should exist");
+        let memory = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/memory")
+            .expect("memory route-family contract should exist");
+        let media = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/media")
+            .expect("media route-family contract should exist");
+
+        assert!(auth.traffic_owner.starts_with("hybrid"));
+        assert!(!auth.cutover_ready);
+        assert_eq!(restore_trigger.storage_artifact_owner, "Python");
+        assert!(restore_trigger.stop_line.contains("not restore runtime"));
+        assert_eq!(memory.traffic_owner, "Python");
+        assert!(memory.stop_line.contains("table_fill/all"));
+        assert_eq!(media.traffic_owner, "Python");
+        assert!(media.stop_line.contains("storage/artifact handoff"));
+    }
+
+    #[test]
     fn build_optional_redis_client_uses_fallback_when_config_is_empty() {
         let client =
             super::build_optional_redis_client("", Some("redis://redis:6379/0".to_string()))
@@ -3426,6 +3462,19 @@ mod tests {
             "python TaskIQ restore worker"
         );
         assert_eq!(scheduler_queue["producer_owner"], "python TaskIQ scheduler");
+        let route_family_contracts = json["public_route_family_migration_contracts"]["contracts"]
+            .as_array()
+            .expect("public route-family contracts should be an array");
+        let route_family_auth = route_family_contracts
+            .iter()
+            .find(|contract| contract["route_family"] == "/api/v1/auth")
+            .expect("auth route-family contract should exist");
+        let route_family_memory = route_family_contracts
+            .iter()
+            .find(|contract| contract["route_family"] == "/api/v1/memory")
+            .expect("memory route-family contract should exist");
+        assert_eq!(route_family_auth["cutover_ready"], false);
+        assert_eq!(route_family_memory["traffic_owner"], "Python");
         assert_eq!(
             json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
             "2026-02-09.tar.gz"

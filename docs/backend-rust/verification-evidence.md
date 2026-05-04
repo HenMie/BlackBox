@@ -796,6 +796,29 @@ This verification maps broad public `/api` blocker truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Public route-family matrix truth audit
+
+Run
+`python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-audit`
+to confirm `public_route_family_contracts.rs`,
+`public_route_family_migration_contracts.json`, Rust `public_api` modules,
+`backend/app/main.py`, `nginx.conf`, `docker-entrypoint.sh`,
+`route-owner-manifest-v0.md`, and
+`audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
+remaining public route-family matrix as parity/rollback prep only. The matrix
+keeps current Rust public traffic limited to auth plus narrow `/api/v1/data`
+exceptions while conversations/SSE, characters, memory,
+provider/model/prompt/settings, token usage read, media, moments/diary, simple
+CRUD, and admin route families remain Python-owned.
+
+This verification maps public route-family matrix truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove route-family owner transfer
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove Python retirement
+
 ## Backup public-read shadow closeout verification
 
 Run
