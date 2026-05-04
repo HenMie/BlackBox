@@ -191,6 +191,27 @@ def test_route_owner_manifest_missing_python_storage_owner_boundary_fails_audit(
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | Python | production | Python | Python | "
+            "Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_tmp_drill_helper_missing_cleanup_handoff_false_stop_line_fails_audit():
     module = _load_module()
     helper = (REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py").read_text()
