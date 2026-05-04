@@ -195,6 +195,43 @@ def test_route_owner_manifest_missing_python_storage_owner_boundary_fails_audit(
     assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
 
 
+def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
+    module = _load_module()
+    manifest = (
+        REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        storage_mixed_drill=(
+            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | Python | production | Python | Python | "
+            "Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            1,
+        ),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
+
+
 def test_readme_missing_storage_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

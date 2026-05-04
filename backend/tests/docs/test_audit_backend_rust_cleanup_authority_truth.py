@@ -178,6 +178,26 @@ def test_route_owner_manifest_missing_cleanup_python_owner_fails_audit():
     assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
 
 
+def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | Python | production | Python | Python | "
+            "Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "Python | production | Python | Python | Python | Python | Python |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
+
 def test_readme_missing_cleanup_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
