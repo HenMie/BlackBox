@@ -80,19 +80,19 @@ use crate::{
     ProviderValidationResultContract, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
     RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, character_http_error_contracts, character_read_contracts,
-    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    RuntimeDomainOwnershipSurface, RuntimeJobQueueContracts,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
+    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
+    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
+    delete_media_file, delete_media_upload, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -124,12 +124,12 @@ use crate::{
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
     provider_credential_read_contracts, provider_model_policy_contracts,
     provider_validation_contracts, restore_error_contracts, restore_start_contracts,
-    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
-    runtime_state_write_owner, settings_model_preset_validation_contracts,
-    validate_media_asset_create_request, validate_media_asset_delete_request,
-    validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_request, write_media_file,
+    runtime_domain_ownership_contracts, runtime_job_queue_contracts,
+    runtime_state_ownership_surfaces, runtime_state_write_owner,
+    settings_model_preset_validation_contracts, validate_media_asset_create_request,
+    validate_media_asset_delete_request, validate_media_upload_create_request,
+    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
+    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -201,6 +201,7 @@ pub struct ParityContractsPayload {
     pub candidate_write_domains: Vec<&'static str>,
     pub hybrid_candidate_domain_owner_chain: HybridCandidateDomainOwnerChainContracts,
     pub runtime_domain_ownership: RuntimeDomainOwnershipContracts,
+    pub runtime_job_queue_contracts: RuntimeJobQueueContracts,
     pub backup_list_contracts: BackupListContracts,
     pub backup_job_status_contracts: AsyncJobBackupStatusContracts,
     pub backup_start_contracts: BackupStartContracts,
@@ -267,6 +268,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
             .to_vec(),
         hybrid_candidate_domain_owner_chain: hybrid_candidate_domain_owner_chain_contracts(),
         runtime_domain_ownership: runtime_domain_ownership_contracts(),
+        runtime_job_queue_contracts: runtime_job_queue_contracts(),
         backup_list_contracts: backup_list_contracts(),
         backup_job_status_contracts: async_job_backup_job_status_contracts(),
         backup_start_contracts: backup_start_contracts(),
@@ -2556,6 +2558,41 @@ mod tests {
     }
 
     #[test]
+    fn parity_contracts_payload_reports_runtime_job_queue_boundaries() {
+        let payload = parity_contracts_payload();
+        let contracts = &payload.runtime_job_queue_contracts.contracts;
+
+        assert_eq!(contracts.len(), 9);
+        let restore_trigger = contracts
+            .iter()
+            .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
+            .expect("restore_trigger_to_python_taskiq queue contract should exist");
+        let scheduler = contracts
+            .iter()
+            .find(|contract| contract.domain == "python_scheduler_cron_domains")
+            .expect("python_scheduler_cron_domains queue contract should exist");
+        let table_fill = contracts
+            .iter()
+            .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
+            .expect("memory_rebuild_table_fill_all queue contract should exist");
+
+        assert_eq!(restore_trigger.queue, "taskiq");
+        assert_eq!(
+            restore_trigger.consumer_owner,
+            "python TaskIQ restore worker"
+        );
+        assert!(restore_trigger.stop_line.contains("not restore runtime"));
+        assert_eq!(scheduler.producer_owner, "python TaskIQ scheduler");
+        assert!(
+            scheduler
+                .idempotency_key
+                .contains("no Rust scheduler leader-election key yet")
+        );
+        assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
+        assert!(table_fill.stop_line.contains("table_fill/all"));
+    }
+
+    #[test]
     fn build_optional_redis_client_uses_fallback_when_config_is_empty() {
         let client =
             super::build_optional_redis_client("", Some("redis://redis:6379/0".to_string()))
@@ -3373,6 +3410,22 @@ mod tests {
         assert_eq!(backup_shadow["owner"], "rust");
         assert_eq!(backup_restore_followup["owner"], "rust");
         assert_eq!(memory_rebuild_runtime["owner"], "rust");
+        let runtime_queue_contracts = json["runtime_job_queue_contracts"]["contracts"]
+            .as_array()
+            .expect("runtime queue contracts should be an array");
+        let restore_trigger_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "restore_trigger_to_python_taskiq")
+            .expect("restore_trigger_to_python_taskiq queue contract should exist");
+        let scheduler_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "python_scheduler_cron_domains")
+            .expect("python_scheduler_cron_domains queue contract should exist");
+        assert_eq!(
+            restore_trigger_queue["consumer_owner"],
+            "python TaskIQ restore worker"
+        );
+        assert_eq!(scheduler_queue["producer_owner"], "python TaskIQ scheduler");
         assert_eq!(
             json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
             "2026-02-09.tar.gz"

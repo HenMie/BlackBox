@@ -1,0 +1,78 @@
+import json
+from pathlib import Path
+
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
+QUEUE_FIXTURE = json.loads(
+    (FIXTURES_DIR / "runtime_job_queue_contracts.json").read_text()
+)
+
+
+def _row(domain: str) -> dict:
+    return next(item for item in QUEUE_FIXTURE["contracts"] if item["domain"] == domain)
+
+
+def test_runtime_job_queue_contract_has_expected_domains():
+    domains = [item["domain"] for item in QUEUE_FIXTURE["contracts"]]
+    assert domains == [
+        "memory_writeback_execute",
+        "memory_writeback_finalize",
+        "memory_rebuild_vectors",
+        "export_artifact_execute",
+        "backup_artifact_execute",
+        "restore_trigger_to_python_taskiq",
+        "python_scheduler_cron_domains",
+        "memory_rebuild_table_fill_all",
+        "maintenance_error_log_cleanup",
+    ]
+
+
+def test_runtime_job_queue_contract_keeps_restore_trigger_python_runtime_explicit():
+    restore = _row("restore_trigger_to_python_taskiq")
+
+    assert restore["queue"] == "taskiq"
+    assert restore["task_name"] == "app.services.backup:restore_user_task"
+    assert restore["consumer_owner"] == "python TaskIQ restore worker"
+    assert "no Rust restore executor idempotency key" in restore["idempotency_key"]
+    assert (
+        "Exact restore trigger ingress is not restore runtime" in restore["stop_line"]
+    )
+
+
+def test_runtime_job_queue_contract_keeps_scheduler_stop_line_explicit():
+    scheduler = _row("python_scheduler_cron_domains")
+
+    assert scheduler["producer_owner"] == "python TaskIQ scheduler"
+    assert "backup_cron_task" in scheduler["task_name"]
+    assert "diary_cron_task" in scheduler["task_name"]
+    assert "moment_cron_task" in scheduler["task_name"]
+    assert "no Rust scheduler leader-election key yet" in scheduler["idempotency_key"]
+    assert "no production scheduler owner" in scheduler["stop_line"]
+
+
+def test_runtime_job_queue_contract_keeps_table_fill_all_python_owned():
+    table_fill = _row("memory_rebuild_table_fill_all")
+
+    assert table_fill["queue"] == "taskiq"
+    assert table_fill["task_name"] == "app.services.memory_rebuild:memory_rebuild_task"
+    assert table_fill["consumer_owner"] == "python TaskIQ worker"
+    assert "table_fill/all" in table_fill["stop_line"]
+
+
+def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff_overclaim():
+    backup = _row("backup_artifact_execute")
+    export = _row("export_artifact_execute")
+    memory_rebuild = _row("memory_rebuild_vectors")
+
+    assert backup["queue"] == "rust-backup-artifact"
+    assert backup["consumer_owner"] == "rust backup-worker"
+    assert "does not prove backup storage/artifact ownership" in backup["stop_line"]
+    assert export["queue"] == "rust-export-artifact"
+    assert export["consumer_owner"] == "rust export-worker"
+    assert "not storage/artifact owner handoff" in export["stop_line"]
+    assert memory_rebuild["queue"] == "rust-memory-rebuild"
+    assert memory_rebuild["consumer_owner"] == "rust memory-rebuild-worker"
+    assert (
+        "public /api/v1/memory traffic remain Python-owned"
+        in memory_rebuild["stop_line"]
+    )

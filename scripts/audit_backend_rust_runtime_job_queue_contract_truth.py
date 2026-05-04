@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+)
+RUNTIME_JOB_QUEUE_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+)
+CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
+TASKIQ_BROKER = REPO_ROOT / "backend/app/taskiq_broker.py"
+TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
+MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
+MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
+ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
+RAG_WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_DOMAINS = [
+    "memory_writeback_execute",
+    "memory_writeback_finalize",
+    "memory_rebuild_vectors",
+    "export_artifact_execute",
+    "backup_artifact_execute",
+    "restore_trigger_to_python_taskiq",
+    "python_scheduler_cron_domains",
+    "memory_rebuild_table_fill_all",
+    "maintenance_error_log_cleanup",
+]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-runtime-job-queue-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _fixture_rows(fixture_json: str) -> dict[str, dict[str, str]]:
+    payload = json.loads(fixture_json)
+    return {row["domain"]: row for row in payload["contracts"]}
+
+
+def audit_runtime_job_queue_contract_catalog(
+    source: str, fixture_json: str
+) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    domains = list(rows)
+    return {
+        "has_expected_contract_domains": domains == EXPECTED_DOMAINS,
+        "source_exports_contract_payload": _has_all(
+            source,
+            "pub struct RuntimeJobQueueContract",
+            "pub struct RuntimeJobQueueContracts",
+            "pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts",
+            "visibility_timeout",
+            "dead_letter",
+            "rollback_target",
+            "stop_line",
+        ),
+        "restore_trigger_keeps_python_runtime_stop_line": _has_all(
+            json.dumps(rows["restore_trigger_to_python_taskiq"], sort_keys=True),
+            "app.services.backup:restore_user_task",
+            "python TaskIQ restore worker",
+            "no Rust restore executor idempotency key",
+            "Exact restore trigger ingress is not restore runtime",
+        ),
+        "scheduler_contract_keeps_no_rust_scheduler_truth": _has_all(
+            json.dumps(rows["python_scheduler_cron_domains"], sort_keys=True),
+            "python TaskIQ scheduler",
+            "backup_cron_task / diary_cron_task / moment_cron_task",
+            "no Rust scheduler leader-election key yet",
+            "Rust has no production scheduler owner",
+        ),
+        "table_fill_all_keeps_python_runtime_truth": _has_all(
+            json.dumps(rows["memory_rebuild_table_fill_all"], sort_keys=True),
+            "app.services.memory_rebuild:memory_rebuild_task",
+            "python TaskIQ worker",
+            "Rust vectors-mode runtime does not migrate table_fill/all",
+        ),
+        "rust_worker_lanes_keep_nonclaim_stop_lines": _has_all(
+            json.dumps(rows, sort_keys=True),
+            "rust-memory-rebuild",
+            "rust-export-artifact",
+            "rust-backup-artifact",
+            "not storage/artifact owner handoff",
+            "does not prove backup storage/artifact ownership",
+            "public /api/v1/memory traffic remain Python-owned",
+        ),
+    }
+
+
+def audit_candidate_write_queue_source(source: str) -> dict[str, bool]:
+    return {
+        "task_names_and_default_queues_match_contract": _has_all(
+            source,
+            'MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute"',
+            'DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback"',
+            'MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute"',
+            'DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild"',
+            'EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute"',
+            'DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact"',
+            'BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute"',
+            'DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact"',
+            'RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
+            "MEMORY_WRITEBACK_FINALIZE_TASK_NAME",
+            "app.services.rag.writeback:memory_writeback_finalize_task",
+        ),
+        "redis_list_semantics_are_explicit": _has_all(
+            source,
+            ".lpush(&self.memory_writeback_queue_name",
+            ".lpush(&self.memory_rebuild_queue_name",
+            ".lpush(&self.export_queue_name",
+            ".lpush(&self.backup_queue_name",
+            ".lpush(&self.task_queue_name",
+            'redis::cmd("BRPOP")',
+        ),
+        "worker_loops_match_rust_owned_runtime_lanes": _has_all(
+            source,
+            "pub async fn run_memory_writeback_worker",
+            "pub async fn run_memory_rebuild_worker",
+            "pub async fn run_export_worker",
+            "pub async fn run_backup_worker",
+            "memory_writeback_status_requires_python_finalize",
+            "close_memory_writeback_terminal_progress_if_possible",
+        ),
+    }
+
+
+def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
+    return {
+        "parity_contracts_expose_runtime_queue_contracts": _has_all(
+            app_rs,
+            "pub runtime_job_queue_contracts: RuntimeJobQueueContracts",
+            "runtime_job_queue_contracts: runtime_job_queue_contracts()",
+            "runtime_job_queue_contracts",
+            "parity_contracts_payload_reports_runtime_job_queue_boundaries",
+            "restore_trigger_to_python_taskiq",
+            "python_scheduler_cron_domains",
+        ),
+        "rust_main_exposes_current_worker_roles_only": _has_all(
+            main_rs,
+            'Some("memory-writeback-worker")',
+            'Some("memory-rebuild-worker")',
+            'Some("export-worker")',
+            'Some("backup-worker")',
+        )
+        and "restore-worker" not in main_rs
+        and "scheduler-worker" not in main_rs,
+    }
+
+
+def audit_python_taskiq_truth(
+    broker: str,
+    scheduler: str,
+    backup: str,
+    diary: str,
+    moments: str,
+    memory_rebuild: str,
+    error_log: str,
+    rag_writeback: str,
+) -> dict[str, bool]:
+    return {
+        "broker_still_discovers_python_task_modules": _has_all(
+            broker,
+            "import app.services.rag.writeback",
+            "import app.services.diary",
+            "import app.services.moments",
+            "import app.services.backup",
+            "import app.services.memory_rebuild",
+            "import app.services.error_log",
+        ),
+        "scheduler_still_uses_taskiq_label_source": _has_all(
+            scheduler,
+            "TaskiqScheduler",
+            "LabelScheduleSource",
+            "sources=[LabelScheduleSource(broker)]",
+        ),
+        "cron_domains_still_have_python_scheduled_tasks": _has_all(
+            backup,
+            "@broker.task",
+            "async def backup_cron_task",
+        )
+        and _has_all(
+            diary,
+            '@broker.task(schedule=[{"cron": "* * * * *"}])',
+            "async def diary_cron_task",
+        )
+        and _has_all(
+            moments,
+            '@broker.task(schedule=[{"cron": "* * * * *"}])',
+            "async def moment_cron_task",
+        ),
+        "remaining_python_worker_domains_are_explicit": _has_all(
+            memory_rebuild,
+            "@broker.task",
+            "async def memory_rebuild_task",
+            "table_fill",
+        )
+        and _has_all(
+            error_log,
+            "@broker.task",
+            "async def cleanup_error_logs_task",
+        )
+        and _has_all(
+            rag_writeback,
+            "@broker.task",
+            "memory_writeback_finalize_task",
+            "auto_fill_if_due",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_runtime_job_queue_contract_truth": _has_all(
+            execution_addendum,
+            "`runtime_job_queue_contracts.rs`",
+            "`runtime_job_queue_contracts.json`",
+            "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
+            "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
+            "restore trigger still queues Python `restore_user_task`",
+            "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
+            "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
+        ),
+        "keeps_runtime_job_queue_nonclaims_explicit": _has_all(
+            content,
+            "runtime job queue contract truth audit is **not** full runtime",
+            "**not** Rust restore executor ownership",
+            "diary/moments",
+            "scheduler owner transfer",
+            "**not** table-fill/all runtime migration",
+            "**not** storage/artifact ownership handoff",
+            "**not** broad public `/api` cutover",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Runtime job queue contract truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_runtime_job_queue_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
+            "runtime_job_queue_contracts.rs",
+            "runtime_job_queue_contracts.json",
+            "candidate_write.rs",
+            "backend/app/taskiq_broker.py",
+            "backend/app/taskiq_scheduler.py",
+            "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
+        ),
+        "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove full runtime/scheduler handoff",
+            "does **not** prove Rust restore executor ownership",
+            "does **not** prove diary/moments scheduler owner transfer",
+            "does **not** prove table-fill/all runtime migration",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    runtime_job_queue_contracts_rs: str,
+    runtime_job_queue_fixture: str,
+    candidate_write_rs: str,
+    app_rs: str,
+    main_rs: str,
+    taskiq_broker: str,
+    taskiq_scheduler: str,
+    backup_service: str,
+    diary_service: str,
+    moments_service: str,
+    memory_rebuild_service: str,
+    error_log_service: str,
+    rag_writeback_service: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    runtime_contract_audit = audit_runtime_job_queue_contract_catalog(
+        runtime_job_queue_contracts_rs,
+        runtime_job_queue_fixture,
+    )
+    candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
+    rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
+    python_taskiq_audit = audit_python_taskiq_truth(
+        taskiq_broker,
+        taskiq_scheduler,
+        backup_service,
+        diary_service,
+        moments_service,
+        memory_rebuild_service,
+        error_log_service,
+        rag_writeback_service,
+    )
+    readme_audit = audit_readme(backend_rust_readme)
+    verification_audit = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
+        "candidate_write_queue_source_ready": _ready(candidate_write_audit),
+        "rust_parity_surface_ready": _ready(rust_parity_audit),
+        "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
+        "readme_ready": _ready(readme_audit),
+        "verification_evidence_ready": _ready(verification_audit),
+    }
+    stop_line["runtime_job_queue_contract_truth_ready"] = all(stop_line.values())
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "runtime_job_queue_contracts_rs": display_path(
+                RUNTIME_JOB_QUEUE_CONTRACTS_RS
+            ),
+            "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
+            "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "app_rs": display_path(APP_RS),
+            "main_rs": display_path(MAIN_RS),
+            "taskiq_broker": display_path(TASKIQ_BROKER),
+            "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "runtime_job_queue_contract_catalog": runtime_contract_audit,
+            "candidate_write_queue_source": candidate_write_audit,
+            "rust_parity_surface": rust_parity_audit,
+            "python_taskiq_runtime_truth": python_taskiq_audit,
+            "readme": readme_audit,
+            "verification_evidence": verification_audit,
+        },
+        "stop_line": stop_line,
+        "conclusion": (
+            "Runtime job queue contract truth is now explicit and executable for "
+            "Phase 2 mapping only; this does not prove runtime/scheduler handoff, "
+            "restore executor ownership, storage/artifact handoff, broad /api "
+            "cutover, or Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust Phase 2 runtime job queue contract truth without "
+            "claiming runtime/scheduler handoff."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
+        runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
+        candidate_write_rs=_read(CANDIDATE_WRITE_RS),
+        app_rs=_read(APP_RS),
+        main_rs=_read(MAIN_RS),
+        taskiq_broker=_read(TASKIQ_BROKER),
+        taskiq_scheduler=_read(TASKIQ_SCHEDULER),
+        backup_service=_read(BACKUP_SERVICE),
+        diary_service=_read(DIARY_SERVICE),
+        moments_service=_read(MOMENTS_SERVICE),
+        memory_rebuild_service=_read(MEMORY_REBUILD_SERVICE),
+        error_log_service=_read(ERROR_LOG_SERVICE),
+        rag_writeback_service=_read(RAG_WRITEBACK_SERVICE),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "runtime-job-queue-contract-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["stop_line"]["runtime_job_queue_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -100,7 +100,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     runtime_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Job runtime and scheduler ownership still remain partly Python"
+        if row["Blocker"]
+        == "Job runtime and scheduler ownership still remain partly Python"
     )
     return {
         "indexes_runtime_scheduler_blocker_subaudits": _has_all(
@@ -121,12 +122,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_runtime_scheduler_blocker_pending_only": _has_all(
             runtime_row["Current ownership truth"],
             "TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python",
-            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
+            "Phase C now records that `memory_rebuild_runtime` now has a Rust-owned vectors lane plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "backup creation / cron",
             "moments/diary scheduled execution",
             "`table_fill` / `all`",
             "scheduler ownership",
-            "broad public route ownership still remain Python-owned",
+            "broad public memory route ownership still remain Python-owned",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],

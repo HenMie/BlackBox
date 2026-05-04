@@ -64,9 +64,10 @@ def test_repo_runtime_scheduler_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "runtime_scheduler_blocker_truth_ready": True,
     }
-    assert "runtime/scheduler blocker wording consistency is now explicit and executable" in summary[
-        "conclusion"
-    ].lower()
+    assert (
+        "runtime/scheduler blocker wording consistency is now explicit and executable"
+        in summary["conclusion"].lower()
+    )
 
 
 def test_phase5_blocker_missing_top_level_runtime_scheduler_audit_reference_fails_audit():

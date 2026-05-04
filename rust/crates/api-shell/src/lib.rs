@@ -56,6 +56,7 @@ pub mod public_api;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
+pub mod runtime_job_queue_contracts;
 pub mod settings_model_policy;
 
 pub use app::{
@@ -331,6 +332,9 @@ pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner,
+};
+pub use runtime_job_queue_contracts::{
+    RuntimeJobQueueContract, RuntimeJobQueueContracts, runtime_job_queue_contracts,
 };
 pub use settings_model_policy::{
     SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,

@@ -1,0 +1,178 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeJobQueueContract {
+    pub domain: String,
+    pub queue: String,
+    pub task_name: String,
+    pub producer_owner: String,
+    pub consumer_owner: String,
+    pub status_owner: String,
+    pub idempotency_key: String,
+    pub retry_policy: String,
+    pub visibility_timeout: String,
+    pub dead_letter: String,
+    pub rollback_target: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeJobQueueContracts {
+    pub contracts: Vec<RuntimeJobQueueContract>,
+}
+
+pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
+    RuntimeJobQueueContracts {
+        contracts: vec![
+            RuntimeJobQueueContract {
+                domain: "memory_writeback_execute".to_string(),
+                queue: "rust-memory-writeback".to_string(),
+                task_name: "rust.memory_writeback.execute".to_string(),
+                producer_owner: "rust candidate_write".to_string(),
+                consumer_owner: "rust memory-writeback-worker".to_string(),
+                status_owner: "rust for skipped/error terminal progress; python finalize for ok/partial_error auto-fill follow-up".to_string(),
+                idempotency_key: "implicit command identity: user_id + conversation_id + ordered message_ids; no durable queue-level idempotency key yet".to_string(),
+                retry_policy: "none at Redis list layer; worker error exits and must be supervised by the runtime unit".to_string(),
+                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
+                dead_letter: "none; terminal progress/error status is the current failure surface".to_string(),
+                rollback_target: "Python TaskIQ memory_writeback_task / memory_writeback_finalize_task".to_string(),
+                stop_line: "Rust execute ownership does not retire the Python auto-fill/result-shaping finalize path.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "memory_writeback_finalize".to_string(),
+                queue: "taskiq".to_string(),
+                task_name: "app.services.rag.writeback:memory_writeback_finalize_task".to_string(),
+                producer_owner: "rust memory-writeback-worker".to_string(),
+                consumer_owner: "python TaskIQ worker".to_string(),
+                status_owner: "python".to_string(),
+                idempotency_key: "inherits TaskIQ payload identity; no Rust-owned durable idempotency key".to_string(),
+                retry_policy: "TaskIQ/Python worker semantics".to_string(),
+                visibility_timeout: "TaskIQ/Redis semantics".to_string(),
+                dead_letter: "not proven in Rust runtime".to_string(),
+                rollback_target: "Python TaskIQ worker".to_string(),
+                stop_line: "Presence of this contract proves the Rust worker still hands successful/partial writeback follow-up back to Python.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "memory_rebuild_vectors".to_string(),
+                queue: "rust-memory-rebuild".to_string(),
+                task_name: "rust.memory_rebuild.execute".to_string(),
+                producer_owner: "rust candidate_write memory_rebuild_runtime start".to_string(),
+                consumer_owner: "rust memory-rebuild-worker".to_string(),
+                status_owner: "rust vectors-mode AsyncJob progress/result/cancel/discard".to_string(),
+                idempotency_key: "active-job/advisory-lock guard before enqueue; queue payload carries job_id".to_string(),
+                retry_policy: "none at Redis list layer; failed execution writes AsyncJob failed status and the worker continues".to_string(),
+                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
+                dead_letter: "none; AsyncJob failed status is the current failure surface".to_string(),
+                rollback_target: "Python memory_rebuild_task".to_string(),
+                stop_line: "Vectors mode only; table_fill/all, auto-fill orchestration, scheduler ownership, and public /api/v1/memory traffic remain Python-owned.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "export_artifact_execute".to_string(),
+                queue: "rust-export-artifact".to_string(),
+                task_name: "rust.export.execute".to_string(),
+                producer_owner: "rust public/internal export start".to_string(),
+                consumer_owner: "rust export-worker".to_string(),
+                status_owner: "rust AsyncJob export closeout".to_string(),
+                idempotency_key: "job_id".to_string(),
+                retry_policy: "none at Redis list layer; live worker marks AsyncJob failed on execution error".to_string(),
+                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
+                dead_letter: "none; AsyncJob failed status is the current failure surface".to_string(),
+                rollback_target: "Python export_user_task".to_string(),
+                stop_line: "Export trigger/worker progress is not storage/artifact owner handoff or broad /api cutover.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "backup_artifact_execute".to_string(),
+                queue: "rust-backup-artifact".to_string(),
+                task_name: "rust.backup.execute".to_string(),
+                producer_owner: "rust public/manual and cron backup start".to_string(),
+                consumer_owner: "rust backup-worker".to_string(),
+                status_owner: "rust AsyncJob backup closeout".to_string(),
+                idempotency_key: "job_id + target_date".to_string(),
+                retry_policy: "none at Redis list layer; live worker marks AsyncJob failed on execution error".to_string(),
+                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
+                dead_letter: "none; AsyncJob failed status is the current failure surface".to_string(),
+                rollback_target: "Python backup_user_task / backup_cron_task".to_string(),
+                stop_line: "Manual/cron producer transfer does not prove backup storage/artifact ownership, cleanup ownership, scheduler handoff, or rollback discoverability after real handoff.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "restore_trigger_to_python_taskiq".to_string(),
+                queue: "taskiq".to_string(),
+                task_name: "app.services.backup:restore_user_task".to_string(),
+                producer_owner: "rust exact-match restore trigger when candidate_write is enabled".to_string(),
+                consumer_owner: "python TaskIQ restore worker".to_string(),
+                status_owner: "python restore runtime/import closeout".to_string(),
+                idempotency_key: "TaskIQ task payload with user_id + filename; no Rust restore executor idempotency key".to_string(),
+                retry_policy: "TaskIQ/Python worker semantics".to_string(),
+                visibility_timeout: "TaskIQ/Redis semantics".to_string(),
+                dead_letter: "not proven in Rust runtime".to_string(),
+                rollback_target: "Python POST /api/v1/data/restore router and restore_user_task".to_string(),
+                stop_line: "Exact restore trigger ingress is not restore runtime, import closeout, uploads extraction, or storage/artifact rollback handoff.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "python_scheduler_cron_domains".to_string(),
+                queue: "TaskIQ LabelScheduleSource".to_string(),
+                task_name: "backup_cron_task / diary_cron_task / moment_cron_task".to_string(),
+                producer_owner: "python TaskIQ scheduler".to_string(),
+                consumer_owner: "python TaskIQ worker, with backup cron optionally delegating start to Rust candidate_write".to_string(),
+                status_owner: "python domain services".to_string(),
+                idempotency_key: "domain-specific Python guards; no Rust scheduler leader-election key yet".to_string(),
+                retry_policy: "TaskIQ/Python worker semantics".to_string(),
+                visibility_timeout: "TaskIQ/Redis semantics".to_string(),
+                dead_letter: "not proven in Rust scheduler".to_string(),
+                rollback_target: "Python TaskIQ scheduler".to_string(),
+                stop_line: "Rust has no production scheduler owner or duplicate-suppression proof for diary/moments/full cron runtime yet.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "memory_rebuild_table_fill_all".to_string(),
+                queue: "taskiq".to_string(),
+                task_name: "app.services.memory_rebuild:memory_rebuild_task".to_string(),
+                producer_owner: "python memory router and restore follow-up".to_string(),
+                consumer_owner: "python TaskIQ worker".to_string(),
+                status_owner: "python".to_string(),
+                idempotency_key: "Python active-job/advisory-lock guard before enqueue".to_string(),
+                retry_policy: "TaskIQ/Python worker semantics".to_string(),
+                visibility_timeout: "TaskIQ/Redis semantics".to_string(),
+                dead_letter: "not proven in Rust runtime".to_string(),
+                rollback_target: "Python memory_rebuild_task".to_string(),
+                stop_line: "Rust vectors-mode runtime does not migrate table_fill/all or auto-fill orchestration.".to_string(),
+            },
+            RuntimeJobQueueContract {
+                domain: "maintenance_error_log_cleanup".to_string(),
+                queue: "taskiq".to_string(),
+                task_name: "app.services.error_log:cleanup_error_logs_task".to_string(),
+                producer_owner: "python admin router".to_string(),
+                consumer_owner: "python TaskIQ worker".to_string(),
+                status_owner: "python".to_string(),
+                idempotency_key: "retention_days request payload; no Rust maintenance idempotency key".to_string(),
+                retry_policy: "TaskIQ/Python worker semantics".to_string(),
+                visibility_timeout: "TaskIQ/Redis semantics".to_string(),
+                dead_letter: "not proven in Rust runtime".to_string(),
+                rollback_target: "Python admin cleanup route and Python TaskIQ worker".to_string(),
+                stop_line: "Maintenance cleanup remains a Python-owned long-tail runtime domain until an explicit Rust owner flip and rollback drill exist.".to_string(),
+            },
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    use super::{RuntimeJobQueueContracts, runtime_job_queue_contracts};
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
+
+    #[test]
+    fn runtime_job_queue_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("runtime_job_queue_contracts.json"))
+            .expect("fixture should exist");
+        let contracts: RuntimeJobQueueContracts =
+            serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        assert_eq!(runtime_job_queue_contracts(), contracts);
+    }
+}

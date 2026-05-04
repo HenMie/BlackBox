@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_runtime_job_queue_contract_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_runtime_job_queue_contract_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "runtime_job_queue_contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+        ).read_text(),
+        "runtime_job_queue_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+        ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
+        "taskiq_broker": (REPO_ROOT / "backend/app/taskiq_broker.py").read_text(),
+        "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
+        "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
+        "memory_rebuild_service": (
+            REPO_ROOT / "backend/app/services/memory_rebuild.py"
+        ).read_text(),
+        "error_log_service": (
+            REPO_ROOT / "backend/app/services/error_log.py"
+        ).read_text(),
+        "rag_writeback_service": (
+            REPO_ROOT / "backend/app/services/rag/writeback.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "runtime_job_queue_contract_catalog_ready": True,
+        "candidate_write_queue_source_ready": True,
+        "rust_parity_surface_ready": True,
+        "python_taskiq_runtime_truth_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "runtime_job_queue_contract_truth_ready": True,
+    }
+    assert (
+        "runtime job queue contract truth is now explicit and executable"
+        in summary["conclusion"].lower()
+    )
+
+
+def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_fixture=fixture.replace(
+            "Exact restore trigger ingress is not restore runtime",
+            "restore trigger details are elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_restore_taskiq_payload_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            'RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
+            'RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_app_missing_runtime_queue_parity_surface_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "pub runtime_job_queue_contracts: RuntimeJobQueueContracts",
+            "pub runtime_queue_contracts: RuntimeJobQueueContracts",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_main_adding_rust_scheduler_role_without_contract_update_fails_audit():
+    module = _load_module()
+    main_rs = (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text()
+    summary = _summary(
+        module,
+        main_rs=main_rs.replace(
+            'Some("backup-worker")',
+            'Some("backup-worker" | "scheduler-worker")',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_python_scheduler_removal_without_contract_update_fails_audit():
+    module = _load_module()
+    scheduler = (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text()
+    summary = _summary(
+        module,
+        taskiq_scheduler=scheduler.replace(
+            "sources=[LabelScheduleSource(broker)]",
+            "sources=[]",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_readme_missing_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "runtime job queue contract truth audit is **not** full runtime",
+            "The runtime job queue contract truth audit is tracked elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_verification_missing_runtime_queue_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
+            "python3 scripts/removed_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False

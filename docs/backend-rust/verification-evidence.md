@@ -742,6 +742,32 @@ This verification maps runtime/scheduler blocker truth only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Runtime job queue contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
+to confirm `runtime_job_queue_contracts.rs`,
+`runtime_job_queue_contracts.json`, `candidate_write.rs`,
+`backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
+Python cron/task modules, the Rust API parity surface, README, and verification
+summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
+The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
+and backup worker queues distinct from the still-Python TaskIQ runtime domains:
+restore trigger still queues Python `restore_user_task`, Python TaskIQ
+scheduler still owns diary/moments/full cron evaluation, Rust vectors-mode
+memory rebuild does not migrate table-fill/all, and maintenance cleanup remains
+Python-owned.
+
+This verification maps runtime job queue contract truth only:
+
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove Rust restore executor ownership
+- it does **not** prove diary/moments scheduler owner transfer
+- it does **not** prove table-fill/all runtime migration
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Broad public `/api` blocker truth audit
 
 Run
