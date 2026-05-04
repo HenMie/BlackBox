@@ -199,7 +199,7 @@ def audit_published_acceptance_gap(
         )
         and _is_nonempty_str(rust_only_backup_job_id)
         and rollback_backup_job_id != rust_only_backup_job_id,
-        "published_acceptance_gap_keeps_restore_python_bound_below_completion": rust_only_restore_trigger.get(
+        "published_acceptance_gap_keeps_historical_restore_502_below_current_completion": rust_only_restore_trigger.get(
             "status"
         )
         == 502,
@@ -341,7 +341,7 @@ def audit_rust_only_partial(
     final_export = export_polls[-1]
     final_backup = backup_polls[-1]
     return {
-        "published_rust_only_exact_match_keeps_export_backup_green_but_restore_python_bound": runtime.get(
+        "published_rust_only_exact_match_keeps_export_backup_green_but_restore_historical_502": runtime.get(
             "local_image_check", {}
         ).get("all_expected_images_match")
         is True
@@ -579,8 +579,9 @@ def build_summary(
             "export/backup artifacts, and a worker-down candidate drill shows the exact-match "
             "export/backup paths still complete while `blackbox-worker` is stopped. A stronger "
             "partial drill also shows exact-match export/backup still run green with both "
-            "`blackbox-worker` and `blackbox-api` stopped, while restore remains Python-API-bound "
-            "with a 502; the export side of that rust-only drill now also keeps one same "
+            "`blackbox-worker` and `blackbox-api` stopped, while the historical restore probe "
+            "recorded a 502 before the current repo-head restore exact-match ingress/job-emitter "
+            "cutover; the export side of that rust-only drill now also keeps one same "
             "job id / filename / download byte count aligned from Rust trigger through "
             "job status, export history, and download while no Python API/worker is present "
             "in the running snapshot. The backup side likewise keeps one same job id / "

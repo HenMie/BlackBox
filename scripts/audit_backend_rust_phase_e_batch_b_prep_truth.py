@@ -938,7 +938,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "candidate_write restore-start job-emitter prep helper",
             "rejects non-basename archive filenames before ownership gate/service lookup/enqueue",
             "internal `/_internal/candidate-write/restore/archive-preflight` adapter",
-            "Rust public restore trigger handler is route-prep only",
+            "Rust public restore trigger handler is exact-match ingress/job-emitter only",
             "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
             "Python import-row normalization",
@@ -976,7 +976,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit",
             "POST /api/v1/data/restore",
-            "Rust public restore trigger handler remains route-prep only",
+            "Rust public restore trigger handler remains exact-match ingress/job-emitter only",
             "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
             "Python import-row normalization",
@@ -1095,7 +1095,7 @@ def build_summary(
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore now has a Rust internal candidate_write restore-start job-emitter prep helper, "
             "that helper rejects non-basename archive filenames before ownership gate/service lookup/enqueue, "
-            "the Rust public restore trigger route-prep helper also rejects non-basename archive filenames before backup-list lookup/restore-start service lookup, "
+            "the Rust public restore trigger exact-match ingress/job-emitter helper also rejects non-basename archive filenames before backup-list lookup/restore-start service lookup, "
             "an internal `/_internal/candidate-write/restore/archive-preflight` adapter that exposes non-mutating archive/import/normalization/upload replacement-risk preflight only, "
             "an internal `/_internal/candidate-write/restore/closeout-plan` adapter that exposes non-mutating completed/failed closeout plus user-status reset planning only, "
             "and the Rust public restore trigger handler is now an exact-match gateway ingress/job-emitter slice only, "
@@ -1108,7 +1108,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write-new/delete/visibility（file write refuses existing-file overwrite and Python wrappers now reject response identity/path/byte-count mismatches）, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore closeout-plan adapter plus the public restore trigger route-prep helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
+            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore closeout-plan adapter plus the public restore trigger exact-match ingress/job-emitter helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
         )
     else:
         failing_checks = [

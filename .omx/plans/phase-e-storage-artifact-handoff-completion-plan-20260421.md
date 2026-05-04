@@ -64,7 +64,7 @@ handoff, cleanup proof, and Phase E completion as still missing. Phase E still r
 stop-writing acceptance beyond the narrow export/backup exact-match artifact
 acceptances, backup cleanup coupling, cleanup authority transfer / old-cleaner
 disablement, restore/upload/media handoff, external storage sign-off, and the
-fact that restore still returns 502 in the rust-only exact-match drill. The
+historical fact that restore returned 502 in the published rust-only exact-match drill before the current repo-head restore exact-match ingress/job-emitter cutover. The
 current published same-artifact rollback, worker-down / rust-only candidate
 bundle, and export/backup writer-attribution plus narrow stop-writing acceptance
 proofs therefore still cannot replace completion-grade full handoff acceptance
@@ -156,7 +156,7 @@ Already landed:
   published drill
 - published same-artifact rollback discoverability for the same Batch A path
 - published worker-down / rust-only exact-match candidate evidence showing
-  export/backup stay green while restore remains Python-API-bound
+  export/backup stayed green while the historical restore probe returned 502; current repo-head restore ingress/job-emitter truth is tracked separately
 - published rust-only export/backup same-artifact writer attribution at
   `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260428-export-backup-writer-attribution/summary.json`
 - final Python stop-writing claim acceptance for export artifact creation on
@@ -185,7 +185,7 @@ Already landed:
   published drill
 - published same-artifact rollback discoverability for the same Batch A path
 - published worker-down / rust-only exact-match candidate evidence showing
-  export/backup stay green while restore remains Python-API-bound
+  export/backup stayed green while the historical restore probe returned 502; current repo-head restore ingress/job-emitter truth is tracked separately
 - final Python stop-writing proof for backup artifact creation on the published
   rust-only exact-match backup artifact, guarded by
   `scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py`

@@ -134,7 +134,7 @@ def test_repo_published_phase_e_artifact_worker_audit_is_ready():
         "not Phase E completion",
     ]
     assert summary["checks"]["rust_only_partial"] == {
-        "published_rust_only_exact_match_keeps_export_backup_green_but_restore_python_bound": True
+        "published_rust_only_exact_match_keeps_export_backup_green_but_restore_historical_502": True
     }
     assert summary["checks"]["rust_only_export_same_artifact_writer"] == {
         "published_rust_only_export_same_artifact_writer_attribution_ready": True
@@ -145,7 +145,7 @@ def test_repo_published_phase_e_artifact_worker_audit_is_ready():
     assert summary["checks"]["published_acceptance_gap"] == {
         "published_acceptance_gap_keeps_rollback_export_distinct_from_rust_only_attribution": True,
         "published_acceptance_gap_keeps_rollback_backup_distinct_from_rust_only_attribution": True,
-        "published_acceptance_gap_keeps_restore_python_bound_below_completion": True,
+        "published_acceptance_gap_keeps_historical_restore_502_below_current_completion": True,
         "published_acceptance_gap_records_restore_bad_gateway_body": True,
         "published_acceptance_gap_backup_job_result_is_object": True,
         "published_acceptance_gap_keeps_same_backup_filename_below_same_artifact_claim": True,

@@ -117,7 +117,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "rejects non-basename archive filenames before ownership gate/service lookup/enqueue" in summary["conclusion"]
-    assert "public restore trigger route-prep helper" in summary["conclusion"]
+    assert "public restore trigger exact-match ingress/job-emitter helper" in summary["conclusion"]
     assert "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]

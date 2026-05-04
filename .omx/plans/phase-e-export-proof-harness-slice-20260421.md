@@ -40,7 +40,7 @@ This proves the current repo already has:
 8. published same-artifact rollback discoverability at
    `.omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json`
 9. worker-down / rust-only exact-match candidate evidence for the same Batch A
-   path, while restore still returns 502 outside the export lane
+   path, while the historical restore probe returned 502 outside the export lane before the current repo-head restore exact-match ingress/job-emitter cutover
 10. published rust-only export/backup same-artifact writer-attribution audit at
     `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260428-export-backup-writer-attribution/summary.json`, which proves one export job id / filename / download byte count and one backup job id / target date / filename / size remain aligned across Rust trigger, job status, public read surfaces, and download/list checks while `blackbox-api` and `blackbox-worker` are absent from the running snapshot
 11. published acceptance-gap audit at
