@@ -133,7 +133,7 @@ def test_phase5_blocker_matrix_keeps_backup_restore_followup_anchor_narrow():
         "candidate_write restore-start job-emitter prep helper plus its "
         "route-level non-basename archive filename guard before service lookup plus internal restore archive "
         "preflight adapter plus internal restore closeout-plan adapter plus "
-        "public restore trigger route-prep helper plus its route-level invalid "
+        "public restore trigger exact-match ingress/job-emitter helper plus its route-level invalid "
         "filename guard before backup-list lookup plus restore_archive "
         "readability/import/profile/normalization/preflight/stage prep "
         "(including Python import-row normalization for legacy sticker tags, "

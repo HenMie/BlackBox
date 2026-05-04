@@ -87,7 +87,7 @@ route has already been globally approved for production ownership transfer.
 | long-tail CRUD | not part of first write-owner proof |
 | full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |
 | moments / diary cron domains | cron and auto-post semantics still Python-owned |
-| memory rebuild beyond the landed narrow slice | `table_fill` / `all`, broad public route ownership, and broader approval scope remain wider than the current repo-backed memory-runtime cutover |
+| memory rebuild beyond vectors-only runtime | `table_fill` / `all`, broad public route ownership, and broader approval scope remain wider than the landed vectors-only cutover |
 | table-fill application / auto-fill orchestration | not part of post-chat memory-writeback producer / consumer primitives; remains Python-owned outside current Phase 3 allowed-domain scope |
 
 ## Owner chain rules for future edits

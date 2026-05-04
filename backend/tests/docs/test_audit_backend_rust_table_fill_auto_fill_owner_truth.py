@@ -166,7 +166,6 @@ def test_readme_missing_table_fill_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_table_fill_auto_fill_owner_truth.py`",
             "`removed_table_fill_truth.py`",
-            1,
         ),
     )
 
