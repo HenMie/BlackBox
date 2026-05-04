@@ -219,6 +219,7 @@ def audit_rust_candidate_domain_catalog(content: str) -> dict[str, bool]:
         "MemoryWriteback",
         "ExportArtifact",
         "BackupArtifact",
+        "RestoreTrigger",
     ]
     return {
         "candidate_write_domain_catalog_includes_export_lane": variants == expected

@@ -227,6 +227,28 @@ def test_backup_start_route_validation_regression_missing_fails_audit():
     assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
 
 
+def test_runtime_candidate_write_catalog_without_restore_trigger_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_runtime_candidate_write=candidate_write.replace(
+            "    RestoreTrigger,\n",
+            "",
+            1,
+        ).replace(
+            "        Self::RestoreTrigger,\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_backup_writer_gap_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
 def test_constants_missing_backup_job_type_fails_audit():
     module = _load_module()
     constants = (REPO_ROOT / "backend/app/constants.py").read_text()

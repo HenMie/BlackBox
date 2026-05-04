@@ -149,6 +149,28 @@ def test_candidate_write_domain_catalog_without_export_lane_fails_audit():
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
 
 
+def test_candidate_write_domain_catalog_without_restore_trigger_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "    RestoreTrigger,\n",
+            "",
+            1,
+        ).replace(
+            "        Self::RestoreTrigger,\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_domain_catalog_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
 def test_public_api_mod_without_export_write_route_fails_audit():
     module = _load_module()
     public_api_mod = (

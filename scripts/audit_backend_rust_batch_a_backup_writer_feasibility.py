@@ -117,6 +117,17 @@ def _extract_candidate_variants(content: str) -> list[str]:
     return re.findall(r"^\s*([A-Za-z0-9_]+),$", match.group("body"), re.M)
 
 
+def _extract_candidate_all_members(content: str) -> list[str]:
+    match = re.search(
+        r"pub const ALL: \[Self; \d+\] = \[(?P<body>.*?)\];",
+        content,
+        re.S,
+    )
+    if match is None:
+        return []
+    return re.findall(r"Self::([A-Za-z0-9_]+)", match.group("body"))
+
+
 def audit_python_backup_owner_chain(
     backup_router: str,
     backup_service: str,
@@ -192,18 +203,22 @@ def audit_rust_backup_writer_gap(
     rust_main: str,
 ) -> dict[str, bool]:
     variants = _extract_candidate_variants(runtime_candidate_write)
+    all_members = _extract_candidate_all_members(runtime_candidate_write)
+    expected_domains = [
+        "ChatMessageStream",
+        "TokenUsageLedger",
+        "MemoryWriteback",
+        "ExportArtifact",
+        "BackupArtifact",
+        "RestoreTrigger",
+    ]
     normalized_api_candidate = _normalize(api_candidate_write)
     normalized_api_app = _normalize(rust_api_app)
     normalized_public_mod = _normalize(public_api_mod)
     normalized_public_backup = _normalize(public_api_backup)
     return {
-        "rust_internal_backup_artifact_primitive_is_landed": variants == [
-            "ChatMessageStream",
-            "TokenUsageLedger",
-            "MemoryWriteback",
-            "ExportArtifact",
-            "BackupArtifact",
-        ]
+        "rust_internal_backup_artifact_primitive_is_landed": variants == expected_domains
+        and all_members == expected_domains
         and "BackupArtifact" in runtime_candidate_write,
         "rust_public_backup_surface_includes_manual_trigger_only": _has_all(
             normalized_public_mod,
