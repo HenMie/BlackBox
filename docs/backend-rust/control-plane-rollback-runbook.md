@@ -190,6 +190,34 @@ to the Python API **without rebuilding images**:
 For a fuller manual checklist, see
 `docs/backend-rust/public-backup-read-gateway-verification.md`.
 
+## Restore trigger gateway rollback
+
+When the gateway routes the exact restore trigger via `RUST_API_UPSTREAM`,
+operators can roll just that trigger back to the Python API by pointing the
+exact `/api/v1/data/restore` route at the same Python upstream used for
+`DEFAULT_API_UPSTREAM` and recreating only the gateway. Keep `POST /import`,
+restore worker/runtime closeout, archive/import execution, upload extraction,
+and storage/artifact ownership framed as Python-owned throughout this rollback.
+
+1. Set the exact restore-trigger upstream to the Python API target used by the
+   broader `/api/` default. In current compose shape this means overriding the
+   exact route to the Python API value rather than changing
+   `DEFAULT_API_UPSTREAM` globally.
+2. Recreate only the gateway service, for example:
+   `docker compose up -d --no-deps --force-recreate blackbox-gateway`
+3. Verify with an authenticated user through the gateway:
+   - `POST /api/v1/data/restore` for a known backup archive still returns
+     the public pending restore-start contract or an expected public error
+     such as `404 Backup not found` for a missing archive.
+   - `POST /api/v1/data/import` remains on Python.
+   - `GET /api/v1/data/jobs/{job_id}` remains observable through the
+     backup public-read family.
+4. Record operator, timestamp, previous/new exact restore-trigger upstream
+   values, and confirm `DEFAULT_API_UPSTREAM` stayed unchanged in the change
+   ticket. This rollback is route-specific; it is not restore execution
+   handoff, import/status closeout handoff, storage/artifact ownership handoff,
+   broad public `/api` cutover, or Phase 5 proof.
+
 ## Minimum evidence bundle for each cutover
 
 - route-owner manifest revision

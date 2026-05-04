@@ -64,6 +64,15 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
                 rollback_target: "python".to_string(),
                 notes: "gateway exact-match public POST /api/v1/data/backup can land on Rust, and Rust now owns backup start + worker execution primitives that create compatible backup archives and close async_jobs; Rust now owns both manual and cron backup producer entrypoints, while broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
+            HybridCandidateDomainOwnerChainRow {
+                domain: "restore_trigger".to_string(),
+                traffic_owner: "hybrid_exact_restore_trigger".to_string(),
+                db_write_owner: "rust".to_string(),
+                job_emitter_owner: "rust".to_string(),
+                scheduler_owner: "python".to_string(),
+                rollback_target: "python".to_string(),
+                notes: "gateway exact-match public POST /api/v1/data/restore can land on Rust for restore-start AsyncJob creation and Python restore_user_task enqueue only; restore worker/runtime, import/status closeout, archive/import execution, uploads extraction, and storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+            },
         ],
     }
 }

@@ -81,10 +81,10 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
 
     assert summary["landed_rust_slice"] == (
         "backup_restore_vector_rebuild_followup + "
-        "restore_start_job_emitter_route_validation_prep + "
-        "restore_archive_preflight_adapter_prep + "
-        "restore_closeout_plan_adapter_prep + "
-        "restore_public_trigger_route_prep + "
+            "restore_start_job_emitter_route_validation_prep + "
+            "restore_archive_preflight_adapter_prep + "
+            "restore_closeout_plan_adapter_prep + "
+            "restore_public_trigger_exact_match_ingress + "
         "restore_archive_readability_import_profile_normalization_preflight_stage_prep + "
         "restore_closeout_plan_prep + "
         "media_metadata_guarded_storage_path_materializer + "
@@ -98,7 +98,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert summary["batch_b_scope"] == [
         "restore_runtime_and_import_closeout_remain_python_owned",
         "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
-        "rust_public_restore_trigger_handler_is_route_prep_only",
+        "rust_public_restore_trigger_handler_is_exact_match_ingress_only",
         "rust_restore_archive_readability_import_profile_normalization_preflight_stage_prep_is_internal_only",
         "candidate_write_restore_archive_preflight_adapter_is_internal_only",
         "restore_closeout_plan_is_rust_prep_only_below_python_task_closeout",
@@ -232,18 +232,18 @@ def test_route_owner_manifest_restore_import_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes (`POST /restore`, "
-            "`POST /import`) | Python | production | Python | Python | Python | "
-            "Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, "
-            "`POST /import`) | hybrid (gateway exact-match → Rust) | production | "
-            "Rust | Rust | Rust | Rust | Python |",
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | Python | production | Python | Python | "
+            "Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+            "restore worker/closeout) | hybrid (gateway exact-match → Rust) | "
+            "production | Rust | Rust | Rust | Rust | Python |",
             1,
         ),
     )
 
     assert summary["checks"]["route_owner_manifest"][
-        "restore_import_write_traffic_stays_python_owned_below_route_prep"
+        "restore_trigger_ingress_is_rust_exact_match_below_python_runtime"
     ] is False
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False

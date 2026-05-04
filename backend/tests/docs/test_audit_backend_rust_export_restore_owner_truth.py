@@ -120,9 +120,9 @@ def test_route_owner_manifest_missing_restore_python_owner_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
             "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
             "hybrid | production | hybrid | Python | Python | Rust | Python |",
             1,
         ),

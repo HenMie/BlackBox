@@ -9,15 +9,17 @@ pub enum CandidateWriteDomain {
     MemoryWriteback,
     ExportArtifact,
     BackupArtifact,
+    RestoreTrigger,
 }
 
 impl CandidateWriteDomain {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ChatMessageStream,
         Self::TokenUsageLedger,
         Self::MemoryWriteback,
         Self::ExportArtifact,
         Self::BackupArtifact,
+        Self::RestoreTrigger,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -27,6 +29,7 @@ impl CandidateWriteDomain {
             Self::MemoryWriteback => "memory_writeback",
             Self::ExportArtifact => "export_artifact",
             Self::BackupArtifact => "backup_artifact",
+            Self::RestoreTrigger => "restore_trigger",
         }
     }
 }
@@ -115,6 +118,7 @@ mod tests {
                 "memory_writeback",
                 "export_artifact",
                 "backup_artifact",
+                "restore_trigger",
             ]
         );
     }

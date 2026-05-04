@@ -141,7 +141,8 @@ def audit_sources(
             "domain: \"backup_restore_vector_rebuild_followup\".to_string()",
             "surface: \"internal_control_plane\".to_string()",
             "owner: \"rust\".to_string()",
-            "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
+            "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import worker closeout, import traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
+            "exact POST /api/v1/data/restore trigger ingress can land on Rust only for restore-start job emission",
             "owner: \"python\".to_string()",
             "candidate_write disabled; Python keeps restore/import post-processing and vectors-mode rebuild follow-up local after archive/import execution",
         ),
@@ -160,7 +161,12 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     backup_restore_import_row = next(
         row
         for row in domain_rows
-        if "restore/import writes" in row["Route prefix / domain"]
+        if "restore/import writes except trigger" in row["Route prefix / domain"]
+    )
+    restore_trigger_row = next(
+        row
+        for row in domain_rows
+        if "restore trigger (`POST /restore`)" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     return {
@@ -173,6 +179,12 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             and export_trigger_download_row["Scheduler owner"] == "Rust"
             and export_trigger_download_row["Storage / artifact owner"] == "Python"
             and export_trigger_download_row["Rollback target"] == "Python"
+            and restore_trigger_row["Traffic owner"]
+            == "hybrid (gateway exact-match → Rust)"
+            and restore_trigger_row["Job emitter owner"] == "Rust"
+            and restore_trigger_row["Scheduler owner"] == "Python"
+            and restore_trigger_row["Storage / artifact owner"] == "Python"
+            and restore_trigger_row["Rollback target"] == "Python"
             and backup_restore_import_row["Traffic owner"] == "Python"
             and backup_restore_import_row["DB write owner"] == "Python"
             and backup_restore_import_row["Job emitter owner"] == "Python"
@@ -187,7 +199,9 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "manifest_keeps_followup_out_of_public_handoff": _has_all(
             normalized,
             "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
+            "restore execution/import closeout, archive read/write, uploads extraction, post-restore follow-up, and storage/artifact rollback remain Python-owned",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
     }

@@ -46,7 +46,7 @@
       "domain": "backup_restore_vector_rebuild_followup",
       "surface": "internal_control_plane",
       "owner": "rust",
-      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback"
+      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import worker closeout, import traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback; exact POST /api/v1/data/restore trigger ingress can land on Rust only for restore-start job emission"
     },
     {
       "domain": "memory_rebuild_runtime",

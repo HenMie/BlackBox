@@ -22,11 +22,13 @@ DOMAIN_LABELS = {
     "memory_writeback": "memory writeback producer / consumer primitives",
     "export_artifact": "export artifact internal runtime primitive",
     "backup_artifact": "backup artifact internal runtime primitive",
+    "restore_trigger": "restore trigger internal runtime primitive",
 }
 
 TRAFFIC_OWNER_PREFIXES = {
     "hybrid_exact_export_trigger": "hybrid exact-match gateway route",
     "hybrid_exact_backup_trigger": "hybrid exact-match gateway route",
+    "hybrid_exact_restore_trigger": "hybrid exact-match gateway route",
 }
 
 
@@ -142,7 +144,13 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
             assert row["Traffic mode"] == "production with candidate_write internal helpers"
         else:
             assert row["Traffic mode"] == "production"
-        if "/api/v1/auth" in route or "backup public-read GET family" in route or "export trigger + download" in route or "backup trigger (`POST /backup`)" in route:
+        if (
+            "/api/v1/auth" in route
+            or "backup public-read GET family" in route
+            or "export trigger + download" in route
+            or "backup trigger (`POST /backup`)" in route
+            or "restore trigger (`POST /restore`)" in route
+        ):
             assert "hybrid" in row["Traffic owner"].lower()
         else:
             assert row["Traffic owner"] == "Python"
@@ -350,10 +358,20 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
     assert backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
     assert backup_trigger_row["Storage / artifact owner"] == "Python"
 
+    restore_trigger_row = next(
+        row
+        for row in domain_rows
+        if "restore trigger (`POST /restore`)" in row["Route prefix / domain"]
+    )
+    assert restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+    assert restore_trigger_row["Job emitter owner"] == "Rust"
+    assert restore_trigger_row["Scheduler owner"] == "Python"
+    assert restore_trigger_row["Storage / artifact owner"] == "Python"
+
     restore_import_row = next(
         row
         for row in domain_rows
-        if "restore/import writes" in row["Route prefix / domain"]
+        if "restore/import writes except trigger" in row["Route prefix / domain"]
     )
     assert restore_import_row["Traffic owner"] == "Python"
     assert restore_import_row["Storage / artifact owner"] == "Python"
@@ -364,3 +382,4 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
         in normalized_readme
     )
     assert "backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned" in blockers
+    assert "exact restore trigger ingress/job emission is the only restore write exception" in blockers

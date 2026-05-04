@@ -44,6 +44,15 @@
       "scheduler_owner": "rust",
       "rollback_target": "python",
       "notes": "gateway exact-match public POST /api/v1/data/backup can land on Rust, and Rust now owns backup start + worker execution primitives that create compatible backup archives and close async_jobs; Rust now owns both manual and cron backup producer entrypoints, while broad storage/artifact owner flip remains Python-owned until a later handoff."
+    },
+    {
+      "domain": "restore_trigger",
+      "traffic_owner": "hybrid_exact_restore_trigger",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "rust",
+      "scheduler_owner": "python",
+      "rollback_target": "python",
+      "notes": "gateway exact-match public POST /api/v1/data/restore can land on Rust for restore-start AsyncJob creation and Python restore_user_task enqueue only; restore worker/runtime, import/status closeout, archive/import execution, uploads extraction, and storage/artifact owner flip remain Python-owned until a later handoff."
     }
   ]
 }

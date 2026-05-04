@@ -2504,6 +2504,7 @@ mod tests {
                 "memory_writeback",
                 "export_artifact",
                 "backup_artifact",
+                "restore_trigger",
             ]
         );
         assert_eq!(payload.ownership_surfaces.len(), 9);
@@ -2619,7 +2620,8 @@ mod tests {
                     "token_usage_ledger",
                     "memory_writeback",
                     "export_artifact",
-                    "backup_artifact"
+                    "backup_artifact",
+                    "restore_trigger"
                 ],
                 "ownership_surfaces": [
                     {
@@ -2897,6 +2899,7 @@ mod tests {
                 "memory_writeback",
                 "export_artifact",
                 "backup_artifact",
+                "restore_trigger",
             ]
         );
         assert_eq!(
@@ -3327,7 +3330,8 @@ mod tests {
                 "token_usage_ledger",
                 "memory_writeback",
                 "export_artifact",
-                "backup_artifact"
+                "backup_artifact",
+                "restore_trigger"
             ])
         );
         assert_eq!(

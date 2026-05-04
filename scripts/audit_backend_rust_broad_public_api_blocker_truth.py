@@ -129,6 +129,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/data/exports {",
         "location = /api/v1/data/export {",
         "location = /api/v1/data/backup {",
+        "location = /api/v1/data/restore {",
         "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
         "location ^~ /api/v1/auth/ {",
@@ -149,6 +150,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/data/exports {",
             "location = /api/v1/data/export {",
             "location = /api/v1/data/backup {",
+            "location = /api/v1/data/restore {",
             "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
@@ -176,6 +178,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _location_has_proxy(
                     nginx_conf,
                     "location = /api/v1/data/backup {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/data/restore {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
@@ -261,6 +268,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "backup trigger (`POST /backup`)" in row["Route prefix / domain"]
     )
+    restore_trigger_row = next(
+        row
+        for row in rows
+        if "restore trigger (`POST /restore`)" in row["Route prefix / domain"]
+    )
     return {
         "keeps_default_rule_python_until_explicit_approval": _has_all(
             normalized,
@@ -274,12 +286,15 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and backup_read_row["Traffic owner"] == "hybrid (gateway default → Rust)"
             and export_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+            and restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and auth_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
+            and restore_trigger_row["Rollback target"] == "Python"
             and export_trigger_row["Storage / artifact owner"] == "Python"
             and backup_trigger_row["Storage / artifact owner"] == "Python"
+            and restore_trigger_row["Storage / artifact owner"] == "Python"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -300,6 +315,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
             backup_trigger_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into broad `/api` cutover or storage/artifact owner handoff",
+        )
+        and _has_all(
+            restore_trigger_row["Evidence"],
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into broad `/api` cutover, restore execution handoff, import/status closeout handoff, or storage/artifact owner handoff",
         ),
     }
 
@@ -348,7 +368,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "default public traffic owner",
             "gateway default/exact-match → Rust hybrid exceptions",
             "narrow backup public-read GET family",
-            "exact backup/export trigger exceptions",
+            "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
             broad_row["Exact repo evidence"],
@@ -374,7 +394,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family",
-            "exact export trigger/download and exact backup trigger remain route-family-specific exceptions",
+            "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "route-family-specific confidence only",
         ),
     }
@@ -472,7 +492,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, backup public-read, exact export "
-        "trigger/download, and exact backup trigger remain narrow hybrid "
+        "trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."
