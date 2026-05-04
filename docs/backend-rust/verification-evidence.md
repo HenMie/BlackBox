@@ -2055,6 +2055,33 @@ This verification maps prompt/model/provider internal-helper truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Full replacement current-plan truth audit
+
+Run
+`python3 scripts/audit_backend_rust_full_replacement_current_plan_truth.py --artifacts-dir .omx/artifacts/full-replacement-current-plan-truth-audit`
+to confirm `backend-full-rust-replacement-current-plan-20260505.md`,
+`route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
+`phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+`phase-f-broad-api-cutover-20260411.md`, `nginx.conf`,
+`docker-entrypoint.sh`, `docker-compose.yml`, `backend/app/main.py`,
+`backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
+`rust/Cargo.toml`, `rust/crates/api-shell/src/main.rs`, and
+`rust/crates/api-shell/src/app.rs` still keep the 2026-05-05 full-Rust
+replacement plan grounded in current repo truth: Python remains the default
+public `/api` owner, Python FastAPI / TaskIQ / scheduler remain active,
+Rust public traffic remains narrow exceptions plus candidate/runtime prep, and
+Phase F F3 broad cutover remains blocked until runtime/scheduler,
+storage/artifact, route-family parity, approval, and rollback gates close.
+
+This verification maps the current full replacement plan truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove route-family migration completion
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## P0-P3 repo-side status truth audit
 
 Run

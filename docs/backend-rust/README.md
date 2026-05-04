@@ -1251,6 +1251,20 @@ work:
    drill env/override entrypoint only for repo-local recovery setup attempts,
    not same-stack recovery, not cleanup-handoff proof, not storage/artifact
    handoff, not Phase 5 decommission, and not Python retirement.
+39a. `audit_backend_rust_full_replacement_current_plan_truth.py` now audits
+   `backend-full-rust-replacement-current-plan-20260505.md`,
+   `route-owner-manifest-v0.md`,
+   `phase5-decommission-blockers-20260329.md`,
+   `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+   `phase-f-broad-api-cutover-20260411.md`, `nginx.conf`,
+   `docker-entrypoint.sh`, `docker-compose.yml`, Python FastAPI / TaskIQ /
+   scheduler entrypoints, and Rust API shell entrypoints so the new full-Rust
+   replacement plan stays grounded as Phase 0 truth freeze plus bounded
+   runtime/storage/route-family prep only, not F3 broad `/api` cutover
+   authorization. The full replacement current-plan truth audit is **not**
+   broad public `/api` cutover, **not** storage/artifact ownership handoff,
+   **not** runtime/scheduler handoff, **not** Phase 5 decommission, and
+   **not** Python retirement.
 
 ## Current Gate B.5 deploy split status
 

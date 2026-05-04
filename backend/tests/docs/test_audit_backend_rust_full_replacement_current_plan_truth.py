@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_full_replacement_current_plan_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_full_replacement_current_plan_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "current_plan": (
+            REPO_ROOT
+            / ".omx/plans/backend-full-rust-replacement-current-plan-20260505.md"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "phase_e_board": (
+            REPO_ROOT
+            / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+        ).read_text(),
+        "phase_f_plan": (
+            REPO_ROOT / ".omx/plans/phase-f-broad-api-cutover-20260411.md"
+        ).read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "docker_entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "docker_compose": (REPO_ROOT / "docker-compose.yml").read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "taskiq_broker": (REPO_ROOT / "backend/app/taskiq_broker.py").read_text(),
+        "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
+        "rust_cargo": (REPO_ROOT / "rust/Cargo.toml").read_text(),
+        "rust_api_main": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
+        "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "broad_public_api_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+        ).read_text(),
+        "phase5_completion_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_phase5_completion_readiness_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def _replace_in_section(markdown: str, heading: str, old: str, new: str) -> str:
+    prefix, remainder = markdown.split(heading, 1)
+    if old not in remainder:
+        raise AssertionError(f"needle not found in section {heading!r}: {old!r}")
+    return prefix + heading + remainder.replace(old, new, 1)
+
+
+def test_repo_full_replacement_current_plan_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "current_plan_ready": True,
+        "repo_truth_ready": True,
+        "existing_audits_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
+    }
+    assert "safe current lane is phase 0 truth freeze" in summary["conclusion"].lower()
+
+
+def test_current_plan_missing_f3_stop_line_fails_audit():
+    module = _load_module()
+    plan = (
+        REPO_ROOT / ".omx/plans/backend-full-rust-replacement-current-plan-20260505.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        current_plan=plan.replace(
+            "Do **not** start with Phase F F3 broad `/api` cutover.",
+            "Start with Phase F F3 broad `/api` cutover.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["current_plan_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_current_plan_missing_python_taskiq_evidence_fails_audit():
+    module = _load_module()
+    plan = (
+        REPO_ROOT / ".omx/plans/backend-full-rust-replacement-current-plan-20260505.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        current_plan=plan.replace(
+            "`backend/app/taskiq_broker.py:1-20`",
+            "`backend/app/taskiq_broker.py:closed`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["current_plan_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_phase_f_plan_missing_planning_only_guard_fails_audit():
+    module = _load_module()
+    phase_f = (
+        REPO_ROOT / ".omx/plans/phase-f-broad-api-cutover-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_f_plan=phase_f.replace(
+            "Status: planning artifact only; **not executable cutover authorization**.",
+            "Status: executable cutover authorization.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["repo_truth_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_gateway_default_api_upstream_flip_fails_audit():
+    module = _load_module()
+    nginx = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx.replace(
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["repo_truth_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_compose_missing_python_scheduler_fails_audit():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            "  blackbox-scheduler:\n", "  removed-scheduler:\n", 1
+        ),
+    )
+
+    assert summary["stop_line"]["repo_truth_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_rust_app_default_write_owner_flip_fails_audit():
+    module = _load_module()
+    app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=app.replace('write_owner: "python"', 'write_owner: "rust"', 1),
+    )
+
+    assert summary["stop_line"]["repo_truth_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_existing_broad_api_readiness_matrix_missing_fails_audit():
+    module = _load_module()
+    audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        broad_public_api_audit=audit.replace(
+            '"phase_f_broad_cutover_ready": False',
+            '"phase_f_broad_cutover_ready": True',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audits_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_readme_missing_current_plan_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "`audit_backend_rust_full_replacement_current_plan_truth.py`",
+            "`removed_full_replacement_current_plan_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
+
+
+def test_verification_missing_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Full replacement current-plan truth audit",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove runtime state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is False
