@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+STORAGE_HANDOFF_CONTRACTS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs"
+)
+STORAGE_HANDOFF_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+)
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE_E_PLAN = REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-20260411.md"
+PHASE_E_EXECUTION_BOARD = (
+    REPO_ROOT
+    / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+)
+STORAGE_BLOCKER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_blocker_truth.py"
+)
+CLEANUP_MISSING_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_DOMAINS = [
+    "export_artifact",
+    "backup_artifact",
+    "restore_artifact",
+    "upload_media_generated_image",
+    "cleanup_authority",
+]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-storage-artifact-handoff-matrix-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading)
+    except ValueError:
+        return []
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    if table_start >= len(lines):
+        return []
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    return json.loads(fixture_json)["contracts"]
+
+
+def _rows_by_domain(fixture_json: str) -> dict[str, dict[str, Any]]:
+    return {row["domain"]: row for row in _fixture_rows(fixture_json)}
+
+
+def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    by_domain = _rows_by_domain(fixture_json)
+    export = by_domain.get("export_artifact", {})
+    backup = by_domain.get("backup_artifact", {})
+    restore = by_domain.get("restore_artifact", {})
+    media = by_domain.get("upload_media_generated_image", {})
+    cleanup = by_domain.get("cleanup_authority", {})
+    serialized = json.dumps(rows, sort_keys=True)
+
+    return {
+        "has_expected_handoff_domains": [row["domain"] for row in rows]
+        == EXPECTED_DOMAINS,
+        "source_exports_handoff_payload": _has_all(
+            source,
+            "pub struct StorageArtifactHandoffContract",
+            "pub struct StorageArtifactHandoffContracts",
+            "pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts",
+            "required_missing_gates",
+            "narrow_acceptance_closed",
+            "handoff_ready",
+        ),
+        "all_domains_remain_handoff_blocked": all(
+            row["handoff_ready"] is False for row in rows
+        ),
+        "export_backup_are_narrow_acceptance_not_handoff": all(
+            row.get("narrow_acceptance_closed") is True
+            and "storage/artifact owner remains Python" in row.get("current_owner", "")
+            and "external_storage_signoff_verdict"
+            in row.get("required_missing_gates", [])
+            and "route_owner_manifest_storage_flip"
+            in row.get("required_missing_gates", [])
+            and row.get("handoff_ready") is False
+            for row in [export, backup]
+        ),
+        "restore_keeps_executor_import_uploads_stop_lines": _has_all(
+            json.dumps(restore, sort_keys=True),
+            "rust_restore_executor",
+            "stage_and_swap_parity",
+            "import_restore_closeout_handoff",
+            "uploads_extraction_owner_transfer",
+            "rollback_after_rust_restore_effects",
+            "restore_user_task",
+            "uploads extraction",
+            "Python-owned",
+        ),
+        "media_keeps_public_route_and_generated_image_stop_lines": _has_all(
+            json.dumps(media, sort_keys=True),
+            "public_media_route_owner_flip",
+            "byte_level_mime_detection_handoff",
+            "media_asset_message_media_owner_transfer",
+            "generated_image_storage_handoff",
+            "Python still owns public upload/list/serve/delete fallback",
+            "generated-image storage",
+        ),
+        "cleanup_keeps_missing_primitives_and_signoff_stop_lines": _has_all(
+            json.dumps(cleanup, sort_keys=True),
+            "new_owner_writes_every_artifact_class",
+            "old_owner_stops_creating_new_artifacts",
+            "old_cleanup_path_disabled",
+            "rollback_discoverability_after_real_handoff",
+            "external_storage_signoff_verdict",
+            "cleanup-handoff proof runner is unsupported",
+        ),
+        "fixture_never_claims_phase_e_completion": _has_all(
+            serialized,
+            "storage/artifact owner remains Python",
+            "handoff_ready",
+        )
+        and "Phase E complete" not in serialized
+        and '"handoff_ready": true' not in serialized,
+    }
+
+
+def audit_rust_parity_surface(app_rs: str, lib_rs: str) -> dict[str, bool]:
+    return {
+        "lib_exports_storage_artifact_handoff_contracts": _has_all(
+            lib_rs,
+            "pub mod storage_artifact_handoff_contracts;",
+            "StorageArtifactHandoffContract",
+            "StorageArtifactHandoffContracts",
+            "storage_artifact_handoff_contracts",
+        ),
+        "parity_payload_exposes_storage_artifact_handoff_contracts": _has_all(
+            app_rs,
+            "pub storage_artifact_handoff_contracts: StorageArtifactHandoffContracts",
+            "storage_artifact_handoff_contracts: storage_artifact_handoff_contracts()",
+            "parity_contracts_payload_reports_storage_artifact_handoff_boundaries",
+            "storage_artifact_handoff_contracts",
+        ),
+        "api_shell_json_payload_keeps_handoff_blocked": _has_all(
+            app_rs,
+            'storage_export["handoff_ready"]',
+            'storage_cleanup["required_missing_gates"]',
+            "old_cleanup_path_disabled",
+        ),
+    }
+
+
+def audit_storage_truth_documents(
+    phase5_blockers: str,
+    route_owner_manifest: str,
+    phase_e_plan: str,
+    phase_e_execution_board: str,
+    storage_blocker_audit: str,
+    cleanup_missing_audit: str,
+) -> dict[str, bool]:
+    phase5_normalized = _normalize(phase5_blockers)
+    manifest_normalized = _normalize(route_owner_manifest)
+    phase_e_truth = _normalize(f"{phase_e_plan}\n{phase_e_execution_board}")
+    storage_rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
+    manifest_storage_rows = [
+        row
+        for row in storage_rows
+        if any(
+            token in row.get("Route prefix / domain", "")
+            for token in ["/api/v1/data", "/api/v1/media"]
+        )
+    ]
+    return {
+        "phase5_keeps_storage_artifact_blocker_open": _has_all(
+            phase5_normalized,
+            "Storage / artifact ownership still remains Python",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "helper materializers",
+            "do not equal owner transfer",
+            "scripts/audit_backend_rust_storage_artifact_blocker_truth.py",
+            "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py",
+        ),
+        "manifest_keeps_storage_and_rollback_targets_python": _has_all(
+            manifest_normalized,
+            "storage/artifact owner = Python",
+            "rollback target = Python",
+            "storage/artifact ownership remains Python until storage ADR approval",
+        )
+        and all(
+            row.get("Storage / artifact owner", "").startswith("Python")
+            and row.get("Rollback target", "").startswith("Python")
+            for row in manifest_storage_rows
+        ),
+        "phase_e_plans_keep_handoff_incomplete": _has_all(
+            phase_e_truth,
+            "Status: planning artifact only; current repo truth keeps Phase E incomplete.",
+            "storage/artifact handoff",
+            "external sign-off",
+            "restore is exact-match ingress/job-emitter only",
+            "cleanup authority",
+            "full storage/artifact handoff",
+        ),
+        "existing_storage_blocker_audit_remains_top_level_guard": _has_all(
+            _normalize(storage_blocker_audit),
+            "storage_artifact_blocker_truth_ready",
+            "storage/artifact ownership handoff",
+            "Python retirement",
+        ),
+        "existing_cleanup_missing_primitives_audit_remains_guard": _has_all(
+            _normalize(cleanup_missing_audit),
+            "build_missing_primitives",
+            "old-cleaner-disablement proof",
+            "storage/artifact handoff",
+            "phase5_decommission",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_storage_artifact_handoff_matrix_truth": _has_all(
+            execution_addendum,
+            "`storage_artifact_handoff_contracts.rs`",
+            "`storage_artifact_handoff_contracts.json`",
+            "`audit_backend_rust_storage_artifact_handoff_matrix_truth.py`",
+            "Phase E storage/artifact handoff matrix executable",
+            "export/backup narrow acceptance progress below storage/artifact handoff",
+            "restore, upload/media/generated-image, and cleanup authority remain Python-owned",
+        ),
+        "keeps_storage_artifact_handoff_matrix_nonclaims_explicit": _has_all(
+            normalized,
+            "storage/artifact handoff matrix truth audit is **not** Phase E completion",
+            "**not** storage/artifact ownership handoff",
+            "**not** route-owner manifest storage flip",
+            "**not** broad public `/api` cutover",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Storage/artifact handoff matrix truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_storage_artifact_handoff_matrix_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py --artifacts-dir .omx/artifacts/storage-artifact-handoff-matrix-truth-audit",
+            "storage_artifact_handoff_contracts.rs",
+            "storage_artifact_handoff_contracts.json",
+            "phase5-decommission-blockers-20260329.md",
+            "route-owner-manifest-v0.md",
+            "phase-e-storage-artifact-handoff-20260411.md",
+            "audit_backend_rust_storage_artifact_blocker_truth.py",
+            "audit_backend_rust_cleanup_handoff_missing_primitives.py",
+        ),
+        "keeps_storage_artifact_handoff_matrix_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove Phase E completion",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove route-owner manifest storage flip",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    storage_handoff_contracts_rs: str,
+    storage_handoff_fixture: str,
+    app_rs: str,
+    lib_rs: str,
+    phase5_blockers: str,
+    route_owner_manifest: str,
+    phase_e_plan: str,
+    phase_e_execution_board: str,
+    storage_blocker_audit: str,
+    cleanup_missing_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    contract_audit = audit_contract_catalog(
+        storage_handoff_contracts_rs,
+        storage_handoff_fixture,
+    )
+    rust_parity_audit = audit_rust_parity_surface(app_rs, lib_rs)
+    storage_truth_audit = audit_storage_truth_documents(
+        phase5_blockers,
+        route_owner_manifest,
+        phase_e_plan,
+        phase_e_execution_board,
+        storage_blocker_audit,
+        cleanup_missing_audit,
+    )
+    readme_audit = audit_readme(backend_rust_readme)
+    verification_audit = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "storage_artifact_handoff_contract_catalog_ready": _ready(contract_audit),
+        "rust_parity_surface_ready": _ready(rust_parity_audit),
+        "storage_truth_documents_ready": _ready(storage_truth_audit),
+        "readme_ready": _ready(readme_audit),
+        "verification_evidence_ready": _ready(verification_audit),
+    }
+    stop_line["storage_artifact_handoff_matrix_truth_ready"] = all(stop_line.values())
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "storage_handoff_contracts_rs": display_path(STORAGE_HANDOFF_CONTRACTS_RS),
+            "storage_handoff_fixture": display_path(STORAGE_HANDOFF_FIXTURE),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase_e_plan": display_path(PHASE_E_PLAN),
+            "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
+            "storage_blocker_audit": display_path(STORAGE_BLOCKER_AUDIT),
+            "cleanup_missing_audit": display_path(CLEANUP_MISSING_AUDIT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "storage_artifact_handoff_contract_catalog": contract_audit,
+            "rust_parity_surface": rust_parity_audit,
+            "storage_truth_documents": storage_truth_audit,
+            "readme": readme_audit,
+            "verification_evidence": verification_audit,
+        },
+        "stop_line": stop_line,
+        "conclusion": (
+            "Storage/artifact handoff matrix truth is explicit and executable for "
+            "Phase E prep only: export/backup narrow acceptance progress remains "
+            "below storage/artifact handoff, restore/media/cleanup remain "
+            "Python-owned beyond prep helpers, and this does not prove Phase E "
+            "completion, route-owner manifest storage flip, broad /api cutover, or "
+            "Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust Phase E storage/artifact handoff matrix truth "
+            "without claiming owner transfer."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        storage_handoff_contracts_rs=_read(STORAGE_HANDOFF_CONTRACTS_RS),
+        storage_handoff_fixture=_read(STORAGE_HANDOFF_FIXTURE),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase_e_plan=_read(PHASE_E_PLAN),
+        phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
+        storage_blocker_audit=_read(STORAGE_BLOCKER_AUDIT),
+        cleanup_missing_audit=_read(CLEANUP_MISSING_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "storage-artifact-handoff-matrix-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return (
+        0 if summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] else 1
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

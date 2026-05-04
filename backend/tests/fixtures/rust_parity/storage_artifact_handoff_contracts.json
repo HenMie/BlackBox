@@ -1,0 +1,83 @@
+{
+  "contracts": [
+    {
+      "domain": "export_artifact",
+      "artifact_class": "exports",
+      "current_owner": "hybrid exact-match Rust trigger/download and Rust export worker lane; storage/artifact owner remains Python",
+      "rust_landed_scope": "published rust-only exact-match export artifact stop-writing acceptance plus same-artifact Python rollback probe are recorded",
+      "python_owned_stop_line": "archive/discoverability/storage/cleanup owner chain and route-owner manifest storage/artifact owner remain Python until handoff acceptance, external sign-off, and manifest flip",
+      "required_missing_gates": [
+        "completion_grade_handoff_acceptance",
+        "external_storage_signoff_verdict",
+        "route_owner_manifest_storage_flip"
+      ],
+      "narrow_acceptance_closed": true,
+      "handoff_ready": false
+    },
+    {
+      "domain": "backup_artifact",
+      "artifact_class": "backups",
+      "current_owner": "hybrid exact-match Rust trigger plus manual/cron Rust producer transfer; storage/artifact owner remains Python",
+      "rust_landed_scope": "published rust-only exact-match backup stop-writing acceptance, same-artifact Python rollback probe, cleanup-disabled window, and no-duplicate-deletion probe are recorded",
+      "python_owned_stop_line": "backup cleanup-coupled handoff acceptance remains blocked by external sign-off; route-owner manifest storage/artifact owner remains Python",
+      "required_missing_gates": [
+        "external_storage_signoff_verdict",
+        "route_owner_manifest_storage_flip"
+      ],
+      "narrow_acceptance_closed": true,
+      "handoff_ready": false
+    },
+    {
+      "domain": "restore_artifact",
+      "artifact_class": "restore/import/uploads extraction",
+      "current_owner": "Rust exact-match restore trigger ingress/job-emitter only; Python owns restore worker/runtime/import closeout/uploads extraction",
+      "rust_landed_scope": "restore-start job-emitter, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep only",
+      "python_owned_stop_line": "restore_user_task, restore_from_backup, import_user_data, archive/import closeout, uploads extraction, and storage/artifact rollback remain Python-owned",
+      "required_missing_gates": [
+        "rust_restore_executor",
+        "stage_and_swap_parity",
+        "import_restore_closeout_handoff",
+        "uploads_extraction_owner_transfer",
+        "rollback_after_rust_restore_effects",
+        "external_storage_signoff_verdict",
+        "route_owner_manifest_storage_flip"
+      ],
+      "narrow_acceptance_closed": false,
+      "handoff_ready": false
+    },
+    {
+      "domain": "upload_media_generated_image",
+      "artifact_class": "uploads/media/generated images",
+      "current_owner": "Python-mounted /api/v1/media route and generated-image runtime; Rust candidate_write helpers remain below route-family ownership",
+      "rust_landed_scope": "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, and generated-image link-failure rollback prep",
+      "python_owned_stop_line": "Python still owns public upload/list/serve/delete fallback, MIME/dangerous-extension gate, generated-image storage, MediaAsset/MessageMedia route-family ownership, and rollback target",
+      "required_missing_gates": [
+        "public_media_route_owner_flip",
+        "byte_level_mime_detection_handoff",
+        "media_asset_message_media_owner_transfer",
+        "generated_image_storage_handoff",
+        "rollback_visibility_after_media_handoff",
+        "external_storage_signoff_verdict",
+        "route_owner_manifest_storage_flip"
+      ],
+      "narrow_acceptance_closed": false,
+      "handoff_ready": false
+    },
+    {
+      "domain": "cleanup_authority",
+      "artifact_class": "backup/export retention cleanup",
+      "current_owner": "Python cleanup authority; Rust cleanup/retention primitives and mount scaffolds are preparation context only",
+      "rust_landed_scope": "cleanup_plan candidate selection, backup/export worker retention cleanup primitive, optional Rust cleanup-owner/artifact-worker storage scaffolds, and compose storage visibility plumbing",
+      "python_owned_stop_line": "cleanup-handoff proof runner is unsupported; Python cleaner remains current authority until all missing primitives and external sign-off are recorded",
+      "required_missing_gates": [
+        "new_owner_writes_every_artifact_class",
+        "old_owner_stops_creating_new_artifacts",
+        "old_cleanup_path_disabled",
+        "rollback_discoverability_after_real_handoff",
+        "external_storage_signoff_verdict"
+      ],
+      "narrow_acceptance_closed": false,
+      "handoff_ready": false
+    }
+  ]
+}

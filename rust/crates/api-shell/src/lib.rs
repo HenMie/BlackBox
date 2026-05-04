@@ -59,6 +59,7 @@ pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod settings_model_policy;
+pub mod storage_artifact_handoff_contracts;
 
 pub use app::{
     AppState, ParityContractsPayload, build_app_state_from_config, build_router, health_payload,
@@ -346,6 +347,10 @@ pub use settings_model_policy::{
     SettingsModelPresetValidationInvalidTaskContract, SettingsModelPresetValidationRequest,
     SettingsModelPresetValidationResponseContract, expected_preset_type_for_task,
     materialize_settings_model_preset_validation, settings_model_preset_validation_contracts,
+};
+pub use storage_artifact_handoff_contracts::{
+    StorageArtifactHandoffContract, StorageArtifactHandoffContracts,
+    storage_artifact_handoff_contracts,
 };
 
 pub use character_memory_recall::{

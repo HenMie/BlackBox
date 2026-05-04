@@ -819,6 +819,30 @@ This verification maps public route-family matrix truth only:
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove Python retirement
 
+## Storage/artifact handoff matrix truth audit
+
+Run
+`python3 scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py --artifacts-dir .omx/artifacts/storage-artifact-handoff-matrix-truth-audit`
+to confirm `storage_artifact_handoff_contracts.rs`,
+`storage_artifact_handoff_contracts.json`, Rust parity payload wiring,
+`phase5-decommission-blockers-20260329.md`, `route-owner-manifest-v0.md`,
+`phase-e-storage-artifact-handoff-20260411.md`,
+`phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+`audit_backend_rust_storage_artifact_blocker_truth.py`, and
+`audit_backend_rust_cleanup_handoff_missing_primitives.py` still expose Phase E
+storage/artifact handoff truth as blocker-burn-down prep only. The matrix keeps
+export/backup narrow acceptance progress below handoff, while restore,
+upload/media/generated-image, and cleanup authority remain Python-owned beyond
+prep helpers.
+
+This verification maps storage/artifact handoff matrix truth only:
+
+- it does **not** prove Phase E completion
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove route-owner manifest storage flip
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Backup public-read shadow closeout verification
 
 Run
