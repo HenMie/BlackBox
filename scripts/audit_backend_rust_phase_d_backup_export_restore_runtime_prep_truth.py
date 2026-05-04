@@ -163,7 +163,7 @@ def audit_sources(
             'domain: "backup_restore_vector_rebuild_followup".to_string()',
             'surface: "internal_control_plane".to_string()',
             'owner: "rust".to_string()',
-            "Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
+            "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import worker closeout, import traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback; exact POST /api/v1/data/restore trigger ingress can land on Rust only for restore-start job emission",
         ),
         "backup_creation_has_manual_and_cron_producer_transfer_below_storage_handoff": _has_all(
             normalized_service,

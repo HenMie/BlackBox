@@ -171,3 +171,20 @@ def test_backup_cron_missing_candidate_write_transfer_fails_audit():
 
     assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_runtime_ownership_missing_restore_trigger_ingress_scope_fails_audit():
+    module = _load_module()
+    runtime_domain_ownership = (
+        REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_domain_ownership=runtime_domain_ownership.replace(
+            "exact POST /api/v1/data/restore trigger ingress can land on Rust only for restore-start job emission",
+            "exact POST /api/v1/data/restore trigger ingress can land on Rust for restore runtime ownership",
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
