@@ -444,12 +444,22 @@ Team verification path before shutdown:
 
 Do **not** start with Phase F F3 broad `/api` cutover.
 
-Start with four safe lanes:
-1. Phase 0 truth freeze: regenerate current owner matrix and blocker readiness audit。
+The smallest truthful next execution slice after commit `1679d1e3` is the
+remaining Phase E backup cleanup-coupled handoff acceptance audit, with
+external storage sign-off captured only if it is actually available. Keep the
+already-landed export/backup stop-writing facts scoped only to the published
+narrow artifacts; do not widen them into Phase E-wide storage/artifact
+transfer.
+
+Then continue with the broader safe lanes in order:
+1. Phase 0 truth freeze: keep the owner matrix, blocker audits, README, and
+   verification evidence synchronized as the living truth layer.
 2. Phase 2 runtime/scheduler: close Python TaskIQ/scheduler domains one by one。
-3. Phase 3 storage/artifact: finish restore runtime, media route-family, cleanup single-chain, external sign-off evidence。
+3. Phase 3 storage/artifact: continue restore runtime, upload/media, and
+   cleanup blocker burn-down after the backup cleanup-coupled acceptance lane。
 4. Phase 4 route-family parity: build and close simple CRUD/model-provider-prompt batches before conversations/memory/admin。
 
 ## 14. Changelog
 
 - 2026-05-05: Created current-state plan from repo evidence on branch `spike/backend-rust-planning`; explicitly preserves Phase E/F stop-lines and recommends domain-by-domain Rust owner transfer before broad cutover.
+- 2026-05-05: Refined the immediate next execution slice to the remaining Phase E backup cleanup-coupled handoff acceptance / external sign-off lane after commit `1679d1e3`; kept the export/backup stop-writing boundary narrow and preserved the Phase F block.
