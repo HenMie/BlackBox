@@ -3005,23 +3005,23 @@ mod tests {
                 .provider_adapter_kinds
                 .contains(&"openai_compat_litellm")
         );
-        assert_eq!(
-            payload.candidate_write_domains,
-            vec![
-                "chat_message_stream",
-                "token_usage_ledger",
-                "memory_writeback",
-                "export_artifact",
-                "backup_artifact",
-                "restore_trigger",
-            ]
-        );
+        let expected_candidate_domains = vec![
+            "chat_message_stream",
+            "token_usage_ledger",
+            "memory_writeback",
+            "export_artifact",
+            "backup_artifact",
+            "restore_trigger",
+        ];
+        assert_eq!(payload.candidate_write_domains, expected_candidate_domains);
         assert_eq!(
             payload
                 .hybrid_candidate_domain_owner_chain
                 .candidate_domains
-                .len(),
-            5
+                .iter()
+                .map(|candidate| candidate.domain.as_str())
+                .collect::<Vec<_>>(),
+            expected_candidate_domains
         );
         assert_eq!(
             payload

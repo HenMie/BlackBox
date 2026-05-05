@@ -161,7 +161,7 @@ fn main() -> Result<(), DynError> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, io::Read, path::PathBuf};
+    use std::{env, fs, io::Read};
 
     use blackbox_api_shell::BackupListLookupRequest;
     use uuid::Uuid;
@@ -220,6 +220,6 @@ mod tests {
             Some("upload payload from rust-backup-proof\n")
         );
 
-        let _ = fs::remove_dir_all(PathBuf::from(storage_root));
+        let _ = fs::remove_dir_all(storage_root);
     }
 }
