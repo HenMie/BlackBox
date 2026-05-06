@@ -254,7 +254,7 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             "This packet does **not** prove or approve:",
             "broad public `/api` route-owner cutover",
             "public `/api/v1/conversations` SSE ownership transfer",
-            "public `/api/v1/usage/tokens` ownership transfer",
+            "broad token/chat/conversation ownership transfer",
             "storage/artifact ownership handoff",
             "Python retirement / Phase 5 decommission",
         ),

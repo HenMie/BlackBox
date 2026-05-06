@@ -78,7 +78,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- backup/export/restore write ownership handoff" in content
     assert "- `GET /api/v1/data/export/{job_id}/download` / file-serving handoff" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
-    assert "- public `/api/v1/usage/tokens` ownership transfer" in content
+    assert "- broad token/chat/conversation ownership transfer" in content
     assert "- storage/artifact ownership handoff" in content
     assert "- Rust runtime ownership for the full `memory_rebuild_runtime` domain" in content
     assert "- Python retirement / Phase 5 decommission" in content

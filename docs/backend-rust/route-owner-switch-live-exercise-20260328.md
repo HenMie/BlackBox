@@ -61,7 +61,7 @@ This summary does **not** prove:
 
 - broad public `/api` route-owner cutover
 - public `/api/v1/conversations` SSE ownership transfer
-- public `/api/v1/usage/tokens` ownership transfer
+- broad token/chat/conversation ownership transfer
 - storage/artifact ownership handoff
 - approved route-owner / rollback-owner sign-off
 - Phase 5 Python retirement

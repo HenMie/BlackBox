@@ -3,6 +3,7 @@ pub mod backup;
 pub mod error;
 pub mod error_reports;
 pub mod middleware;
+pub mod token_usage;
 
 use axum::{
     Router,
@@ -21,6 +22,18 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/error-reports",
             post(error_reports::create_error_report),
+        )
+        .route(
+            "/api/v1/usage/tokens/history",
+            get(token_usage::token_history),
+        )
+        .route(
+            "/api/v1/usage/tokens/summary",
+            get(token_usage::token_summary),
+        )
+        .route(
+            "/api/v1/usage/tokens/aggregate",
+            post(token_usage::trigger_aggregate),
         )
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))

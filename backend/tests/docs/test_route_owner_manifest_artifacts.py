@@ -151,6 +151,7 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
             or "backup trigger (`POST /backup`)" in route
             or "restore trigger (`POST /restore`)" in route
             or "frontend error report create" in route
+            or "token usage read + manual aggregate API" in route
         ):
             assert "hybrid" in row["Traffic owner"].lower()
         else:

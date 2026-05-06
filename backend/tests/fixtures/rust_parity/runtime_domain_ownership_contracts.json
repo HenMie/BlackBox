@@ -10,7 +10,7 @@
       "domain": "token_usage_ledger",
       "surface": "production_write",
       "owner": "rust",
-      "notes": "token usage write path is delegated to Rust; read API remains Python-owned"
+      "notes": "token usage write path is delegated to Rust; public read/manual aggregate prefix is now a rollback-scoped Rust hybrid exception"
     },
     {
       "domain": "memory_writeback",

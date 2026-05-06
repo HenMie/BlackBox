@@ -47,6 +47,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
         "/api/v1/data restore trigger",
+        "/api/v1/usage/tokens",
     ]:
         row = _row(route_family)
         assert row["traffic_owner"].startswith("hybrid")
@@ -66,7 +67,6 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/characters",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
-        "/api/v1/usage/tokens",
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
         "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",

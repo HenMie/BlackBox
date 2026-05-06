@@ -160,7 +160,7 @@ This packet does **not** prove or approve:
 - backup/export/restore write ownership handoff
 - `GET /api/v1/data/export/{job_id}/download` / file-serving handoff
 - public `/api/v1/conversations` SSE ownership transfer
-- public `/api/v1/usage/tokens` ownership transfer
+- broad token/chat/conversation ownership transfer
 - storage/artifact ownership handoff
 - Rust runtime ownership for the full `memory_rebuild_runtime` domain
 - broad public `/api/v1/memory` ownership transfer

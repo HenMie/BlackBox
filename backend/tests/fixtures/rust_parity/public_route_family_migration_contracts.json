@@ -178,19 +178,19 @@
     },
     {
       "route_family": "/api/v1/usage/tokens",
-      "phase_f_batch": "F-C/F-B token usage read API after chat/token ledger route parity",
+      "phase_f_batch": "F-C/F-B token usage read/manual aggregate exact-prefix exception after ledger rollback drill",
       "python_router": "backend/app/routers/token_usage.py",
-      "rust_public_surface": "token ledger candidate_write internals only; no Rust public token-usage read router",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
-      "traffic_owner": "Python",
-      "db_write_owner": "Python public read route; Rust owns approved token ledger write internals only",
+      "rust_public_surface": "rust/crates/api-shell/src/public_api/token_usage.rs",
+      "gateway_surface": "GET/POST /api/v1/usage/tokens/* -> TOKEN_USAGE_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (token usage public read/manual aggregate prefix -> Rust; Python router still mounted)",
+      "db_write_owner": "hybrid (Rust public summary/history reads and manual daily aggregate; Python rollback router remains mounted)",
       "job_emitter_owner": "n/a",
       "scheduler_owner": "n/a",
-      "storage_artifact_owner": "Python",
-      "rollback_target": "Python",
-      "parity_status": "write-internal prep exists; public usage read route remains Python",
+      "storage_artifact_owner": "n/a",
+      "rollback_target": "Python via TOKEN_USAGE_API_UPSTREAM rollback",
+      "parity_status": "public token usage history/summary/manual aggregate exception only; chat/conversation ownership and broader route families remain Python",
       "cutover_ready": false,
-      "stop_line": "Token usage candidate_write ledger progress does not migrate the public token usage API."
+      "stop_line": "Token usage public hybrid is not conversations/chat ownership transfer, remaining route-family cutover, broad /api cutover, scheduler ownership, or Python retirement."
     },
     {
       "route_family": "/api/v1/media",

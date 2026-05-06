@@ -47,6 +47,9 @@ def _summary(module, **overrides):
         "rust_public_error_reports": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
         ).read_text(),
+        "rust_public_token_usage": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/token_usage.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),

@@ -38,6 +38,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
+        "route_family": "/api/v1/usage/tokens",
+        "gateway_owner": "TOKEN_USAGE_API_UPSTREAM -> Rust by default",
+        "owner_truth": "hybrid public token usage read/manual aggregate prefix; Python router remains rollback target",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
         "route_family": "/api/v1/data backup public-read GET family",
         "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
         "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
@@ -248,6 +254,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
         "location = /api/v1/error-reports {",
+        "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/auth/ {",
         "location /api/ {",
     }
@@ -273,6 +280,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
             "location = /api/v1/error-reports {",
             "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
+            "location ^~ /api/v1/usage/tokens/ {",
+            "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
         )
         and set(public_locations) == expected_locations
         and len(public_locations) == len(expected_locations),
@@ -320,6 +329,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location ^~ /api/v1/usage/tokens/ {",
+                    "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location ^~ /api/v1/auth/ {",
                     "proxy_pass http://${AUTH_API_UPSTREAM};",
                 ),
@@ -343,6 +357,7 @@ def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
             normalized,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
@@ -351,6 +366,7 @@ def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
             normalized,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"',
@@ -383,6 +399,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/error-reports" in row["Route prefix / domain"]
         and "frontend error report create" in row["Route prefix / domain"]
+    )
+    token_usage_row = next(
+        row
+        for row in rows
+        if "/api/v1/usage/tokens" in row["Route prefix / domain"]
     )
     backup_read_row = next(
         row
@@ -419,8 +440,10 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+            and token_usage_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
             and auth_row["Rollback target"] == "Python"
             and error_reports_row["Rollback target"] == "Python"
+            and token_usage_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -429,6 +452,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and backup_trigger_row["Storage / artifact owner"] == "Python"
             and restore_trigger_row["Storage / artifact owner"] == "Python"
             and error_reports_row["Storage / artifact owner"] == "n/a"
+            and token_usage_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -445,6 +469,12 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
             "without widening into long-tail CRUD cutover",
             "admin/error-log cleanup ownership",
+        )
+        and _has_all(
+            token_usage_row["Evidence"],
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into conversations/chat ownership",
+            "scheduler ownership",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -506,8 +536,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_broad_public_api_blocker_row_explicit": _has_all(
             broad_row["Current ownership truth"],
             "default public traffic owner",
-            "gateway default/exact-match → Rust hybrid exceptions",
+            "gateway default/prefix/exact-match → Rust hybrid exceptions",
             "narrow backup public-read GET family",
+            "token usage public read/manual aggregate prefix",
             "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
@@ -533,7 +564,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": _has_all(
             truthful_statement,
             "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof",
-            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family",
+            "Rust now serves the narrow public `/api/v1/data` backup public-read GET",
+            "Rust now serves the public `/api/v1/usage/tokens/*` read/manual aggregate prefix as a rollback-scoped exception",
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "route-family-specific confidence only",
         ),
@@ -655,8 +687,8 @@ def build_summary(
         "gateway wiring, entrypoint defaults, Python router mounting, owner "
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
-        "still lands on Python while auth, backup public-read, exact export "
-        "trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "still lands on Python while auth, token usage read/manual aggregate, "
+        "backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

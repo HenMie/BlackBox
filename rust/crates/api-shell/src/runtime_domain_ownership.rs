@@ -26,7 +26,7 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 domain: "token_usage_ledger".to_string(),
                 surface: "production_write".to_string(),
                 owner: "rust".to_string(),
-                notes: "token usage write path is delegated to Rust; read API remains Python-owned".to_string(),
+                notes: "token usage write path is delegated to Rust; public read/manual aggregate prefix is now a rollback-scoped Rust hybrid exception".to_string(),
             },
             RuntimeDomainOwnershipSurface {
                 domain: "memory_writeback".to_string(),

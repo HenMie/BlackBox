@@ -84,6 +84,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
     assert exception_routes == {
         "/api/v1/auth",
         "/api/v1/error-reports",
+        "/api/v1/usage/tokens",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",

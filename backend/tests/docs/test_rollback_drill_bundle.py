@@ -58,7 +58,7 @@ def test_renderer_supports_all_current_candidate_domains():
             "Candidate domain: token usage ledger write path",
             "`TOKEN_USAGE_API_UPSTREAM`",
             "`/api/v1/usage/tokens`",
-            "The public token-usage read API remains Python-owned; only the narrow ledger-write internal is switchable.",
+            "The public token-usage read/manual aggregate prefix is now rollback-scoped through TOKEN_USAGE_API_UPSTREAM; the broader token ledger write lane remains narrow and does not transfer chat/conversation ownership, broad /api, scheduler ownership, or Python retirement.",
         ),
         "memory_writeback": (
             "Candidate domain: memory writeback producer / consumer primitives",

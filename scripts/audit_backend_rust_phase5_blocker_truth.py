@@ -138,7 +138,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "The broad public `/api` blocker now also points back to executable",
             "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
             "default public `/api` gateway surface still lands on Python",
-            "auth and the narrow backup public-read GET family remain route-family-specific hybrid exceptions only",
+            "auth, the token usage public read/manual aggregate prefix, and the narrow backup public-read GET family remain route-family-specific hybrid exceptions only",
         ),
         "indexes_auth_review_evidence": _has_all(
             auth_row["Exact repo evidence"],

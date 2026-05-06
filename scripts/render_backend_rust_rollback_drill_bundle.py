@@ -19,7 +19,7 @@ CANDIDATE_DOMAINS = {
         "switch_env": "TOKEN_USAGE_API_UPSTREAM",
         "public_route": "/api/v1/usage/tokens",
         "internal_routes": "/_internal/candidate-write/token-usage",
-        "owner_note": "The public token-usage read API remains Python-owned; only the narrow ledger-write internal is switchable.",
+        "owner_note": "The public token-usage read/manual aggregate prefix is now rollback-scoped through TOKEN_USAGE_API_UPSTREAM; the broader token ledger write lane remains narrow and does not transfer chat/conversation ownership, broad /api, scheduler ownership, or Python retirement.",
         "rollback_value": "blackbox-api:${BACKEND_PORT:-8000}",
     },
     "memory_writeback": {
