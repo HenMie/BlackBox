@@ -148,8 +148,8 @@ def test_route_owner_manifest_missing_python_owned_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
-            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports` | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Rust | production | Rust | Rust | n/a | Rust | Rust |",
             1,
         ),
     )

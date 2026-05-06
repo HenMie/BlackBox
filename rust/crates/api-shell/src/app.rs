@@ -2603,11 +2603,15 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.public_route_family_migration_contracts.contracts;
 
-        assert_eq!(contracts.len(), 15);
+        assert_eq!(contracts.len(), 16);
         let auth = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/auth")
             .expect("auth route-family contract should exist");
+        let error_reports = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/error-reports")
+            .expect("error-reports route-family contract should exist");
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/data restore trigger")
@@ -2623,6 +2627,18 @@ mod tests {
 
         assert!(auth.traffic_owner.starts_with("hybrid"));
         assert!(!auth.cutover_ready);
+        assert!(error_reports.traffic_owner.starts_with("hybrid"));
+        assert_eq!(error_reports.storage_artifact_owner, "n/a");
+        assert!(
+            error_reports
+                .gateway_surface
+                .contains("ERROR_REPORTS_API_UPSTREAM")
+        );
+        assert!(
+            error_reports
+                .stop_line
+                .contains("not long-tail CRUD cutover")
+        );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
         assert_eq!(memory.traffic_owner, "Python");

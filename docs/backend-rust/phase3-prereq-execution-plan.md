@@ -2281,8 +2281,9 @@ Next selected executable slice after this closeout:
 - goal: choose whether the remaining low-value Python-only CRUD domains
   (`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`,
   `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`,
-  `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports`)
-  should stay explicitly Python-owned, or whether there is any narrower
+  `/api/v1/model-presets`, `/api/v1/settings/models`) should stay explicitly
+  Python-owned after the single-route `/api/v1/error-reports` create is now a
+  separate exact-match Rust hybrid exception, or whether there is any narrower
   bounded Rust pre-runtime / contract-only slice worth opening
 - still out of scope: admin cutover, new Rust CRUD implementations, public
   route cutover, broader remaining-domain migration, or overclaiming unrelated
@@ -2296,32 +2297,34 @@ Latest closeout update:
   - `cd backend && uvx ruff check app/main.py app/routers/characters.py app/routers/calendar.py app/routers/stickers.py app/routers/user_profiles.py app/routers/prompts.py app/routers/prompt_schemes.py app/routers/model_presets.py app/routers/model_config.py app/routers/error_reports.py app/services/character.py app/services/sticker.py app/services/user_profile.py app/services/prompt.py app/services/model_preset.py app/services/model_config.py app/services/error_log.py tests/api/test_characters_router.py tests/api/test_calendar_router.py tests/api/test_stickers_router.py tests/api/test_user_profiles_router.py tests/api/test_prompts_router.py tests/api/test_prompt_schemes_router.py tests/api/test_model_presets_router.py tests/api/test_model_config_router.py tests/api/test_error_logs_validation.py`
   - `cd backend && .venv/bin/pytest tests/api/test_characters_router.py tests/api/test_calendar_router.py tests/api/test_stickers_router.py tests/api/test_user_profiles_router.py tests/api/test_prompts_router.py tests/api/test_prompt_schemes_router.py tests/api/test_model_presets_router.py tests/api/test_model_config_router.py tests/api/test_error_logs_validation.py -q`
   - `git diff --check`
-- architect verdict: APPROVED for “long-tail CRUD remains explicitly
-  Python-owned: the combined row still sits on a single Python traffic / DB
-  write / job-emitter / storage owner chain, all relevant public routers are
-  still mounted directly from Python, and the only observed background-task
-  nuance is the separate Python error-log cleanup task, so this slice should
-  close with a stop line rather than overclaim a Rust CRUD handoff”
+- architect verdict: APPROVED for “remaining long-tail CRUD remains explicitly
+  Python-owned after exact `/api/v1/error-reports` create moved to a separate
+  hybrid row: the remaining combined row still sits on a single Python traffic /
+  DB write / job-emitter / storage owner chain, all remaining public routers are
+  still mounted directly from Python, and the observed background-task nuance is
+  the separate Python error-log cleanup task, so this slice should close with a
+  stop line rather than overclaim a Rust CRUD handoff”
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts the long-tail
     routers directly on the Python FastAPI app:
     `characters`, `calendar`, `stickers`, `user_profiles`, `prompts`,
-    `prompt_schemes`, `model_presets`, `model_config`, and `error_reports`
+    `prompt_schemes`, `model_presets`, and `model_config`; `error_reports`
+    create is now tracked separately as an exact-match hybrid exception
   - explicit evidence that these routers/services still hold real Python
     product logic and persistence rather than thin transport shims:
     character default-scheme binding, calendar anniversary CRUD, sticker
     pack/sticker CRUD plus auto-tag/search, prompt/template/scheme CRUD plus
-    render-preview/token estimation, model preset/settings-model profile
-    resolution, and error-report persistence
-  - explicit evidence that Rust currently has no matching long-tail public
-    route-path handlers, and the remaining Rust hits are only unrelated
-    helper/read-path code against shared tables rather than CRUD owner
-    transfer
+    render-preview/token estimation, and model preset/settings-model profile
+    resolution, while error-report persistence is limited to the separate
+    exact-match create exception and does not carry admin cleanup ownership
+  - explicit evidence that Rust currently has no matching remaining long-tail
+    public route-path handlers, and the remaining Rust hits are only unrelated
+    helper/read-path code against shared tables rather than CRUD owner transfer
   - explicit evidence that the only background-task nuance in this bundle is
     Python `cleanup_error_logs_task`, which remains separate from public
     `/api/v1/error-reports` route ownership
 - this slice remains explicit boundary clarification only:
-  - no Rust long-tail CRUD route cutover
+  - no Rust long-tail CRUD route cutover beyond the exact error-report create exception
   - no Rust long-tail CRUD runtime migration
   - no public/admin boundary merge
   - no broader remaining-domain migration claim

@@ -17,6 +17,22 @@
       "stop_line": "Auth hybrid is not broad /api cutover, auth retirement, or Python retirement."
     },
     {
+      "route_family": "/api/v1/error-reports",
+      "phase_f_batch": "F-A exact-match exception; admin cleanup task still Python-owned",
+      "python_router": "backend/app/routers/error_reports.py",
+      "rust_public_surface": "rust/crates/api-shell/src/public_api/error_reports.rs",
+      "gateway_surface": "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)",
+      "db_write_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
+      "job_emitter_owner": "Python error-log cleanup task remains separate",
+      "scheduler_owner": "Python for maintenance cleanup",
+      "storage_artifact_owner": "n/a",
+      "rollback_target": "Python via ERROR_REPORTS_API_UPSTREAM rollback",
+      "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup and broader long-tail CRUD remain Python",
+      "cutover_ready": false,
+      "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup transfer, broad /api cutover, or Python retirement."
+    },
+    {
       "route_family": "/api/v1/data backup public-read GET family",
       "phase_f_batch": "existing hybrid exception; data/media family not migrated",
       "python_router": "backend/app/routers/backup.py",
@@ -209,15 +225,15 @@
       "stop_line": "Moments/diary route migration must wait for Rust scheduler/cron duplicate-suppression proof."
     },
     {
-      "route_family": "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+      "route_family": "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
       "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
-      "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py; backend/app/routers/user_profiles.py; backend/app/routers/error_reports.py",
+      "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py; backend/app/routers/user_profiles.py",
       "rust_public_surface": "none for public route ownership",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
-      "job_emitter_owner": "Python where error-log cleanup side effects exist",
-      "scheduler_owner": "Python for maintenance cleanup",
+      "job_emitter_owner": "Python where product side effects exist",
+      "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
       "parity_status": "not migrated; candidate low-risk batch only",

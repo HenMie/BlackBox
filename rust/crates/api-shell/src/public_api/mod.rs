@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod backup;
 pub mod error;
+pub mod error_reports;
 pub mod middleware;
 
 use axum::{
@@ -17,6 +18,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/me", get(auth::get_me).patch(auth::update_me))
         .route("/api/v1/auth/register-status", get(auth::register_status))
+        .route(
+            "/api/v1/error-reports",
+            post(error_reports::create_error_report),
+        )
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))
         .route("/api/v1/data/restore", post(backup::trigger_restore))

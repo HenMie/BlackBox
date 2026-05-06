@@ -32,6 +32,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
+        "route_family": "/api/v1/error-reports",
+        "gateway_owner": "ERROR_REPORTS_API_UPSTREAM -> Rust by default",
+        "owner_truth": "hybrid single create route; Python router remains rollback target and cleanup task owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
         "route_family": "/api/v1/data backup public-read GET family",
         "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
         "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
@@ -112,11 +118,6 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "route_family": "/api/v1/media",
         "python_router": "backend/app/routers/media.py",
         "phase_f_batch": "F-F media upload/serve",
-    },
-    {
-        "route_family": "/api/v1/error-reports",
-        "python_router": "backend/app/routers/error_reports.py",
-        "phase_f_batch": "F-A simple create",
     },
     {
         "route_family": "/api/admin*",
@@ -246,6 +247,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/data/restore {",
         "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+        "location = /api/v1/error-reports {",
         "location ^~ /api/v1/auth/ {",
         "location /api/ {",
     }
@@ -269,6 +271,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+            "location = /api/v1/error-reports {",
+            "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
         )
         and set(public_locations) == expected_locations
         and len(public_locations) == len(expected_locations),
@@ -311,6 +315,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location = /api/v1/error-reports {",
+                    "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location ^~ /api/v1/auth/ {",
                     "proxy_pass http://${AUTH_API_UPSTREAM};",
                 ),
@@ -335,6 +344,7 @@ def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
         )
         or _has_all(
@@ -342,6 +352,7 @@ def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"',
         ),
     }
@@ -367,6 +378,12 @@ def audit_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     rows = _table_rows(content, "## Domain manifest v0")
     auth_row = next(row for row in rows if "/api/v1/auth" in row["Route prefix / domain"])
+    error_reports_row = next(
+        row
+        for row in rows
+        if "/api/v1/error-reports" in row["Route prefix / domain"]
+        and "frontend error report create" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -401,7 +418,9 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and export_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+            and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and auth_row["Rollback target"] == "Python"
+            and error_reports_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -409,6 +428,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and export_trigger_row["Storage / artifact owner"] == "Python"
             and backup_trigger_row["Storage / artifact owner"] == "Python"
             and restore_trigger_row["Storage / artifact owner"] == "Python"
+            and error_reports_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -419,6 +439,12 @@ def audit_manifest(content: str) -> dict[str, bool]:
             backup_read_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into POST/download/file-serving cutover",
+        )
+        and _has_all(
+            error_reports_row["Evidence"],
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into long-tail CRUD cutover",
+            "admin/error-log cleanup ownership",
         )
         and _has_all(
             export_trigger_row["Evidence"],

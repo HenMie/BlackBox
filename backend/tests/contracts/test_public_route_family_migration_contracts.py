@@ -21,6 +21,7 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
 
     assert route_families == [
         "/api/v1/auth",
+        "/api/v1/error-reports",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
@@ -33,7 +34,7 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/usage/tokens",
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
-        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
         "/api/v1/admin*",
     ]
 
@@ -41,6 +42,7 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
 def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
     for route_family in [
         "/api/v1/auth",
+        "/api/v1/error-reports",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
@@ -67,7 +69,7 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/usage/tokens",
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
-        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+        "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
         "/api/v1/admin*",
     ]
 

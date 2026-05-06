@@ -258,7 +258,9 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "manifest_keeps_long_tail_crud_python_owned": _has_all(
             normalized,
-            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "| `/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback) | Python cleanup task remains separate | Python for error-log cleanup task | n/a | Python |",
+            "`/api/v1/error-reports` create is now a separate exact-match hybrid row and does not migrate these remaining long-tail CRUD families",
             "| long-tail CRUD | not part of first write-owner proof |",
         ),
     }
@@ -270,10 +272,11 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
         "phase3_execution_plan_closes_long_tail_crud_as_python_stop_line": _has_all(
             normalized,
             "**long-tail CRUD owner-boundary re-evaluation** is now treated as closed",
-            "long-tail CRUD remains explicitly Python-owned",
+            "remaining long-tail CRUD remains explicitly Python-owned",
+            "single-route `/api/v1/error-reports` create is now a separate exact-match Rust hybrid exception",
             "`backend/app/main.py` still mounts the long-tail routers directly on the Python FastAPI app",
             "Python `cleanup_error_logs_task`",
-            "no Rust long-tail CRUD route cutover",
+            "no Rust long-tail CRUD route cutover beyond the exact error-report create exception",
             "no Rust long-tail CRUD runtime migration",
             "no public/admin boundary merge",
         ),
@@ -303,7 +306,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "readme_keeps_long_tail_crud_nonclaims_explicit": _has_all(
             normalized,
-            "The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail CRUD route cutover",
+            "The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail CRUD route cutover beyond exact error-report create",
             "**not** Rust long-tail CRUD runtime migration",
             "**not** public/admin boundary merge",
             "**not** broader remaining-domain migration claim",
@@ -336,7 +339,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_long_tail_crud_stop_line": _has_all(
             section,
-            "does **not** prove Rust long-tail CRUD route cutover",
+            "does **not** prove Rust long-tail CRUD route cutover beyond exact error-report create",
             "does **not** prove Rust long-tail CRUD runtime migration",
             "does **not** prove public/admin boundary merge",
             "does **not** prove broader remaining-domain migration claim",
@@ -417,9 +420,10 @@ def build_summary(
             "Long-tail CRUD owner-boundary truth is explicit and executable across "
             "the Python FastAPI mounts, the long-tail routers/services, the route-owner "
             "manifest, the Phase 3 stop-line, the README index, and the verification "
-            "map. The repo keeps long-tail CRUD public traffic, product logic, and "
-            "persistence on Python; the only background-task nuance remains the separate "
-            "Python error-log cleanup task, not a Rust handoff entry."
+            "map. The repo keeps remaining long-tail CRUD public traffic, product "
+            "logic, and persistence on Python; exact error-report create is a "
+            "separate Rust hybrid exception, and the Python error-log cleanup task "
+            "remains separate from that route handoff."
         )
     else:
         conclusion = (

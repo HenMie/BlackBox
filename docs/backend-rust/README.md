@@ -1286,11 +1286,11 @@ work:
    `public_route_family_migration_contracts.json`, and
    `audit_backend_rust_public_route_family_matrix_truth.py` now make the Phase
    4 remaining public route-family migration matrix executable before any
-   broad `/api` cutover. The matrix keeps auth, backup public-read GETs, exact
-   export trigger/download, exact backup trigger, and exact restore trigger as
-   hybrid exceptions while conversations/SSE, characters, memory,
-   provider/model/prompt/settings, token usage read, media, moments/diary,
-   simple CRUD, and admin route families remain Python-owned. This makes the
+   broad `/api` cutover. The matrix keeps auth, exact error-report create,
+   backup public-read GETs, exact export trigger/download, exact backup trigger,
+   and exact restore trigger as hybrid exceptions while conversations/SSE,
+   characters, memory, provider/model/prompt/settings, token usage read, media,
+   moments/diary, simple CRUD, and admin route families remain Python-owned. This makes the
    remaining public route-family migration matrix executable as parity/rollback
    prep only; the public route-family matrix truth audit is **not** broad public
    `/api` cutover, **not** route-family owner transfer, **not**
@@ -1608,9 +1608,10 @@ work:
   migration, **not** direct live broker/scheduler/worker ownership proof,
   **not** Phase 5 decommission, and **not** Python retirement.
 - The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail
-  CRUD route cutover, **not** Rust long-tail CRUD runtime migration, **not**
-  public/admin boundary merge, **not** broader remaining-domain migration
-  claim, **not** Phase 5 decommission, and **not** Python retirement.
+  CRUD route cutover beyond exact error-report create, **not** Rust long-tail
+  CRUD runtime migration, **not** public/admin boundary merge, **not** broader
+  remaining-domain migration claim, **not** Phase 5 decommission, and **not**
+  Python retirement.
 - The admin owner-boundary truth audit is **not** Rust admin route cutover,
   **not** Rust admin runtime migration, **not** admin/auth boundary merge,
   **not** broader remaining-domain migration claim, **not** Phase 5

@@ -20,6 +20,9 @@ LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_PUBLIC_AUTH = REPO_ROOT / "rust/crates/api-shell/src/public_api/auth.rs"
 RUST_PUBLIC_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+RUST_PUBLIC_ERROR_REPORTS = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
+)
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -32,6 +35,7 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/auth",
+    "/api/v1/error-reports",
     "/api/v1/data backup public-read GET family",
     "/api/v1/data export trigger + download",
     "/api/v1/data backup trigger",
@@ -44,7 +48,7 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/usage/tokens",
     "/api/v1/media",
     "/api/v1/moments + /api/v1/diary",
-    "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles + /api/v1/error-reports",
+    "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
     "/api/v1/admin*",
 ]
 
@@ -130,8 +134,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
     rows = _fixture_rows(fixture_json)
     by_family = _rows_by_family(fixture_json)
     route_families = [row["route_family"] for row in rows]
-    hybrid_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[:5]]
-    remaining_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[6:]]
+    hybrid_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[:6]]
+    remaining_rows = [by_family[family] for family in EXPECTED_ROUTE_FAMILIES[7:]]
     restore_trigger = by_family["/api/v1/data restore trigger"]
     restore_import = by_family["/api/v1/data restore/import writes except trigger"]
     memory = by_family["/api/v1/memory"]
@@ -158,7 +162,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "hybrid_exception_rows_are_cutover_blocked": all(
             row["traffic_owner"].startswith("hybrid")
             and row["rollback_target"].startswith("Python")
-            and row["storage_artifact_owner"] == "Python"
+            and row["storage_artifact_owner"] in {"Python", "n/a"}
             and row["cutover_ready"] is False
             and "broad /api" in row["stop_line"]
             for row in hybrid_rows
@@ -208,10 +212,13 @@ def audit_rust_parity_surface(app_rs: str, lib_rs: str) -> dict[str, bool]:
 
 
 def audit_rust_public_routes(
-    public_mod: str, auth_rs: str, backup_rs: str
+    public_mod: str,
+    auth_rs: str,
+    backup_rs: str,
+    error_reports_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
-    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}"
+    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}"
     remaining_public_prefixes = [
         "/api/v1/conversations",
         "/api/v1/characters",
@@ -228,13 +235,14 @@ def audit_rust_public_routes(
         "/api/v1/calendar",
         "/api/v1/stickers",
         "/api/v1/user-profiles",
-        "/api/v1/error-reports",
         "/api/v1/admin",
     ]
     return {
         "rust_public_api_contains_only_current_public_exceptions": _has_all(
             normalized,
             '.route("/api/v1/auth/register", post(auth::register))',
+            '"/api/v1/error-reports"',
+            "post(error_reports::create_error_report)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/export", post(backup::trigger_export))',
             '.route("/api/v1/data/restore", post(backup::trigger_restore))',
@@ -294,6 +302,8 @@ def audit_python_gateway_truth(
             "location = /api/v1/data/export {",
             "location = /api/v1/data/backups {",
             "location = /api/v1/data/exports {",
+            "location = /api/v1/error-reports {",
+            "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
         ),
         "entrypoint_keeps_default_public_api_on_python": _has_all(
             normalized_entrypoint,
@@ -301,6 +311,7 @@ def audit_python_gateway_truth(
             'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
         ),
     }
 
@@ -321,11 +332,13 @@ def audit_manifest_and_broad_api(
             "backup trigger (`POST /backup`)",
             "restore trigger (`POST /restore`)",
             "restore/import writes except trigger",
+            "/api/v1/error-reports` frontend error report create",
+            "ERROR_REPORTS_API_UPSTREAM",
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
             "/api/v1/admin*` admin surfaces",
-            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports`",
+            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -363,7 +376,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "auth, exact error-report create, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
             "conversations/SSE, characters, memory, provider/model/prompt/settings, token usage read, media, moments/diary, simple CRUD, and admin route families remain Python-owned",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
@@ -416,6 +429,7 @@ def build_summary(
     rust_public_api_mod: str,
     rust_public_auth: str,
     rust_public_backup: str,
+    rust_public_error_reports: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -433,6 +447,7 @@ def build_summary(
         rust_public_api_mod,
         rust_public_auth,
         rust_public_backup,
+        rust_public_error_reports,
     )
     python_gateway_audit = audit_python_gateway_truth(
         python_main,
@@ -469,6 +484,7 @@ def build_summary(
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_public_auth": display_path(RUST_PUBLIC_AUTH),
             "rust_public_backup": display_path(RUST_PUBLIC_BACKUP),
+            "rust_public_error_reports": display_path(RUST_PUBLIC_ERROR_REPORTS),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -490,8 +506,9 @@ def build_summary(
         "conclusion": (
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
-            "limited to auth plus narrow /api/v1/data exceptions, remaining public "
-            "route families stay Python-owned, and this does not authorize broad "
+            "limited to auth, exact error-report create, and narrow /api/v1/data "
+            "exceptions; remaining public route families stay Python-owned, and "
+            "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."
         ),
@@ -524,6 +541,7 @@ def main() -> int:
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_public_auth=_read(RUST_PUBLIC_AUTH),
         rust_public_backup=_read(RUST_PUBLIC_BACKUP),
+        rust_public_error_reports=_read(RUST_PUBLIC_ERROR_REPORTS),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),
