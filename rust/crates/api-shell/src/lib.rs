@@ -25,6 +25,7 @@ pub mod async_job_restore_error;
 pub mod async_job_restore_start;
 pub mod backup_list;
 pub mod backup_list_lookup;
+pub mod calendar_contracts;
 pub mod candidate_write;
 pub mod character_http_errors;
 pub mod character_memory_recall;
@@ -177,6 +178,11 @@ pub use backup_list::{
 pub use backup_list_lookup::{
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
     FsBackupListLookupService, build_backup_list_lookup_service,
+};
+pub use calendar_contracts::{
+    AnniversaryCreateContract, AnniversaryResponseContract, CalendarContracts,
+    CalendarItemContract, CalendarLeapDayOccurrenceContract, CalendarMonthResponseContract,
+    calendar_contracts,
 };
 pub use candidate_write::{
     CandidateBackupExecuteRequest, CandidateBackupExecuteResponse,

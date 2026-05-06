@@ -244,7 +244,7 @@
       "route_family": "/api/v1/calendar + /api/v1/stickers",
       "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
       "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-      "rust_public_surface": "none for public route ownership",
+      "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs; no Rust public calendar or stickers router",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -252,9 +252,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "not migrated; candidate low-risk batch only",
+      "parity_status": "calendar month/anniversary contract prep exists; public calendar and stickers route ownership remain Python",
       "cutover_ready": false,
-      "stop_line": "Low-risk batch naming is not approval to bypass route parity, permissions, or rollback evidence."
+      "stop_line": "Calendar contract prep is not public /api/v1/calendar traffic ownership, anniversary MemoryEvent write transfer, stickers route ownership, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/admin*",

@@ -1,0 +1,43 @@
+{
+  "month_response": {
+    "year": 2026,
+    "month": 2,
+    "items": [
+      {
+        "type": "festival",
+        "code": "solar:0214",
+        "title": "情人节",
+        "date": "2026-02-14",
+        "note": null,
+        "is_lunar": false
+      },
+      {
+        "type": "anniversary",
+        "code": "anniversary:00000000-0000-0000-0000-000000000301",
+        "title": "相识纪念",
+        "date": "2026-02-14",
+        "note": "一起看电影",
+        "is_lunar": null
+      }
+    ]
+  },
+  "anniversary_create_request": {
+    "title": "相识纪念",
+    "date": "2026-06-01",
+    "note": "第一天"
+  },
+  "anniversary_response": {
+    "id": "00000000-0000-0000-0000-000000000302",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "title": "相识纪念",
+    "date": "2026-06-01",
+    "note": "第一天"
+  },
+  "leap_day_occurrence": {
+    "source_date": "2024-02-29",
+    "target_year": 2025,
+    "occurrence_date": "2025-02-28"
+  },
+  "stop_line": "Calendar contracts are F-A parity prep only: they do not migrate public /api/v1/calendar traffic, anniversary MemoryEvent writes, festival calculation ownership, stickers route ownership, broad /api cutover, or Python retirement."
+}

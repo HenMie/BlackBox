@@ -819,6 +819,28 @@ This verification maps public route-family matrix truth only:
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove Python retirement
 
+## Calendar route-family contract prep truth audit
+
+Run
+`python3 scripts/audit_backend_rust_calendar_contract_prep_truth.py --artifacts-dir .omx/artifacts/calendar-contract-prep-truth-audit`
+to confirm `calendar_contracts.json`,
+`rust/crates/api-shell/src/calendar_contracts.rs`, Rust parity payload wiring,
+`backend/app/routers/calendar.py`, `route-owner-manifest-v0.md`, and the
+public route-family matrix still expose calendar month/anniversary contract
+prep as F-A parity prep only. Calendar contract prep is not public
+`/api/v1/calendar` traffic ownership, anniversary MemoryEvent write transfer,
+festival calculation owner transfer, stickers route ownership, broad public
+`/api` cutover, or Python retirement.
+
+This verification maps calendar contract prep truth only:
+
+- it does **not** prove public `/api/v1/calendar` route ownership
+- it does **not** prove anniversary MemoryEvent write transfer
+- it does **not** prove festival calculation owner transfer
+- it does **not** prove stickers route ownership
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Storage/artifact handoff matrix truth audit
 
 Run
