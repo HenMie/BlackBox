@@ -127,16 +127,21 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         for row in artifact_rows
         if row["Artifact"] == "`memory-rebuild-runtime-phase-c-blockers-20260331.md`"
     )
-    stop_line = _normalize(_section(content, "## Phase C stop-line clarification"))
+    stop_line = _normalize(
+        _section(content, "## Phase C stop-line clarification")
+        if "## Phase C stop-line clarification" in content
+        else _section(content, "## Memory rebuild runtime stop-line clarification")
+    )
     return {
         "indexes_phase_c_cutover_record": _has_all(
             artifact_row["Current status"],
-            "repo-backed narrow C1 memory-runtime record",
+            "repo-backed Phase C cutover record",
         )
         and _has_all(
             artifact_row["Purpose"],
-            "landed memory-runtime slice stays narrow",
-            "broader public memory boundary",
+            "vectors-only runtime lane moved to Rust",
+            "`table_fill` / `all`",
+            "broader public memory ownership remain outside",
         ),
         "keeps_broader_memory_scope_excluded": _has_all(
             stop_line,
@@ -190,9 +195,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_vectors_only_runtime_blocker_narrow": _has_all(
             runtime_row["Current ownership truth"],
+            "Phase C now records that `memory_rebuild_runtime` now has a Rust-owned vectors lane plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "`table_fill` / `all`",
-            "broad public route ownership still remain Python-owned",
+            "broad public memory route ownership still remain Python-owned",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],

@@ -177,7 +177,10 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_tracking["Current status"],
-            "Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending",
+            "Approval-ready draft; compatibility drill recorded",
+            "cleanup-authority truth stays executable and Python-owned",
+            "live field evidence records current worker-backed cleanup execution",
+            "cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
             storage_tracking["Exact next action"],

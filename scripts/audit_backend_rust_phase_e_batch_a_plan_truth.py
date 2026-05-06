@@ -77,6 +77,23 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _numbered_item_containing(markdown: str, item_id: str, needle: str) -> str:
+    lines = markdown.splitlines()
+    marker = f"{item_id}."
+    starts = [idx for idx, line in enumerate(lines) if line.startswith(marker)]
+    for start in starts:
+        end = len(lines)
+        for idx in range(start + 1, len(lines)):
+            line = lines[idx]
+            if line and line[0].isdigit() and "." in line.split(maxsplit=1)[0]:
+                end = idx
+                break
+        item = "\n".join(lines[start:end])
+        if needle in item:
+            return item
+    return ""
+
+
 def audit_implementation_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     nonclaims = _normalize(_section(content, "## Non-claims"))
@@ -298,10 +315,16 @@ def audit_command_board(content: str) -> dict[str, bool]:
 
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    direct_index_entry = _normalize(
+        _numbered_item_containing(
+            content,
+            "37ea",
+            "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
+        )
+    )
     return {
         "indexes_phase_e_batch_a_plan_truth_audit": _has_all(
-            execution_addendum,
+            direct_index_entry,
             "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
             "`phase-e-storage-artifact-handoff-execution-board-20260411.md`",
             "`p5-storage-artifact-handoff-implementation-plan-20260409.md`",

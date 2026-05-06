@@ -63,6 +63,23 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _numbered_item_containing(markdown: str, item_id: str, needle: str) -> str:
+    lines = markdown.splitlines()
+    marker = f"{item_id}."
+    starts = [idx for idx, line in enumerate(lines) if line.startswith(marker)]
+    for start in starts:
+        end = len(lines)
+        for idx in range(start + 1, len(lines)):
+            line = lines[idx]
+            if line and line[0].isdigit() and "." in line.split(maxsplit=1)[0]:
+                end = idx
+                break
+        item = "\n".join(lines[start:end])
+        if needle in item:
+            return item
+    return ""
+
+
 def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_sequence = _normalize(_section(content, "## Execution sequence"))
@@ -112,13 +129,20 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    direct_index_entry = _normalize(
+        _numbered_item_containing(
+            content,
+            "36",
+            "`audit_backend_rust_phase3_execution_plan_truth.py`",
+        )
+    )
     return {
         "indexes_phase3_execution_plan_truth_audit": _has_all(
             normalized,
             "`phase3-prereq-execution-plan.md` — ordered execution addendum for deploy split, ADRs, rollback, and Phase 3 readiness",
         )
         and _has_all(
-            execution_addendum,
+            direct_index_entry,
             "`phase3-prereq-execution-plan.md` defines the ordered deliverables required before any Rust production-write ownership.",
             "`audit_backend_rust_phase3_execution_plan_truth.py`",
             "main execution addendum stays grounded as prerequisite ordering and blocker framing only",

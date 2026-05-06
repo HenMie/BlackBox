@@ -67,6 +67,34 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _numbered_item_containing(markdown: str, item_id: str, needle: str) -> str:
+    lines = markdown.splitlines()
+    marker = f"{item_id}."
+    starts = [idx for idx, line in enumerate(lines) if line.startswith(marker)]
+    start = None
+    for candidate in starts:
+        end = len(lines)
+        for idx in range(candidate + 1, len(lines)):
+            line = lines[idx]
+            if line and line[0].isdigit() and "." in line.split(maxsplit=1)[0]:
+                end = idx
+                break
+        item_text = "\n".join(lines[candidate:end])
+        if needle in item_text:
+            start = candidate
+            break
+    if start is None:
+        return ""
+
+    end = len(lines)
+    for idx in range(start + 1, len(lines)):
+        line = lines[idx]
+        if line and line[0].isdigit() and "." in line.split(maxsplit=1)[0]:
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
 def audit_moments_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -152,10 +180,16 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
 
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    direct_index_entry = _normalize(
+        _numbered_item_containing(
+            content,
+            "28b",
+            "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
+        )
+    )
     return {
         "readme_indexes_moments_diary_cron_truth_audit": _has_all(
-            execution_addendum,
+            direct_index_entry,
             "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
             "`backend/app/services/moments.py`",
             "`backend/app/services/diary.py`",

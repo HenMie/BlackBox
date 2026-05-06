@@ -371,6 +371,7 @@ work:
    closeouts stay frozen as Rust internal-control-plane-only stop lines rather
    than being re-narrated as public `/api/v1/data` owner transfer or
    storage/runtime handoff.
+   This audit is **not** public `/api/v1/data` owner transfer.
 23. `audit_backend_rust_memory_rebuild_phase_c_truth.py` now audits the
    narrow C1 memory-runtime truth record
    `memory-rebuild-runtime-phase-c-blockers-20260331.md` against
@@ -798,7 +799,9 @@ work:
    storage/artifact ownership handoff, or broader cutover claims.
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
-   layers so the main execution addendum stays grounded as prerequisite
+   layers. `phase3-prereq-execution-plan.md` defines the ordered deliverables
+   required before any Rust production-write ownership. This keeps the README
+   entry truthful: the main execution addendum stays grounded as prerequisite
    ordering and blocker framing only beneath the executable storage/artifact
    blocker decomposition and the still-pending route-owner / storage sign-off
    row rather than drifting into approved Phase 3 cutover or Python-retirement
