@@ -4,6 +4,7 @@ pub mod error;
 pub mod error_reports;
 pub mod middleware;
 pub mod token_usage;
+pub mod user_profiles;
 
 use axum::{
     Router,
@@ -34,6 +35,20 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/usage/tokens/aggregate",
             post(token_usage::trigger_aggregate),
+        )
+        .route(
+            "/api/v1/user-profiles",
+            get(user_profiles::list_profiles).post(user_profiles::create_profile),
+        )
+        .route(
+            "/api/v1/user-profiles/{profile_id}",
+            get(user_profiles::get_profile)
+                .patch(user_profiles::update_profile)
+                .delete(user_profiles::delete_profile),
+        )
+        .route(
+            "/api/v1/user-profiles/{profile_id}/set-default",
+            post(user_profiles::set_default),
         )
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))

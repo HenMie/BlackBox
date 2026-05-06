@@ -44,6 +44,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
+        "route_family": "/api/v1/user-profiles",
+        "gateway_owner": "RUST_API_UPSTREAM exact-prefix exception",
+        "owner_truth": "hybrid user profile CRUD/default prefix; Python router remains rollback target",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
         "route_family": "/api/v1/data backup public-read GET family",
         "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
         "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
@@ -108,11 +114,6 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/stickers",
         "python_router": "backend/app/routers/stickers.py",
-        "phase_f_batch": "F-A simple CRUD",
-    },
-    {
-        "route_family": "/api/v1/user-profiles",
-        "python_router": "backend/app/routers/user_profiles.py",
         "phase_f_batch": "F-A simple CRUD",
     },
     {
@@ -255,6 +256,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
         "location = /api/v1/error-reports {",
         "location ^~ /api/v1/usage/tokens/ {",
+        "location ^~ /api/v1/user-profiles {",
         "location ^~ /api/v1/auth/ {",
         "location /api/ {",
     }
@@ -282,6 +284,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
+            "location ^~ /api/v1/user-profiles {",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and set(public_locations) == expected_locations
         and len(public_locations) == len(expected_locations),
@@ -331,6 +335,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     nginx_conf,
                     "location ^~ /api/v1/usage/tokens/ {",
                     "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ^~ /api/v1/user-profiles {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
@@ -405,6 +414,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/usage/tokens" in row["Route prefix / domain"]
     )
+    user_profiles_row = next(
+        row
+        for row in rows
+        if "/api/v1/user-profiles" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -441,9 +455,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and token_usage_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
+            and user_profiles_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
             and auth_row["Rollback target"] == "Python"
             and error_reports_row["Rollback target"] == "Python"
             and token_usage_row["Rollback target"] == "Python"
+            and user_profiles_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -453,6 +469,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and restore_trigger_row["Storage / artifact owner"] == "Python"
             and error_reports_row["Storage / artifact owner"] == "n/a"
             and token_usage_row["Storage / artifact owner"] == "n/a"
+            and user_profiles_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -475,6 +492,12 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
             "without widening into conversations/chat ownership",
             "scheduler ownership",
+        )
+        and _has_all(
+            user_profiles_row["Evidence"],
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into calendar/stickers/characters/prompt/model route-family cutover",
+            "conversations/chat ownership",
         )
         and _has_all(
             export_trigger_row["Evidence"],

@@ -193,6 +193,22 @@
       "stop_line": "Token usage public hybrid is not conversations/chat ownership transfer, remaining route-family cutover, broad /api cutover, scheduler ownership, or Python retirement."
     },
     {
+      "route_family": "/api/v1/user-profiles",
+      "phase_f_batch": "F-A exact-prefix user profile CRUD/default exception",
+      "python_router": "backend/app/routers/user_profiles.py",
+      "rust_public_surface": "rust/crates/api-shell/src/public_api/user_profiles.rs",
+      "gateway_surface": "GET/POST/PATCH/DELETE /api/v1/user-profiles* -> RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (user profile CRUD/default prefix -> Rust; Python router still mounted)",
+      "db_write_owner": "hybrid (Rust public CRUD/default handler; Python rollback router remains mounted)",
+      "job_emitter_owner": "n/a",
+      "scheduler_owner": "n/a",
+      "storage_artifact_owner": "n/a",
+      "rollback_target": "Python via removing the user-profiles prefix exception",
+      "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/characters/prompt/model families remain Python",
+      "cutover_ready": false,
+      "stop_line": "User-profiles hybrid is not calendar/stickers/characters/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement."
+    },
+    {
       "route_family": "/api/v1/media",
       "phase_f_batch": "F-E data/media after Phase E storage/artifact handoff",
       "python_router": "backend/app/routers/media.py",
@@ -225,9 +241,9 @@
       "stop_line": "Moments/diary route migration must wait for Rust scheduler/cron duplicate-suppression proof."
     },
     {
-      "route_family": "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
+      "route_family": "/api/v1/calendar + /api/v1/stickers",
       "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
-      "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py; backend/app/routers/user_profiles.py",
+      "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
       "rust_public_surface": "none for public route ownership",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",

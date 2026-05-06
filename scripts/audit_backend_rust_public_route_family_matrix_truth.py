@@ -26,6 +26,9 @@ RUST_PUBLIC_ERROR_REPORTS = (
 RUST_PUBLIC_TOKEN_USAGE = (
     REPO_ROOT / "rust/crates/api-shell/src/public_api/token_usage.rs"
 )
+RUST_PUBLIC_USER_PROFILES = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
+)
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -49,9 +52,10 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/memory",
     "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
     "/api/v1/usage/tokens",
+    "/api/v1/user-profiles",
     "/api/v1/media",
     "/api/v1/moments + /api/v1/diary",
-    "/api/v1/calendar + /api/v1/stickers + /api/v1/user-profiles",
+    "/api/v1/calendar + /api/v1/stickers",
     "/api/v1/admin*",
 ]
 
@@ -145,6 +149,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/data backup trigger",
         "/api/v1/data restore trigger",
         "/api/v1/usage/tokens",
+        "/api/v1/user-profiles",
     }
     hybrid_rows = [
         by_family[family]
@@ -237,9 +242,10 @@ def audit_rust_public_routes(
     backup_rs: str,
     error_reports_rs: str,
     token_usage_rs: str,
+    user_profiles_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
-    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n{token_usage_rs}"
+    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n{token_usage_rs}\n{user_profiles_rs}"
     remaining_public_prefixes = [
         "/api/v1/conversations",
         "/api/v1/characters",
@@ -254,7 +260,6 @@ def audit_rust_public_routes(
         "/api/v1/diary",
         "/api/v1/calendar",
         "/api/v1/stickers",
-        "/api/v1/user-profiles",
         "/api/v1/admin",
     ]
     return {
@@ -269,6 +274,13 @@ def audit_rust_public_routes(
             "get(token_usage::token_summary)",
             '"/api/v1/usage/tokens/aggregate"',
             "post(token_usage::trigger_aggregate)",
+            '"/api/v1/user-profiles"',
+            "get(user_profiles::list_profiles).post(user_profiles::create_profile)",
+            '"/api/v1/user-profiles/{profile_id}"',
+            ".patch(user_profiles::update_profile)",
+            ".delete(user_profiles::delete_profile)",
+            '"/api/v1/user-profiles/{profile_id}/set-default"',
+            "post(user_profiles::set_default)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/export", post(backup::trigger_export))',
             '.route("/api/v1/data/restore", post(backup::trigger_restore))',
@@ -332,6 +344,8 @@ def audit_python_gateway_truth(
             "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
+            "location ^~ /api/v1/user-profiles {",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
         "entrypoint_keeps_default_public_api_on_python": _has_all(
             normalized_entrypoint,
@@ -365,11 +379,12 @@ def audit_manifest_and_broad_api(
             "ERROR_REPORTS_API_UPSTREAM",
             "/api/v1/usage/tokens` token usage read + manual aggregate API",
             "TOKEN_USAGE_API_UPSTREAM",
+            "/api/v1/user-profiles` user profile CRUD/default",
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
             "/api/v1/admin*` admin surfaces",
-            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
+            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -407,8 +422,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, simple CRUD, and admin route families remain Python-owned",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
             normalized,
@@ -462,6 +477,7 @@ def build_summary(
     rust_public_backup: str,
     rust_public_error_reports: str,
     rust_public_token_usage: str,
+    rust_public_user_profiles: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -481,6 +497,7 @@ def build_summary(
         rust_public_backup,
         rust_public_error_reports,
         rust_public_token_usage,
+        rust_public_user_profiles,
     )
     python_gateway_audit = audit_python_gateway_truth(
         python_main,
@@ -519,6 +536,7 @@ def build_summary(
             "rust_public_backup": display_path(RUST_PUBLIC_BACKUP),
             "rust_public_error_reports": display_path(RUST_PUBLIC_ERROR_REPORTS),
             "rust_public_token_usage": display_path(RUST_PUBLIC_TOKEN_USAGE),
+            "rust_public_user_profiles": display_path(RUST_PUBLIC_USER_PROFILES),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -541,7 +559,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "and narrow /api/v1/data exceptions; remaining public route families stay Python-owned, and "
+            "user profile CRUD/default, and narrow /api/v1/data exceptions; remaining public route families stay Python-owned, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."
@@ -577,6 +595,7 @@ def main() -> int:
         rust_public_backup=_read(RUST_PUBLIC_BACKUP),
         rust_public_error_reports=_read(RUST_PUBLIC_ERROR_REPORTS),
         rust_public_token_usage=_read(RUST_PUBLIC_TOKEN_USAGE),
+        rust_public_user_profiles=_read(RUST_PUBLIC_USER_PROFILES),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),

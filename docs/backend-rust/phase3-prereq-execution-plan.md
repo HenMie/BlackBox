@@ -2280,7 +2280,7 @@ Next selected executable slice after this closeout:
 - **long-tail CRUD owner-boundary re-evaluation**
 - goal: choose whether the remaining low-value Python-only CRUD domains
   (`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`,
-  `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`,
+  `/api/v1/prompts`, `/api/v1/prompt-schemes`,
   `/api/v1/model-presets`, `/api/v1/settings/models`) should stay explicitly
   Python-owned after the single-route `/api/v1/error-reports` create is now a
   separate exact-match Rust hybrid exception, or whether there is any narrower
@@ -2307,7 +2307,7 @@ Latest closeout update:
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts the long-tail
     routers directly on the Python FastAPI app:
-    `characters`, `calendar`, `stickers`, `user_profiles`, `prompts`,
+    `characters`, `calendar`, `stickers`, `prompts`,
     `prompt_schemes`, `model_presets`, and `model_config`; `error_reports`
     create is now tracked separately as an exact-match hybrid exception
   - explicit evidence that these routers/services still hold real Python

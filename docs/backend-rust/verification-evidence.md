@@ -806,10 +806,10 @@ to confirm `public_route_family_contracts.rs`,
 `route-owner-manifest-v0.md`, and
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
-keeps current Rust public traffic limited to auth, exact error-report create,
-token usage read/manual aggregate, and narrow `/api/v1/data` exceptions while
+keeps current Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
+user profile CRUD/default, and narrow `/api/v1/data` exceptions while
 conversations/SSE, characters, memory, provider/model/prompt/settings, media,
-moments/diary, simple CRUD, and admin route families remain Python-owned.
+moments/diary, remaining simple CRUD, and admin route families remain Python-owned.
 
 This verification maps public route-family matrix truth only:
 
