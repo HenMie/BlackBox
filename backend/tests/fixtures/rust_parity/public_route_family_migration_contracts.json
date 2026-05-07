@@ -260,7 +260,7 @@
       "route_family": "/api/v1/admin*",
       "phase_f_batch": "F-G admin, migrate late due operator blast radius",
       "python_router": "backend/app/routers/admin.py; backend/app/routers/admin_model_presets.py; backend/app/routers/admin_model_task_defaults.py; backend/app/routers/admin_system_settings.py",
-      "rust_public_surface": "unmounted admin system-settings, admin stats, admin user-detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in rust/crates/api-shell/src/public_api/admin.rs; no Rust public admin route owner",
+      "rust_public_surface": "unmounted admin system-settings, admin stats, admin user-list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in rust/crates/api-shell/src/public_api/admin.rs; no Rust public admin route owner",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -268,9 +268,9 @@
       "scheduler_owner": "Python",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "unmounted system-settings, admin stats, admin user-detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep only; late-stage admin batch remains Python-owned",
+      "parity_status": "unmounted system-settings, admin stats, admin user-list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep only; late-stage admin batch remains Python-owned",
       "cutover_ready": false,
-      "stop_line": "Admin migration remains late and cannot be inferred from internal Rust helper coverage; unmounted system-settings, admin stats, admin user-detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep do not migrate public admin route ownership, admin authz/audit write transfer, or Python retirement."
+      "stop_line": "Admin migration remains late and cannot be inferred from internal Rust helper coverage; unmounted system-settings, admin stats, admin user-list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep do not migrate public admin route ownership, admin authz/audit write transfer, or Python retirement."
     }
   ]
 }

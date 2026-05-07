@@ -43,6 +43,14 @@ pub struct AdminUserResponse {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminUserListResponse {
+    pub items: Vec<AdminUserResponse>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct AdminAuditLogResponse {
     pub id: Uuid,
@@ -102,6 +110,15 @@ pub struct AdminAuditLogQuery {
     pub per_page: Option<u32>,
     pub action: Option<String>,
     pub admin_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AdminUserListQuery {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub search: Option<String>,
+    pub role: Option<String>,
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -184,6 +201,9 @@ struct ErrorLogRow {
 const DEFAULT_ADMIN_AUDIT_LOG_PAGE: u32 = 1;
 const DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 20;
 const MAX_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 100;
+const DEFAULT_ADMIN_USER_PAGE: u32 = 1;
+const DEFAULT_ADMIN_USER_PER_PAGE: u32 = 20;
+const MAX_ADMIN_USER_PER_PAGE: u32 = 100;
 const DEFAULT_ERROR_LOG_PAGE: u32 = 1;
 const DEFAULT_ERROR_LOG_PER_PAGE: u32 = 20;
 const MAX_ERROR_LOG_PER_PAGE: u32 = 100;
@@ -212,6 +232,15 @@ fn admin_stats_query() -> &'static str {
 fn admin_user_detail_query() -> &'static str {
     "SELECT id, email, username, role, status, timezone, last_online_at, created_at, updated_at \
      FROM users WHERE id = $1 LIMIT 1"
+}
+
+fn admin_user_count_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS count FROM users"
+}
+
+fn admin_user_list_query() -> &'static str {
+    "SELECT id, email, username, role, status, timezone, last_online_at, created_at, updated_at \
+     FROM users"
 }
 
 fn admin_audit_log_count_query() -> &'static str {
@@ -418,6 +447,25 @@ fn validate_admin_audit_log_pagination(
     Ok((page, per_page))
 }
 
+fn validate_admin_user_pagination(
+    page: Option<u32>,
+    per_page: Option<u32>,
+) -> Result<(u32, u32), ApiError> {
+    let page = page.unwrap_or(DEFAULT_ADMIN_USER_PAGE);
+    if page == 0 {
+        return Err(ApiError::unprocessable("page must be at least 1"));
+    }
+
+    let per_page = per_page.unwrap_or(DEFAULT_ADMIN_USER_PER_PAGE);
+    if !(1..=MAX_ADMIN_USER_PER_PAGE).contains(&per_page) {
+        return Err(ApiError::unprocessable(
+            "per_page must be between 1 and 100",
+        ));
+    }
+
+    Ok((page, per_page))
+}
+
 fn validate_error_log_pagination(
     page: Option<u32>,
     per_page: Option<u32>,
@@ -435,6 +483,41 @@ fn validate_error_log_pagination(
     }
 
     Ok((page, per_page))
+}
+
+fn push_admin_user_filters(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    search: Option<&str>,
+    role: Option<&str>,
+    status: Option<&str>,
+) {
+    let mut has_filter = false;
+    if let Some(search) = search.filter(|value| !value.is_empty()) {
+        builder.push(" WHERE (email ILIKE ");
+        builder
+            .push_bind(format!("%{search}%"))
+            .push(" OR username ILIKE ")
+            .push_bind(format!("%{search}%"))
+            .push(")");
+        has_filter = true;
+    }
+    if let Some(role) = role.filter(|value| !value.is_empty()) {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("role = ").push_bind(role.to_owned());
+        has_filter = true;
+    }
+    if let Some(status) = status.filter(|value| !value.is_empty()) {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("status = ").push_bind(status.to_owned());
+    }
 }
 
 fn push_admin_audit_log_filters(
@@ -555,6 +638,60 @@ pub async fn read_admin_user(
     Ok(Json(admin_user_response_from_row(admin_user_row_from_pg(
         row,
     ))))
+}
+
+pub async fn read_admin_users(
+    Query(query): Query<AdminUserListQuery>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminUserListResponse>, ApiError> {
+    let (page, per_page) = validate_admin_user_pagination(query.page, query.per_page)?;
+    let pool = db_pool(&state)?;
+
+    let mut count_builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(admin_user_count_query());
+    push_admin_user_filters(
+        &mut count_builder,
+        query.search.as_deref(),
+        query.role.as_deref(),
+        query.status.as_deref(),
+    );
+    let count_row = count_builder
+        .build()
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count admin users"))?;
+    let total: i64 = count_row.get("count");
+
+    let offset = i64::from(page - 1) * i64::from(per_page);
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(admin_user_list_query());
+    push_admin_user_filters(
+        &mut builder,
+        query.search.as_deref(),
+        query.role.as_deref(),
+        query.status.as_deref(),
+    );
+    builder
+        .push(" ORDER BY created_at DESC OFFSET ")
+        .push_bind(offset)
+        .push(" LIMIT ")
+        .push_bind(i64::from(per_page));
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin users"))?;
+
+    Ok(Json(AdminUserListResponse {
+        items: rows
+            .into_iter()
+            .map(admin_user_row_from_pg)
+            .map(admin_user_response_from_row)
+            .collect(),
+        total,
+        page,
+        per_page,
+    }))
 }
 
 pub async fn read_admin_audit_logs(
@@ -719,16 +856,17 @@ mod tests {
 
     use super::{
         AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
-        AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse, AdminUserRow,
-        ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
-        ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
-        admin_audit_log_list_query, admin_audit_log_response_from_row, admin_stats_query,
-        admin_stats_response_from_row, admin_user_detail_query, admin_user_response_from_row,
-        error_log_by_level_query, error_log_detail_query, error_log_last_24h_query,
-        error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
-        error_log_total_query, read_admin_audit_logs, read_admin_stats, read_admin_user,
-        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
-        response_from_row, system_settings_query,
+        AdminStatsRow, AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse,
+        AdminUserResponse, AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery,
+        ErrorLogListResponse, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
+        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
+        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
+        admin_user_count_query, admin_user_detail_query, admin_user_list_query,
+        admin_user_response_from_row, error_log_by_level_query, error_log_detail_query,
+        error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
+        error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
+        read_admin_stats, read_admin_user, read_admin_users, read_error_log, read_error_log_stats,
+        read_error_logs, read_system_settings, response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -765,6 +903,34 @@ mod tests {
 
     fn sample_error_id() -> Uuid {
         Uuid::parse_str("00000000-0000-0000-0000-000000009333").expect("uuid should parse")
+    }
+
+    fn sample_admin_user_row() -> AdminUserRow {
+        AdminUserRow {
+            id: sample_user_id(),
+            email: "user@example.com".to_string(),
+            username: "User".to_string(),
+            role: "user".to_string(),
+            status: "active".to_string(),
+            timezone: "Asia/Shanghai".to_string(),
+            last_online_at: Some(ts("2026-01-03T00:00:00Z")),
+            created_at: ts("2026-01-01T00:00:00Z"),
+            updated_at: ts("2026-01-02T00:00:00Z"),
+        }
+    }
+
+    fn sample_admin_user_response() -> AdminUserResponse {
+        AdminUserResponse {
+            id: sample_user_id(),
+            email: "user@example.com".to_string(),
+            username: "User".to_string(),
+            role: "user".to_string(),
+            status: "active".to_string(),
+            timezone: "Asia/Shanghai".to_string(),
+            last_online_at: Some(ts("2026-01-03T00:00:00Z")),
+            created_at: ts("2026-01-01T00:00:00Z"),
+            updated_at: ts("2026-01-02T00:00:00Z"),
+        }
     }
 
     fn sample_error_log_row() -> ErrorLogRow {
@@ -877,32 +1043,9 @@ mod tests {
 
     #[test]
     fn admin_user_detail_public_handler_prep_matches_python_response_shape() {
-        let response = admin_user_response_from_row(AdminUserRow {
-            id: sample_user_id(),
-            email: "user@example.com".to_string(),
-            username: "User".to_string(),
-            role: "user".to_string(),
-            status: "active".to_string(),
-            timezone: "Asia/Shanghai".to_string(),
-            last_online_at: Some(ts("2026-01-03T00:00:00Z")),
-            created_at: ts("2026-01-01T00:00:00Z"),
-            updated_at: ts("2026-01-02T00:00:00Z"),
-        });
+        let response = admin_user_response_from_row(sample_admin_user_row());
 
-        assert_eq!(
-            response,
-            AdminUserResponse {
-                id: sample_user_id(),
-                email: "user@example.com".to_string(),
-                username: "User".to_string(),
-                role: "user".to_string(),
-                status: "active".to_string(),
-                timezone: "Asia/Shanghai".to_string(),
-                last_online_at: Some(ts("2026-01-03T00:00:00Z")),
-                created_at: ts("2026-01-01T00:00:00Z"),
-                updated_at: ts("2026-01-02T00:00:00Z"),
-            }
-        );
+        assert_eq!(response, sample_admin_user_response());
     }
 
     #[test]
@@ -917,6 +1060,80 @@ mod tests {
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
         assert!(!query.contains("admin_audit_logs"));
+    }
+
+    #[test]
+    fn admin_user_list_public_handler_prep_matches_python_response_shape() {
+        let response = AdminUserListResponse {
+            items: vec![admin_user_response_from_row(sample_admin_user_row())],
+            total: 1,
+            page: 2,
+            per_page: 10,
+        };
+
+        assert_eq!(
+            response,
+            AdminUserListResponse {
+                items: vec![sample_admin_user_response()],
+                total: 1,
+                page: 2,
+                per_page: 10,
+            }
+        );
+    }
+
+    #[test]
+    fn admin_user_list_public_handler_prep_is_read_only_query_shape() {
+        let mut count_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(admin_user_count_query());
+        super::push_admin_user_filters(
+            &mut count_builder,
+            Some("alice"),
+            Some("admin"),
+            Some("active"),
+        );
+        let count_sql = count_builder.sql();
+        assert!(count_sql.contains("FROM users"));
+        assert!(count_sql.contains("WHERE (email ILIKE"));
+        assert!(count_sql.contains("OR username ILIKE"));
+        assert!(count_sql.contains("AND role ="));
+        assert!(count_sql.contains("AND status ="));
+
+        let mut list_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(admin_user_list_query());
+        super::push_admin_user_filters(&mut list_builder, None, None, None);
+        list_builder
+            .push(" ORDER BY created_at DESC OFFSET ")
+            .push_bind(20_i64)
+            .push(" LIMIT ")
+            .push_bind(20_i64);
+        let list_sql = list_builder.sql();
+        assert!(list_sql.contains("FROM users"));
+        assert!(list_sql.contains("ORDER BY created_at DESC"));
+        assert!(list_sql.contains("OFFSET"));
+        assert!(list_sql.contains("LIMIT"));
+        assert!(!list_sql.contains("INSERT"));
+        assert!(!list_sql.contains("UPDATE"));
+        assert!(!list_sql.contains("DELETE"));
+        assert!(!list_sql.contains("admin_audit_logs"));
+    }
+
+    #[test]
+    fn admin_user_list_public_handler_prep_validates_query_bounds() {
+        let err = super::validate_admin_user_pagination(Some(0), Some(20))
+            .expect_err("page zero should be rejected like Python Query(ge=1)");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "page must be at least 1");
+
+        let err = super::validate_admin_user_pagination(Some(1), Some(101))
+            .expect_err("per_page above 100 should be rejected like Python Query(le=100)");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "per_page must be between 1 and 100");
+
+        assert_eq!(
+            super::validate_admin_user_pagination(None, None).expect("defaults should pass"),
+            (1, 20)
+        );
     }
 
     #[test]
@@ -1232,6 +1449,22 @@ mod tests {
         .await
         .expect_err(
             "valid admin user detail request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_users_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_users(
+            Query(AdminUserListQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin user list request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

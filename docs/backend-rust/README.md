@@ -1297,7 +1297,7 @@ work:
    and admin route families remain Python-owned; media additionally has unmounted
    list metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
    below route-family ownership, and admin additionally has unmounted
-   system-settings, admin stats, admin user-detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
+   system-settings, admin stats, admin user-list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
    below route-family ownership. This makes the
    remaining public route-family migration matrix executable as parity/rollback
    prep only; the public route-family matrix truth audit is **not** broad public
