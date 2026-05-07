@@ -2288,7 +2288,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records unmounted prompt variables read handler prep; it is not gateway-mounted Rust prompt routing
+- it records unmounted prompt variables/template read handler prep; it is not gateway-mounted Rust prompt routing
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover
