@@ -212,7 +212,7 @@
       "route_family": "/api/v1/media",
       "phase_f_batch": "F-E data/media after Phase E storage/artifact handoff",
       "python_router": "backend/app/routers/media.py",
-      "rust_public_surface": "media asset/upload/path/link prep helpers and candidate public-list/serve/delete guards only; no Rust public media route owner",
+      "rust_public_surface": "media asset/upload/path/link prep helpers, unmounted media asset list metadata read prep in rust/crates/api-shell/src/public_api/media.rs, and candidate public-list/serve/delete guards only; no Rust public media route owner",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python public route; Rust candidate media helpers remain below route-family ownership",
@@ -220,9 +220,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "candidate helper prep only; byte-level MIME/generated-image/storage handoff remains pending",
+      "parity_status": "candidate helper plus unmounted metadata read prep only; byte-level MIME/generated-image/storage handoff remains pending",
       "cutover_ready": false,
-      "stop_line": "Media candidate helpers do not migrate upload/serve/delete route ownership, generated-image storage, or storage/artifact handoff."
+      "stop_line": "Media candidate helpers and unmounted metadata read prep do not migrate upload/serve/delete route ownership, generated-image storage, or storage/artifact handoff."
     },
     {
       "route_family": "/api/v1/moments + /api/v1/diary",

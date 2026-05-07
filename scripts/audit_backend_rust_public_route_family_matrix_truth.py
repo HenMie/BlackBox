@@ -29,6 +29,7 @@ RUST_PUBLIC_TOKEN_USAGE = (
 RUST_PUBLIC_USER_PROFILES = (
     REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
 )
+RUST_PUBLIC_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -212,6 +213,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "table_fill/all",
             "public HTTPS-only custom base_url validation",
             "storage/artifact handoff",
+            "unmounted media asset list metadata read prep",
             "Rust scheduler/cron duplicate-suppression proof",
         ),
     }
@@ -243,9 +245,10 @@ def audit_rust_public_routes(
     error_reports_rs: str,
     token_usage_rs: str,
     user_profiles_rs: str,
+    media_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
-    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n{token_usage_rs}\n{user_profiles_rs}"
+    rust_public_api_source = f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n{token_usage_rs}\n{user_profiles_rs}\n{media_rs}"
     remaining_public_prefixes = [
         "/api/v1/conversations",
         "/api/v1/characters",
@@ -293,6 +296,9 @@ def audit_rust_public_routes(
             "trigger_restore",
             "RestoreStartResponseContract",
             "restore_start",
+            "pub async fn list_media_assets(",
+            "storage_path",
+            "media_asset_public_handler_prep_keeps_storage_path_out_of_public_shape",
         )
         and "restore_user_task" not in public_mod,
     }
@@ -424,6 +430,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
             "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
+            "media additionally has unmounted list metadata read prep in",
+            "rust/crates/api-shell/src/public_api/media.rs",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
             normalized,
@@ -450,6 +458,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
+            "media additionally has unmounted list metadata read prep",
+            "rust/crates/api-shell/src/public_api/media.rs",
         ),
         "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(
             section,
@@ -478,6 +488,7 @@ def build_summary(
     rust_public_error_reports: str,
     rust_public_token_usage: str,
     rust_public_user_profiles: str,
+    rust_public_media: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -498,6 +509,7 @@ def build_summary(
         rust_public_error_reports,
         rust_public_token_usage,
         rust_public_user_profiles,
+        rust_public_media,
     )
     python_gateway_audit = audit_python_gateway_truth(
         python_main,
@@ -537,6 +549,7 @@ def build_summary(
             "rust_public_error_reports": display_path(RUST_PUBLIC_ERROR_REPORTS),
             "rust_public_token_usage": display_path(RUST_PUBLIC_TOKEN_USAGE),
             "rust_public_user_profiles": display_path(RUST_PUBLIC_USER_PROFILES),
+            "rust_public_media": display_path(RUST_PUBLIC_MEDIA),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -596,6 +609,7 @@ def main() -> int:
         rust_public_error_reports=_read(RUST_PUBLIC_ERROR_REPORTS),
         rust_public_token_usage=_read(RUST_PUBLIC_TOKEN_USAGE),
         rust_public_user_profiles=_read(RUST_PUBLIC_USER_PROFILES),
+        rust_public_media=_read(RUST_PUBLIC_MEDIA),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),

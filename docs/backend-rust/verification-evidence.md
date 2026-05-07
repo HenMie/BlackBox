@@ -839,7 +839,9 @@ remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
 conversations/SSE, characters, memory, provider/model/prompt/settings, media,
-moments/diary, remaining simple CRUD, and admin route families remain Python-owned.
+moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
+media additionally has unmounted list metadata read prep in
+`rust/crates/api-shell/src/public_api/media.rs` below route-family ownership.
 
 This verification maps public route-family matrix truth only:
 

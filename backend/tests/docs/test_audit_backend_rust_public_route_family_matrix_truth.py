@@ -53,6 +53,9 @@ def _summary(module, **overrides):
         "rust_public_user_profiles": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
         ).read_text(),
+        "rust_public_media": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),

@@ -6,6 +6,7 @@ pub mod conversations;
 pub mod diary;
 pub mod error;
 pub mod error_reports;
+pub mod media;
 pub mod memory;
 pub mod middleware;
 pub mod moments;

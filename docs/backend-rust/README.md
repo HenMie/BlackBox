@@ -1294,7 +1294,9 @@ work:
    GETs, exact export trigger/download, exact backup trigger, and exact restore
    trigger as hybrid exceptions while conversations/SSE, characters, memory,
    provider/model/prompt/settings, media, moments/diary, remaining simple CRUD,
-   and admin route families remain Python-owned. This makes the
+   and admin route families remain Python-owned; media additionally has unmounted
+   list metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
+   below route-family ownership. This makes the
    remaining public route-family migration matrix executable as parity/rollback
    prep only; the public route-family matrix truth audit is **not** broad public
    `/api` cutover, **not** route-family owner transfer, **not**
