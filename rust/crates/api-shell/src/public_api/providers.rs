@@ -58,19 +58,26 @@ fn response_from_row(row: ProviderCredentialRow) -> ProviderCredentialResponse {
     }
 }
 
+fn provider_credentials_list_query() -> &'static str {
+    "SELECT id, created_at, updated_at, provider, key_hint, is_valid \
+     FROM user_provider_credentials WHERE user_id = $1 ORDER BY created_at"
+}
+
+fn provider_credential_detail_query() -> &'static str {
+    "SELECT id, created_at, updated_at, provider, key_hint, is_valid \
+     FROM user_provider_credentials WHERE id = $1 AND user_id = $2"
+}
+
 pub async fn list_credentials(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<ProviderCredentialResponse>>, ApiError> {
     let pool = db_pool(&state)?;
-    let rows = sqlx::query(
-        "SELECT id, created_at, updated_at, provider, key_hint, is_valid \
-         FROM user_provider_credentials WHERE user_id = $1 ORDER BY created_at",
-    )
-    .bind(user.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to list provider credentials"))?;
+    let rows = sqlx::query(provider_credentials_list_query())
+        .bind(user.id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list provider credentials"))?;
 
     Ok(Json(
         rows.into_iter()
@@ -86,16 +93,13 @@ pub async fn get_credential(
     user: AuthUser,
 ) -> Result<Json<ProviderCredentialResponse>, ApiError> {
     let pool = db_pool(&state)?;
-    let row = sqlx::query(
-        "SELECT id, created_at, updated_at, provider, key_hint, is_valid \
-         FROM user_provider_credentials WHERE id = $1 AND user_id = $2",
-    )
-    .bind(credential_id)
-    .bind(user.id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to get provider credential"))?
-    .ok_or_else(|| ApiError::not_found("User Provider Credential not found"))?;
+    let row = sqlx::query(provider_credential_detail_query())
+        .bind(credential_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to get provider credential"))?
+        .ok_or_else(|| ApiError::not_found("User Provider Credential not found"))?;
 
     Ok(Json(response_from_row(row_from_pg(row))))
 }
@@ -106,7 +110,10 @@ mod tests {
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
-    use super::{ProviderCredentialRow, get_credential, list_credentials, response_from_row};
+    use super::{
+        ProviderCredentialRow, get_credential, list_credentials, provider_credential_detail_query,
+        provider_credentials_list_query, response_from_row,
+    };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -147,6 +154,24 @@ mod tests {
         assert_eq!(response.provider, "openai");
         assert_eq!(response.key_hint.as_deref(), Some("sk-a...7890"));
         assert!(response.is_valid);
+    }
+
+    #[test]
+    fn provider_credentials_public_handler_prep_is_read_only_query_shape() {
+        let joined = format!(
+            "{} {}",
+            provider_credentials_list_query(),
+            provider_credential_detail_query()
+        );
+
+        assert!(joined.contains("FROM user_provider_credentials"));
+        assert!(joined.contains("WHERE user_id = $1"));
+        assert!(joined.contains("WHERE id = $1 AND user_id = $2"));
+        assert!(joined.contains("ORDER BY created_at"));
+        assert!(!joined.contains("encrypted_key"));
+        assert!(!joined.contains("INSERT"));
+        assert!(!joined.contains("UPDATE"));
+        assert!(!joined.contains("DELETE"));
     }
 
     #[tokio::test]

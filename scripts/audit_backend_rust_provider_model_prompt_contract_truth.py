@@ -271,12 +271,18 @@ def audit_provider_credentials_public_handler_prep(
             "pub struct ProviderCredentialResponse",
             "pub async fn list_credentials(",
             "pub async fn get_credential(",
+            "provider_credentials_list_query",
+            "provider_credential_detail_query",
             "response_from_row",
             "User Provider Credential not found",
             "provider_credentials_public_handler_prep_matches_read_contract_shape",
+            "provider_credentials_public_handler_prep_is_read_only_query_shape",
             "provider_credential_detail_valid_request_reaches_db_pool_boundary",
             "provider_credentials_valid_request_reaches_db_pool_boundary",
         )
+        and "SELECT id, created_at, updated_at, provider, key_hint, is_valid" in providers_public_api_rs
+        and "SELECT id, created_at, updated_at, provider, key_hint, is_valid, encrypted_key" not in providers_public_api_rs
+        and "SELECT *" not in providers_public_api_rs
         and "pub mod providers;" in rust_public_api_mod
         and '"/api/v1/providers/credentials' not in rust_public_api_mod
         and "/api/v1/providers/credentials" not in providers_public_api_rs
