@@ -860,6 +860,37 @@ pub async fn get_template(
     }))
 }
 
+pub async fn list_template_blocks(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<PromptBlockResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    sqlx::query("SELECT id FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1")
+        .bind(template_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load prompt template"))?
+        .ok_or_else(|| ApiError::not_found("Prompt Template not found"))?;
+
+    let rows = sqlx::query(
+        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(block_row_from_pg)
+            .map(response_from_block)
+            .collect(),
+    ))
+}
+
 pub async fn get_template_bound_characters(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1133,10 +1164,10 @@ mod tests {
         PromptTemplatesQuery, PromptVariablesQuery, SettingsModelProfileRow,
         count_scheme_bindings_from_rows, count_template_bindings_from_rows,
         get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
-        list_schemes, list_settings_models, list_templates, list_variables, response_from_block,
-        response_from_bound_character, response_from_model_preset, response_from_scheme,
-        response_from_settings_model, response_from_template, scheme_scope_field,
-        select_bound_character_columns,
+        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
+        response_from_block, response_from_bound_character, response_from_model_preset,
+        response_from_scheme, response_from_settings_model, response_from_template,
+        scheme_scope_field, select_bound_character_columns,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -1571,6 +1602,22 @@ mod tests {
     #[tokio::test]
     async fn prompt_template_bound_characters_valid_request_reaches_db_pool_boundary() {
         let err = get_template_bound_characters(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
+            ),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn prompt_template_blocks_valid_request_reaches_db_pool_boundary() {
+        let err = list_template_blocks(
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),

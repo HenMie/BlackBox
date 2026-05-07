@@ -37,6 +37,7 @@
       "rust_internal_helpers": [
         "/_internal/prompts/variable-catalog",
         "/_internal/prompts/read-contracts",
+        "/_internal/prompts/template-blocks/read-prep",
         "/_internal/prompts/bound-characters/read-prep",
         "/_internal/prompts/default-scaffolding",
         "/_internal/prompts/error/block-not-found/materialize",
@@ -51,10 +52,10 @@
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers and unmounted variables/template/scheme/bound-character/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
+      "stop_line": "Prompt Rust helpers and unmounted variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",

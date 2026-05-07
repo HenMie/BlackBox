@@ -42,13 +42,17 @@ def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep
     prompt_surface = CONTRACTS["surfaces"][1]
 
     assert prompt_surface["route_family"] == "/api/v1/prompts + /api/v1/prompt-schemes"
+    assert "/_internal/prompts/template-blocks/read-prep" in prompt_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/prompts/bound-characters/read-prep" in prompt_surface[
         "rust_internal_helpers"
     ]
     assert (
-        "prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted"
         in prompt_surface["safety_guards"]
     )
+    assert "template/block" in prompt_surface["stop_line"]
     assert "bound-character" in prompt_surface["stop_line"]
 
 
