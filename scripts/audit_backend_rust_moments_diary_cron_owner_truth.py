@@ -202,10 +202,14 @@ def audit_public_handler_prep(
             moments_public_api_rs,
             "pub async fn get_moments_feed(",
             "pub async fn list_interactions(",
+            "owned_moment_query",
+            "moment_interactions_query",
             "enrich_moment_rows",
             "moments_public_handler_prep_enriches_feed_like_python",
             "moments_public_handler_prep_rejects_invalid_cursor_like_python",
+            "moments_public_handler_prep_is_read_only_query_shape",
             "get_moments_feed_valid_request_reaches_db_pool_boundary",
+            "list_interactions_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod moments;" in public_api_mod_rs
         and '"/api/v1/moments' not in public_api_mod_rs

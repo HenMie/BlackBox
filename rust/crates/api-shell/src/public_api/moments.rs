@@ -168,6 +168,15 @@ fn response_from_media(row: MomentMediaRow) -> MomentMediaResponse {
     }
 }
 
+fn owned_moment_query() -> &'static str {
+    "SELECT id FROM ai_moments WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+fn moment_interactions_query() -> &'static str {
+    "SELECT id, moment_id, user_id, interaction_type, content, actor_type, created_at \
+     FROM ai_moment_interactions WHERE moment_id = $1 ORDER BY created_at"
+}
+
 fn enrich_moment_rows(
     moments: Vec<MomentRow>,
     media_rows: Vec<MomentMediaRow>,
@@ -226,7 +235,7 @@ async fn get_owned_moment_exists(
     moment_id: Uuid,
     user_id: Uuid,
 ) -> Result<(), ApiError> {
-    let exists = sqlx::query("SELECT id FROM ai_moments WHERE id = $1 AND user_id = $2 LIMIT 1")
+    let exists = sqlx::query(owned_moment_query())
         .bind(moment_id)
         .bind(user_id)
         .fetch_optional(pool)
@@ -363,14 +372,11 @@ pub async fn list_interactions(
 ) -> Result<Json<Vec<MomentInteractionResponse>>, ApiError> {
     let pool = db_pool(&state)?;
     get_owned_moment_exists(pool, moment_id, user.id).await?;
-    let rows = sqlx::query(
-        "SELECT id, moment_id, user_id, interaction_type, content, actor_type, created_at \
-         FROM ai_moment_interactions WHERE moment_id = $1 ORDER BY created_at",
-    )
-    .bind(moment_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to list moment interactions"))?;
+    let rows = sqlx::query(moment_interactions_query())
+        .bind(moment_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list moment interactions"))?;
     Ok(Json(
         rows.into_iter()
             .map(interaction_row_from_pg)
@@ -382,7 +388,7 @@ pub async fn list_interactions(
 #[cfg(test)]
 mod tests {
     use axum::{
-        extract::{Query, State},
+        extract::{Path, Query, State},
         http::StatusCode,
     };
     use chrono::{DateTime, Utc};
@@ -391,7 +397,8 @@ mod tests {
 
     use super::{
         MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery, enrich_moment_rows,
-        get_moments_feed, parse_cursor, validate_moments_limit,
+        get_moments_feed, list_interactions, moment_interactions_query, owned_moment_query,
+        parse_cursor, validate_moments_limit,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -488,6 +495,21 @@ mod tests {
         assert_eq!(err.detail, "limit must be between 1 and 50");
     }
 
+    #[test]
+    fn moments_public_handler_prep_is_read_only_query_shape() {
+        let joined = format!("{} {}", owned_moment_query(), moment_interactions_query());
+
+        assert!(joined.contains("FROM ai_moments"));
+        assert!(joined.contains("WHERE id = $1 AND user_id = $2"));
+        assert!(joined.contains("FROM ai_moment_interactions"));
+        assert!(joined.contains("WHERE moment_id = $1"));
+        assert!(joined.contains("ORDER BY created_at"));
+        assert!(!joined.contains("SELECT *"));
+        assert!(!joined.contains("INSERT"));
+        assert!(!joined.contains("UPDATE"));
+        assert!(!joined.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn get_moments_feed_invalid_cursor_fails_before_db_pool() {
         let err = get_moments_feed(
@@ -514,6 +536,22 @@ mod tests {
                 cursor: None,
                 limit: Some(20),
             }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_interactions_valid_request_reaches_db_pool_boundary() {
+        let err = list_interactions(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
+            ),
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),
         )
