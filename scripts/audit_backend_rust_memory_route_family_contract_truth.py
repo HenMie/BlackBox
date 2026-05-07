@@ -125,16 +125,17 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         "fixture_records_unmounted_vector_read_prep_without_public_router": _has_all(
             json.dumps(memory, sort_keys=True),
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
             "public route-family owner remains Python",
         )
         and memory.get("rust_public_router") is None
         and memory.get("traffic_owner") == "Python",
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
             "public /api/v1/memory traffic",
             "memory CRUD/table-scheme/table-fill route ownership",
+            "default table-fill scheme creation/legacy block patching",
             "table_fill/all runtime",
             "writeback status/SSE/result-shaping follow-up",
             "scheduler ownership",
@@ -146,6 +147,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "not public /api/v1/memory cutover",
             "not memory CRUD/table-scheme/table-fill public route ownership transfer",
             "not table-scheme default materialization/demotion transfer",
+            "not table-fill default scheme creation/legacy block patch transfer",
             "not table_fill/all memory rebuild runtime migration",
             "not writeback status/SSE/result-shaping follow-up transfer",
             "not scheduler ownership transfer",
@@ -168,7 +170,8 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "not table-fill default scheme creation/legacy block patch transfer",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -227,6 +230,27 @@ def audit_memory_public_handler_prep(
         and "pub mod memory;" in rust_public_api_mod
         and '"/api/v1/memory' not in rust_public_api_mod
         and "/api/v1/memory" not in nginx_conf,
+        "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted": _has_all(
+            memory_public_api_rs,
+            "pub struct TableFillSchemeResponse",
+            "pub struct TableFillSchemeBlockResponse",
+            "pub async fn list_table_fill_schemes(",
+            "table_fill_schemes_query",
+            "response_from_table_fill_scheme_row",
+            "table_fill_scheme_public_handler_prep_matches_python_response_shape",
+            "table_fill_scheme_public_handler_prep_is_existing_rows_read_only_query_shape",
+            "list_table_fill_schemes_valid_request_reaches_db_pool_boundary",
+            "Failed to list table fill schemes",
+        )
+        and "ensure_default_fill_scheme" not in memory_public_api_rs
+        and "_patch_legacy_default_scheme_blocks" not in memory_public_api_rs
+        and "DEFAULT_TABLE_FILL_BLOCKS" not in memory_public_api_rs
+        and "INSERT INTO table_fill_schemes" not in memory_public_api_rs
+        and "UPDATE table_fill_schemes" not in memory_public_api_rs
+        and "DELETE FROM table_fill_scheme_blocks" not in memory_public_api_rs
+        and "pub mod memory;" in rust_public_api_mod
+        and '"/api/v1/memory' not in rust_public_api_mod
+        and "/api/v1/memory" not in nginx_conf,
     }
 
 
@@ -271,7 +295,8 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"traffic_owner": "Python"',
             '"cutover_ready": false',
             "table_fill/all",
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "default table-fill scheme creation/legacy block patching",
         ),
         "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
             normalized_runtime,
@@ -334,7 +359,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
@@ -342,7 +367,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "audit_backend_rust_memory_route_family_contract_truth.py",
             "This verification maps memory route-family contract truth only",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail and existing table-scheme list read prep",
+            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
         )
         and _has_all(
             verification_evidence,
@@ -452,10 +477,10 @@ def build_summary(
             "memory_public_api_rs": display_path(MEMORY_PUBLIC_API_RS),
             "nginx_conf": display_path(NGINX_CONF),
             "memory_router": display_path(MEMORY_ROUTER),
-        "retrieve_fixture": display_path(MEMORY_RETRIEVE_FIXTURE),
-        "table_fill_fixture": display_path(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
-        "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
-        "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
+            "retrieve_fixture": display_path(MEMORY_RETRIEVE_FIXTURE),
+            "table_fill_fixture": display_path(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "runtime_job_queue_contracts": display_path(RUNTIME_JOB_QUEUE_CONTRACTS),
             "memory_rebuild_contract_catalog": display_path(MEMORY_REBUILD_CONTRACT_CATALOG),
             "memory_rag": display_path(MEMORY_RAG),
@@ -478,6 +503,7 @@ def build_summary(
             "not public /api/v1/memory cutover",
             "not memory CRUD/table-scheme/table-fill public route ownership transfer",
             "not table-scheme default materialization/demotion transfer",
+            "not table-fill default scheme creation/legacy block patch transfer",
             "not table_fill/all memory rebuild runtime migration",
             "not writeback status/SSE/result-shaping follow-up transfer",
             "not scheduler ownership transfer",

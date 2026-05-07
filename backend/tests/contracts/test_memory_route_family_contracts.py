@@ -59,11 +59,12 @@ def test_memory_route_family_contracts_preserve_stop_lines():
     )
     assert "public /api/v1/memory traffic" in surface["stop_line"]
     assert (
-        "unmounted vector list/page/detail and existing table-scheme list read prep"
+        "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep"
         in surface["stop_line"]
     )
     assert "memory CRUD/table-scheme/table-fill route ownership" in surface["stop_line"]
     assert "default table-scheme materialization/demotion" in surface["stop_line"]
+    assert "default table-fill scheme creation/legacy block patching" in surface["stop_line"]
     assert "table_fill/all runtime" in surface["stop_line"]
     assert "writeback status/SSE/result-shaping follow-up" in surface["stop_line"]
     assert "scheduler ownership" in surface["stop_line"]
@@ -74,6 +75,7 @@ def test_memory_route_family_contracts_remain_prep_not_public_cutover():
         "not public /api/v1/memory cutover",
         "not memory CRUD/table-scheme/table-fill public route ownership transfer",
         "not table-scheme default materialization/demotion transfer",
+        "not table-fill default scheme creation/legacy block patch transfer",
         "not table_fill/all memory rebuild runtime migration",
         "not writeback status/SSE/result-shaping follow-up transfer",
         "not scheduler ownership transfer",

@@ -57,6 +57,19 @@ struct TableSchemeRow {
     tables: Value,
 }
 
+#[derive(Debug, Clone)]
+struct TableFillSchemeRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    user_id: Uuid,
+    name: String,
+    prompt_text: String,
+    temperature: f64,
+    is_default: bool,
+    blocks: Value,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct VectorRecordResponse {
     pub id: Uuid,
@@ -87,6 +100,32 @@ pub struct TableSchemeResponse {
     pub description: Option<String>,
     pub is_system: bool,
     pub tables: Value,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct TableFillSchemeBlockResponse {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub scheme_id: Uuid,
+    pub role: String,
+    pub title: String,
+    pub content: String,
+    pub enabled: bool,
+    pub order_no: i32,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TableFillSchemeResponse {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub user_id: Uuid,
+    pub name: String,
+    pub prompt_text: String,
+    pub temperature: f64,
+    pub is_default: bool,
+    pub blocks: Vec<TableFillSchemeBlockResponse>,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -122,6 +161,32 @@ fn table_schemes_query() -> &'static str {
      ORDER BY is_system DESC, created_at"
 }
 
+fn table_fill_schemes_query() -> &'static str {
+    "SELECT \
+         s.id, s.created_at, s.updated_at, s.user_id, s.name, s.prompt_text, s.temperature, s.is_default, \
+         COALESCE( \
+             jsonb_agg( \
+                 jsonb_build_object( \
+                     'id', b.id, \
+                     'created_at', b.created_at, \
+                     'updated_at', b.updated_at, \
+                     'scheme_id', b.scheme_id, \
+                     'role', b.role, \
+                     'title', b.title, \
+                     'content', b.content, \
+                     'enabled', b.enabled, \
+                     'order_no', b.order_no \
+                 ) ORDER BY b.order_no \
+             ) FILTER (WHERE b.id IS NOT NULL), \
+             '[]'::jsonb \
+         ) AS blocks \
+     FROM table_fill_schemes s \
+     LEFT JOIN table_fill_scheme_blocks b ON b.scheme_id = s.id \
+     WHERE s.user_id = $1 \
+     GROUP BY s.id, s.created_at, s.updated_at, s.user_id, s.name, s.prompt_text, s.temperature, s.is_default \
+     ORDER BY s.created_at"
+}
+
 fn vector_row_from_pg(row: sqlx::postgres::PgRow) -> VectorRow {
     VectorRow {
         id: row.get("id"),
@@ -144,6 +209,20 @@ fn table_scheme_row_from_pg(row: sqlx::postgres::PgRow) -> TableSchemeRow {
         description: row.get("description"),
         is_system: row.get("is_system"),
         tables: row.get("tables"),
+    }
+}
+
+fn table_fill_scheme_row_from_pg(row: sqlx::postgres::PgRow) -> TableFillSchemeRow {
+    TableFillSchemeRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        user_id: row.get("user_id"),
+        name: row.get("name"),
+        prompt_text: row.get("prompt_text"),
+        temperature: row.get("temperature"),
+        is_default: row.get("is_default"),
+        blocks: row.get("blocks"),
     }
 }
 
@@ -199,6 +278,25 @@ fn response_from_table_scheme_row(row: TableSchemeRow) -> TableSchemeResponse {
         is_system: row.is_system,
         tables: row.tables,
     }
+}
+
+fn response_from_table_fill_scheme_row(
+    row: TableFillSchemeRow,
+) -> Result<TableFillSchemeResponse, ApiError> {
+    let blocks = serde_json::from_value(row.blocks)
+        .map_err(|_| ApiError::internal("Failed to parse table fill scheme blocks"))?;
+
+    Ok(TableFillSchemeResponse {
+        id: row.id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        user_id: row.user_id,
+        name: row.name,
+        prompt_text: row.prompt_text,
+        temperature: row.temperature,
+        is_default: row.is_default,
+        blocks,
+    })
 }
 
 fn validated_limit(limit: Option<i64>) -> Result<i64, ApiError> {
@@ -427,6 +525,26 @@ pub async fn list_table_schemes(
     ))
 }
 
+pub async fn list_table_fill_schemes(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<TableFillSchemeResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    let rows = sqlx::query(table_fill_schemes_query())
+        .bind(user.id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list table fill schemes"))?;
+
+    let schemes = rows
+        .into_iter()
+        .map(table_fill_scheme_row_from_pg)
+        .map(response_from_table_fill_scheme_row)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(schemes))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -438,12 +556,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        TableSchemeRow, VectorDetailPath, VectorListQuery, VectorPageQuery, VectorRow,
-        build_vector_preview, get_vector_detail, list_table_schemes, list_vectors,
-        list_vectors_base_query, list_vectors_page, normalize_source_message_ids,
-        normalized_source_filter, response_from_table_scheme_row, response_from_vector_row,
-        table_schemes_query, validated_limit, validated_offset, validated_order,
-        vector_detail_base_query, vector_page_base_query, vector_page_count_base_query,
+        TableFillSchemeRow, TableSchemeRow, VectorDetailPath, VectorListQuery, VectorPageQuery,
+        VectorRow, build_vector_preview, get_vector_detail, list_table_fill_schemes,
+        list_table_schemes, list_vectors, list_vectors_base_query, list_vectors_page,
+        normalize_source_message_ids, normalized_source_filter,
+        response_from_table_fill_scheme_row, response_from_table_scheme_row,
+        response_from_vector_row, table_fill_schemes_query, table_schemes_query, validated_limit,
+        validated_offset, validated_order, vector_detail_base_query, vector_page_base_query,
+        vector_page_count_base_query,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -500,6 +620,35 @@ mod tests {
                     "checks": ""
                 }
             }),
+        }
+    }
+
+    fn sample_table_fill_scheme_row() -> TableFillSchemeRow {
+        let scheme_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000441").expect("uuid should parse");
+
+        TableFillSchemeRow {
+            id: scheme_id,
+            created_at: ts("2026-01-01T00:00:00Z"),
+            updated_at: ts("2026-01-02T00:00:00Z"),
+            user_id: sample_user().id,
+            name: "默认填表方案".to_string(),
+            prompt_text: "".to_string(),
+            temperature: 0.3,
+            is_default: true,
+            blocks: json!([
+                {
+                    "id": "00000000-0000-0000-0000-000000000442",
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-02T00:00:00Z",
+                    "scheme_id": scheme_id,
+                    "role": "system",
+                    "title": "规则",
+                    "content": "仅输出 JSON 指令。",
+                    "enabled": true,
+                    "order_no": 0
+                }
+            ]),
         }
     }
 
@@ -598,6 +747,33 @@ mod tests {
         assert!(!query.contains("DELETE"));
     }
 
+    #[test]
+    fn table_fill_scheme_public_handler_prep_matches_python_response_shape() {
+        let response = response_from_table_fill_scheme_row(sample_table_fill_scheme_row())
+            .expect("sample JSON blocks should parse");
+
+        assert_eq!(response.name, "默认填表方案");
+        assert_eq!(response.prompt_text, "");
+        assert_eq!(response.temperature, 0.3);
+        assert!(response.is_default);
+        assert_eq!(response.blocks.len(), 1);
+        assert_eq!(response.blocks[0].title, "规则");
+        assert_eq!(response.blocks[0].order_no, 0);
+    }
+
+    #[test]
+    fn table_fill_scheme_public_handler_prep_is_existing_rows_read_only_query_shape() {
+        let query = table_fill_schemes_query();
+
+        assert!(query.contains("FROM table_fill_schemes s"));
+        assert!(query.contains("LEFT JOIN table_fill_scheme_blocks b ON b.scheme_id = s.id"));
+        assert!(query.contains("WHERE s.user_id = $1"));
+        assert!(query.contains("ORDER BY s.created_at"));
+        assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn list_memory_vectors_valid_request_reaches_db_pool_boundary() {
         let err = list_vectors(
@@ -660,6 +836,21 @@ mod tests {
         .await
         .expect_err(
             "valid table-scheme list request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_table_fill_schemes_valid_request_reaches_db_pool_boundary() {
+        let err = list_table_fill_schemes(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid table-fill scheme list request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
