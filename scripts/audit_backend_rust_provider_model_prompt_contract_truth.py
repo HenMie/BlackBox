@@ -192,7 +192,8 @@ def audit_rust_contract_surface(
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "not public /api/v1/model-presets or /api/v1/settings/models cutover",
-            "prompt variables/template/scheme/model-preset/settings-model read handler prep remains unmounted",
+            "prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted",
+            "/_internal/prompts/bound-characters/read-prep",
             "model preset/settings model read handler prep remains unmounted",
             "they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership",
             "they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes",
@@ -300,6 +301,10 @@ def audit_prompt_variables_public_handler_prep(
             "prompt_template_public_handler_prep_matches_read_contract_shape",
             "prompt_template_public_handler_prep_counts_scheme_first_then_legacy_bindings",
             "prompt_template_public_handler_prep_does_not_fallback_when_scheme_mapping_missing",
+            "pub async fn get_template_bound_characters(",
+            "response_from_bound_character",
+            "prompt_bound_character_public_handler_prep_matches_character_response_shape",
+            "prompt_template_bound_characters_valid_request_reaches_db_pool_boundary",
             "prompt_templates_valid_request_reaches_db_pool_boundary",
             "pub struct PromptSchemesQuery",
             "pub struct PromptSchemeResponse",
@@ -309,6 +314,10 @@ def audit_prompt_variables_public_handler_prep(
             "count_scheme_bindings_from_rows",
             "prompt_scheme_public_handler_prep_matches_read_contract_shape",
             "prompt_scheme_public_handler_prep_counts_scheme_bindings_by_scope_columns",
+            "pub async fn get_scheme_bound_characters(",
+            "scheme_scope_field",
+            "prompt_bound_character_public_handler_prep_uses_scope_specific_scheme_columns",
+            "prompt_scheme_bound_characters_valid_request_reaches_db_pool_boundary",
             "prompt_schemes_valid_request_reaches_db_pool_boundary",
             "pub struct ModelPresetsQuery",
             "pub struct ModelPresetResponse",
@@ -415,7 +424,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/scheme/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -423,9 +432,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential and prompt variables/template/scheme/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
+            "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential and prompt variables/template/scheme/bound-character/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential plus prompt variables/template/scheme/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential plus prompt variables/template/scheme/bound-character/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -455,7 +464,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/providers.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "unmounted provider credential plus prompt variables/template/scheme/model-preset/settings-model read handler prep",
+            "unmounted provider credential plus prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -476,7 +485,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
-            "unmounted provider credential plus prompt variables/template/scheme/model-preset/settings-model read handler prep",
+            "unmounted provider credential plus prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -567,7 +576,7 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus unmounted "
-            "provider credential read prep plus prompt variables/template/scheme/model-preset/settings-model read handler prep for providers, prompts, prompt schemes, "
+            "provider credential read prep plus prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
             "continues to own public CRUD traffic and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "

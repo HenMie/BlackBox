@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
@@ -10,9 +10,10 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
 use crate::{
     PromptVariableCatalogContracts, app::AppState, canonicalize_model_preset_type,
+    character_memory_recall::build_character_response_memory_recall_payload,
     prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
 };
 
@@ -134,6 +135,34 @@ struct CharacterTemplateBindingRow {
     chat_scheme_id: Option<Uuid>,
     diary_scheme_id: Option<Uuid>,
     moment_scheme_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone)]
+struct BoundCharacterRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    name: String,
+    avatar_url: Option<String>,
+    is_default: bool,
+    embedding_model: Option<String>,
+    embedding_dim: i32,
+    memory_recall_enabled: bool,
+    memory_write_enabled: bool,
+    memory_recall_visible_in_chat: bool,
+    memory_write_visible_in_chat: bool,
+    prompt_template_id: Option<Uuid>,
+    diary_template_id: Option<Uuid>,
+    moment_template_id: Option<Uuid>,
+    chat_scheme_id: Option<Uuid>,
+    diary_scheme_id: Option<Uuid>,
+    moment_scheme_id: Option<Uuid>,
+    diary_enabled: bool,
+    diary_auto_rule: Value,
+    moment_enabled: bool,
+    moment_auto_rule: Value,
+    festivals_enabled: bool,
+    memory_recall_config: Option<Value>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq)]
@@ -330,6 +359,35 @@ fn block_row_from_pg(row: sqlx::postgres::PgRow) -> PromptBlockRow {
     }
 }
 
+fn bound_character_row_from_pg(row: sqlx::postgres::PgRow) -> BoundCharacterRow {
+    BoundCharacterRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        name: row.get("name"),
+        avatar_url: row.get("avatar_url"),
+        is_default: row.get("is_default"),
+        embedding_model: row.get("embedding_model"),
+        embedding_dim: row.get("embedding_dim"),
+        memory_recall_enabled: row.get("memory_recall_enabled"),
+        memory_write_enabled: row.get("memory_write_enabled"),
+        memory_recall_visible_in_chat: row.get("memory_recall_visible_in_chat"),
+        memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
+        prompt_template_id: row.get("prompt_template_id"),
+        diary_template_id: row.get("diary_template_id"),
+        moment_template_id: row.get("moment_template_id"),
+        chat_scheme_id: row.get("chat_scheme_id"),
+        diary_scheme_id: row.get("diary_scheme_id"),
+        moment_scheme_id: row.get("moment_scheme_id"),
+        diary_enabled: row.get("diary_enabled"),
+        diary_auto_rule: row.get("diary_auto_rule"),
+        moment_enabled: row.get("moment_enabled"),
+        moment_auto_rule: row.get("moment_auto_rule"),
+        festivals_enabled: row.get("festivals_enabled"),
+        memory_recall_config: row.get("memory_recall_config"),
+    }
+}
+
 fn response_from_template(
     row: PromptTemplateRow,
     binding_counts: &HashMap<Uuid, i32>,
@@ -496,6 +554,51 @@ fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
         enabled: row.enabled,
         order_no: row.order_no,
     }
+}
+
+fn response_from_bound_character(row: BoundCharacterRow) -> Result<CharacterResponse, ApiError> {
+    let memory_recall_config =
+        build_character_response_memory_recall_payload(row.memory_recall_config.as_ref())
+            .map_err(|_| ApiError::internal("Failed to normalize memory recall config"))?;
+
+    Ok(CharacterResponse {
+        id: row.id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        name: row.name,
+        avatar_url: row.avatar_url,
+        is_default: row.is_default,
+        embedding_model: row.embedding_model,
+        embedding_dim: row.embedding_dim,
+        memory_recall_enabled: row.memory_recall_enabled,
+        memory_write_enabled: row.memory_write_enabled,
+        memory_recall_visible_in_chat: row.memory_recall_visible_in_chat,
+        memory_write_visible_in_chat: row.memory_write_visible_in_chat,
+        prompt_template_id: row.prompt_template_id,
+        diary_template_id: row.diary_template_id,
+        moment_template_id: row.moment_template_id,
+        chat_scheme_id: row.chat_scheme_id,
+        diary_scheme_id: row.diary_scheme_id,
+        moment_scheme_id: row.moment_scheme_id,
+        diary_enabled: row.diary_enabled,
+        diary_auto_rule: row.diary_auto_rule,
+        moment_enabled: row.moment_enabled,
+        moment_auto_rule: row.moment_auto_rule,
+        festivals_enabled: row.festivals_enabled,
+        memory_recall_config,
+    })
+}
+
+fn select_bound_character_columns() -> &'static str {
+    "SELECT ai_characters.id, ai_characters.created_at, ai_characters.updated_at, ai_characters.name, \
+     ai_characters.avatar_url, ai_characters.is_default, ai_characters.embedding_model, ai_characters.embedding_dim, \
+     ai_characters.memory_recall_enabled, ai_characters.memory_write_enabled, \
+     ai_characters.memory_recall_visible_in_chat, ai_characters.memory_write_visible_in_chat, \
+     ai_characters.prompt_template_id, ai_characters.diary_template_id, ai_characters.moment_template_id, \
+     ai_characters.chat_scheme_id, ai_characters.diary_scheme_id, ai_characters.moment_scheme_id, \
+     ai_characters.diary_enabled, ai_characters.diary_auto_rule, ai_characters.moment_enabled, \
+     ai_characters.moment_auto_rule, ai_characters.festivals_enabled, ai_characters.memory_recall_config \
+     FROM ai_characters"
 }
 
 fn count_template_bindings_from_rows(
@@ -757,6 +860,59 @@ pub async fn get_template(
     }))
 }
 
+pub async fn get_template_bound_characters(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<CharacterResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    sqlx::query("SELECT id FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1")
+        .bind(template_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load prompt template"))?
+        .ok_or_else(|| ApiError::not_found("Prompt Template not found"))?;
+
+    let legacy_rows = sqlx::query(&format!(
+        "{} WHERE ai_characters.user_id = $1 AND (ai_characters.prompt_template_id = $2 OR ai_characters.diary_template_id = $2 OR ai_characters.moment_template_id = $2)",
+        select_bound_character_columns()
+    ))
+    .bind(user.id)
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt template bound characters"))?;
+
+    let mut seen = HashSet::new();
+    let mut bound = Vec::new();
+    for row in legacy_rows {
+        let character = bound_character_row_from_pg(row);
+        seen.insert(character.id);
+        bound.push(response_from_bound_character(character)?);
+    }
+
+    let scheme_rows = sqlx::query(&format!(
+        "{} JOIN prompt_schemes ON (ai_characters.chat_scheme_id = prompt_schemes.id OR ai_characters.diary_scheme_id = prompt_schemes.id OR ai_characters.moment_scheme_id = prompt_schemes.id) \
+         WHERE ai_characters.user_id = $1 AND prompt_schemes.template_id = $2",
+        select_bound_character_columns()
+    ))
+    .bind(user.id)
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt template bound characters"))?;
+
+    for row in scheme_rows {
+        let character = bound_character_row_from_pg(row);
+        if seen.insert(character.id) {
+            bound.push(response_from_bound_character(character)?);
+        }
+    }
+
+    Ok(Json(bound))
+}
+
 pub async fn list_schemes(
     State(state): State<AppState>,
     user: AuthUser,
@@ -811,6 +967,49 @@ pub async fn get_scheme(
         scheme_row_from_pg(row),
         &binding_counts,
     )))
+}
+
+fn scheme_scope_field(scope: &str) -> Result<&'static str, ApiError> {
+    match scope {
+        "chat" => Ok("chat_scheme_id"),
+        "diary" => Ok("diary_scheme_id"),
+        "moment" => Ok("moment_scheme_id"),
+        _ => Err(ApiError::internal("Invalid prompt scheme scope")),
+    }
+}
+
+pub async fn get_scheme_bound_characters(
+    Path(scheme_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<CharacterResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    let scope: String = sqlx::query_scalar(
+        "SELECT scope FROM prompt_schemes WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(scheme_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt scheme"))?
+    .ok_or_else(|| ApiError::not_found("Prompt Scheme not found"))?;
+    let scheme_field = scheme_scope_field(&scope)?;
+
+    let rows = sqlx::query(&format!(
+        "{} WHERE ai_characters.user_id = $1 AND ai_characters.{scheme_field} = $2",
+        select_bound_character_columns()
+    ))
+    .bind(user.id)
+    .bind(scheme_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt scheme bound characters"))?;
+
+    rows.into_iter()
+        .map(bound_character_row_from_pg)
+        .map(response_from_bound_character)
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json)
 }
 
 pub async fn list_model_presets(
@@ -929,13 +1128,15 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminModelTaskDefaultRow, CharacterTemplateBindingRow, ModelPresetRow, ModelPresetsQuery,
-        PromptBlockRow, PromptSchemeRow, PromptSchemesQuery, PromptTemplateRow,
+        AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
+        ModelPresetsQuery, PromptBlockRow, PromptSchemeRow, PromptSchemesQuery, PromptTemplateRow,
         PromptTemplatesQuery, PromptVariablesQuery, SettingsModelProfileRow,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows, list_model_presets,
+        count_scheme_bindings_from_rows, count_template_bindings_from_rows,
+        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
         list_schemes, list_settings_models, list_templates, list_variables, response_from_block,
-        response_from_model_preset, response_from_scheme, response_from_settings_model,
-        response_from_template,
+        response_from_bound_character, response_from_model_preset, response_from_scheme,
+        response_from_settings_model, response_from_template, scheme_scope_field,
+        select_bound_character_columns,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -1058,6 +1259,45 @@ mod tests {
         AdminModelTaskDefaultRow {
             task_type: "embedding".to_string(),
             model_preset_id: preset_id,
+        }
+    }
+
+    fn bound_character_row() -> BoundCharacterRow {
+        BoundCharacterRow {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000091").expect("uuid should parse"),
+            created_at: ts("2026-03-03T00:00:00Z"),
+            updated_at: ts("2026-03-03T00:00:00Z"),
+            name: "Bound Character".to_string(),
+            avatar_url: Some("https://example.test/avatar.png".to_string()),
+            is_default: false,
+            embedding_model: Some("text-embedding-3-large".to_string()),
+            embedding_dim: 3072,
+            memory_recall_enabled: true,
+            memory_write_enabled: true,
+            memory_recall_visible_in_chat: true,
+            memory_write_visible_in_chat: true,
+            prompt_template_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
+            ),
+            diary_template_id: None,
+            moment_template_id: None,
+            chat_scheme_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
+            ),
+            diary_scheme_id: None,
+            moment_scheme_id: None,
+            diary_enabled: true,
+            diary_auto_rule: serde_json::json!({"time": "23:00"}),
+            moment_enabled: true,
+            moment_auto_rule: serde_json::json!({
+                "mode": "fixed_time",
+                "daily_max_posts": 1,
+                "fixed_time": {"time": "20:00"},
+                "probability": {"interval_minutes": 60, "probability": 0.3},
+                "random_window": {"start_time": "09:00", "end_time": "22:00", "posts_per_day": 1}
+            }),
+            festivals_enabled: true,
+            memory_recall_config: Some(serde_json::json!({"vector_top_k": 6})),
         }
     }
 
@@ -1205,6 +1445,53 @@ mod tests {
     }
 
     #[test]
+    fn prompt_bound_character_public_handler_prep_matches_character_response_shape() {
+        let response =
+            response_from_bound_character(bound_character_row()).expect("character should shape");
+
+        assert_eq!(response.name, "Bound Character");
+        assert_eq!(response.embedding_dim, 3072);
+        assert_eq!(
+            response.prompt_template_id.unwrap().to_string(),
+            "00000000-0000-0000-0000-000000000020"
+        );
+        assert_eq!(
+            response.chat_scheme_id.unwrap().to_string(),
+            "00000000-0000-0000-0000-000000000061"
+        );
+        assert_eq!(response.memory_recall_config.chat_recall_k, 6);
+        assert!(response.memory_recall_enabled);
+    }
+
+    #[test]
+    fn prompt_bound_character_public_handler_prep_uses_scope_specific_scheme_columns() {
+        assert_eq!(
+            scheme_scope_field("chat").expect("chat scope"),
+            "chat_scheme_id"
+        );
+        assert_eq!(
+            scheme_scope_field("diary").expect("diary scope"),
+            "diary_scheme_id"
+        );
+        assert_eq!(
+            scheme_scope_field("moment").expect("moment scope"),
+            "moment_scheme_id"
+        );
+        assert_eq!(
+            scheme_scope_field("invalid")
+                .expect_err("invalid scope")
+                .detail,
+            "Invalid prompt scheme scope"
+        );
+
+        let columns = select_bound_character_columns();
+        assert!(columns.contains("FROM ai_characters"));
+        assert!(columns.contains("prompt_template_id"));
+        assert!(columns.contains("chat_scheme_id"));
+        assert!(columns.contains("memory_recall_config"));
+    }
+
+    #[test]
     fn model_preset_public_handler_prep_matches_read_contract_shape() {
         let response = response_from_model_preset(model_preset_row(None, "image"));
 
@@ -1282,6 +1569,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn prompt_template_bound_characters_valid_request_reaches_db_pool_boundary() {
+        let err = get_template_bound_characters(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
+            ),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
     async fn prompt_schemes_valid_request_reaches_db_pool_boundary() {
         let err = list_schemes(
             axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
@@ -1289,6 +1592,22 @@ mod tests {
             Query(PromptSchemesQuery {
                 scope: Some("chat".to_string()),
             }),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn prompt_scheme_bound_characters_valid_request_reaches_db_pool_boundary() {
+        let err = get_scheme_bound_characters(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
+            ),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");

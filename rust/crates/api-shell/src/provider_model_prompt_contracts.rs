@@ -62,6 +62,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 rust_internal_helpers: vec![
                     "/_internal/prompts/variable-catalog".to_string(),
                     "/_internal/prompts/read-contracts".to_string(),
+                    "/_internal/prompts/bound-characters/read-prep".to_string(),
                     "/_internal/prompts/default-scaffolding".to_string(),
                     "/_internal/prompts/error/block-not-found/materialize".to_string(),
                     "/_internal/prompts/error/template-not-found/materialize".to_string(),
@@ -75,10 +76,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 safety_guards: vec![
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template/scheme/model-preset/settings-model read handler prep remains unmounted".to_string(),
+                    "prompt variables/template/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers and unmounted variables/template/scheme/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
+                stop_line: "Prompt Rust helpers and unmounted variables/template/scheme/bound-character/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
