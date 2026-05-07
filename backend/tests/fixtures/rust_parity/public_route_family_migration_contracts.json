@@ -244,7 +244,7 @@
       "route_family": "/api/v1/calendar + /api/v1/stickers",
       "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
       "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-      "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no Rust public calendar or stickers router",
+      "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no gateway-mounted Rust public calendar or stickers router",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -252,9 +252,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "calendar month/anniversary and sticker contract prep exists; public calendar and stickers route ownership remain Python",
+      "parity_status": "calendar month/anniversary contract prep and unmounted calendar handler prep exist; sticker contract prep exists; public calendar and stickers route ownership remain Python",
       "cutover_ready": false,
-      "stop_line": "Calendar/sticker contract prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement."
+      "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/admin*",

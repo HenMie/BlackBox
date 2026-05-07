@@ -853,16 +853,18 @@ This verification maps public route-family matrix truth only:
 Run
 `python3 scripts/audit_backend_rust_calendar_contract_prep_truth.py --artifacts-dir .omx/artifacts/calendar-contract-prep-truth-audit`
 to confirm `calendar_contracts.json`,
-`rust/crates/api-shell/src/calendar_contracts.rs`, Rust parity payload wiring,
+`rust/crates/api-shell/src/calendar_contracts.rs`,
+`rust/crates/api-shell/src/public_api/calendar.rs`, Rust parity payload wiring,
 `backend/app/routers/calendar.py`, `route-owner-manifest-v0.md`, and the
 public route-family matrix still expose calendar month/anniversary contract
-prep as F-A parity prep only. Calendar contract prep is not public
-`/api/v1/calendar` traffic ownership, anniversary MemoryEvent write transfer,
-festival calculation owner transfer, stickers route ownership, broad public
-`/api` cutover, or Python retirement.
+prep and unmounted calendar handler prep as F-A parity prep only. Calendar
+contract prep is not public `/api/v1/calendar` traffic ownership, anniversary
+MemoryEvent write transfer, festival calculation owner transfer, stickers route
+ownership, broad public `/api` cutover, or Python retirement.
 
 This verification maps calendar contract prep truth only:
 
+- it records unmounted calendar handler prep; it is not gateway-mounted Rust calendar routing
 - it does **not** prove public `/api/v1/calendar` route ownership
 - it does **not** prove anniversary MemoryEvent write transfer
 - it does **not** prove festival calculation owner transfer

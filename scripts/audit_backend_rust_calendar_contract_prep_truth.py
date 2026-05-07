@@ -14,6 +14,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
 )
 CALENDAR_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/calendar_contracts.rs"
+CALENDAR_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"
+PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -109,6 +112,9 @@ def audit_python_calendar_router(calendar_router: str) -> dict[str, bool]:
 def audit_rust_calendar_contracts(
     *,
     calendar_contracts_rs: str,
+    calendar_public_api_rs: str,
+    public_api_mod_rs: str,
+    nginx_conf: str,
     calendar_fixture: dict[str, Any],
     app_rs: str,
     lib_rs: str,
@@ -163,6 +169,25 @@ def audit_rust_calendar_contracts(
             "CalendarContracts",
             "calendar_contracts",
         ),
+        "rust_calendar_public_handler_prep_is_unmounted_and_guarded": _has_all(
+            calendar_public_api_rs,
+            "pub async fn get_calendar_month(",
+            "pub async fn create_anniversary(",
+            "pub async fn update_anniversary(",
+            "pub async fn delete_anniversary(",
+            "resolve_anniversary_occurrence_date",
+            "festival calculation remains Python-owned for /api/v1/calendar",
+            "StatusCode::NOT_IMPLEMENTED",
+            "content, version",
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, 1)",
+            "NullablePatchField",
+            "calendar_public_handler_prep_keeps_python_leap_day_rule",
+            "calendar_public_handler_prep_builds_sorted_anniversary_items_only",
+            "calendar_public_handler_prep_distinguishes_omitted_note_from_null",
+        )
+        and "pub mod calendar;" in public_api_mod_rs
+        and '"/api/v1/calendar' not in public_api_mod_rs
+        and "/api/v1/calendar" not in nginx_conf,
     }
 
 
@@ -179,7 +204,7 @@ def audit_route_family_matrix(
             "route_family": "/api/v1/calendar + /api/v1/stickers",
             "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
             "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no Rust public calendar or stickers router",
+            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no gateway-mounted Rust public calendar or stickers router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -187,9 +212,9 @@ def audit_route_family_matrix(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "calendar month/anniversary and sticker contract prep exists; public calendar and stickers route ownership remain Python",
+            "parity_status": "calendar month/anniversary contract prep and unmounted calendar handler prep exist; sticker contract prep exists; public calendar and stickers route ownership remain Python",
             "cutover_ready": False,
-            "stop_line": "Calendar/sticker contract prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement.",
+            "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement.",
         },
         "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
             manifest,
@@ -210,6 +235,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             command,
             "calendar month/anniversary Rust contract prep",
+            "unmounted Rust calendar handler prep",
             "public `/api/v1/calendar` traffic, anniversary MemoryEvent writes, festival calculation ownership, stickers route ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_calendar_contract_prep_nonclaim": _has_all(
@@ -217,6 +243,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "calendar_contracts.json",
             "rust/crates/api-shell/src/calendar_contracts.rs",
+            "rust/crates/api-shell/src/public_api/calendar.rs",
+            "unmounted calendar handler prep",
             "Calendar contract prep is not public `/api/v1/calendar` traffic ownership",
             "does **not** prove public `/api/v1/calendar` route ownership",
             "does **not** prove stickers route ownership",
@@ -232,6 +260,9 @@ def build_summary(
     calendar_fixture: dict[str, Any],
     public_route_family_fixture: dict[str, Any],
     calendar_contracts_rs: str,
+    calendar_public_api_rs: str,
+    public_api_mod_rs: str,
+    nginx_conf: str,
     app_rs: str,
     lib_rs: str,
     route_owner_manifest: str,
@@ -241,6 +272,9 @@ def build_summary(
     python_checks = audit_python_calendar_router(calendar_router)
     rust_checks = audit_rust_calendar_contracts(
         calendar_contracts_rs=calendar_contracts_rs,
+        calendar_public_api_rs=calendar_public_api_rs,
+        public_api_mod_rs=public_api_mod_rs,
+        nginx_conf=nginx_conf,
         calendar_fixture=calendar_fixture,
         app_rs=app_rs,
         lib_rs=lib_rs,
@@ -266,6 +300,9 @@ def build_summary(
             "calendar_fixture": display_path(CALENDAR_FIXTURE),
             "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "calendar_contracts_rs": display_path(CALENDAR_CONTRACTS_RS),
+            "calendar_public_api_rs": display_path(CALENDAR_PUBLIC_API_RS),
+            "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
+            "nginx_conf": display_path(NGINX_CONF),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -281,6 +318,7 @@ def build_summary(
         "stop_line": stop_line,
         "non_claims": [
             "not public /api/v1/calendar route ownership",
+            "not gateway-mounted Rust calendar routing",
             "not anniversary MemoryEvent write transfer",
             "not festival calculation owner transfer",
             "not stickers route ownership",
@@ -289,8 +327,8 @@ def build_summary(
         ],
         "conclusion": (
             "Calendar route-family contract prep is explicit and executable for "
-            "Phase 4 F-A parity prep only. Python still owns public calendar "
-            "traffic, anniversary MemoryEvent writes, festival calculation, and "
+            "Phase 4 F-A parity prep only. Rust has unmounted handler prep, "
+            "but Python still owns public calendar traffic, anniversary MemoryEvent writes, festival calculation, and "
             "stickers route ownership; no broad /api cutover or Python retirement "
             "is authorized."
         ),
@@ -308,6 +346,9 @@ def main() -> int:
         calendar_fixture=_read_json(CALENDAR_FIXTURE),
         public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
         calendar_contracts_rs=_read(CALENDAR_CONTRACTS_RS),
+        calendar_public_api_rs=_read(CALENDAR_PUBLIC_API_RS),
+        public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
+        nginx_conf=_read(NGINX_CONF),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

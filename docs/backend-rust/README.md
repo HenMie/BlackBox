@@ -1300,14 +1300,17 @@ work:
    `/api` cutover, **not** route-family owner transfer, **not**
    storage/artifact ownership handoff, **not** runtime/scheduler handoff, and
    **not** Python retirement.
-39c1. `calendar_contracts.rs`, `calendar_contracts.json`, and
+39c1. `calendar_contracts.rs`, `calendar_contracts.json`,
+   `rust/crates/api-shell/src/public_api/calendar.rs`, and
    `audit_backend_rust_calendar_contract_prep_truth.py` now make the first
-   F-A calendar month/anniversary Rust contract prep executable beneath the
-   still-Python-owned public route family. This records the month response
-   shape, anniversary response shape, and Python leap-day rule while keeping
-   public `/api/v1/calendar` traffic, anniversary MemoryEvent writes, festival
-   calculation ownership, stickers route ownership, broad public `/api`, and
-   Python retirement remain Python-owned or blocked.
+   F-A calendar month/anniversary Rust contract prep plus unmounted Rust
+   calendar handler prep executable beneath the still-Python-owned public route
+   family. This records the month response shape, anniversary response shape,
+   Python leap-day rule, anniversary-only handler validation, and the explicit
+   festival-owner guard while keeping public `/api/v1/calendar` traffic,
+   anniversary MemoryEvent writes, festival calculation ownership, stickers
+   route ownership, broad public `/api`, and Python retirement remain
+   Python-owned or blocked.
 39c2. `sticker_contracts.rs`, `sticker_contracts.json`, and
    `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
    sticker pack/response/search/match Rust contract prep executable beneath

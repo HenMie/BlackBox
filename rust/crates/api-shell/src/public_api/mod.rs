@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod backup;
+pub mod calendar;
 pub mod error;
 pub mod error_reports;
 pub mod middleware;
