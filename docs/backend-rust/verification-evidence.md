@@ -784,13 +784,14 @@ beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
 limited to retrieve contract truth, table-fill error materializers,
 vectors-only memory rebuild runtime/control-plane helpers, memory writeback
-internals, and unmounted vector list/page/detail read prep in
+internals, and unmounted vector list/page/detail and existing table-scheme list read prep in
 `rust/crates/api-shell/src/public_api/memory.rs`.
 
 This verification maps memory route-family contract truth only:
 
 - it does **not** prove public /api/v1/memory cutover
 - it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer
+- it does **not** prove table-scheme default materialization/demotion transfer
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove writeback status/SSE/result-shaping follow-up transfer
 - it does **not** prove scheduler ownership transfer

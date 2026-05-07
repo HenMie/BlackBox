@@ -92,7 +92,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     )
 
     assert "table_fill/all" in memory["stop_line"]
-    assert "unmounted vector list/page/detail read prep" in memory["stop_line"]
+    assert (
+        "unmounted vector list/page/detail and existing table-scheme list read prep"
+        in memory["stop_line"]
+    )
     assert "storage/artifact handoff" in media["stop_line"]
     assert "unmounted media asset list metadata read prep" in media["rust_public_surface"]
     assert "unmounted metadata read prep" in media["stop_line"]

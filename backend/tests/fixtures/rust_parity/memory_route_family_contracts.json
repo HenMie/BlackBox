@@ -41,14 +41,15 @@
             "job_emitter_owner": "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only",
             "scheduler_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page/detail read prep exist; public route-family owner remains Python",
+            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page/detail and existing table-scheme list read prep exist; public route-family owner remains Python",
             "cutover_ready": false,
-            "stop_line": "Memory Rust helpers plus unmounted vector list/page/detail read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+            "stop_line": "Memory Rust helpers plus unmounted vector list/page/detail and existing table-scheme list read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, default table-scheme materialization/demotion, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
         }
     ],
     "non_claims": [
         "not public /api/v1/memory cutover",
         "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+        "not table-scheme default materialization/demotion transfer",
         "not table_fill/all memory rebuild runtime migration",
         "not writeback status/SSE/result-shaping follow-up transfer",
         "not scheduler ownership transfer",

@@ -16,6 +16,8 @@ Python-owned.
   - table-fill HTTP error materializers
   - vectors-only memory rebuild runtime/control-plane helpers
   - candidate_write memory writeback internals
+  - unmounted vector list/page/detail and existing table-scheme list read prep
+- default table-scheme materialization/demotion remains Python-owned
 - `table_fill` / `all` remain Python-owned
 - writeback status/SSE/result-shaping follow-up remains Python-owned where table-fill semantics still apply
 
@@ -23,6 +25,7 @@ Python-owned.
 
 - not public `/api/v1/memory` cutover
 - not memory CRUD/table-scheme/table-fill route ownership transfer
+- not table-scheme default materialization/demotion transfer
 - not table_fill/all memory rebuild runtime migration
 - not writeback status/SSE/result-shaping follow-up transfer
 - not scheduler ownership transfer

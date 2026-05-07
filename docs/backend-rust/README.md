@@ -1397,9 +1397,9 @@ work:
    owner-transfer claim. This records existing memory retrieve contracts,
    table-fill HTTP error materializers, vectors-only memory rebuild runtime /
    control-plane helpers, memory writeback internals, and unmounted vector
-   list/page/detail read prep in `rust/crates/api-shell/src/public_api/memory.rs`
+   list/page/detail and existing table-scheme list read prep in `rust/crates/api-shell/src/public_api/memory.rs`
    while public `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill
-   route ownership, `table_fill` / `all`, writeback status/SSE/result-shaping
+   route ownership, default table-scheme materialization/demotion, `table_fill` / `all`, writeback status/SSE/result-shaping
    follow-up, and scheduler ownership remain Python-owned through
    `DEFAULT_API_UPSTREAM`. `audit_backend_rust_memory_route_family_contract_truth.py`
    checks this against `route-owner-manifest-v0.md`,

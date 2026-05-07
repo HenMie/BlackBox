@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, Query, State},
 };
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
@@ -45,6 +45,18 @@ struct VectorRow {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+struct TableSchemeRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    user_id: Uuid,
+    name: String,
+    description: Option<String>,
+    is_system: bool,
+    tables: Value,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct VectorRecordResponse {
     pub id: Uuid,
@@ -63,6 +75,18 @@ pub struct VectorPaginatedResponse {
     pub total: i64,
     pub limit: i64,
     pub offset: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TableSchemeResponse {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub user_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_system: bool,
+    pub tables: Value,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -91,6 +115,13 @@ fn vector_detail_base_query() -> &'static str {
      FROM chat_memory_vectors WHERE user_id = "
 }
 
+fn table_schemes_query() -> &'static str {
+    "SELECT id, created_at, updated_at, user_id, name, description, is_system, tables \
+     FROM table_schemes \
+     WHERE user_id = $1 \
+     ORDER BY is_system DESC, created_at"
+}
+
 fn vector_row_from_pg(row: sqlx::postgres::PgRow) -> VectorRow {
     VectorRow {
         id: row.get("id"),
@@ -100,6 +131,19 @@ fn vector_row_from_pg(row: sqlx::postgres::PgRow) -> VectorRow {
         user_profile_id: row.get("user_profile_id"),
         source_message_ids: row.get("source_message_ids"),
         created_at: row.get("created_at"),
+    }
+}
+
+fn table_scheme_row_from_pg(row: sqlx::postgres::PgRow) -> TableSchemeRow {
+    TableSchemeRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        user_id: row.get("user_id"),
+        name: row.get("name"),
+        description: row.get("description"),
+        is_system: row.get("is_system"),
+        tables: row.get("tables"),
     }
 }
 
@@ -141,6 +185,19 @@ fn response_from_vector_row(row: VectorRow) -> VectorRecordResponse {
         user_profile_id: row.user_profile_id,
         source_message_ids: normalize_source_message_ids(row.source_message_ids),
         created_at: row.created_at,
+    }
+}
+
+fn response_from_table_scheme_row(row: TableSchemeRow) -> TableSchemeResponse {
+    TableSchemeResponse {
+        id: row.id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        user_id: row.user_id,
+        name: row.name,
+        description: row.description,
+        is_system: row.is_system,
+        tables: row.tables,
     }
 }
 
@@ -351,6 +408,25 @@ pub async fn get_vector_detail(
     Ok(Json(response_from_vector_row(vector_row_from_pg(row))))
 }
 
+pub async fn list_table_schemes(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<TableSchemeResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    let rows = sqlx::query(table_schemes_query())
+        .bind(user.id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list table schemes"))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(table_scheme_row_from_pg)
+            .map(response_from_table_scheme_row)
+            .collect(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -362,11 +438,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        VectorDetailPath, VectorListQuery, VectorPageQuery, VectorRow, build_vector_preview,
-        get_vector_detail, list_vectors, list_vectors_base_query, list_vectors_page,
-        normalize_source_message_ids, normalized_source_filter, response_from_vector_row,
-        validated_limit, validated_offset, validated_order, vector_detail_base_query,
-        vector_page_base_query, vector_page_count_base_query,
+        TableSchemeRow, VectorDetailPath, VectorListQuery, VectorPageQuery, VectorRow,
+        build_vector_preview, get_vector_detail, list_table_schemes, list_vectors,
+        list_vectors_base_query, list_vectors_page, normalize_source_message_ids,
+        normalized_source_filter, response_from_table_scheme_row, response_from_vector_row,
+        table_schemes_query, validated_limit, validated_offset, validated_order,
+        vector_detail_base_query, vector_page_base_query, vector_page_count_base_query,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -401,6 +478,28 @@ mod tests {
             ),
             source_message_ids: Some(json!(["00000000-0000-0000-0000-000000000423"])),
             created_at: ts("2026-01-01T00:00:00Z"),
+        }
+    }
+
+    fn sample_table_scheme_row() -> TableSchemeRow {
+        TableSchemeRow {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000431").expect("uuid should parse"),
+            created_at: ts("2026-01-01T00:00:00Z"),
+            updated_at: ts("2026-01-02T00:00:00Z"),
+            user_id: sample_user().id,
+            name: "默认表格方案".to_string(),
+            description: Some("系统默认".to_string()),
+            is_system: true,
+            tables: json!({
+                "tasks": {
+                    "display_name": "任务",
+                    "description": "",
+                    "single_row": false,
+                    "columns": [],
+                    "rules": {"init": "", "insert": "", "update": "", "delete": ""},
+                    "checks": ""
+                }
+            }),
         }
     }
 
@@ -477,6 +576,28 @@ mod tests {
         assert!(!joined.contains("DELETE"));
     }
 
+    #[test]
+    fn table_scheme_public_handler_prep_matches_python_response_shape() {
+        let response = response_from_table_scheme_row(sample_table_scheme_row());
+
+        assert_eq!(response.name, "默认表格方案");
+        assert_eq!(response.description.as_deref(), Some("系统默认"));
+        assert!(response.is_system);
+        assert_eq!(response.tables["tasks"]["display_name"], "任务");
+    }
+
+    #[test]
+    fn table_scheme_public_handler_prep_is_existing_rows_read_only_query_shape() {
+        let query = table_schemes_query();
+
+        assert!(query.contains("FROM table_schemes"));
+        assert!(query.contains("WHERE user_id = $1"));
+        assert!(query.contains("ORDER BY is_system DESC, created_at"));
+        assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn list_memory_vectors_valid_request_reaches_db_pool_boundary() {
         let err = list_vectors(
@@ -525,6 +646,21 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_table_schemes_valid_request_reaches_db_pool_boundary() {
+        let err = list_table_schemes(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid table-scheme list request should reach db pool boundary while handler remains unmounted",
+        );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
