@@ -96,5 +96,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "storage/artifact handoff" in media["stop_line"]
     assert "unmounted media asset list metadata read prep" in media["rust_public_surface"]
     assert "unmounted metadata read prep" in media["stop_line"]
+    admin = _row("/api/v1/admin*")
+    assert "unmounted admin system-settings read prep" in admin["rust_public_surface"]
+    assert "admin authz/audit write transfer" in admin["stop_line"]
     assert "Rust scheduler" in moments_diary["stop_line"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]
