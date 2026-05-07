@@ -50,7 +50,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                         .to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Provider credential Rust helpers are internal validation/read/error contracts only; they do not migrate public credential CRUD or widen custom base_url probing beyond public HTTPS targets.".to_string(),
+                stop_line: "Provider credential Rust helpers plus unmounted credential read handler prep are internal validation/read/error prep only; they do not migrate public credential CRUD, route registration, or widen custom base_url probing beyond public HTTPS targets.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/prompts + /api/v1/prompt-schemes".to_string(),

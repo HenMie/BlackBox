@@ -164,7 +164,7 @@
       "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
       "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
       "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted prompt variables/template/scheme/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
+      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/scheme/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -172,9 +172,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "internal policy/validation/read contract prep plus unmounted prompt variables/template/scheme/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
+      "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential and prompt variables/template/scheme/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
       "cutover_ready": false,
-      "stop_line": "Provider/model/prompt Rust anchors and unmounted prompt variables/template/scheme/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer."
+      "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential plus prompt variables/template/scheme/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer."
     },
     {
       "route_family": "/api/v1/usage/tokens",

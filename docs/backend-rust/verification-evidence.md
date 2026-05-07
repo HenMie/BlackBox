@@ -2272,7 +2272,7 @@ Run
 `python3 scripts/audit_backend_rust_provider_model_prompt_contract_truth.py --artifacts-dir .omx/artifacts/provider-model-prompt-contract-truth-audit`
 to confirm `provider_model_prompt_contracts.json`,
 `provider_model_prompt_contracts.rs`,
-`rust/crates/api-shell/src/public_api/prompts.rs`, Rust parity payload wiring,
+`rust/crates/api-shell/src/public_api/prompts.rs`, `rust/crates/api-shell/src/public_api/providers.rs`, Rust parity payload wiring,
 `backend/app/main.py`, `nginx.conf`, `docker-entrypoint.sh`,
 `backend/app/services/rust_candidate_write.py`,
 `backend/app/services/provider_validation.py`,
@@ -2288,7 +2288,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records unmounted prompt variables/template/scheme/model-preset/settings-model read handler prep; it is not gateway-mounted Rust prompt routing
+- it records unmounted provider credential plus prompt variables/template/scheme/model-preset/settings-model read handler prep; it is not gateway-mounted Rust prompt routing
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover

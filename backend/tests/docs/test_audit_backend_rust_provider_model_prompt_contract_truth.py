@@ -38,6 +38,9 @@ def _summary(module, **overrides):
         "prompts_public_api_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs"
         ).read_text(),
+        "providers_public_api_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/providers.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
@@ -71,6 +74,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
+        "provider_credentials_public_handler_prep_ready": True,
         "prompt_variables_public_handler_prep_ready": True,
         "helper_security_truth_ready": True,
         "route_matrix_manifest_ready": True,
@@ -80,6 +84,9 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "F-B prep only" in summary["conclusion"]
     assert "public HTTPS-only" in summary["conclusion"]
+    assert summary["checks"]["provider_credentials_public_handler_prep"][
+        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+    ] is True
     assert summary["checks"]["prompt_variables_public_handler_prep"][
         "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
     ] is True
@@ -147,6 +154,22 @@ def test_provider_model_prompt_contract_truth_rejects_rust_public_crud_route():
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
+
+
+
+def test_provider_model_prompt_contract_truth_rejects_provider_credentials_public_route_mount():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/providers/credentials", get(providers::list_credentials))\n',
+    )
+
+    assert summary["checks"]["provider_credentials_public_handler_prep"][
+        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
 
 def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_route_mount():
     module = _load_module()
