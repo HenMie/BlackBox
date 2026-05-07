@@ -131,24 +131,39 @@ fn response_from_entry(row: DiaryEntryRow) -> DiaryEntryResponse {
     }
 }
 
+fn diary_entry_by_date_query() -> &'static str {
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
+     FROM ai_diary_entries \
+     WHERE user_id = $1 AND character_id = $2 AND entry_date = $3 LIMIT 1"
+}
+
+fn diary_entries_range_query() -> &'static str {
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
+     FROM ai_diary_entries \
+     WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
+     ORDER BY entry_date DESC"
+}
+
+fn diary_dates_query() -> &'static str {
+    "SELECT entry_date FROM ai_diary_entries \
+     WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
+     ORDER BY entry_date"
+}
+
 pub async fn get_diary_by_date(
     Query(query): Query<DiaryByDateQuery>,
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<DiaryEntryResponse>, ApiError> {
     let pool = db_pool(&state)?;
-    let row = sqlx::query(
-        "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
-         FROM ai_diary_entries \
-         WHERE user_id = $1 AND character_id = $2 AND entry_date = $3 LIMIT 1",
-    )
-    .bind(user.id)
-    .bind(query.character_id)
-    .bind(query.entry_date)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load diary entry"))?
-    .ok_or_else(|| ApiError::not_found("No diary entry for this date"))?;
+    let row = sqlx::query(diary_entry_by_date_query())
+        .bind(user.id)
+        .bind(query.character_id)
+        .bind(query.entry_date)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load diary entry"))?
+        .ok_or_else(|| ApiError::not_found("No diary entry for this date"))?;
 
     Ok(Json(response_from_entry(row_to_diary_entry(row))))
 }
@@ -160,19 +175,14 @@ pub async fn list_diary_entries(
 ) -> Result<Json<DiaryListResponse>, ApiError> {
     validate_diary_list_range(query.from_date, query.to_date)?;
     let pool = db_pool(&state)?;
-    let rows = sqlx::query(
-        "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
-         FROM ai_diary_entries \
-         WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
-         ORDER BY entry_date DESC",
-    )
-    .bind(user.id)
-    .bind(query.character_id)
-    .bind(query.from_date)
-    .bind(query.to_date)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to list diary entries"))?;
+    let rows = sqlx::query(diary_entries_range_query())
+        .bind(user.id)
+        .bind(query.character_id)
+        .bind(query.from_date)
+        .bind(query.to_date)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list diary entries"))?;
     let entries: Vec<DiaryEntryResponse> = rows
         .into_iter()
         .map(row_to_diary_entry)
@@ -195,18 +205,14 @@ pub async fn list_diary_dates(
     let last_day = NaiveDate::from_ymd_opt(query.year, query.month, last_day)
         .ok_or_else(|| ApiError::unprocessable("invalid year or month"))?;
     let pool = db_pool(&state)?;
-    let rows = sqlx::query(
-        "SELECT entry_date FROM ai_diary_entries \
-         WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
-         ORDER BY entry_date",
-    )
-    .bind(user.id)
-    .bind(query.character_id)
-    .bind(first_day)
-    .bind(last_day)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to list diary dates"))?;
+    let rows = sqlx::query(diary_dates_query())
+        .bind(user.id)
+        .bind(query.character_id)
+        .bind(first_day)
+        .bind(last_day)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list diary dates"))?;
     let dates = rows.into_iter().map(|row| row.get("entry_date")).collect();
     Ok(Json(DiaryDateListResponse { dates }))
 }
@@ -222,8 +228,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        DiaryEntryRow, DiaryListQuery, get_diary_by_date, last_day_of_month, response_from_entry,
-        validate_diary_list_range, validate_diary_month,
+        DiaryEntryRow, DiaryListQuery, diary_dates_query, diary_entries_range_query,
+        diary_entry_by_date_query, get_diary_by_date, last_day_of_month, list_diary_dates,
+        list_diary_entries, response_from_entry, validate_diary_list_range, validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -309,16 +316,68 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_names_read_only_query_shape() {
-        let from_date = NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date");
-        let to_date = NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date");
-        let query = DiaryListQuery {
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
-                .expect("uuid should parse"),
-            from_date,
-            to_date,
-        };
-        assert_eq!(query.from_date, from_date);
-        assert_eq!(query.to_date, to_date);
+    fn diary_public_handler_prep_is_read_only_query_shape() {
+        let by_date = diary_entry_by_date_query();
+        let range = diary_entries_range_query();
+        let dates = diary_dates_query();
+        let joined = format!("{by_date} {range} {dates}");
+
+        assert!(by_date.contains("FROM ai_diary_entries"));
+        assert!(by_date.contains("WHERE user_id = $1 AND character_id = $2"));
+        assert!(by_date.contains("entry_date = $3 LIMIT 1"));
+
+        assert!(range.contains("FROM ai_diary_entries"));
+        assert!(range.contains("WHERE user_id = $1 AND character_id = $2"));
+        assert!(range.contains("entry_date >= $3 AND entry_date <= $4"));
+        assert!(range.contains("ORDER BY entry_date DESC"));
+
+        assert!(dates.contains("SELECT entry_date FROM ai_diary_entries"));
+        assert!(dates.contains("WHERE user_id = $1 AND character_id = $2"));
+        assert!(dates.contains("entry_date >= $3 AND entry_date <= $4"));
+        assert!(dates.contains("ORDER BY entry_date"));
+        assert!(!dates.contains("ORDER BY entry_date DESC"));
+
+        assert!(!joined.contains("SELECT *"));
+        assert!(!joined.contains("INSERT"));
+        assert!(!joined.contains("UPDATE"));
+        assert!(!joined.contains("DELETE"));
+    }
+
+    #[tokio::test]
+    async fn list_diary_entries_valid_request_reaches_db_pool_boundary() {
+        let err = list_diary_entries(
+            Query(DiaryListQuery {
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
+                    .expect("uuid should parse"),
+                from_date: NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date"),
+                to_date: NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date"),
+            }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_diary_dates_valid_request_reaches_db_pool_boundary() {
+        let err = list_diary_dates(
+            Query(super::DiaryDatesQuery {
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
+                    .expect("uuid should parse"),
+                year: 2026,
+                month: 2,
+            }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 }

@@ -179,10 +179,16 @@ def audit_public_handler_prep(
             "pub async fn get_diary_by_date(",
             "pub async fn list_diary_entries(",
             "pub async fn list_diary_dates(",
+            "diary_entry_by_date_query",
+            "diary_entries_range_query",
+            "diary_dates_query",
             "diary_public_handler_prep_serializes_python_entry_shape",
             "diary_public_handler_prep_keeps_python_range_error",
             "diary_public_handler_prep_calculates_month_end_like_python_monthrange",
+            "diary_public_handler_prep_is_read_only_query_shape",
             "get_diary_by_date_valid_request_reaches_db_pool_boundary",
+            "list_diary_entries_valid_request_reaches_db_pool_boundary",
+            "list_diary_dates_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod diary;" in public_api_mod_rs
         and '"/api/v1/diary' not in public_api_mod_rs
