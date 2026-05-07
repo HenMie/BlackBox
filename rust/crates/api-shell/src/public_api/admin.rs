@@ -1,10 +1,11 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use chrono::{DateTime, Utc};
-use serde::Serialize;
-use sqlx::{PgPool, Row};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
@@ -42,6 +43,34 @@ pub struct AdminUserResponse {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminAuditLogResponse {
+    pub id: Uuid,
+    pub admin_id: Option<Uuid>,
+    pub action: String,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub detail: Option<Value>,
+    pub ip_address: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminAuditLogListResponse {
+    pub items: Vec<AdminAuditLogResponse>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AdminAuditLogQuery {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub action: Option<String>,
+    pub admin_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone)]
 struct SystemSettingsRow {
     allow_public_registration: bool,
@@ -72,6 +101,22 @@ struct AdminUserRow {
     updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+struct AdminAuditLogRow {
+    id: Uuid,
+    admin_id: Option<Uuid>,
+    action: String,
+    target_type: Option<String>,
+    target_id: Option<String>,
+    detail: Option<Value>,
+    ip_address: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+const DEFAULT_ADMIN_AUDIT_LOG_PAGE: u32 = 1;
+const DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 20;
+const MAX_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 100;
+
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
         .db_pool
@@ -96,6 +141,15 @@ fn admin_stats_query() -> &'static str {
 fn admin_user_detail_query() -> &'static str {
     "SELECT id, email, username, role, status, timezone, last_online_at, created_at, updated_at \
      FROM users WHERE id = $1 LIMIT 1"
+}
+
+fn admin_audit_log_count_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs"
+}
+
+fn admin_audit_log_list_query() -> &'static str {
+    "SELECT id, admin_id, action, target_type, target_id, detail, ip_address, created_at \
+     FROM admin_audit_logs"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -131,6 +185,19 @@ fn admin_user_row_from_pg(row: sqlx::postgres::PgRow) -> AdminUserRow {
     }
 }
 
+fn admin_audit_log_row_from_pg(row: sqlx::postgres::PgRow) -> AdminAuditLogRow {
+    AdminAuditLogRow {
+        id: row.get("id"),
+        admin_id: row.get("admin_id"),
+        action: row.get("action"),
+        target_type: row.get("target_type"),
+        target_id: row.get("target_id"),
+        detail: row.get("detail"),
+        ip_address: row.get("ip_address"),
+        created_at: row.get("created_at"),
+    }
+}
+
 fn response_from_row(row: SystemSettingsRow) -> AdminSystemSettingsResponse {
     AdminSystemSettingsResponse {
         allow_public_registration: row.allow_public_registration,
@@ -161,6 +228,60 @@ fn admin_user_response_from_row(row: AdminUserRow) -> AdminUserResponse {
         last_online_at: row.last_online_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
+    }
+}
+
+fn admin_audit_log_response_from_row(row: AdminAuditLogRow) -> AdminAuditLogResponse {
+    AdminAuditLogResponse {
+        id: row.id,
+        admin_id: row.admin_id,
+        action: row.action,
+        target_type: row.target_type,
+        target_id: row.target_id,
+        detail: row.detail,
+        ip_address: row.ip_address,
+        created_at: row.created_at,
+    }
+}
+
+fn validate_admin_audit_log_pagination(
+    page: Option<u32>,
+    per_page: Option<u32>,
+) -> Result<(u32, u32), ApiError> {
+    let page = page.unwrap_or(DEFAULT_ADMIN_AUDIT_LOG_PAGE);
+    if page == 0 {
+        return Err(ApiError::unprocessable("page must be at least 1"));
+    }
+
+    let per_page = per_page.unwrap_or(DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE);
+    if !(1..=MAX_ADMIN_AUDIT_LOG_PER_PAGE).contains(&per_page) {
+        return Err(ApiError::unprocessable(
+            "per_page must be between 1 and 100",
+        ));
+    }
+
+    Ok((page, per_page))
+}
+
+fn push_admin_audit_log_filters(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    action: Option<&str>,
+    admin_id: Option<Uuid>,
+) {
+    let mut has_filter = false;
+    if let Some(action) = action.filter(|value| !value.is_empty()) {
+        builder
+            .push(" WHERE action = ")
+            .push_bind(action.to_owned());
+        has_filter = true;
+    }
+    if let Some(admin_id) = admin_id {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("admin_id = ").push_bind(admin_id);
     }
 }
 
@@ -212,24 +333,73 @@ pub async fn read_admin_user(
     ))))
 }
 
+pub async fn read_admin_audit_logs(
+    Query(query): Query<AdminAuditLogQuery>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminAuditLogListResponse>, ApiError> {
+    let (page, per_page) = validate_admin_audit_log_pagination(query.page, query.per_page)?;
+    let pool = db_pool(&state)?;
+
+    let mut count_builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(admin_audit_log_count_query());
+    push_admin_audit_log_filters(&mut count_builder, query.action.as_deref(), query.admin_id);
+    let count_row = count_builder
+        .build()
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count admin audit logs"))?;
+    let total: i64 = count_row.get("count");
+
+    let offset = i64::from(page - 1) * i64::from(per_page);
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(admin_audit_log_list_query());
+    push_admin_audit_log_filters(&mut builder, query.action.as_deref(), query.admin_id);
+    builder
+        .push(" ORDER BY created_at DESC OFFSET ")
+        .push_bind(offset)
+        .push(" LIMIT ")
+        .push_bind(i64::from(per_page));
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin audit logs"))?;
+
+    Ok(Json(AdminAuditLogListResponse {
+        items: rows
+            .into_iter()
+            .map(admin_audit_log_row_from_pg)
+            .map(admin_audit_log_response_from_row)
+            .collect(),
+        total,
+        page,
+        per_page,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
-    use axum::{extract::Path, extract::State, http::StatusCode};
+    use axum::{extract::Path, extract::Query, extract::State, http::StatusCode};
     use chrono::{DateTime, Utc};
     use serde_json::json;
     use uuid::Uuid;
 
     use super::{
-        AdminStatsResponse, AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse,
-        AdminUserRow, SystemSettingsRow, admin_stats_query, admin_stats_response_from_row,
-        admin_user_detail_query, admin_user_response_from_row, read_admin_stats, read_admin_user,
-        read_system_settings, response_from_row, system_settings_query,
+        AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
+        AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse, AdminUserRow,
+        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
+        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
+        admin_user_detail_query, admin_user_response_from_row, read_admin_audit_logs,
+        read_admin_stats, read_admin_user, read_system_settings, response_from_row,
+        system_settings_query,
     };
     use crate::{
         app::AppState,
         public_api::middleware::{AdminUser, AuthUser},
     };
     use blackbox_runtime_kernel::RuntimeMode;
+    use sqlx::{Postgres, QueryBuilder};
 
     fn sample_admin() -> AdminUser {
         AdminUser(AuthUser {
@@ -250,6 +420,10 @@ mod tests {
 
     fn sample_user_id() -> Uuid {
         Uuid::parse_str("00000000-0000-0000-0000-000000009111").expect("uuid should parse")
+    }
+
+    fn sample_audit_id() -> Uuid {
+        Uuid::parse_str("00000000-0000-0000-0000-000000009222").expect("uuid should parse")
     }
 
     #[test]
@@ -366,6 +540,67 @@ mod tests {
         assert!(!query.contains("admin_audit_logs"));
     }
 
+    #[test]
+    fn admin_audit_log_public_handler_prep_matches_python_response_shape() {
+        let response = admin_audit_log_response_from_row(AdminAuditLogRow {
+            id: sample_audit_id(),
+            admin_id: Some(sample_user_id()),
+            action: "user.update".to_string(),
+            target_type: Some("user".to_string()),
+            target_id: Some("target-1".to_string()),
+            detail: Some(json!({"status": {"from": "active", "to": "disabled"}})),
+            ip_address: Some("127.0.0.1".to_string()),
+            created_at: ts("2026-01-04T00:00:00Z"),
+        });
+
+        assert_eq!(
+            response,
+            AdminAuditLogResponse {
+                id: sample_audit_id(),
+                admin_id: Some(sample_user_id()),
+                action: "user.update".to_string(),
+                target_type: Some("user".to_string()),
+                target_id: Some("target-1".to_string()),
+                detail: Some(json!({"status": {"from": "active", "to": "disabled"}})),
+                ip_address: Some("127.0.0.1".to_string()),
+                created_at: ts("2026-01-04T00:00:00Z"),
+            }
+        );
+    }
+
+    #[test]
+    fn admin_audit_log_public_handler_prep_is_read_only_query_shape() {
+        let mut count_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(admin_audit_log_count_query());
+        super::push_admin_audit_log_filters(
+            &mut count_builder,
+            Some("user.update"),
+            Some(sample_user_id()),
+        );
+        let count_sql = count_builder.sql();
+        assert!(count_sql.contains("FROM admin_audit_logs"));
+        assert!(count_sql.contains("WHERE action ="));
+        assert!(count_sql.contains("AND admin_id ="));
+
+        let mut list_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(admin_audit_log_list_query());
+        super::push_admin_audit_log_filters(&mut list_builder, None, None);
+        list_builder
+            .push(" ORDER BY created_at DESC OFFSET ")
+            .push_bind(0_i64)
+            .push(" LIMIT ")
+            .push_bind(20_i64);
+        let list_sql = list_builder.sql();
+        assert!(list_sql.contains("FROM admin_audit_logs"));
+        assert!(list_sql.contains("ORDER BY created_at DESC"));
+        assert!(list_sql.contains("OFFSET"));
+        assert!(list_sql.contains("LIMIT"));
+        assert!(!list_sql.contains("INSERT"));
+        assert!(!list_sql.contains("UPDATE"));
+        assert!(!list_sql.contains("DELETE"));
+        assert!(!list_sql.contains("admin_audit_logs WHERE action ="));
+    }
+
     #[tokio::test]
     async fn read_system_settings_valid_request_reaches_db_pool_boundary() {
         let err = read_system_settings(
@@ -375,6 +610,22 @@ mod tests {
         .await
         .expect_err(
             "valid admin request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_audit_logs_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_audit_logs(
+            Query(AdminAuditLogQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin audit-log request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

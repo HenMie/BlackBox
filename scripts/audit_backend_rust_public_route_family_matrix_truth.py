@@ -307,6 +307,9 @@ def audit_rust_public_routes(
             "pub async fn read_system_settings(",
             "system_settings_query",
             "admin_system_settings_public_handler_prep_is_read_only_query_shape",
+            "pub async fn read_admin_audit_logs(",
+            "admin_audit_log_list_query",
+            "admin_audit_log_public_handler_prep_is_read_only_query_shape",
         )
         and "restore_user_task" not in public_mod,
     }
@@ -440,7 +443,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media additionally has unmounted list metadata read prep in",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings, admin stats, and admin user-detail read prep in",
+            "admin additionally has unmounted system-settings, admin stats, admin user-detail, and admin audit-log read prep in",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
@@ -470,7 +473,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "remaining public route-family matrix",
             "media additionally has unmounted list metadata read prep",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings, admin stats, and admin user-detail read prep",
+            "admin additionally has unmounted system-settings, admin stats, admin user-detail, and admin audit-log read prep",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(
