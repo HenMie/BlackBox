@@ -50,10 +50,10 @@
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt variables/template read handler prep remains unmounted"
+        "prompt variables/template/scheme/model-preset/settings-model read handler prep remains unmounted"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers and unmounted variables/template read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
+      "stop_line": "Prompt Rust helpers and unmounted variables/template/scheme/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",
@@ -76,11 +76,12 @@
       "rollback_target": "Python",
       "safety_guards": [
         "model preset type canonicalization stays fixture-backed",
+        "model preset/settings model read handler prep remains unmounted",
         "settings model task/preset compatibility stays fixture-backed",
         "provider validation still runs through the public HTTPS-only guard"
       ],
       "cutover_ready": false,
-      "stop_line": "Model preset/settings Rust helpers are internal policy/read/error contracts only; they do not migrate public preset CRUD, validation side effects, or settings assignment writes."
+      "stop_line": "Model preset/settings Rust helpers plus unmounted model preset/settings model read handler prep are internal policy/read/error prep only; they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes."
     }
   ],
   "non_claims": [

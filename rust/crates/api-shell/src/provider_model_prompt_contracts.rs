@@ -75,10 +75,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 safety_guards: vec![
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template read handler prep remains unmounted".to_string(),
+                    "prompt variables/template/scheme/model-preset/settings-model read handler prep remains unmounted".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers and unmounted variables/template read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
+                stop_line: "Prompt Rust helpers and unmounted variables/template/scheme/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
@@ -101,11 +101,12 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 rollback_target: "Python".to_string(),
                 safety_guards: vec![
                     "model preset type canonicalization stays fixture-backed".to_string(),
+                    "model preset/settings model read handler prep remains unmounted".to_string(),
                     "settings model task/preset compatibility stays fixture-backed".to_string(),
                     "provider validation still runs through the public HTTPS-only guard".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Model preset/settings Rust helpers are internal policy/read/error contracts only; they do not migrate public preset CRUD, validation side effects, or settings assignment writes.".to_string(),
+                stop_line: "Model preset/settings Rust helpers plus unmounted model preset/settings model read handler prep are internal policy/read/error prep only; they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes.".to_string(),
             },
         ],
         non_claims: vec![

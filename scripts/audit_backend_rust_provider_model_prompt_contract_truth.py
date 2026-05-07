@@ -190,8 +190,10 @@ def audit_rust_contract_surface(
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "not public /api/v1/model-presets or /api/v1/settings/models cutover",
-            "prompt variables/template read handler prep remains unmounted",
+            "prompt variables/template/scheme/model-preset/settings-model read handler prep remains unmounted",
+            "model preset/settings model read handler prep remains unmounted",
             "they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership",
+            "they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -273,12 +275,47 @@ def audit_prompt_variables_public_handler_prep(
             "count_template_bindings_from_rows",
             "prompt_template_public_handler_prep_matches_read_contract_shape",
             "prompt_template_public_handler_prep_counts_scheme_first_then_legacy_bindings",
+            "prompt_template_public_handler_prep_does_not_fallback_when_scheme_mapping_missing",
             "prompt_templates_valid_request_reaches_db_pool_boundary",
+            "pub struct PromptSchemesQuery",
+            "pub struct PromptSchemeResponse",
+            "pub async fn list_schemes(",
+            "pub async fn get_scheme(",
+            "response_from_scheme",
+            "count_scheme_bindings_from_rows",
+            "prompt_scheme_public_handler_prep_matches_read_contract_shape",
+            "prompt_scheme_public_handler_prep_counts_scheme_bindings_by_scope_columns",
+            "prompt_schemes_valid_request_reaches_db_pool_boundary",
+            "pub struct ModelPresetsQuery",
+            "pub struct ModelPresetResponse",
+            "pub async fn list_model_presets(",
+            "pub async fn get_model_preset(",
+            "response_from_model_preset",
+            "model_preset_public_handler_prep_matches_read_contract_shape",
+            "model_preset_public_handler_prep_marks_user_owned_rows_non_global",
+            "model_presets_valid_request_reaches_db_pool_boundary",
+            "pub struct SettingsModelsPath",
+            "pub struct SettingsModelResponse",
+            "pub async fn list_settings_models(",
+            "pub async fn get_settings_model(",
+            "response_from_settings_model",
+            "settings_model_public_handler_prep_matches_follow_admin_shape",
+            "settings_model_public_handler_prep_matches_custom_preset_shape",
+            "settings_models_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod prompts;" in rust_public_api_mod
         and '"/api/v1/prompts' not in rust_public_api_mod
+        and '"/api/v1/prompt-schemes' not in rust_public_api_mod
+        and '"/api/v1/model-presets' not in rust_public_api_mod
+        and '"/api/v1/settings/models' not in rust_public_api_mod
         and "/api/v1/prompts" not in prompts_public_api_rs
-        and "/api/v1/prompts" not in nginx_conf,
+        and "/api/v1/prompt-schemes" not in prompts_public_api_rs
+        and "/api/v1/model-presets" not in prompts_public_api_rs
+        and "/api/v1/settings/models" not in prompts_public_api_rs
+        and "/api/v1/prompts" not in nginx_conf
+        and "/api/v1/prompt-schemes" not in nginx_conf
+        and "/api/v1/model-presets" not in nginx_conf
+        and "/api/v1/settings/models" not in nginx_conf,
     }
 
 
@@ -354,7 +391,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted prompt variables/template read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted prompt variables/template/scheme/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -362,9 +399,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus unmounted prompt variables/template handler prep exists; public CRUD owner remains Python",
+            "parity_status": "internal policy/validation/read contract prep plus unmounted prompt variables/template/scheme/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors and unmounted prompt variables/template handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors and unmounted prompt variables/template/scheme/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -393,7 +430,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/prompts.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "unmounted prompt variables/template read handler prep",
+            "unmounted prompt variables/template/scheme/model-preset/settings-model read handler prep",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -413,7 +450,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.json",
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
-            "unmounted prompt variables/template read handler prep",
+            "unmounted prompt variables/template/scheme/model-preset/settings-model read handler prep",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -497,7 +534,7 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus unmounted prompt "
-            "variables/template read handler prep for providers, prompts, prompt schemes, "
+            "variables/template/scheme/model-preset/settings-model read handler prep for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
             "continues to own public CRUD traffic and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "
