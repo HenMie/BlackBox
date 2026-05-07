@@ -877,17 +877,19 @@ This verification maps calendar contract prep truth only:
 Run
 `python3 scripts/audit_backend_rust_sticker_contract_prep_truth.py --artifacts-dir .omx/artifacts/sticker-contract-prep-truth-audit`
 to confirm `sticker_contracts.json`,
-`rust/crates/api-shell/src/sticker_contracts.rs`, Rust parity payload wiring,
+`rust/crates/api-shell/src/sticker_contracts.rs`,
+`rust/crates/api-shell/src/public_api/stickers.rs`, Rust parity payload wiring,
 `backend/app/routers/stickers.py`, `backend/app/schemas/sticker.py`,
 `backend/app/services/sticker.py`, `route-owner-manifest-v0.md`, and the public
-route-family matrix still expose sticker pack/search/match contract prep as F-A
-parity prep only. Sticker contract prep is not public `/api/v1/stickers`
-traffic ownership, MediaAsset ownership transfer, Vision auto-tag runtime
-transfer, search/match runtime transfer, broad public `/api` cutover, or Python
-retirement.
+route-family matrix still expose sticker pack/search/match contract prep and
+unmounted sticker handler prep as F-A parity prep only. Sticker contract prep is
+not public `/api/v1/stickers` traffic ownership, MediaAsset ownership transfer,
+Vision auto-tag runtime transfer, search/match runtime transfer, broad public
+`/api` cutover, or Python retirement.
 
 This verification maps sticker contract prep truth only:
 
+- it records unmounted sticker handler prep; it is not gateway-mounted Rust stickers routing
 - it does **not** prove public `/api/v1/stickers` route ownership
 - it does **not** prove MediaAsset ownership transfer
 - it does **not** prove Vision auto-tag runtime transfer

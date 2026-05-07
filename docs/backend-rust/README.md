@@ -1311,15 +1311,17 @@ work:
    anniversary MemoryEvent writes, festival calculation ownership, stickers
    route ownership, broad public `/api`, and Python retirement remain
    Python-owned or blocked.
-39c2. `sticker_contracts.rs`, `sticker_contracts.json`, and
+39c2. `sticker_contracts.rs`, `sticker_contracts.json`,
+   `rust/crates/api-shell/src/public_api/stickers.rs`, and
    `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
-   sticker pack/response/search/match Rust contract prep executable beneath
-   the still-Python-owned public route family. This records pack and sticker
-   response shapes, search/match result shape, max-size and locale constraints,
-   and auto-tag response shape while keeping public `/api/v1/stickers` traffic,
-   MediaAsset ownership, Vision auto-tag generation, search/match runtime
-   ownership, broad public `/api`, and Python retirement remain Python-owned
-   or blocked.
+   sticker pack/response/search/match Rust contract prep plus unmounted Rust
+   sticker handler prep executable beneath the still-Python-owned public route
+   family. This records pack and sticker response shapes, search/match result
+   shape, max-size and locale constraints, nullable cover-url patch behavior,
+   and the explicit Vision auto-tag owner guard while keeping public
+   `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag
+   generation, search/match runtime ownership, broad public `/api`, and Python
+   retirement remain Python-owned or blocked.
 39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
    `audit_backend_rust_user_profile_contract_truth.py` now make
    user-profile CRUD/default Rust contract truth executable for the existing

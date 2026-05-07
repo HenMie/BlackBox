@@ -30,6 +30,9 @@ def _summary(module, **overrides):
         "sticker_fixture": module._read_json(module.STICKER_FIXTURE),
         "public_route_family_fixture": module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE),
         "sticker_contracts_rs": (REPO_ROOT / "rust/crates/api-shell/src/sticker_contracts.rs").read_text(),
+        "sticker_public_api_rs": (REPO_ROOT / "rust/crates/api-shell/src/public_api/stickers.rs").read_text(),
+        "public_api_mod_rs": (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "route_owner_manifest": (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
@@ -52,6 +55,8 @@ def test_sticker_contract_prep_truth_audit_is_ready_and_nonclaim():
         "sticker_contract_prep_truth_ready": True,
     }
     assert "not public /api/v1/stickers route ownership" in summary["non_claims"]
+    assert "not gateway-mounted Rust stickers routing" in summary["non_claims"]
+    assert "Rust has unmounted handler prep" in summary["conclusion"]
     assert "Python still owns public stickers traffic" in summary["conclusion"]
 
 
@@ -99,3 +104,18 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
         "verification_evidence_indexes_sticker_contract_prep_nonclaim"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_sticker_contract_prep_rejects_gateway_mounted_rust_route():
+    module = _load_module()
+    summary = _summary(
+        module,
+        public_api_mod_rs=(
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text() + '\n.route("/api/v1/stickers/packs", get(stickers::list_packs))\n',
+    )
+
+    assert summary["checks"]["rust_sticker_contracts"][
+        "rust_sticker_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False

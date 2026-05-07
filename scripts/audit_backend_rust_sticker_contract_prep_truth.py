@@ -16,6 +16,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
 )
 STICKER_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/sticker_contracts.rs"
+STICKER_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/stickers.rs"
+PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -130,6 +133,9 @@ def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, s
 def audit_rust_sticker_contracts(
     *,
     sticker_contracts_rs: str,
+    sticker_public_api_rs: str,
+    public_api_mod_rs: str,
+    nginx_conf: str,
     sticker_fixture: dict[str, Any],
     app_rs: str,
     lib_rs: str,
@@ -185,6 +191,23 @@ def audit_rust_sticker_contracts(
             "StickerContracts",
             "sticker_contracts",
         ),
+        "rust_sticker_public_handler_prep_is_unmounted_and_guarded": _has_all(
+            sticker_public_api_rs,
+            "pub async fn create_pack(",
+            "pub async fn add_sticker(",
+            "pub async fn search_stickers(",
+            "pub async fn match_sticker(",
+            "compute_match_score",
+            "validate_sticker_file_size",
+            "Vision auto-tag generation remains Python-owned for stickers",
+            "StatusCode::NOT_IMPLEMENTED",
+            "sticker_public_handler_prep_distinguishes_missing_and_null_cover_url",
+            "sticker_public_handler_prep_treats_omitted_sticker_tags_as_noop",
+            "sticker_public_handler_prep_matches_python_score_semantics",
+        )
+        and "pub mod stickers;" in public_api_mod_rs
+        and '"/api/v1/stickers' not in public_api_mod_rs
+        and "/api/v1/stickers" not in nginx_conf,
     }
 
 
@@ -201,7 +224,7 @@ def audit_route_family_matrix(
             "route_family": "/api/v1/calendar + /api/v1/stickers",
             "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
             "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no gateway-mounted Rust public calendar or stickers router",
+            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs, and unmounted sticker handler prep in rust/crates/api-shell/src/public_api/stickers.rs; no gateway-mounted Rust public calendar or stickers router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -209,9 +232,9 @@ def audit_route_family_matrix(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "calendar month/anniversary contract prep and unmounted calendar handler prep exist; sticker contract prep exists; public calendar and stickers route ownership remain Python",
+            "parity_status": "calendar month/anniversary contract prep plus unmounted calendar handler prep exist; sticker contract prep plus unmounted sticker handler prep exist; public calendar and stickers route ownership remain Python",
             "cutover_ready": False,
-            "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement.",
+            "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement.",
         },
         "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
             manifest,
@@ -232,6 +255,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             command,
             "sticker pack/response/search/match Rust contract prep",
+            "unmounted Rust sticker handler prep",
             "public `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag generation, search/match runtime ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
@@ -239,6 +263,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "sticker_contracts.json",
             "rust/crates/api-shell/src/sticker_contracts.rs",
+            "rust/crates/api-shell/src/public_api/stickers.rs",
+            "unmounted sticker handler prep",
             "Sticker contract prep is not public `/api/v1/stickers` traffic ownership",
             "does **not** prove public `/api/v1/stickers` route ownership",
             "does **not** prove MediaAsset ownership transfer",
@@ -257,6 +283,9 @@ def build_summary(
     sticker_fixture: dict[str, Any],
     public_route_family_fixture: dict[str, Any],
     sticker_contracts_rs: str,
+    sticker_public_api_rs: str,
+    public_api_mod_rs: str,
+    nginx_conf: str,
     app_rs: str,
     lib_rs: str,
     route_owner_manifest: str,
@@ -270,6 +299,9 @@ def build_summary(
     )
     rust_checks = audit_rust_sticker_contracts(
         sticker_contracts_rs=sticker_contracts_rs,
+        sticker_public_api_rs=sticker_public_api_rs,
+        public_api_mod_rs=public_api_mod_rs,
+        nginx_conf=nginx_conf,
         sticker_fixture=sticker_fixture,
         app_rs=app_rs,
         lib_rs=lib_rs,
@@ -297,6 +329,9 @@ def build_summary(
             "sticker_fixture": display_path(STICKER_FIXTURE),
             "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "sticker_contracts_rs": display_path(STICKER_CONTRACTS_RS),
+            "sticker_public_api_rs": display_path(STICKER_PUBLIC_API_RS),
+            "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
+            "nginx_conf": display_path(NGINX_CONF),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -312,6 +347,7 @@ def build_summary(
         "stop_line": stop_line,
         "non_claims": [
             "not public /api/v1/stickers route ownership",
+            "not gateway-mounted Rust stickers routing",
             "not MediaAsset ownership transfer",
             "not Vision auto-tag runtime transfer",
             "not sticker search/match runtime transfer",
@@ -320,7 +356,8 @@ def build_summary(
         ],
         "conclusion": (
             "Sticker route-family contract prep is explicit and executable for "
-            "Phase 4 F-A parity prep only. Python still owns public stickers "
+            "Phase 4 F-A parity prep only. Rust has unmounted handler prep, "
+            "but Python still owns public stickers "
             "traffic, MediaAsset ownership, Vision auto-tag generation, and "
             "search/match runtime behavior; no broad /api cutover or Python "
             "retirement is authorized."
@@ -341,6 +378,9 @@ def main() -> int:
         sticker_fixture=_read_json(STICKER_FIXTURE),
         public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
         sticker_contracts_rs=_read(STICKER_CONTRACTS_RS),
+        sticker_public_api_rs=_read(STICKER_PUBLIC_API_RS),
+        public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
+        nginx_conf=_read(NGINX_CONF),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

@@ -4,6 +4,7 @@ pub mod calendar;
 pub mod error;
 pub mod error_reports;
 pub mod middleware;
+pub mod stickers;
 pub mod token_usage;
 pub mod user_profiles;
 
