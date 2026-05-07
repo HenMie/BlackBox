@@ -1,0 +1,63 @@
+{
+    "surfaces": [
+        {
+            "route_family": "/api/v1/characters",
+            "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
+            "python_routers": [
+                "backend/app/routers/characters.py"
+            ],
+            "rust_internal_helpers": [
+                "/_internal/characters/read-contracts",
+                "/_internal/characters/error/not-found/materialize",
+                "/_internal/character-memory/recall/create-payload",
+                "/_internal/character-memory/recall/update-payload",
+                "/_internal/character-memory/recall/response-payload",
+                "/_internal/character-memory/toggles/apply"
+            ],
+            "rust_public_router": null,
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python",
+            "job_emitter_owner": "Python where side effects exist",
+            "rollback_target": "Python",
+            "parity_status": "read/error/memory-toggle/memory-recall helper contracts only; route-family owner remains Python",
+            "cutover_ready": false,
+            "stop_line": "Character Rust helpers are internal read/error/memory-toggle/memory-recall contracts only; they do not migrate public character CRUD, permission behavior, memory write side effects, broad /api, or Python retirement."
+        },
+        {
+            "route_family": "/api/v1/conversations + chat import",
+            "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
+            "python_routers": [
+                "backend/app/routers/conversations.py",
+                "backend/app/routers/chat_import.py"
+            ],
+            "rust_internal_helpers": [
+                "/_internal/conversations/read-contracts",
+                "/_internal/conversations/message-history/read-contracts",
+                "/_internal/conversations/error/not-found/materialize",
+                "/_internal/conversations/error/message-not-found/materialize",
+                "/_internal/candidate-write/message-start",
+                "/_internal/candidate-write/chat-finalize",
+                "/_internal/candidate-write/message-content"
+            ],
+            "rust_public_router": null,
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
+            "job_emitter_owner": "Python public route",
+            "rollback_target": "Python",
+            "parity_status": "read/error/message-history contracts plus candidate_write internals only; public SSE/import owner remains Python",
+            "cutover_ready": false,
+            "stop_line": "Conversation Rust helpers and chat candidate_write internals do not migrate public conversations, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
+        }
+    ],
+    "non_claims": [
+        "not public /api/v1/characters cutover",
+        "not character CRUD or memory-write ownership transfer",
+        "not public /api/v1/conversations or chat import cutover",
+        "not conversation/message write/regeneration or SSE ownership transfer",
+        "not broad public /api cutover",
+        "not storage/artifact ownership handoff",
+        "not Python retirement"
+    ]
+}

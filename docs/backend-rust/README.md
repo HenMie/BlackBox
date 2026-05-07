@@ -1343,6 +1343,17 @@ work:
    embedded credentials, and does not widen trusted success semantics. Broad
    public `/api`, storage/artifact handoff, and Python retirement remain
    outside this slice.
+39c6. `character_conversation_contracts.rs`,
+   `character_conversation_contracts.json`, and
+   `audit_backend_rust_character_conversation_contract_truth.py` now make
+   F-C character/conversation/message-history contract truth executable before
+   any owner-transfer claim. This records the existing Rust internal
+   character read/error/memory-toggle/memory-recall helper contracts plus
+   conversation read/error/message-history contracts and narrow chat
+   `candidate_write` helper contracts, while public `/api/v1/characters`
+   traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
+   on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,
+   storage/artifact handoff, and Python retirement remain outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the
@@ -1751,6 +1762,11 @@ work:
   `/api/v1/settings/models` cutover, **not** admin/settings route ownership
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.
+- The character/conversation F-C contract truth audit is **not** public
+  `/api/v1/characters` cutover, **not** public `/api/v1/conversations` or
+  chat-import cutover, **not** conversation/message write/regeneration or SSE
+  ownership transfer, **not** broad public `/api` cutover, **not**
+  storage/artifact ownership handoff, and **not** Python retirement.
 - The P0-P3 repo-side status truth audit is **not** completed Phase A external
   sign-off, **not** completed Phase B auth retirement, **not** Gate B.5
   published-tag rollback closure, **not** broad public `/api` cutover, **not**

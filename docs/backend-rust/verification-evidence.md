@@ -2250,6 +2250,34 @@ This verification maps provider/model/prompt F-B contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Character/conversation F-C contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_character_conversation_contract_truth.py --artifacts-dir .omx/artifacts/character-conversation-contract-truth-audit`
+to confirm `character_conversation_contracts.json`,
+`character_conversation_contracts.rs`, `character_read_contracts.rs`,
+`conversation_read_contracts.rs`, `message_history_read_contracts.rs`, Rust
+parity payload wiring, `backend/app/main.py`,
+`backend/app/routers/characters.py`, `backend/app/routers/conversations.py`,
+`backend/app/routers/chat_import.py`, `nginx.conf`, `docker-entrypoint.sh`,
+`backend/app/services/rust_candidate_write.py`, `route-owner-manifest-v0.md`,
+`phase-c-read-internalization-20260411.md`, and the public route-family matrix
+still keep F-C character/conversation/message-history as contract truth only
+beneath the broad Python-owned `/api` lane. The audit records that public
+`/api/v1/characters` traffic remains Python-owned and public
+`/api/v1/conversations`/chat-import/SSE traffic remains Python-owned while
+Rust helper coverage stays internal.
+
+This verification maps character/conversation F-C contract truth only:
+
+- it does **not** prove public `/api/v1/characters` cutover
+- it does **not** prove public `/api/v1/conversations` or chat-import cutover
+- it does **not** prove character CRUD or memory-write ownership transfer
+- it does **not** prove conversation/message write/regeneration or SSE ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Full replacement current-plan truth audit
 
 Run

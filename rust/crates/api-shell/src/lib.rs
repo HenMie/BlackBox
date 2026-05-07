@@ -27,6 +27,7 @@ pub mod backup_list;
 pub mod backup_list_lookup;
 pub mod calendar_contracts;
 pub mod candidate_write;
+pub mod character_conversation_contracts;
 pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
@@ -214,6 +215,10 @@ pub use candidate_write::{
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_live_candidate_write_service, run_backup_worker, run_export_worker,
     run_memory_rebuild_worker, run_memory_writeback_worker, write_storage_archive,
+};
+pub use character_conversation_contracts::{
+    CharacterConversationContracts, CharacterConversationSurfaceContract,
+    character_conversation_contracts,
 };
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,

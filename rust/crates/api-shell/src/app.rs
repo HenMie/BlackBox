@@ -43,8 +43,8 @@ use crate::{
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
     BackupListMaterializeRequest, BackupListResponseContract, BackupStartContracts,
-    BackupStartMaterializeRequest, CalendarContracts, CharacterHttpErrorCase,
-    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
+    BackupStartMaterializeRequest, CalendarContracts, CharacterConversationContracts,
+    CharacterHttpErrorCase, CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
     CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
     ConversationHttpErrorContracts, ConversationReadContracts, ErrorReportContracts,
@@ -92,11 +92,11 @@ use crate::{
     build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
-    delete_media_file, delete_media_upload, error_report_contracts,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
+    error_report_contracts, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -239,6 +239,7 @@ pub struct ParityContractsPayload {
     pub error_report_contracts: ErrorReportContracts,
     pub user_profile_contracts: UserProfileContracts,
     pub character_read_contracts: CharacterReadContracts,
+    pub character_conversation_contracts: CharacterConversationContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
     pub prompt_read_contracts: PromptReadContracts,
@@ -313,6 +314,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         error_report_contracts: error_report_contracts(),
         user_profile_contracts: user_profile_contracts(),
         character_read_contracts: character_read_contracts(),
+        character_conversation_contracts: character_conversation_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
         prompt_read_contracts: prompt_read_contracts(),
@@ -682,6 +684,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/characters/read-contracts",
             get(|| async move { Json(character_read_contracts()) }),
+        )
+        .route(
+            "/_internal/character-conversations/contracts",
+            get(|| async move { Json(character_conversation_contracts()) }),
         )
         .route(
             "/_internal/conversations/read-contracts",
@@ -3415,6 +3421,31 @@ mod tests {
                 .any(|claim| claim == "not broad public /api cutover")
         );
         assert_eq!(
+            payload.character_conversation_contracts.surfaces[0].route_family,
+            "/api/v1/characters"
+        );
+        assert_eq!(
+            payload.character_conversation_contracts.surfaces[1].route_family,
+            "/api/v1/conversations + chat import"
+        );
+        assert!(
+            payload
+                .character_conversation_contracts
+                .surfaces
+                .iter()
+                .all(|surface| surface.rust_public_router.is_none()
+                    && surface.traffic_owner == "Python"
+                    && !surface.cutover_ready)
+        );
+        assert!(
+            payload
+                .character_conversation_contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim
+                    == "not conversation/message write/regeneration or SSE ownership transfer")
+        );
+        assert_eq!(
             payload
                 .conversation_read_contracts
                 .detail_response
@@ -3853,6 +3884,25 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|claim| claim == "not broad public /api cutover")
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][0]["route_family"],
+            "/api/v1/characters"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][1]["route_family"],
+            "/api/v1/conversations + chat import"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
+            Value::Null
+        );
+        assert!(
+            json["character_conversation_contracts"]["non_claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|claim| claim == "not public /api/v1/conversations or chat import cutover")
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -4635,6 +4685,42 @@ mod tests {
         assert_eq!(
             json["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
             6
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_character_conversation_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/character-conversations/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/characters");
+        assert_eq!(
+            json["surfaces"][1]["route_family"],
+            "/api/v1/conversations + chat import"
+        );
+        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(json["surfaces"][1]["rust_public_router"], Value::Null);
+        assert_eq!(json["surfaces"][1]["cutover_ready"], false);
+        assert!(
+            json["non_claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|claim| claim == "not broad public /api cutover")
         );
     }
 

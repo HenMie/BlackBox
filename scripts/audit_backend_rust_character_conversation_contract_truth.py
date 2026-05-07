@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_conversation_contracts.rs"
+CONTRACT_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/character_conversation_contracts.json"
+)
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
+CHARACTERS_ROUTER = REPO_ROOT / "backend/app/routers/characters.py"
+CONVERSATIONS_ROUTER = REPO_ROOT / "backend/app/routers/conversations.py"
+CHAT_IMPORT_ROUTER = REPO_ROOT / "backend/app/routers/chat_import.py"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE_C_RECORD = REPO_ROOT / "docs/backend-rust/phase-c-read-internalization-20260411.md"
+
+EXPECTED_ROUTE_FAMILIES = [
+    "/api/v1/characters",
+    "/api/v1/conversations + chat import",
+]
+
+EXPECTED_NON_CLAIMS = [
+    "not public /api/v1/characters cutover",
+    "not character CRUD or memory-write ownership transfer",
+    "not public /api/v1/conversations or chat import cutover",
+    "not conversation/message write/regeneration or SSE ownership transfer",
+    "not broad public /api cutover",
+    "not storage/artifact ownership handoff",
+    "not Python retirement",
+]
+
+PUBLIC_PREFIXES = [
+    "/api/v1/characters",
+    "/api/v1/conversations",
+]
+
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-character-conversation-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+
+def _route_family_row(
+    public_route_family_fixture: dict[str, Any], route_family: str
+) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == route_family
+    )
+
+
+
+def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
+    surfaces = fixture.get("surfaces", [])
+    character = surfaces[0] if surfaces else {}
+    conversation = surfaces[1] if len(surfaces) > 1 else {}
+    return {
+        "fixture_lists_exact_f_c_surfaces": [
+            surface.get("route_family") for surface in surfaces
+        ]
+        == EXPECTED_ROUTE_FAMILIES,
+        "fixture_keeps_every_surface_python_owned_and_not_ready": all(
+            surface.get("phase_f_batch", "").startswith("F-C ")
+            and surface.get("rust_public_router") is None
+            and surface.get("gateway_surface")
+            == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            and surface.get("traffic_owner") == "Python"
+            and surface.get("rollback_target") == "Python"
+            and surface.get("cutover_ready") is False
+            and surface.get("rust_internal_helpers")
+            for surface in surfaces
+        ),
+        "fixture_preserves_character_helper_stop_line": _has_all(
+            "\n".join(character.get("rust_internal_helpers", [])),
+            "/_internal/characters/read-contracts",
+            "/_internal/characters/error/not-found/materialize",
+            "/_internal/character-memory/recall/create-payload",
+            "/_internal/character-memory/toggles/apply",
+        )
+        and _has_all(
+            character.get("stop_line", ""),
+            "public character CRUD",
+            "memory write side effects",
+            "broad /api",
+            "Python retirement",
+        ),
+        "fixture_preserves_conversation_sse_stop_line": _has_all(
+            "\n".join(conversation.get("rust_internal_helpers", [])),
+            "/_internal/conversations/read-contracts",
+            "/_internal/conversations/message-history/read-contracts",
+            "/_internal/conversations/error/not-found/materialize",
+            "/_internal/candidate-write/message-start",
+            "/_internal/candidate-write/chat-finalize",
+            "/_internal/candidate-write/message-content",
+        )
+        and conversation.get("db_write_owner")
+        == "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
+        and _has_all(
+            conversation.get("stop_line", ""),
+            "public conversations",
+            "chat import",
+            "SSE event ownership",
+            "message write/regeneration route ownership",
+            "broad /api",
+            "Python retirement",
+        ),
+        "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
+        == EXPECTED_NON_CLAIMS,
+    }
+
+
+
+def audit_rust_contract_surface(
+    *, contracts_rs: str, app_rs: str, lib_rs: str
+) -> dict[str, bool]:
+    return {
+        "rust_contract_module_matches_fixture_and_stop_lines": _has_all(
+            contracts_rs,
+            "pub struct CharacterConversationSurfaceContract",
+            "pub struct CharacterConversationContracts",
+            "pub fn character_conversation_contracts() -> CharacterConversationContracts",
+            "character_conversation_contracts_match_shared_truth_source",
+            "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
+            "character_conversation_contracts_anchor_existing_helper_truth",
+            "not conversation/message write/regeneration or SSE ownership transfer",
+        ),
+        "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
+            app_rs,
+            "pub character_conversation_contracts: CharacterConversationContracts",
+            "character_conversation_contracts: character_conversation_contracts()",
+            '"/_internal/character-conversations/contracts"',
+            "Json(character_conversation_contracts())",
+            "router_serves_internal_character_conversation_contracts",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod character_conversation_contracts;",
+            "CharacterConversationContracts",
+            "CharacterConversationSurfaceContract",
+            "character_conversation_contracts",
+        ),
+    }
+
+
+
+def audit_python_gateway_boundary(
+    *,
+    python_main: str,
+    characters_router: str,
+    conversations_router: str,
+    chat_import_router: str,
+    nginx_conf: str,
+    entrypoint: str,
+    rust_public_api_mod: str,
+) -> dict[str, bool]:
+    normalized_main = _normalize(python_main)
+    normalized_nginx = _normalize(nginx_conf)
+    normalized_entrypoint = _normalize(entrypoint)
+    return {
+        "python_main_keeps_f_c_public_routers_mounted": _has_all(
+            normalized_main,
+            "app.include_router(characters.router)",
+            "app.include_router(chat_import.router)",
+            "app.include_router(conversations.router)",
+        ),
+        "python_routers_keep_public_prefixes": _has_all(
+            characters_router,
+            'router = APIRouter(prefix="/api/v1/characters", tags=["characters"])',
+        )
+        and _has_all(
+            conversations_router,
+            'router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])',
+        )
+        and _has_all(
+            chat_import_router,
+            'router = APIRouter(prefix="/api/v1/conversations", tags=["chat-import"])',
+        ),
+        "gateway_keeps_f_c_traffic_on_default_python_lane": _has_all(
+            normalized_nginx,
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and not any(prefix in nginx_conf for prefix in PUBLIC_PREFIXES),
+        "entrypoint_does_not_create_f_c_rust_upstream_exception": _has_all(
+            normalized_entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
+        )
+        and not any(
+            key in entrypoint
+            for key in [
+                "CHARACTERS_API_UPSTREAM",
+                "CONVERSATIONS_API_UPSTREAM",
+                "CHAT_IMPORT_API_UPSTREAM",
+            ]
+        ),
+        "rust_public_api_has_no_f_c_public_router": not any(
+            prefix in rust_public_api_mod for prefix in PUBLIC_PREFIXES
+        ),
+    }
+
+
+
+def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> dict[str, bool]:
+    normalized_candidate = _normalize(rust_candidate_write)
+    normalized_app = _normalize(app_rs)
+    return {
+        "python_candidate_client_calls_only_internal_character_conversation_helpers": _has_all(
+            normalized_candidate,
+            '"/_internal/characters/error/not-found/materialize"',
+            '"/_internal/conversations/error/not-found/materialize"',
+            '"/_internal/conversations/error/message-not-found/materialize"',
+            '"/_internal/candidate-write/message-start"',
+            '"/_internal/candidate-write/chat-finalize"',
+            '"/_internal/candidate-write/message-content"',
+        ),
+        "rust_internal_routes_are_helper_contracts_not_public_routes": _has_all(
+            normalized_app,
+            '"/_internal/characters/read-contracts"',
+            '"/_internal/character-memory/recall/create-payload"',
+            '"/_internal/character-memory/toggles/apply"',
+            '"/_internal/conversations/read-contracts"',
+            '"/_internal/conversations/message-history/read-contracts"',
+            '"/_internal/conversations/error/not-found/materialize"',
+            '"/_internal/candidate-write/message-start"',
+            '"/_internal/candidate-write/chat-finalize"',
+            '"/_internal/candidate-write/message-content"',
+        ),
+    }
+
+
+
+def audit_route_matrix_and_manifest(
+    *, public_route_family_fixture: dict[str, Any], route_owner_manifest: str
+) -> dict[str, bool]:
+    character_row = _route_family_row(public_route_family_fixture, "/api/v1/characters")
+    conversation_row = _route_family_row(
+        public_route_family_fixture, "/api/v1/conversations + chat import"
+    )
+    rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
+    conversations_manifest = next(
+        row for row in rows if "/api/v1/conversations" in row["Route prefix / domain"]
+    )
+    long_tail_manifest = next(
+        row
+        for row in rows
+        if "/api/v1/characters" in row["Route prefix / domain"]
+        and "/api/v1/calendar" in row["Route prefix / domain"]
+    )
+    return {
+        "public_route_family_matrix_keeps_f_c_rows_python_owned": character_row
+        == {
+            "route_family": "/api/v1/characters",
+            "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
+            "python_router": "backend/app/routers/characters.py",
+            "rust_public_surface": "character read/toggle contract helpers only; no Rust public characters router",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python",
+            "job_emitter_owner": "Python where side effects exist",
+            "scheduler_owner": "n/a",
+            "storage_artifact_owner": "Python",
+            "rollback_target": "Python",
+            "parity_status": "read/toggle helper contracts only; route-family owner remains Python",
+            "cutover_ready": False,
+            "stop_line": "Character contract helpers are not public character route ownership transfer.",
+        }
+        and conversation_row
+        == {
+            "route_family": "/api/v1/conversations + chat import",
+            "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
+            "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
+            "rust_public_surface": "chat/conversation contract fixtures and candidate_write internals only; no Rust public conversations router",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
+            "job_emitter_owner": "Python public route",
+            "scheduler_owner": "n/a",
+            "storage_artifact_owner": "Python",
+            "rollback_target": "Python",
+            "parity_status": "fixture/parity prep exists; public SSE/import route-family owner remains Python",
+            "cutover_ready": False,
+            "stop_line": "Chat candidate_write internals do not migrate public conversations, import, SSE event ownership, or broad /api.",
+        },
+        "manifest_keeps_character_and_conversations_python_owned": conversations_manifest[
+            "Traffic owner"
+        ]
+        == "Python"
+        and conversations_manifest["DB write owner"] == "Python"
+        and conversations_manifest["Rollback target"] == "Python"
+        and long_tail_manifest["Traffic owner"] == "Python"
+        and long_tail_manifest["DB write owner"] == "Python"
+        and long_tail_manifest["Rollback target"] == "Python",
+    }
+
+
+
+def audit_phase_c_and_docs(
+    *, phase_c_record: str, backend_rust_readme: str, verification_evidence: str
+) -> dict[str, bool]:
+    phase_c = _normalize(phase_c_record)
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    readme_all = _normalize(backend_rust_readme)
+    verification_section = _normalize(
+        _section(verification_evidence, "## Character/conversation F-C contract truth audit")
+    )
+    command = "audit_backend_rust_character_conversation_contract_truth.py"
+    return {
+        "phase_c_record_keeps_internal_read_scope_and_stop_lines": _has_all(
+            phase_c,
+            "characters, conversations, and message history",
+            "public `/api/v1/conversations` list/detail/history cutover",
+            "conversation/message write or SSE ownership transfer",
+            "broad public `/api/v1/memory` cutover",
+            "storage/artifact ownership handoff",
+            "Python retirement",
+            "These routes are repo-backed truth sources for parity / contract verification only. They are not public route-owner transfer proof.",
+        ),
+        "readme_indexes_f_c_contract_truth_nonclaim": _has_all(
+            readme_addendum,
+            "`character_conversation_contracts.rs`",
+            "`character_conversation_contracts.json`",
+            f"`{command}`",
+            "F-C character/conversation/message-history contract truth executable",
+            "public `/api/v1/characters` traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain on Python through `DEFAULT_API_UPSTREAM`",
+            "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+        )
+        and _has_all(
+            readme_all,
+            "The character/conversation F-C contract truth audit is **not** public",
+            "`/api/v1/characters` cutover",
+            "`/api/v1/conversations` or chat-import cutover",
+            "conversation/message write/regeneration or SSE ownership transfer",
+            "**not** broad public `/api` cutover",
+            "**not** storage/artifact ownership handoff",
+            "**not** Python retirement",
+        ),
+        "verification_evidence_indexes_f_c_contract_truth_nonclaim": _has_all(
+            verification_section,
+            f"python3 scripts/{command} --artifacts-dir .omx/artifacts/character-conversation-contract-truth-audit",
+            "character_conversation_contracts.json",
+            "character_conversation_contracts.rs",
+            "character_read_contracts.rs",
+            "conversation_read_contracts.rs",
+            "message_history_read_contracts.rs",
+            "public `/api/v1/characters` traffic remains Python-owned",
+            "public `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned",
+            "does **not** prove public `/api/v1/characters` cutover",
+            "does **not** prove public `/api/v1/conversations` or chat-import cutover",
+            "does **not** prove conversation/message write/regeneration or SSE ownership transfer",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+
+def build_summary(
+    *,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    rust_public_api_mod: str,
+    python_main: str,
+    characters_router: str,
+    conversations_router: str,
+    chat_import_router: str,
+    nginx_conf: str,
+    entrypoint: str,
+    rust_candidate_write: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    phase_c_record: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    contract_checks = audit_contract_fixture(fixture)
+    rust_checks = audit_rust_contract_surface(
+        contracts_rs=contracts_rs,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    python_gateway_checks = audit_python_gateway_boundary(
+        python_main=python_main,
+        characters_router=characters_router,
+        conversations_router=conversations_router,
+        chat_import_router=chat_import_router,
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+        rust_public_api_mod=rust_public_api_mod,
+    )
+    helper_checks = audit_candidate_helper_truth(
+        rust_candidate_write=rust_candidate_write,
+        app_rs=app_rs,
+    )
+    route_matrix_checks = audit_route_matrix_and_manifest(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    docs_checks = audit_phase_c_and_docs(
+        phase_c_record=phase_c_record,
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "contract_fixture_ready": all(contract_checks.values()),
+        "rust_contract_surface_ready": all(rust_checks.values()),
+        "python_gateway_boundary_ready": all(python_gateway_checks.values()),
+        "helper_truth_ready": all(helper_checks.values()),
+        "route_matrix_manifest_ready": all(route_matrix_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["character_conversation_contract_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "character_conversation_contract_truth_ready" and not ok
+    ]
+    if stop_line["character_conversation_contract_truth_ready"]:
+        conclusion = (
+            "Character/conversation F-C contract truth is explicit and executable: "
+            "Rust exposes internal read/error/memory-toggle/memory-recall contracts "
+            "for characters and read/error/message-history plus narrow candidate_write "
+            "internals for conversations. Python continues to own public character "
+            "CRUD, conversations, chat import, SSE, and message write/regeneration "
+            "route traffic through the broad DEFAULT_API_UPSTREAM lane. This is F-C "
+            "prep only, not public route cutover, broad /api cutover, storage/artifact "
+            "handoff, or Python retirement."
+        )
+    else:
+        conclusion = (
+            "Character/conversation F-C contract truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "fixture": display_path(CONTRACT_FIXTURE),
+            "contracts_rs": display_path(CONTRACTS_RS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "python_main": display_path(PYTHON_MAIN),
+            "characters_router": display_path(CHARACTERS_ROUTER),
+            "conversations_router": display_path(CONVERSATIONS_ROUTER),
+            "chat_import_router": display_path(CHAT_IMPORT_ROUTER),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase_c_record": display_path(PHASE_C_RECORD),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "contract_fixture": contract_checks,
+            "rust_contract_surface": rust_checks,
+            "python_gateway_boundary": python_gateway_checks,
+            "helper_truth": helper_checks,
+            "route_matrix_manifest": route_matrix_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": EXPECTED_NON_CLAIMS,
+        "conclusion": conclusion,
+    }
+
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether character/conversation F-C contract truth stays "
+            "executable, Python-owned, and non-overclaiming."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        fixture=_read_json(CONTRACT_FIXTURE),
+        contracts_rs=_read(CONTRACTS_RS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        python_main=_read(PYTHON_MAIN),
+        characters_router=_read(CHARACTERS_ROUTER),
+        conversations_router=_read(CONVERSATIONS_ROUTER),
+        chat_import_router=_read(CHAT_IMPORT_ROUTER),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase_c_record=_read(PHASE_C_RECORD),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[character-conversation-contract-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["character_conversation_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
