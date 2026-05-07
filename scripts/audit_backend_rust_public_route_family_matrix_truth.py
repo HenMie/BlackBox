@@ -317,6 +317,10 @@ def audit_rust_public_routes(
             "pub async fn read_admin_model_preset(",
             "admin_model_preset_list_query",
             "admin_model_preset_public_handler_prep_is_read_only_query_shape",
+            "pub async fn read_admin_model_task_defaults(",
+            "pub async fn read_admin_model_task_default(",
+            "admin_model_task_default_list_query",
+            "admin_model_task_default_public_handler_prep_is_read_only_query_shape",
             "pub async fn read_error_log_stats(",
             "error_log_by_level_query",
             "error_log_stats_public_handler_prep_is_read_only_query_shape",
@@ -459,7 +463,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media additionally has unmounted list metadata read prep in",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in",
+            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
@@ -489,7 +493,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "remaining public route-family matrix",
             "media additionally has unmounted list metadata read prep",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep",
+            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(

@@ -97,7 +97,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "unmounted media asset list metadata read prep" in media["rust_public_surface"]
     assert "unmounted metadata read prep" in media["stop_line"]
     admin = _row("/api/v1/admin*")
-    assert "unmounted admin system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep" in admin[
+    assert "unmounted admin system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep" in admin[
         "rust_public_surface"
     ]
     assert "admin authz/audit write transfer" in admin["stop_line"]

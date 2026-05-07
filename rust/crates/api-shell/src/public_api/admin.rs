@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -12,6 +14,15 @@ use super::{error::ApiError, middleware::AdminUser};
 use crate::{app::AppState, canonicalize_model_preset_type, resolve_model_preset_request_filter};
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
+const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
+    "main_chat",
+    "embedding",
+    "memory_query",
+    "memory_rerank",
+    "image_generation",
+    "vision",
+    "table_fill",
+];
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -68,6 +79,20 @@ pub struct AdminModelPresetResponse {
     pub output_price_per_million: f64,
     pub is_valid: bool,
     pub is_global: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminModelTaskDefaultResponse {
+    pub id: Option<Uuid>,
+    pub task_type: String,
+    pub model_preset_id: Option<Uuid>,
+    pub preset_name: Option<String>,
+    pub provider: Option<String>,
+    pub model_name: Option<String>,
+    pub preset_type: Option<String>,
+    pub is_configured: bool,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -206,6 +231,19 @@ struct AdminModelPresetRow {
 }
 
 #[derive(Debug, Clone)]
+struct AdminModelTaskDefaultRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    task_type: String,
+    model_preset_id: Uuid,
+    preset_name: Option<String>,
+    provider: Option<String>,
+    model_name: Option<String>,
+    preset_type: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 struct AdminAuditLogRow {
     id: Uuid,
     admin_id: Option<Uuid>,
@@ -300,6 +338,14 @@ fn admin_model_preset_detail_query() -> &'static str {
      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
 }
 
+fn admin_model_task_default_list_query() -> &'static str {
+    "SELECT defaults.id, defaults.created_at, defaults.updated_at, defaults.task_type, \
+            defaults.model_preset_id, presets.name AS preset_name, presets.provider, \
+            presets.model_name, presets.preset_type \
+     FROM admin_model_task_defaults AS defaults \
+     LEFT JOIN model_presets AS presets ON presets.id = defaults.model_preset_id"
+}
+
 fn admin_audit_log_count_query() -> &'static str {
     "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs"
 }
@@ -383,6 +429,20 @@ fn admin_model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelPrese
         cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
         output_price_per_million: row.get("output_price_per_million"),
         is_valid: row.get("is_valid"),
+    }
+}
+
+fn admin_model_task_default_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelTaskDefaultRow {
+    AdminModelTaskDefaultRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        task_type: row.get("task_type"),
+        model_preset_id: row.get("model_preset_id"),
+        preset_name: row.get("preset_name"),
+        provider: row.get("provider"),
+        model_name: row.get("model_name"),
+        preset_type: row.get("preset_type"),
     }
 }
 
@@ -477,6 +537,35 @@ fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelP
         output_price_per_million: row.output_price_per_million,
         is_valid: row.is_valid,
         is_global: row.user_id.is_none(),
+    }
+}
+
+fn admin_model_task_default_response(
+    task_type: &str,
+    row: Option<&AdminModelTaskDefaultRow>,
+) -> AdminModelTaskDefaultResponse {
+    let preset_info = row.and_then(|row| {
+        Some((
+            row.preset_name.as_ref()?,
+            row.provider.as_ref()?,
+            row.model_name.as_ref()?,
+            row.preset_type.as_ref()?,
+        ))
+    });
+
+    AdminModelTaskDefaultResponse {
+        id: row.map(|row| row.id),
+        task_type: task_type.to_string(),
+        model_preset_id: row.map(|row| row.model_preset_id),
+        preset_name: preset_info.map(|(name, _, _, _)| name.clone()),
+        provider: preset_info.map(|(_, provider, _, _)| provider.clone()),
+        model_name: preset_info.map(|(_, _, model_name, _)| model_name.clone()),
+        preset_type: preset_info.map(|(_, provider, model_name, preset_type)| {
+            canonicalize_model_preset_type(Some(preset_type), provider, model_name)
+        }),
+        is_configured: row.is_some(),
+        created_at: row.map(|row| row.created_at),
+        updated_at: row.map(|row| row.updated_at),
     }
 }
 
@@ -840,6 +929,60 @@ pub async fn read_admin_model_preset(
     )))
 }
 
+pub async fn read_admin_model_task_defaults(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<Vec<AdminModelTaskDefaultResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    let rows = sqlx::query(admin_model_task_default_list_query())
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model task defaults"))?;
+    let rows_by_task: HashMap<String, AdminModelTaskDefaultRow> = rows
+        .into_iter()
+        .map(admin_model_task_default_row_from_pg)
+        .map(|row| (row.task_type.clone(), row))
+        .collect();
+
+    Ok(Json(
+        ADMIN_MODEL_TASK_TYPES
+            .iter()
+            .map(|task_type| {
+                admin_model_task_default_response(task_type, rows_by_task.get(*task_type))
+            })
+            .collect(),
+    ))
+}
+
+pub async fn read_admin_model_task_default(
+    Path(task_type): Path<String>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminModelTaskDefaultResponse>, ApiError> {
+    if !ADMIN_MODEL_TASK_TYPES.contains(&task_type.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "Invalid task_type. Must be one of: {:?}",
+            ADMIN_MODEL_TASK_TYPES
+        )));
+    }
+
+    let pool = db_pool(&state)?;
+    let rows = sqlx::query(admin_model_task_default_list_query())
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model task defaults"))?;
+    let rows_by_task: HashMap<String, AdminModelTaskDefaultRow> = rows
+        .into_iter()
+        .map(admin_model_task_default_row_from_pg)
+        .map(|row| (row.task_type.clone(), row))
+        .collect();
+
+    Ok(Json(admin_model_task_default_response(
+        &task_type,
+        rows_by_task.get(&task_type),
+    )))
+}
+
 pub async fn read_admin_audit_logs(
     Query(query): Query<AdminAuditLogQuery>,
     State(state): State<AppState>,
@@ -1001,21 +1144,24 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminModelPresetQuery,
-        AdminModelPresetResponse, AdminModelPresetRow, AdminStatsResponse, AdminStatsRow,
+        ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow,
+        AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
+        AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse, AdminUserResponse,
         AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
         ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
         admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_detail_query, admin_model_preset_list_query,
-        admin_model_preset_response_from_row, admin_stats_query, admin_stats_response_from_row,
+        admin_model_preset_response_from_row, admin_model_task_default_list_query,
+        admin_model_task_default_response, admin_stats_query, admin_stats_response_from_row,
         admin_user_count_query, admin_user_detail_query, admin_user_list_query,
         admin_user_response_from_row, error_log_by_level_query, error_log_detail_query,
         error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
         error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
-        read_admin_model_preset, read_admin_model_presets, read_admin_stats, read_admin_user,
-        read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
-        read_system_settings, response_from_row, system_settings_query,
+        read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
+        read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
+        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
+        response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -1086,6 +1232,10 @@ mod tests {
         Uuid::parse_str("00000000-0000-0000-0000-000000009444").expect("uuid should parse")
     }
 
+    fn sample_model_task_default_id() -> Uuid {
+        Uuid::parse_str("00000000-0000-0000-0000-000000009555").expect("uuid should parse")
+    }
+
     fn sample_admin_model_preset_row(
         user_id: Option<Uuid>,
         preset_type: &str,
@@ -1129,6 +1279,35 @@ mod tests {
             output_price_per_million: 0.6,
             is_valid: true,
             is_global,
+        }
+    }
+
+    fn sample_admin_model_task_default_row() -> AdminModelTaskDefaultRow {
+        AdminModelTaskDefaultRow {
+            id: sample_model_task_default_id(),
+            created_at: ts("2026-01-08T00:00:00Z"),
+            updated_at: ts("2026-01-09T00:00:00Z"),
+            task_type: "main_chat".to_string(),
+            model_preset_id: sample_model_preset_id(),
+            preset_name: Some("Default Chat".to_string()),
+            provider: Some("openai".to_string()),
+            model_name: Some("gpt-4o-mini".to_string()),
+            preset_type: Some("chat".to_string()),
+        }
+    }
+
+    fn sample_admin_model_task_default_response() -> AdminModelTaskDefaultResponse {
+        AdminModelTaskDefaultResponse {
+            id: Some(sample_model_task_default_id()),
+            task_type: "main_chat".to_string(),
+            model_preset_id: Some(sample_model_preset_id()),
+            preset_name: Some("Default Chat".to_string()),
+            provider: Some("openai".to_string()),
+            model_name: Some("gpt-4o-mini".to_string()),
+            preset_type: Some("text".to_string()),
+            is_configured: true,
+            created_at: Some(ts("2026-01-08T00:00:00Z")),
+            updated_at: Some(ts("2026-01-09T00:00:00Z")),
         }
     }
 
@@ -1379,6 +1558,79 @@ mod tests {
         assert!(!detail_query.contains("INSERT"));
         assert!(!detail_query.contains("UPDATE"));
         assert!(!detail_query.contains("DELETE"));
+    }
+
+    #[test]
+    fn admin_model_task_default_public_handler_prep_matches_python_response_shape() {
+        let response = admin_model_task_default_response(
+            "main_chat",
+            Some(&sample_admin_model_task_default_row()),
+        );
+
+        assert_eq!(response, sample_admin_model_task_default_response());
+    }
+
+    #[test]
+    fn admin_model_task_default_public_handler_prep_returns_unconfigured_task_rows() {
+        let response = admin_model_task_default_response("vision", None);
+
+        assert_eq!(
+            response,
+            AdminModelTaskDefaultResponse {
+                id: None,
+                task_type: "vision".to_string(),
+                model_preset_id: None,
+                preset_name: None,
+                provider: None,
+                model_name: None,
+                preset_type: None,
+                is_configured: false,
+                created_at: None,
+                updated_at: None,
+            }
+        );
+    }
+
+    #[test]
+    fn admin_model_task_default_public_handler_prep_keeps_missing_preset_info_null() {
+        let mut row = sample_admin_model_task_default_row();
+        row.preset_name = None;
+        row.provider = None;
+        row.model_name = None;
+        row.preset_type = None;
+
+        let response = admin_model_task_default_response("main_chat", Some(&row));
+
+        assert_eq!(
+            response,
+            AdminModelTaskDefaultResponse {
+                id: Some(sample_model_task_default_id()),
+                task_type: "main_chat".to_string(),
+                model_preset_id: Some(sample_model_preset_id()),
+                preset_name: None,
+                provider: None,
+                model_name: None,
+                preset_type: None,
+                is_configured: true,
+                created_at: Some(ts("2026-01-08T00:00:00Z")),
+                updated_at: Some(ts("2026-01-09T00:00:00Z")),
+            }
+        );
+    }
+
+    #[test]
+    fn admin_model_task_default_public_handler_prep_is_read_only_query_shape() {
+        let query = admin_model_task_default_list_query();
+        assert!(query.contains("FROM admin_model_task_defaults AS defaults"));
+        assert!(query.contains("LEFT JOIN model_presets AS presets"));
+        assert!(query.contains("defaults.task_type"));
+        assert!(query.contains("presets.preset_type"));
+        assert!(ADMIN_MODEL_TASK_TYPES.contains(&"main_chat"));
+        assert!(ADMIN_MODEL_TASK_TYPES.contains(&"table_fill"));
+        assert!(!query.contains("encrypted_key"));
+        assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
     }
 
     #[test]
@@ -1746,5 +1998,51 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_model_task_defaults_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_model_task_defaults(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-task-default list request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_model_task_default_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_model_task_default(
+            Path("main_chat".to_string()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-task-default detail request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_model_task_default_rejects_invalid_task_type_before_db_pool() {
+        let err = read_admin_model_task_default(
+            Path("bogus".to_string()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err("invalid task_type should fail before db pool lookup like Python route");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert!(err.detail.contains("Invalid task_type"));
+        assert!(err.detail.contains("main_chat"));
     }
 }
