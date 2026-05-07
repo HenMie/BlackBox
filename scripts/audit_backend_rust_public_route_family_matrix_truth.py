@@ -440,7 +440,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "conversations/SSE, characters, memory, provider/model/prompt/settings, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media additionally has unmounted list metadata read prep in",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings read prep in",
+            "admin additionally has unmounted system-settings and admin stats read prep in",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
@@ -470,7 +470,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "remaining public route-family matrix",
             "media additionally has unmounted list metadata read prep",
             "rust/crates/api-shell/src/public_api/media.rs",
-            "admin additionally has unmounted system-settings read prep",
+            "admin additionally has unmounted system-settings and admin stats read prep",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
         "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(
