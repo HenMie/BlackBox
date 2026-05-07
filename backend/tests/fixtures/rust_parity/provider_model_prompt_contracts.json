@@ -1,0 +1,94 @@
+{
+  "surfaces": [
+    {
+      "route_family": "/api/v1/providers/credentials",
+      "phase_f_batch": "F-B provider/model/prompt/settings prep",
+      "python_routers": [
+        "backend/app/routers/providers.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/provider-validation/plan",
+        "/_internal/provider-validation/result",
+        "/_internal/provider-model-policy/lookup",
+        "/_internal/providers/credentials/read-contracts",
+        "/_internal/providers/credentials/error/not-found/materialize"
+      ],
+      "rust_public_router": null,
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "traffic_owner": "Python",
+      "db_write_owner": "Python",
+      "rollback_target": "Python",
+      "safety_guards": [
+        "custom base_url validation requires HTTPS",
+        "custom base_url validation blocks localhost/private-network targets",
+        "custom base_url validation rejects embedded credentials",
+        "validation success remains limited to explicit trusted HTTP success codes"
+      ],
+      "cutover_ready": false,
+      "stop_line": "Provider credential Rust helpers are internal validation/read/error contracts only; they do not migrate public credential CRUD or widen custom base_url probing beyond public HTTPS targets."
+    },
+    {
+      "route_family": "/api/v1/prompts + /api/v1/prompt-schemes",
+      "phase_f_batch": "F-B provider/model/prompt/settings prep",
+      "python_routers": [
+        "backend/app/routers/prompts.py",
+        "backend/app/routers/prompt_schemes.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/prompts/variable-catalog",
+        "/_internal/prompts/read-contracts",
+        "/_internal/prompts/default-scaffolding",
+        "/_internal/prompts/error/block-not-found/materialize",
+        "/_internal/prompts/error/template-not-found/materialize",
+        "/_internal/prompts/error/scheme-not-found/materialize"
+      ],
+      "rust_public_router": null,
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "traffic_owner": "Python",
+      "db_write_owner": "Python",
+      "rollback_target": "Python",
+      "safety_guards": [
+        "prompt render/preview token metrics remain Python service truth",
+        "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks"
+      ],
+      "cutover_ready": false,
+      "stop_line": "Prompt Rust helpers are internal read/default/error contract prep only; they do not migrate prompt template/block/scheme public CRUD or preview ownership."
+    },
+    {
+      "route_family": "/api/v1/model-presets + /api/v1/settings/models",
+      "phase_f_batch": "F-B provider/model/prompt/settings prep",
+      "python_routers": [
+        "backend/app/routers/model_presets.py",
+        "backend/app/routers/model_config.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/model-presets/request-filter",
+        "/_internal/model-presets/read-contracts",
+        "/_internal/model-presets/canonical-type",
+        "/_internal/model-presets/error/not-found/materialize",
+        "/_internal/settings-models/validate-preset"
+      ],
+      "rust_public_router": null,
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "traffic_owner": "Python",
+      "db_write_owner": "Python",
+      "rollback_target": "Python",
+      "safety_guards": [
+        "model preset type canonicalization stays fixture-backed",
+        "settings model task/preset compatibility stays fixture-backed",
+        "provider validation still runs through the public HTTPS-only guard"
+      ],
+      "cutover_ready": false,
+      "stop_line": "Model preset/settings Rust helpers are internal policy/read/error contracts only; they do not migrate public preset CRUD, validation side effects, or settings assignment writes."
+    }
+  ],
+  "non_claims": [
+    "not public /api/v1/providers/credentials cutover",
+    "not public /api/v1/prompts or /api/v1/prompt-schemes cutover",
+    "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+    "not admin/settings route ownership transfer",
+    "not broad public /api cutover",
+    "not storage/artifact ownership handoff",
+    "not Python retirement"
+  ]
+}

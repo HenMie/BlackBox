@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/provider_model_prompt_contracts.rs"
+CONTRACT_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/provider_model_prompt_contracts.json"
+)
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+PROVIDER_VALIDATION_SERVICE = REPO_ROOT / "backend/app/services/provider_validation.py"
+RUST_PROVIDER_VALIDATION = REPO_ROOT / "rust/crates/provider-gateway/src/validation.rs"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_ROUTE_FAMILIES = [
+    "/api/v1/providers/credentials",
+    "/api/v1/prompts + /api/v1/prompt-schemes",
+    "/api/v1/model-presets + /api/v1/settings/models",
+]
+
+EXPECTED_NON_CLAIMS = [
+    "not public /api/v1/providers/credentials cutover",
+    "not public /api/v1/prompts or /api/v1/prompt-schemes cutover",
+    "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+    "not admin/settings route ownership transfer",
+    "not broad public /api cutover",
+    "not storage/artifact ownership handoff",
+    "not Python retirement",
+]
+
+REMAINING_PUBLIC_PREFIXES = [
+    "/api/v1/providers/credentials",
+    "/api/v1/prompts",
+    "/api/v1/prompt-schemes",
+    "/api/v1/model-presets",
+    "/api/v1/settings/models",
+]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-provider-model-prompt-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _provider_matrix_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"]
+        == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+    )
+
+
+def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
+    surfaces = fixture.get("surfaces", [])
+    provider = surfaces[0] if surfaces else {}
+    return {
+        "fixture_lists_exact_f_b_surfaces": [
+            surface.get("route_family") for surface in surfaces
+        ]
+        == EXPECTED_ROUTE_FAMILIES,
+        "fixture_keeps_every_surface_python_owned_and_not_ready": all(
+            surface.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
+            and surface.get("rust_public_router") is None
+            and surface.get("gateway_surface")
+            == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            and surface.get("traffic_owner") == "Python"
+            and surface.get("db_write_owner") == "Python"
+            and surface.get("rollback_target") == "Python"
+            and surface.get("cutover_ready") is False
+            and surface.get("rust_internal_helpers")
+            for surface in surfaces
+        ),
+        "fixture_preserves_provider_validation_security_guards": provider.get(
+            "safety_guards"
+        )
+        == [
+            "custom base_url validation requires HTTPS",
+            "custom base_url validation blocks localhost/private-network targets",
+            "custom base_url validation rejects embedded credentials",
+            "validation success remains limited to explicit trusted HTTP success codes",
+        ]
+        and _has_all(
+            provider.get("stop_line", ""),
+            "do not migrate public credential CRUD",
+            "public HTTPS targets",
+        ),
+        "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
+        == EXPECTED_NON_CLAIMS,
+    }
+
+
+def audit_rust_contract_surface(
+    *, contracts_rs: str, app_rs: str, lib_rs: str
+) -> dict[str, bool]:
+    return {
+        "rust_contract_module_matches_fixture_and_stop_lines": _has_all(
+            contracts_rs,
+            "pub struct ProviderModelPromptSurfaceContract",
+            "pub struct ProviderModelPromptContracts",
+            "pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts",
+            "provider_model_prompt_contracts_match_shared_truth_source",
+            "provider_model_prompt_contracts_keep_f_b_prep_below_public_cutover",
+            "custom base_url validation requires HTTPS",
+            "custom base_url validation blocks localhost/private-network targets",
+            "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+        ),
+        "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
+            app_rs,
+            "pub provider_model_prompt_contracts: ProviderModelPromptContracts",
+            "provider_model_prompt_contracts: provider_model_prompt_contracts()",
+            '"/_internal/provider-model-prompt/contracts"',
+            "Json(provider_model_prompt_contracts())",
+            "router_serves_internal_provider_model_prompt_contracts",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod provider_model_prompt_contracts;",
+            "ProviderModelPromptContracts",
+            "ProviderModelPromptSurfaceContract",
+            "provider_model_prompt_contracts",
+        ),
+    }
+
+
+def audit_python_gateway_boundary(
+    *, python_main: str, nginx_conf: str, entrypoint: str, rust_public_api_mod: str
+) -> dict[str, bool]:
+    normalized_main = _normalize(python_main)
+    normalized_nginx = _normalize(nginx_conf)
+    normalized_entrypoint = _normalize(entrypoint)
+    return {
+        "python_main_keeps_f_b_public_routers_mounted": _has_all(
+            normalized_main,
+            "app.include_router(providers.router)",
+            "app.include_router(prompts.router)",
+            "app.include_router(prompt_schemes.router)",
+            "app.include_router(model_presets.router)",
+            "app.include_router(model_config.router)",
+        ),
+        "gateway_keeps_f_b_traffic_on_default_python_lane": _has_all(
+            normalized_nginx,
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and not any(prefix in nginx_conf for prefix in REMAINING_PUBLIC_PREFIXES),
+        "entrypoint_does_not_create_f_b_rust_upstream_exception": _has_all(
+            normalized_entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
+        )
+        and not any(
+            key in entrypoint
+            for key in [
+                "PROVIDERS_API_UPSTREAM",
+                "PROMPTS_API_UPSTREAM",
+                "MODEL_PRESETS_API_UPSTREAM",
+                "SETTINGS_MODELS_API_UPSTREAM",
+            ]
+        ),
+        "rust_public_api_has_no_f_b_public_crud_router": not any(
+            prefix in rust_public_api_mod for prefix in REMAINING_PUBLIC_PREFIXES
+        ),
+    }
+
+
+def audit_candidate_helper_and_security_truth(
+    *,
+    rust_candidate_write: str,
+    provider_validation_service: str,
+    rust_provider_validation: str,
+) -> dict[str, bool]:
+    normalized_candidate = _normalize(rust_candidate_write)
+    normalized_service = _normalize(provider_validation_service)
+    normalized_rust = _normalize(rust_provider_validation)
+    return {
+        "python_candidate_client_calls_only_internal_f_b_helpers": _has_all(
+            normalized_candidate,
+            '"/_internal/provider-validation/plan"',
+            '"/_internal/provider-validation/result"',
+            '"/_internal/provider-model-policy/lookup"',
+            '"/_internal/providers/credentials/error/not-found/materialize"',
+            '"/_internal/model-presets/request-filter"',
+            '"/_internal/model-presets/canonical-type"',
+            '"/_internal/model-presets/error/not-found/materialize"',
+            '"/_internal/settings-models/validate-preset"',
+            '"/_internal/prompts/variable-catalog"',
+            '"/_internal/prompts/default-scaffolding"',
+            '"/_internal/prompts/error/block-not-found/materialize"',
+            '"/_internal/prompts/error/template-not-found/materialize"',
+            '"/_internal/prompts/error/scheme-not-found/materialize"',
+        ),
+        "python_provider_validation_keeps_public_https_only_probe_semantics": _has_all(
+            normalized_service,
+            "_VALIDATION_SUCCESS_CODES = {200}",
+            "Custom base_url validation requires an HTTPS URL",
+            "Custom base_url validation blocks localhost and private network targets",
+            "Custom base_url validation does not allow embedded credentials",
+            "if resp.status_code in _VALIDATION_SUCCESS_CODES:",
+            "if resp.status_code in {401, 403}:",
+            "return False, f'Validation failed: HTTP {resp.status_code}'",
+        ),
+        "rust_provider_validation_helper_matches_security_semantics": _has_all(
+            normalized_rust,
+            "pub fn validate_custom_base_url(base_url: &str) -> Result<(), ValidationError>",
+            "Custom base_url validation requires an HTTPS URL",
+            "Custom base_url validation blocks localhost and private network targets",
+            "Custom base_url validation does not allow embedded credentials",
+            "pub fn validation_result_from_status(status: u16) -> (bool, String)",
+            "if status == 200",
+            "if matches!(status, 401 | 403)",
+            "Validation failed: HTTP {status}",
+        ),
+    }
+
+
+def audit_route_matrix_and_manifest(
+    *, public_route_family_fixture: dict[str, Any], route_owner_manifest: str
+) -> dict[str, bool]:
+    provider_row = _provider_matrix_row(public_route_family_fixture)
+    rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
+    provider_manifest = next(
+        row
+        for row in rows
+        if "/api/v1/providers/credentials" in row["Route prefix / domain"]
+    )
+    long_tail_manifest = next(
+        row
+        for row in rows
+        if "/api/v1/prompts" in row["Route prefix / domain"]
+        and "/api/v1/model-presets" in row["Route prefix / domain"]
+    )
+    return {
+        "public_route_family_matrix_keeps_f_b_python_owned": provider_row
+        == {
+            "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+            "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
+            "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers only; no Rust public CRUD router",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python",
+            "job_emitter_owner": "n/a",
+            "scheduler_owner": "n/a",
+            "storage_artifact_owner": "Python",
+            "rollback_target": "Python",
+            "parity_status": "internal policy/validation/read contract prep exists; public CRUD owner remains Python",
+            "cutover_ready": False,
+            "stop_line": "Provider/model/prompt Rust anchors are internal/helper truth only and must preserve public HTTPS-only custom base_url validation before route transfer.",
+        },
+        "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
+            "Traffic owner"
+        ]
+        == "Python"
+        and provider_manifest["DB write owner"] == "Python"
+        and provider_manifest["Rollback target"] == "Python"
+        and long_tail_manifest["Traffic owner"] == "Python"
+        and long_tail_manifest["DB write owner"] == "Python"
+        and long_tail_manifest["Rollback target"] == "Python",
+    }
+
+
+def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    readme_all = _normalize(backend_rust_readme)
+    verification_section = _normalize(
+        _section(verification_evidence, "## Provider/model/prompt F-B contract truth audit")
+    )
+    command = "audit_backend_rust_provider_model_prompt_contract_truth.py"
+    return {
+        "readme_indexes_f_b_contract_truth_nonclaim": _has_all(
+            readme_addendum,
+            "`provider_model_prompt_contracts.rs`",
+            "`provider_model_prompt_contracts.json`",
+            f"`{command}`",
+            "F-B provider/model/prompt/settings contract truth executable",
+            "public providers/prompts/prompt-schemes/model-presets/settings-models",
+            "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+        )
+        and _has_all(
+            readme_all,
+            "The provider/model/prompt F-B contract truth audit is **not** public",
+            "`/api/v1/providers/credentials` cutover",
+            "`/api/v1/prompts` or `/api/v1/prompt-schemes` cutover",
+            "`/api/v1/model-presets` or `/api/v1/settings/models` cutover",
+            "**not** broad public `/api` cutover",
+            "**not** storage/artifact ownership handoff",
+            "**not** Python retirement",
+        ),
+        "verification_evidence_indexes_f_b_contract_truth_nonclaim": _has_all(
+            verification_section,
+            f"python3 scripts/{command} --artifacts-dir .omx/artifacts/provider-model-prompt-contract-truth-audit",
+            "provider_model_prompt_contracts.json",
+            "provider_model_prompt_contracts.rs",
+            "custom base_url validation requires HTTPS",
+            "custom base_url validation blocks localhost/private-network targets",
+            "custom base_url validation rejects embedded credentials",
+            "does **not** prove public `/api/v1/providers/credentials` cutover",
+            "does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover",
+            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    rust_public_api_mod: str,
+    python_main: str,
+    nginx_conf: str,
+    entrypoint: str,
+    rust_candidate_write: str,
+    provider_validation_service: str,
+    rust_provider_validation: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    contract_checks = audit_contract_fixture(fixture)
+    rust_checks = audit_rust_contract_surface(
+        contracts_rs=contracts_rs,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    python_gateway_checks = audit_python_gateway_boundary(
+        python_main=python_main,
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+        rust_public_api_mod=rust_public_api_mod,
+    )
+    helper_security_checks = audit_candidate_helper_and_security_truth(
+        rust_candidate_write=rust_candidate_write,
+        provider_validation_service=provider_validation_service,
+        rust_provider_validation=rust_provider_validation,
+    )
+    route_matrix_checks = audit_route_matrix_and_manifest(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    docs_checks = audit_docs_index(
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "contract_fixture_ready": all(contract_checks.values()),
+        "rust_contract_surface_ready": all(rust_checks.values()),
+        "python_gateway_boundary_ready": all(python_gateway_checks.values()),
+        "helper_security_truth_ready": all(helper_security_checks.values()),
+        "route_matrix_manifest_ready": all(route_matrix_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["provider_model_prompt_contract_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "provider_model_prompt_contract_truth_ready" and not ok
+    ]
+    if stop_line["provider_model_prompt_contract_truth_ready"]:
+        conclusion = (
+            "Provider/model/prompt F-B contract truth is explicit and executable: "
+            "Rust exposes internal helper/read/error contracts for providers, prompts, "
+            "prompt schemes, model presets, and settings-model validation while Python "
+            "continues to own public CRUD traffic and DB writes through the broad "
+            "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "
+            "public HTTPS-only, blocks localhost/private-network targets, rejects "
+            "embedded credentials, and does not widen trusted success semantics. This "
+            "is F-B prep only, not public route cutover, broad /api cutover, "
+            "storage/artifact handoff, or Python retirement."
+        )
+    else:
+        conclusion = (
+            "Provider/model/prompt F-B contract truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "fixture": display_path(CONTRACT_FIXTURE),
+            "contracts_rs": display_path(CONTRACTS_RS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "python_main": display_path(PYTHON_MAIN),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "provider_validation_service": display_path(PROVIDER_VALIDATION_SERVICE),
+            "rust_provider_validation": display_path(RUST_PROVIDER_VALIDATION),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "contract_fixture": contract_checks,
+            "rust_contract_surface": rust_checks,
+            "python_gateway_boundary": python_gateway_checks,
+            "helper_security_truth": helper_security_checks,
+            "route_matrix_manifest": route_matrix_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": EXPECTED_NON_CLAIMS,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether provider/model/prompt F-B contract truth stays "
+            "executable, security-preserving, and non-overclaiming."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        fixture=_read_json(CONTRACT_FIXTURE),
+        contracts_rs=_read(CONTRACTS_RS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        python_main=_read(PYTHON_MAIN),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        provider_validation_service=_read(PROVIDER_VALIDATION_SERVICE),
+        rust_provider_validation=_read(RUST_PROVIDER_VALIDATION),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[provider-model-prompt-contract-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["provider_model_prompt_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

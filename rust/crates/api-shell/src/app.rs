@@ -76,26 +76,27 @@ use crate::{
     PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
     ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
     ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
-    ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
-    ProviderValidationResultContract, PublicRouteFamilyMigrationContracts,
-    RestoreArchiveInspectionError, RestoreArchivePreflight, RestoreErrorContracts,
-    RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan, RestoreStartContracts,
-    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
-    RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, calendar_contracts, character_http_error_contracts,
-    character_read_contracts, conversation_http_error_contracts, conversation_read_contracts,
-    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
-    delete_media_upload, error_report_contracts, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
+    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
+    PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
+    RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
+    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
+    RuntimeDomainOwnershipSurface, RuntimeJobQueueContracts,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, StickerContracts,
+    StorageArtifactHandoffContracts, UserProfileContracts, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
+    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
+    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
+    delete_media_file, delete_media_upload, error_report_contracts,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -126,9 +127,10 @@ use crate::{
     prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
     provider_credential_read_contracts, provider_model_policy_contracts,
-    provider_validation_contracts, public_route_family_migration_contracts,
-    restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
+    provider_model_prompt_contracts, provider_validation_contracts,
+    public_route_family_migration_contracts, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_job_queue_contracts,
+    runtime_state_ownership_surfaces, runtime_state_write_owner,
     settings_model_preset_validation_contracts, sticker_contracts,
     storage_artifact_handoff_contracts, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
@@ -240,6 +242,7 @@ pub struct ParityContractsPayload {
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
     pub prompt_read_contracts: PromptReadContracts,
+    pub provider_model_prompt_contracts: ProviderModelPromptContracts,
     pub conversation_read_contracts: ConversationReadContracts,
     pub conversation_http_error_contracts: ConversationHttpErrorContracts,
     pub message_history_read_contracts: MessageHistoryPageContract,
@@ -313,6 +316,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
         prompt_read_contracts: prompt_read_contracts(),
+        provider_model_prompt_contracts: provider_model_prompt_contracts(),
         conversation_read_contracts: conversation_read_contracts(),
         conversation_http_error_contracts: conversation_http_error_contracts(),
         message_history_read_contracts: message_history_read_contracts(),
@@ -638,6 +642,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/settings-models/validate-preset",
             post(settings_model_preset_validation),
+        )
+        .route(
+            "/_internal/provider-model-prompt/contracts",
+            get(|| async move { Json(provider_model_prompt_contracts()) }),
         )
         .route(
             "/_internal/character-memory/recall/create-payload",
@@ -3381,6 +3389,32 @@ mod tests {
             )
         );
         assert_eq!(
+            payload.provider_model_prompt_contracts.surfaces[0].route_family,
+            "/api/v1/providers/credentials"
+        );
+        assert_eq!(
+            payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
+            "Python"
+        );
+        assert!(
+            payload.provider_model_prompt_contracts.surfaces[0]
+                .rust_public_router
+                .is_none()
+        );
+        assert!(
+            payload.provider_model_prompt_contracts.surfaces[0]
+                .safety_guards
+                .iter()
+                .any(|guard| guard.contains("private-network"))
+        );
+        assert!(
+            payload
+                .provider_model_prompt_contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim == "not broad public /api cutover")
+        );
+        assert_eq!(
             payload
                 .conversation_read_contracts
                 .detail_response
@@ -3796,6 +3830,29 @@ mod tests {
         assert_eq!(
             json["prompt_read_contracts"]["settings_model_detail_response"]["warning"],
             "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+        );
+        assert_eq!(
+            json["provider_model_prompt_contracts"]["surfaces"][0]["route_family"],
+            "/api/v1/providers/credentials"
+        );
+        assert_eq!(
+            json["provider_model_prompt_contracts"]["surfaces"][0]["traffic_owner"],
+            "Python"
+        );
+        assert_eq!(
+            json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
+            Value::Null
+        );
+        assert_eq!(
+            json["provider_model_prompt_contracts"]["surfaces"][1]["route_family"],
+            "/api/v1/prompts + /api/v1/prompt-schemes"
+        );
+        assert!(
+            json["provider_model_prompt_contracts"]["non_claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|claim| claim == "not broad public /api cutover")
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -4414,6 +4471,49 @@ mod tests {
         assert_eq!(
             json["settings_model_detail_response"]["warning"],
             "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_provider_model_prompt_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/provider-model-prompt/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["surfaces"][0]["route_family"],
+            "/api/v1/providers/credentials"
+        );
+        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(json["surfaces"][0]["cutover_ready"], false);
+        assert_eq!(json["surfaces"][0]["rust_public_router"], Value::Null);
+        assert!(
+            json["surfaces"][0]["safety_guards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|guard| guard == "custom base_url validation requires HTTPS")
+        );
+        assert!(
+            json["non_claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|claim| claim
+                    == "not public /api/v1/model-presets or /api/v1/settings/models cutover")
         );
     }
 

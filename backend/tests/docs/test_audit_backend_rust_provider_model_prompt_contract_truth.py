@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_provider_model_prompt_contract_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_provider_model_prompt_contract_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "fixture": module._read_json(module.CONTRACT_FIXTURE),
+        "contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/provider_model_prompt_contracts.rs"
+        ).read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
+        "rust_public_api_mod": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        "provider_validation_service": (
+            REPO_ROOT / "backend/app/services/provider_validation.py"
+        ).read_text(),
+        "rust_provider_validation": (
+            REPO_ROOT / "rust/crates/provider-gateway/src/validation.rs"
+        ).read_text(),
+        "public_route_family_fixture": module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "contract_fixture_ready": True,
+        "rust_contract_surface_ready": True,
+        "python_gateway_boundary_ready": True,
+        "helper_security_truth_ready": True,
+        "route_matrix_manifest_ready": True,
+        "docs_index_ready": True,
+        "provider_model_prompt_contract_truth_ready": True,
+    }
+    assert "not broad public /api cutover" in summary["non_claims"]
+    assert "F-B prep only" in summary["conclusion"]
+    assert "public HTTPS-only" in summary["conclusion"]
+
+
+def test_provider_model_prompt_contract_truth_rejects_public_router_claim():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["surfaces"][0]["rust_public_router"] = (
+        "rust/crates/api-shell/src/public_api/providers.rs"
+    )
+    fixture["surfaces"][0]["traffic_owner"] = "Rust"
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_keeps_every_surface_python_owned_and_not_ready"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_widened_base_url_security():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["surfaces"][0]["safety_guards"][0] = (
+        "custom base_url validation accepts http and https"
+    )
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_preserves_provider_validation_security_guards"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_gateway_exception():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    injected = nginx_conf.replace(
+        "        location /api/ {",
+        "        location ^~ /api/v1/prompts { proxy_pass http://${RUST_API_UPSTREAM}; }\n"
+        "        location /api/ {",
+        1,
+    )
+    summary = _summary(module, nginx_conf=injected)
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "gateway_keeps_f_b_traffic_on_default_python_lane"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_rust_public_crud_route():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    injected = public_mod.replace(
+        ".route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
+        ".route(\"/api/v1/providers/credentials\", get(backup::get_backup_list))\n"
+        "        .route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
+        1,
+    )
+    summary = _summary(module, rust_public_api_mod=injected)
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "rust_public_api_has_no_f_b_public_crud_router"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover",
+            "proves public `/api/v1/model-presets` or `/api/v1/settings/models` cutover",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "verification_evidence_indexes_f_b_contract_truth_nonclaim"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False

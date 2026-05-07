@@ -53,6 +53,7 @@ pub mod prompt_variable_catalog;
 pub mod provider_credential_http_errors;
 pub mod provider_credential_read_contracts;
 pub mod provider_model_policy;
+pub mod provider_model_prompt_contracts;
 pub mod provider_validation;
 pub mod public_api;
 pub mod public_route_family_contracts;
@@ -326,6 +327,10 @@ pub use provider_model_policy::{
     ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderModelPolicyNormalizeCase,
     materialize_provider_model_policy_lookup, provider_model_policy_contracts,
+};
+pub use provider_model_prompt_contracts::{
+    ProviderModelPromptContracts, ProviderModelPromptSurfaceContract,
+    provider_model_prompt_contracts,
 };
 pub use provider_validation::{
     ProviderValidationContractCase, ProviderValidationContracts, ProviderValidationPlanRequest,

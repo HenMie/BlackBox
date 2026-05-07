@@ -2221,6 +2221,35 @@ This verification maps prompt/model/provider internal-helper truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Provider/model/prompt F-B contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_provider_model_prompt_contract_truth.py --artifacts-dir .omx/artifacts/provider-model-prompt-contract-truth-audit`
+to confirm `provider_model_prompt_contracts.json`,
+`provider_model_prompt_contracts.rs`, Rust parity payload wiring,
+`backend/app/main.py`, `nginx.conf`, `docker-entrypoint.sh`,
+`backend/app/services/rust_candidate_write.py`,
+`backend/app/services/provider_validation.py`,
+`rust/crates/provider-gateway/src/validation.rs`,
+`route-owner-manifest-v0.md`, and the public route-family matrix still keep
+F-B provider/model/prompt/settings as contract truth only beneath the broad
+Python-owned `/api` lane. Provider custom base_url validation remains
+public HTTPS-only, blocks localhost/private-network targets, rejects embedded
+credentials, and keeps trusted success semantics narrow. In exact audit terms:
+custom base_url validation requires HTTPS; custom base_url validation blocks
+localhost/private-network targets; custom base_url validation rejects embedded
+credentials.
+
+This verification maps provider/model/prompt F-B contract truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
+- it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Full replacement current-plan truth audit
 
 Run

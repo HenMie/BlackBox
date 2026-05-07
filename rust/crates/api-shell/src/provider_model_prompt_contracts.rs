@@ -1,0 +1,184 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderModelPromptSurfaceContract {
+    pub route_family: String,
+    pub phase_f_batch: String,
+    pub python_routers: Vec<String>,
+    pub rust_internal_helpers: Vec<String>,
+    pub rust_public_router: Option<String>,
+    pub gateway_surface: String,
+    pub traffic_owner: String,
+    pub db_write_owner: String,
+    pub rollback_target: String,
+    pub safety_guards: Vec<String>,
+    pub cutover_ready: bool,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderModelPromptContracts {
+    pub surfaces: Vec<ProviderModelPromptSurfaceContract>,
+    pub non_claims: Vec<String>,
+}
+
+pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
+    ProviderModelPromptContracts {
+        surfaces: vec![
+            ProviderModelPromptSurfaceContract {
+                route_family: "/api/v1/providers/credentials".to_string(),
+                phase_f_batch: "F-B provider/model/prompt/settings prep".to_string(),
+                python_routers: vec!["backend/app/routers/providers.py".to_string()],
+                rust_internal_helpers: vec![
+                    "/_internal/provider-validation/plan".to_string(),
+                    "/_internal/provider-validation/result".to_string(),
+                    "/_internal/provider-model-policy/lookup".to_string(),
+                    "/_internal/providers/credentials/read-contracts".to_string(),
+                    "/_internal/providers/credentials/error/not-found/materialize".to_string(),
+                ],
+                rust_public_router: None,
+                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "Python".to_string(),
+                db_write_owner: "Python".to_string(),
+                rollback_target: "Python".to_string(),
+                safety_guards: vec![
+                    "custom base_url validation requires HTTPS".to_string(),
+                    "custom base_url validation blocks localhost/private-network targets"
+                        .to_string(),
+                    "custom base_url validation rejects embedded credentials".to_string(),
+                    "validation success remains limited to explicit trusted HTTP success codes"
+                        .to_string(),
+                ],
+                cutover_ready: false,
+                stop_line: "Provider credential Rust helpers are internal validation/read/error contracts only; they do not migrate public credential CRUD or widen custom base_url probing beyond public HTTPS targets.".to_string(),
+            },
+            ProviderModelPromptSurfaceContract {
+                route_family: "/api/v1/prompts + /api/v1/prompt-schemes".to_string(),
+                phase_f_batch: "F-B provider/model/prompt/settings prep".to_string(),
+                python_routers: vec![
+                    "backend/app/routers/prompts.py".to_string(),
+                    "backend/app/routers/prompt_schemes.py".to_string(),
+                ],
+                rust_internal_helpers: vec![
+                    "/_internal/prompts/variable-catalog".to_string(),
+                    "/_internal/prompts/read-contracts".to_string(),
+                    "/_internal/prompts/default-scaffolding".to_string(),
+                    "/_internal/prompts/error/block-not-found/materialize".to_string(),
+                    "/_internal/prompts/error/template-not-found/materialize".to_string(),
+                    "/_internal/prompts/error/scheme-not-found/materialize".to_string(),
+                ],
+                rust_public_router: None,
+                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "Python".to_string(),
+                db_write_owner: "Python".to_string(),
+                rollback_target: "Python".to_string(),
+                safety_guards: vec![
+                    "prompt render/preview token metrics remain Python service truth".to_string(),
+                    "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
+                ],
+                cutover_ready: false,
+                stop_line: "Prompt Rust helpers are internal read/default/error contract prep only; they do not migrate prompt template/block/scheme public CRUD or preview ownership.".to_string(),
+            },
+            ProviderModelPromptSurfaceContract {
+                route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
+                phase_f_batch: "F-B provider/model/prompt/settings prep".to_string(),
+                python_routers: vec![
+                    "backend/app/routers/model_presets.py".to_string(),
+                    "backend/app/routers/model_config.py".to_string(),
+                ],
+                rust_internal_helpers: vec![
+                    "/_internal/model-presets/request-filter".to_string(),
+                    "/_internal/model-presets/read-contracts".to_string(),
+                    "/_internal/model-presets/canonical-type".to_string(),
+                    "/_internal/model-presets/error/not-found/materialize".to_string(),
+                    "/_internal/settings-models/validate-preset".to_string(),
+                ],
+                rust_public_router: None,
+                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "Python".to_string(),
+                db_write_owner: "Python".to_string(),
+                rollback_target: "Python".to_string(),
+                safety_guards: vec![
+                    "model preset type canonicalization stays fixture-backed".to_string(),
+                    "settings model task/preset compatibility stays fixture-backed".to_string(),
+                    "provider validation still runs through the public HTTPS-only guard".to_string(),
+                ],
+                cutover_ready: false,
+                stop_line: "Model preset/settings Rust helpers are internal policy/read/error contracts only; they do not migrate public preset CRUD, validation side effects, or settings assignment writes.".to_string(),
+            },
+        ],
+        non_claims: vec![
+            "not public /api/v1/providers/credentials cutover".to_string(),
+            "not public /api/v1/prompts or /api/v1/prompt-schemes cutover".to_string(),
+            "not public /api/v1/model-presets or /api/v1/settings/models cutover".to_string(),
+            "not admin/settings route ownership transfer".to_string(),
+            "not broad public /api cutover".to_string(),
+            "not storage/artifact ownership handoff".to_string(),
+            "not Python retirement".to_string(),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
+    use super::{ProviderModelPromptContracts, provider_model_prompt_contracts};
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
+
+    #[test]
+    fn provider_model_prompt_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("provider_model_prompt_contracts.json"))
+            .expect("fixture should exist");
+        let contracts: ProviderModelPromptContracts =
+            serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        assert_eq!(provider_model_prompt_contracts(), contracts);
+    }
+
+    #[test]
+    fn provider_model_prompt_contracts_keep_f_b_prep_below_public_cutover() {
+        let contracts = provider_model_prompt_contracts();
+
+        assert_eq!(contracts.surfaces.len(), 3);
+        assert!(contracts.surfaces.iter().all(|surface| {
+            surface.phase_f_batch == "F-B provider/model/prompt/settings prep"
+                && surface.rust_public_router.is_none()
+                && surface.gateway_surface == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+                && surface.traffic_owner == "Python"
+                && surface.db_write_owner == "Python"
+                && surface.rollback_target == "Python"
+                && !surface.cutover_ready
+        }));
+        assert!(
+            contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim == "not broad public /api cutover")
+        );
+        assert!(
+            contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim == "not Python retirement")
+        );
+    }
+
+    #[test]
+    fn provider_model_prompt_fixture_round_trips_as_json_object() {
+        let raw = fs::read_to_string(fixture_path("provider_model_prompt_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        assert!(
+            json.is_object(),
+            "provider/model/prompt contracts should stay object-shaped"
+        );
+    }
+}

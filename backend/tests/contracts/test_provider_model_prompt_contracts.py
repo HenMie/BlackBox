@@ -1,0 +1,50 @@
+import json
+from pathlib import Path
+
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
+CONTRACTS = json.loads((FIXTURES_DIR / "provider_model_prompt_contracts.json").read_text())
+
+
+def test_provider_model_prompt_contracts_keep_f_b_surfaces_python_owned():
+    assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
+        "/api/v1/providers/credentials",
+        "/api/v1/prompts + /api/v1/prompt-schemes",
+        "/api/v1/model-presets + /api/v1/settings/models",
+    ]
+
+    for surface in CONTRACTS["surfaces"]:
+        assert surface["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
+        assert surface["rust_public_router"] is None
+        assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+        assert surface["traffic_owner"] == "Python"
+        assert surface["db_write_owner"] == "Python"
+        assert surface["rollback_target"] == "Python"
+        assert surface["cutover_ready"] is False
+        assert surface["rust_internal_helpers"]
+
+
+def test_provider_model_prompt_contracts_preserve_provider_validation_security_stop_line():
+    provider_surface = CONTRACTS["surfaces"][0]
+
+    assert provider_surface["route_family"] == "/api/v1/providers/credentials"
+    assert provider_surface["safety_guards"] == [
+        "custom base_url validation requires HTTPS",
+        "custom base_url validation blocks localhost/private-network targets",
+        "custom base_url validation rejects embedded credentials",
+        "validation success remains limited to explicit trusted HTTP success codes",
+    ]
+    assert "public credential CRUD" in provider_surface["stop_line"]
+    assert "public HTTPS targets" in provider_surface["stop_line"]
+
+
+def test_provider_model_prompt_contracts_remain_prep_not_public_cutover():
+    assert CONTRACTS["non_claims"] == [
+        "not public /api/v1/providers/credentials cutover",
+        "not public /api/v1/prompts or /api/v1/prompt-schemes cutover",
+        "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+        "not admin/settings route ownership transfer",
+        "not broad public /api cutover",
+        "not storage/artifact ownership handoff",
+        "not Python retirement",
+    ]

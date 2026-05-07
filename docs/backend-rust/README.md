@@ -1330,6 +1330,19 @@ work:
    source, and a boundary marker that the Python cleanup task remains separate.
    The cleanup task is not part of readiness here, while long-tail CRUD, broad
    public `/api`, and Python retirement remain outside this slice.
+39c5. `provider_model_prompt_contracts.rs`,
+   `provider_model_prompt_contracts.json`, and
+   `audit_backend_rust_provider_model_prompt_contract_truth.py` now make the
+   F-B provider/model/prompt/settings contract truth executable before any
+   owner-transfer claim. This records the existing Rust internal validation,
+   read, policy, default-scaffolding, and error-materialization helper surface
+   for public providers/prompts/prompt-schemes/model-presets/settings-models
+   while keeping public CRUD traffic and DB writes on Python through
+   `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
+   public HTTPS-only, blocks localhost/private-network targets, rejects
+   embedded credentials, and does not widen trusted success semantics. Broad
+   public `/api`, storage/artifact handoff, and Python retirement remain
+   outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the
@@ -1732,6 +1745,12 @@ work:
   transfer, **not** route-owner / storage sign-off row closure, **not** broad
   public `/api` cutover, **not** storage/artifact ownership handoff, and
   **not** Python retirement.
+- The provider/model/prompt F-B contract truth audit is **not** public
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
+  `/api/v1/prompt-schemes` cutover, **not** public `/api/v1/model-presets` or
+  `/api/v1/settings/models` cutover, **not** admin/settings route ownership
+  transfer, **not** broad public `/api` cutover, **not** storage/artifact
+  ownership handoff, and **not** Python retirement.
 - The P0-P3 repo-side status truth audit is **not** completed Phase A external
   sign-off, **not** completed Phase B auth retirement, **not** Gate B.5
   published-tag rollback closure, **not** broad public `/api` cutover, **not**
