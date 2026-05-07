@@ -67,7 +67,7 @@ use crate::{
     MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    MemoryTableFillHttpErrorContracts, MessageHistoryPageContract,
+    MemoryRouteFamilyContracts, MemoryTableFillHttpErrorContracts, MessageHistoryPageContract,
     MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
     MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
     ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
@@ -121,16 +121,16 @@ use crate::{
     materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
     materialize_restore_start_response, materialize_settings_model_preset_validation,
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
-    memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, model_preset_read_contracts, plan_restore_archive_preflight,
-    plan_restore_runtime_closeout, probe_media_file_visibility,
-    prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
-    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
-    provider_credential_read_contracts, provider_model_policy_contracts,
-    provider_model_prompt_contracts, provider_validation_contracts,
-    public_route_family_migration_contracts, restore_error_contracts, restore_start_contracts,
-    runtime_domain_ownership_contracts, runtime_job_queue_contracts,
-    runtime_state_ownership_surfaces, runtime_state_write_owner,
+    memory_route_family_contracts, memory_table_fill_http_error_contracts,
+    message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
+    model_preset_read_contracts, plan_restore_archive_preflight, plan_restore_runtime_closeout,
+    probe_media_file_visibility, prompt_default_scaffolding_contracts, prompt_http_error_contracts,
+    prompt_read_contracts, prompt_variable_catalog_contracts,
+    provider_credential_http_error_contracts, provider_credential_read_contracts,
+    provider_model_policy_contracts, provider_model_prompt_contracts,
+    provider_validation_contracts, public_route_family_migration_contracts,
+    restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
+    runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
     settings_model_preset_validation_contracts, sticker_contracts,
     storage_artifact_handoff_contracts, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
@@ -223,6 +223,7 @@ pub struct ParityContractsPayload {
     pub restore_error_contracts: RestoreErrorContracts,
     pub restore_start_contracts: RestoreStartContracts,
     pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
+    pub memory_route_family_contracts: MemoryRouteFamilyContracts,
     pub provider_validation_contracts: ProviderValidationContracts,
     pub provider_model_policy_contracts: ProviderModelPolicyContracts,
     pub prompt_variable_catalog_contracts: PromptVariableCatalogContracts,
@@ -298,6 +299,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         restore_error_contracts: restore_error_contracts(),
         restore_start_contracts: restore_start_contracts(),
         memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
+        memory_route_family_contracts: memory_route_family_contracts(),
         provider_validation_contracts: provider_validation_contracts(),
         provider_model_policy_contracts: provider_model_policy_contracts(),
         prompt_variable_catalog_contracts: prompt_variable_catalog_contracts(),
@@ -600,6 +602,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/memory/table-fill/error/block-not-found/materialize",
             post(memory_table_fill_block_not_found_materialize),
+        )
+        .route(
+            "/_internal/memory/route-family/contracts",
+            get(memory_route_family_contracts_materialize),
         )
         .route(
             "/_internal/prompts/variable-catalog",
@@ -1614,6 +1620,10 @@ async fn memory_table_fill_scheme_not_found_materialize() -> Json<Value> {
 
 async fn memory_table_fill_block_not_found_materialize() -> Json<Value> {
     Json(json!(materialize_memory_table_fill_block_not_found_error()))
+}
+
+async fn memory_route_family_contracts_materialize() -> Json<MemoryRouteFamilyContracts> {
+    Json(memory_route_family_contracts())
 }
 
 async fn prompt_block_not_found_materialize() -> Json<Value> {
@@ -2694,6 +2704,38 @@ mod tests {
         assert!(memory.stop_line.contains("table_fill/all"));
         assert_eq!(media.traffic_owner, "Python");
         assert!(media.stop_line.contains("storage/artifact handoff"));
+    }
+
+    #[test]
+    fn parity_contracts_payload_reports_memory_route_family_boundaries() {
+        let payload = parity_contracts_payload();
+        let contracts = &payload.memory_route_family_contracts.surfaces;
+
+        assert_eq!(contracts.len(), 1);
+        let memory = &contracts[0];
+        assert_eq!(memory.route_family, "/api/v1/memory");
+        assert!(memory.phase_f_batch.starts_with("F-D "));
+        assert_eq!(memory.traffic_owner, "Python");
+        assert_eq!(
+            memory.db_write_owner,
+            "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only"
+        );
+        assert_eq!(memory.scheduler_owner, "Python");
+        assert!(!memory.cutover_ready);
+        assert!(memory.stop_line.contains("public /api/v1/memory traffic"));
+        assert!(memory.stop_line.contains("table_fill/all runtime"));
+        assert!(
+            memory
+                .stop_line
+                .contains("writeback status/SSE/result-shaping follow-up")
+        );
+        assert!(
+            payload
+                .memory_route_family_contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim == "not table_fill/all memory rebuild runtime migration")
+        );
     }
 
     #[test]
@@ -4343,6 +4385,43 @@ mod tests {
                 "status_code": 404,
                 "detail": "Block not found"
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_memory_route_family_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/memory/route-family/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/memory");
+        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(json["surfaces"][0]["scheduler_owner"], "Python");
+        assert!(
+            json["surfaces"][0]["stop_line"]
+                .as_str()
+                .unwrap()
+                .contains("table_fill/all runtime")
+        );
+        assert!(
+            json["non_claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|claim| claim == "not broad public /api cutover")
         );
     }
 

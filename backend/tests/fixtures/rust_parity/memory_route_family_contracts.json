@@ -1,0 +1,58 @@
+{
+    "surfaces": [
+        {
+            "route_family": "/api/v1/memory",
+            "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",
+            "python_routers": [
+                "backend/app/routers/memory.py"
+            ],
+            "rust_contract_sources": [
+                "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json",
+                "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs",
+                "rust/crates/memory-rag/src/lib.rs",
+                "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs",
+                "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
+                "rust/crates/api-shell/src/runtime_domain_ownership.rs",
+                "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+            ],
+            "rust_internal_helpers": [
+                "/_internal/memory/route-family/contracts",
+                "/_internal/memory-rebuild/control-plane/materialize",
+                "/_internal/memory-rebuild/control-plane/active",
+                "/_internal/memory-rebuild/control-plane/status",
+                "/_internal/memory-rebuild/control-plane/estimate",
+                "/_internal/memory-rebuild/control-plane/start-payload",
+                "/_internal/memory-rebuild/control-plane/start-orchestration",
+                "/_internal/memory-rebuild/control-plane/cancel-payload",
+                "/_internal/memory-rebuild/control-plane/cancel-lookup",
+                "/_internal/memory-rebuild/control-plane/cancel-orchestration",
+                "/_internal/memory/table-fill/error/scheme-not-found/materialize",
+                "/_internal/memory/table-fill/error/block-not-found/materialize",
+                "/_internal/candidate-write/memory-rebuild-runtime/start",
+                "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+                "/_internal/candidate-write/memory-writeback",
+                "/_internal/candidate-write/memory-writeback-execute"
+            ],
+            "rust_public_router": null,
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only",
+            "job_emitter_owner": "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only",
+            "scheduler_owner": "Python",
+            "rollback_target": "Python",
+            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime, and internal control-plane helpers exist; public route-family owner remains Python",
+            "cutover_ready": false,
+            "stop_line": "Memory Rust helpers are contract/control-plane/runtime internals only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+        }
+    ],
+    "non_claims": [
+        "not public /api/v1/memory cutover",
+        "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+        "not table_fill/all memory rebuild runtime migration",
+        "not writeback status/SSE/result-shaping follow-up transfer",
+        "not scheduler ownership transfer",
+        "not broad public /api cutover",
+        "not storage/artifact ownership handoff",
+        "not Python retirement"
+    ]
+}

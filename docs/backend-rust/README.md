@@ -47,6 +47,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
   record for the vectors-only `memory_rebuild_runtime` lane, kept as the
   memory-runtime sub-slice beneath the wider Phase C boundary
+- `memory-route-family-contract-truth-20260507.md` — repo-backed memory route-family contract truth pack for the still-Python-owned `/api/v1/memory` family; keeps retrieve contracts, table-fill error materializers, vectors-only runtime, and internal control-plane helpers beneath the public route boundary
+- `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` — repo-backed Phase D runtime-prep record for the still-Python-owned `table_fill` / `all` lane, kept as the prep-only boundary beneath the memory route-family contract truth pack
 - `remaining-flow-ralplan-20260331.md` — tracked repo copy of the remaining-flow
   ralplan truth source for full replacement sequencing and non-claims
 - `remaining-flow-prd-execution.md` — tracked repo copy of the remaining-flow
@@ -110,6 +112,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   - `rust/crates/memory-rag/src/lib.rs`
   - `rust/crates/api-shell/src/app.rs`
   - `rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs`
+  - `rust/crates/api-shell/src/memory_route_family_contracts.rs`
 - Fresh verification on this worktree confirms the truth-source binding is live:
   - `cargo test --manifest-path rust/Cargo.toml` passes
   - `cargo check --manifest-path rust/Cargo.toml --all-targets` passes
@@ -1354,6 +1357,23 @@ work:
    traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
    on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
+39c7. `memory_route_family_contracts.rs`,
+   `memory_route_family_contracts.json`,
+   `backend/tests/contracts/test_memory_route_family_contracts.py`, and
+   `backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`
+   now make F-D memory route-family contract truth executable before any
+   owner-transfer claim. This records existing memory retrieve contracts,
+   table-fill HTTP error materializers, vectors-only memory rebuild runtime /
+   control-plane helpers, and memory writeback internals while public
+   `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill route
+   ownership, `table_fill` / `all`, writeback status/SSE/result-shaping
+   follow-up, and scheduler ownership remain Python-owned through
+   `DEFAULT_API_UPSTREAM`. `audit_backend_rust_memory_route_family_contract_truth.py`
+   checks this against `route-owner-manifest-v0.md`,
+   `verification-evidence.md`, and
+   `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`. Broad
+   public `/api`, storage/artifact handoff, and Python retirement remain
+   outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the
@@ -1767,6 +1787,12 @@ work:
   chat-import cutover, **not** conversation/message write/regeneration or SSE
   ownership transfer, **not** broad public `/api` cutover, **not**
   storage/artifact ownership handoff, and **not** Python retirement.
+- The memory route-family contract truth audit is **not** public
+  `/api/v1/memory` cutover, **not** memory CRUD/table-scheme/table-fill route
+  ownership transfer, **not** `table_fill` / `all` memory rebuild runtime
+  migration, **not** writeback status/SSE/result-shaping follow-up transfer,
+  **not** scheduler ownership transfer, **not** broad public `/api` cutover,
+  **not** storage/artifact ownership handoff, and **not** Python retirement.
 - The P0-P3 repo-side status truth audit is **not** completed Phase A external
   sign-off, **not** completed Phase B auth retirement, **not** Gate B.5
   published-tag rollback closure, **not** broad public `/api` cutover, **not**

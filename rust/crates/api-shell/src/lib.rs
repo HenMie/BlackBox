@@ -41,6 +41,7 @@ pub mod hybrid_candidate_domain_owner_chain;
 pub mod media_asset;
 pub mod media_storage_path;
 pub mod media_upload;
+pub mod memory_route_family_contracts;
 pub mod memory_table_fill_http_errors;
 pub mod message_history_read_contracts;
 pub mod message_media;
@@ -272,6 +273,9 @@ pub use media_upload::{
     materialize_media_upload_public_route_candidate_validation,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_media_upload_public_route_candidate,
+};
+pub use memory_route_family_contracts::{
+    MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
 };
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,

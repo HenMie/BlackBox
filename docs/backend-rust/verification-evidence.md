@@ -768,6 +768,35 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
+## Phase D memory route-family contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_memory_route_family_contract_truth.py --artifacts-dir .omx/artifacts/memory-route-family-contract-truth-audit`
+to confirm `memory_route_family_contracts.json`,
+`memory_route_family_contracts.rs`, Rust parity payload wiring,
+`backend/app/routers/memory.py`, the memory retrieve and table-fill error
+fixtures, `runtime_domain_ownership.rs`, `runtime_job_queue_contracts.rs`,
+`backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`,
+`route-owner-manifest-v0.md`, and
+`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` still keep
+F-D memory route-family work as contract/control-plane/runtime helper truth
+beneath the broad Python-owned `/api` lane. The audit records that public
+`/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
+limited to retrieve contract truth, table-fill error materializers,
+vectors-only memory rebuild runtime/control-plane helpers, and memory
+writeback internals.
+
+This verification maps memory route-family contract truth only:
+
+- it does **not** prove public /api/v1/memory cutover
+- it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer
+- it does **not** prove table_fill/all memory rebuild runtime migration
+- it does **not** prove writeback status/SSE/result-shaping follow-up transfer
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove broad public /api cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Broad public `/api` blocker truth audit
 
 Run

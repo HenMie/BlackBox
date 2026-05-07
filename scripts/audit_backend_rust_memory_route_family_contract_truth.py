@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/memory_route_family_contracts.rs"
+CONTRACT_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_route_family_contracts.json"
+)
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+MEMORY_ROUTER = REPO_ROOT / "backend/app/routers/memory.py"
+MEMORY_RETRIEVE_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json"
+)
+MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_table_fill_http_error_contracts.json"
+)
+RUNTIME_DOMAIN_OWNERSHIP = REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+RUNTIME_JOB_QUEUE_CONTRACTS = REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+MEMORY_REBUILD_CONTRACT_CATALOG = (
+    REPO_ROOT / "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs"
+)
+MEMORY_RAG = REPO_ROOT / "rust/crates/memory-rag/src/lib.rs"
+RUNTIME_KERNEL_TESTS = REPO_ROOT / "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE_D_RUNTIME_PREP = (
+    REPO_ROOT / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
+)
+PHASE_C_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+)
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-memory-route-family-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
+    surfaces = fixture.get("surfaces", [])
+    memory = surfaces[0] if surfaces else {}
+    return {
+        "fixture_lists_exact_memory_route_family": [
+            surface.get("route_family") for surface in surfaces
+        ]
+        == ["/api/v1/memory"],
+        "fixture_keeps_memory_surface_python_owned_and_not_ready": all(
+            surface.get("phase_f_batch", "").startswith("F-D ")
+            and surface.get("rust_public_router") is None
+            and surface.get("gateway_surface")
+            == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            and surface.get("traffic_owner") == "Python"
+            and surface.get("rollback_target") == "Python"
+            and surface.get("cutover_ready") is False
+            and surface.get("rust_contract_sources")
+            and surface.get("rust_internal_helpers")
+            for surface in surfaces
+        ),
+        "fixture_preserves_memory_route_family_stop_line": _has_all(
+            memory.get("stop_line", ""),
+            "public /api/v1/memory traffic",
+            "memory CRUD/table-scheme/table-fill route ownership",
+            "table_fill/all runtime",
+            "writeback status/SSE/result-shaping follow-up",
+            "scheduler ownership",
+            "broad /api",
+            "Python retirement",
+        ),
+        "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
+        == [
+            "not public /api/v1/memory cutover",
+            "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+            "not table_fill/all memory rebuild runtime migration",
+            "not writeback status/SSE/result-shaping follow-up transfer",
+            "not scheduler ownership transfer",
+            "not broad public /api cutover",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) -> dict[str, bool]:
+    return {
+        "rust_contract_module_matches_fixture_and_stop_lines": _has_all(
+            contracts_rs,
+            "pub struct MemoryRouteFamilySurfaceContract",
+            "pub struct MemoryRouteFamilyContracts",
+            "pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts",
+            "memory_route_family_contracts_match_shared_truth_source",
+            "memory_route_family_contracts_keep_f_d_prep_below_public_cutover",
+            "memory_route_family_contracts_anchor_existing_memory_helper_truth",
+            "not table_fill/all memory rebuild runtime migration",
+        ),
+        "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
+            app_rs,
+            "pub memory_route_family_contracts: MemoryRouteFamilyContracts",
+            "memory_route_family_contracts: memory_route_family_contracts()",
+            '"/_internal/memory/route-family/contracts"',
+            "memory_route_family_contracts_materialize",
+            "router_serves_internal_memory_route_family_contracts",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod memory_route_family_contracts;",
+            "MemoryRouteFamilyContracts",
+            "MemoryRouteFamilySurfaceContract",
+            "memory_route_family_contracts",
+        ),
+    }
+
+
+def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str) -> dict[str, bool]:
+    memory_surface = retrieve_fixture
+    public_memory_row = next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == "/api/v1/memory"
+    )
+    normalized_router = _normalize(memory_router)
+    normalized_runtime = _normalize(runtime_domain_ownership)
+    normalized_queue = _normalize(runtime_job_queue_contracts)
+    normalized_catalog = _normalize(memory_rebuild_contract_catalog)
+    normalized_rag = _normalize(memory_rag)
+    normalized_kernel_tests = _normalize(runtime_kernel_tests)
+    return {
+        "memory_router_keeps_public_ingress_python_owned": _has_all(
+            normalized_router,
+            'router = APIRouter(prefix="/api/v1/memory", tags=["memory"])',
+            'if rust_candidate_write_enabled() and body.mode == "vectors"',
+            'await db.execute(_text("SELECT pg_advisory_xact_lock(:key)")',
+            'await memory_rebuild_task.kiq(',
+            'mode=body.mode',
+            'body.mode == "vectors"',
+        ),
+        "memory_retrieve_and_error_contracts_remain_helper_truth": _has_all(
+            json.dumps(memory_surface, sort_keys=True),
+            '"required_filters": ["user_id", "character_id"]',
+            '"distance_operator": "<=>"',
+            '"format_prefix": "- "',
+            '"chat_retrieve_source_type": "chat"',
+        )
+        and _has_all(
+            json.dumps(table_fill_fixture, sort_keys=True),
+            '"Scheme not found"',
+            '"Block not found"',
+        )
+        and _has_all(
+            json.dumps(public_memory_row, sort_keys=True),
+            '"/api/v1/memory"',
+            '"traffic_owner": "Python"',
+            '"cutover_ready": false',
+            "table_fill/all",
+        ),
+        "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
+            normalized_runtime,
+            'domain: "memory_rebuild_runtime".to_string()',
+            'vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned',
+        )
+        and _has_all(
+            normalized_queue,
+            'domain: "memory_rebuild_table_fill_all".to_string()',
+            'producer_owner: "python memory router and restore follow-up".to_string()',
+            'consumer_owner: "python TaskIQ worker".to_string()',
+            'stop_line: "Rust vectors-mode runtime does not migrate table_fill/all or auto-fill orchestration.".to_string()',
+        )
+        and _has_all(
+            normalized_catalog,
+            'memory_rebuild_contract_catalog()',
+            'memory_rebuild_estimate_contract()',
+            'vectors',
+            'table_fill',
+            'all',
+        )
+        and _has_all(
+            normalized_rag,
+            'format_retrieved_context',
+            'build_retrieve_query_spec',
+            'normalize_memory_recall_config',
+        )
+        and _has_all(
+            normalized_kernel_tests,
+            'MEMORY_RETRIEVE_CONTRACT',
+            'retrieve_sql_matches_shared_truth_source_cases',
+            'retrieve_format_prefix_matches_truth_source_contract',
+        ),
+    }
+
+
+def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verification_evidence: str, phase_d_runtime_prep: str, phase_c_blockers: str) -> dict[str, bool]:
+    documents = _normalize(_section(backend_rust_readme, "## Documents"))
+    execution_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    phase_d_section = _normalize(_section(verification_evidence, "## Phase D memory route-family contract truth audit"))
+    return {
+        "route_owner_manifest_keeps_memory_python_owned": _has_all(
+            route_owner_manifest,
+            "| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python for public ingress; Rust for the landed vectors-only internal rebuild slice | Python for rebuild-related cron remains global Python lane | Python | Python |",
+            "table_fill/all and public /api traffic remain Python-owned",
+        ),
+        "readme_indexes_memory_route_family_contract_truth": _has_all(
+            documents,
+            "memory-rebuild-runtime-phase-c-blockers-20260331.md",
+            "phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md",
+        )
+        and _has_all(
+            execution_addendum,
+            "`audit_backend_rust_memory_route_family_contract_truth.py`",
+            "`memory_route_family_contracts.rs`",
+            "`memory_route_family_contracts.json`",
+            "`backend/tests/contracts/test_memory_route_family_contracts.py`",
+            "`backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`",
+            "`route-owner-manifest-v0.md`",
+            "`verification-evidence.md`",
+            "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
+        ),
+        "verification_evidence_indexes_memory_route_family_audit": _has_all(
+            phase_d_section,
+            "Run",
+            "audit_backend_rust_memory_route_family_contract_truth.py",
+            "This verification maps memory route-family contract truth only",
+        )
+        and _has_all(
+            verification_evidence,
+            "This verification maps memory route-family contract truth only",
+            "does **not** prove public /api/v1/memory cutover",
+            "does **not** prove table_fill/all memory rebuild runtime migration",
+            "does **not** prove broad public /api cutover",
+            "does **not** prove Python retirement",
+        )
+        and _has_all(
+            phase_d_runtime_prep,
+            "## Exact missing primitives before a truthful `table_fill` / `all` owner flip",
+            "Rust mutation/audit equivalent for table-fill apply semantics",
+            "Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`",
+        )
+        and _has_all(
+            _normalize(phase_c_blockers),
+            "This artifact **does** claim Rust runtime ownership for the **vectors-only** memory rebuild lane.",
+            "The cutover is still intentionally narrow: `table_fill` / `all` remain Python-owned",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    fixture: str,
+    contracts_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    memory_router: str,
+    retrieve_fixture: str,
+    table_fill_fixture: str,
+    public_route_family_fixture: str,
+    runtime_domain_ownership: str,
+    runtime_job_queue_contracts: str,
+    memory_rebuild_contract_catalog: str,
+    memory_rag: str,
+    runtime_kernel_tests: str,
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+    phase_d_runtime_prep: str,
+    phase_c_blockers: str,
+) -> dict[str, Any]:
+    fixture_checks = audit_contract_fixture(json.loads(fixture))
+    rust_checks = audit_rust_contract_surface(contracts_rs=contracts_rs, app_rs=app_rs, lib_rs=lib_rs)
+    memory_checks = audit_memory_truth(
+        memory_router=memory_router,
+        retrieve_fixture=json.loads(retrieve_fixture),
+        table_fill_fixture=json.loads(table_fill_fixture),
+        public_route_family_fixture=json.loads(public_route_family_fixture),
+        runtime_domain_ownership=runtime_domain_ownership,
+        runtime_job_queue_contracts=runtime_job_queue_contracts,
+        memory_rebuild_contract_catalog=memory_rebuild_contract_catalog,
+        memory_rag=memory_rag,
+        runtime_kernel_tests=runtime_kernel_tests,
+    )
+    docs_checks = audit_docs(
+        route_owner_manifest=route_owner_manifest,
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+        phase_d_runtime_prep=phase_d_runtime_prep,
+        phase_c_blockers=phase_c_blockers,
+    )
+
+    stop_line = {
+        "contract_fixture_ready": all(fixture_checks.values()),
+        "rust_contract_surface_ready": all(rust_checks.values()),
+        "memory_truth_ready": all(memory_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["memory_route_family_contract_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "memory_route_family_contract_truth_ready" and not ok
+    ]
+    if stop_line["memory_route_family_contract_truth_ready"]:
+        conclusion = (
+            "Memory route-family contract truth is now explicit and executable. "
+            "The repo-backed record keeps public /api/v1/memory Python-owned, keeps table_fill/all Python-owned, "
+            "and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
+        )
+    else:
+        conclusion = (
+            "Memory route-family contract truth is not ready. Failing checks: " + ", ".join(failing_checks)
+        )
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "inputs": {
+            "fixture": display_path(CONTRACT_FIXTURE),
+            "contracts_rs": display_path(CONTRACTS_RS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "memory_router": display_path(MEMORY_ROUTER),
+        "retrieve_fixture": display_path(MEMORY_RETRIEVE_FIXTURE),
+        "table_fill_fixture": display_path(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
+        "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
+            "runtime_job_queue_contracts": display_path(RUNTIME_JOB_QUEUE_CONTRACTS),
+            "memory_rebuild_contract_catalog": display_path(MEMORY_REBUILD_CONTRACT_CATALOG),
+            "memory_rag": display_path(MEMORY_RAG),
+            "runtime_kernel_tests": display_path(RUNTIME_KERNEL_TESTS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "phase_d_runtime_prep": display_path(PHASE_D_RUNTIME_PREP),
+            "phase_c_blockers": display_path(PHASE_C_BLOCKERS),
+        },
+        "checks": {
+            "contract_fixture": fixture_checks,
+            "rust_contract_surface": rust_checks,
+            "memory_truth": memory_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": [
+            "not public /api/v1/memory cutover",
+            "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+            "not table_fill/all memory rebuild runtime migration",
+            "not writeback status/SSE/result-shaping follow-up transfer",
+            "not scheduler ownership transfer",
+            "not broad public /api cutover",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+        "conclusion": conclusion,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts-dir", type=Path, default=None)
+    args = parser.parse_args()
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        fixture=_read(CONTRACT_FIXTURE),
+        contracts_rs=_read(CONTRACTS_RS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        memory_router=_read(MEMORY_ROUTER),
+        retrieve_fixture=_read(MEMORY_RETRIEVE_FIXTURE),
+        table_fill_fixture=_read(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
+        runtime_job_queue_contracts=_read(RUNTIME_JOB_QUEUE_CONTRACTS),
+        memory_rebuild_contract_catalog=_read(MEMORY_REBUILD_CONTRACT_CATALOG),
+        memory_rag=_read(MEMORY_RAG),
+        runtime_kernel_tests=_read(RUNTIME_KERNEL_TESTS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase_d_runtime_prep=_read(PHASE_D_RUNTIME_PREP),
+        phase_c_blockers=_read(PHASE_C_BLOCKERS),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps({"artifact_dir": str(artifact_dir), "summary": summary}, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
