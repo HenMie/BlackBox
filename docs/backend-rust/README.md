@@ -1372,13 +1372,15 @@ work:
    outside this slice.
 39c6. `character_conversation_contracts.rs`,
    `character_conversation_contracts.json`,
-   `rust/crates/api-shell/src/public_api/characters.rs`, and
+   `rust/crates/api-shell/src/public_api/characters.rs`,
+   `rust/crates/api-shell/src/public_api/conversations.rs`, and
    `audit_backend_rust_character_conversation_contract_truth.py` now make
    F-C character/conversation/message-history contract truth executable before
    any owner-transfer claim. This records the existing Rust internal
    character read/error/memory-toggle/memory-recall helper contracts plus
-   unmounted character list/detail read handler prep plus
-   conversation read/error/message-history contracts and narrow chat
+   unmounted character list/detail read handler prep plus unmounted
+   conversation list/detail/messages read handler prep plus conversation
+   read/error/message-history contracts and narrow chat
    `candidate_write` helper contracts, while public `/api/v1/characters`
    traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
    on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,

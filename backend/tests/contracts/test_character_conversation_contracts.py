@@ -47,6 +47,10 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert (
+        "unmounted /api/v1/conversations list/detail/message read handler prep "
+        "in rust/crates/api-shell/src/public_api/conversations.rs"
+    ) in conversation_surface["rust_internal_helpers"]
     assert conversation_surface["db_write_owner"] == (
         "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
     )

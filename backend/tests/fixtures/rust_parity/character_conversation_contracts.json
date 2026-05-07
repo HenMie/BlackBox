@@ -38,7 +38,8 @@
                 "/_internal/conversations/error/message-not-found/materialize",
                 "/_internal/candidate-write/message-start",
                 "/_internal/candidate-write/chat-finalize",
-                "/_internal/candidate-write/message-content"
+                "/_internal/candidate-write/message-content",
+                "unmounted /api/v1/conversations list/detail/message read handler prep in rust/crates/api-shell/src/public_api/conversations.rs"
             ],
             "rust_public_router": null,
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
@@ -46,9 +47,9 @@
             "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
             "job_emitter_owner": "Python public route",
             "rollback_target": "Python",
-            "parity_status": "read/error/message-history contracts plus candidate_write internals only; public SSE/import owner remains Python",
+            "parity_status": "read/error/message-history contracts plus unmounted conversation list/detail/messages read prep and candidate_write internals only; public SSE/import owner remains Python",
             "cutover_ready": false,
-            "stop_line": "Conversation Rust helpers and chat candidate_write internals do not migrate public conversations, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
+            "stop_line": "Conversation Rust helpers, unmounted read handler prep, and chat candidate_write internals do not migrate public conversations, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
         }
     ],
     "non_claims": [
