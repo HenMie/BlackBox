@@ -1322,6 +1322,14 @@ work:
    and username/signature constraints while keeping calendar/stickers/characters/prompt/model
    route-family cutover, conversations/chat ownership, broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
+39c4. `error_report_contracts.rs`, `error_report_contracts.json`, and
+   `audit_backend_rust_error_report_contract_truth.py` now make
+   error-report frontend create Rust contract truth executable for the existing
+   exact-match `/api/v1/error-reports` exception. This records create request,
+   success response, request-id header, validation limits, frontend persistence
+   source, and a boundary marker that the Python cleanup task remains separate.
+   The cleanup task is not part of readiness here, while long-tail CRUD, broad
+   public `/api`, and Python retirement remain outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the

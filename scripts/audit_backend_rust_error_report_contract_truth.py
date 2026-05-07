@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ERROR_REPORTS_ROUTER = REPO_ROOT / "backend/app/routers/error_reports.py"
+ERROR_LOG_SCHEMA = REPO_ROOT / "backend/app/schemas/error_log.py"
+ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
+ERROR_LOG_MODEL = REPO_ROOT / "backend/app/models/error_log.py"
+ERROR_REPORT_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/error_report_contracts.json"
+ERROR_REPORT_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/error_report_contracts.rs"
+RUST_PUBLIC_ERROR_REPORTS = REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-error-report-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == "/api/v1/error-reports"
+    )
+
+
+def audit_python_error_report_truth(
+    *, router: str, schema: str, service: str, model: str
+) -> dict[str, bool]:
+    normalized_router = _normalize(router)
+    normalized_schema = _normalize(schema)
+    normalized_service = _normalize(service)
+    normalized_model = _normalize(model)
+    return {
+        "python_router_matches_frontend_create_reference": _has_all(
+            normalized_router,
+            'router = APIRouter(prefix="/api/v1/error-reports", tags=["error-reports"])',
+            '@router.post("", status_code=201)',
+            "body: ErrorReportCreate",
+            "source=ErrorSource.FRONTEND",
+            'request_id=request_id_var.get("")',
+            'return {"status": "reported"}',
+        ),
+        "python_schema_matches_frontend_create_reference": _has_all(
+            normalized_schema,
+            "level: ErrorLevel = Field(default=ErrorLevel.ERROR)",
+            "message: str = Field(..., max_length=2000)",
+            "stack_trace: str | None = Field(None, max_length=10000)",
+            "path: str | None = Field(None, max_length=500)",
+            "context: dict | None = None",
+        ),
+        "python_service_and_model_expose_reference_limits_and_separate_cleanup_marker": _has_all(
+            normalized_service,
+            "async def report_error(",
+            "message=message[:2000]",
+            "stack_trace=stack_trace[:10000] if stack_trace else None",
+            "path=path[:500] if path else None",
+            "user_agent=user_agent[:500] if user_agent else None",
+            "async def cleanup_error_logs_task(retention_days: int = 30)",
+        )
+        and _has_all(
+            normalized_model,
+            "level: Mapped[str] = mapped_column(String(20), nullable=False, index=True)",
+            "source: Mapped[str] = mapped_column( String(20), nullable=False, default=\"backend\", index=True )",
+            "request_id: Mapped[str | None] = mapped_column(String(36), index=True)",
+            "ip_address: Mapped[str | None] = mapped_column(String(45))",
+            "user_agent: Mapped[str | None] = mapped_column(String(500))",
+        ),
+    }
+
+
+def audit_rust_error_report_contracts(
+    *,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    public_error_reports_rs: str,
+    app_rs: str,
+    lib_rs: str,
+) -> dict[str, bool]:
+    stop_line = fixture.get("stop_line", "")
+    return {
+        "fixture_locks_create_success_constraints_and_cleanup_boundary": fixture.get("success")
+        == {"status_code": 201, "response": {"status": "reported"}, "request_id_header": "x-request-id"}
+        and fixture.get("constraints")
+        == {
+            "default_level": "error",
+            "allowed_levels": ["debug", "info", "warning", "error", "critical"],
+            "message_max_length": 2000,
+            "stack_trace_max_length": 10000,
+            "path_max_length": 500,
+            "user_agent_max_length": 500,
+            "request_id_max_length": 36,
+            "ip_address_max_length": 45,
+            "context_must_be_object": True,
+        }
+        and fixture.get("persistence")
+        == {
+            "source": "frontend",
+            "method": None,
+            "status_code": None,
+            "user_id_source": "authenticated user",
+            "cleanup_owner": "Python cleanup_error_logs_task remains separate",
+        },
+        "rust_contracts_match_fixture_and_stop_line": _has_all(
+            contracts_rs,
+            "pub struct ErrorReportContracts",
+            "pub fn error_report_contracts() -> ErrorReportContracts",
+            "error_report_contracts_match_shared_truth_source",
+            "error_report_contracts_lock_frontend_create_constraints",
+            "existing exact-match frontend create exception only",
+        )
+        and _has_all(
+            stop_line,
+            "existing exact-match frontend create exception only",
+            "do not migrate long-tail CRUD",
+            "broad /api cutover",
+            "Python retirement",
+            "cleanup task remains a boundary marker",
+        ),
+        "rust_public_handler_still_owns_only_frontend_create": _has_all(
+            public_error_reports_rs,
+            "pub struct ErrorReportCreate",
+            "pub struct ErrorReportResponse",
+            "pub async fn create_error_report(",
+            "const FRONTEND_SOURCE: &str = \"frontend\";",
+            "message must be at most 2000 characters",
+            "stack_trace must be at most 10000 characters",
+            "path must be at most 500 characters",
+            "context must be an object",
+            "Failed to persist error report",
+            "ErrorReportResponse { status: \"reported\" }",
+        ),
+        "rust_internal_endpoint_exposes_contract_only": _has_all(
+            app_rs,
+            "pub error_report_contracts: ErrorReportContracts",
+            "error_report_contracts: error_report_contracts()",
+            '"/_internal/error-reports/contracts"',
+            "Json(error_report_contracts())",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod error_report_contracts;",
+            "ErrorReportContracts",
+            "error_report_contracts",
+        ),
+    }
+
+
+def audit_route_family_boundary(
+    *,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+) -> dict[str, bool]:
+    row = _route_row(public_route_family_fixture)
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "matrix_keeps_error_reports_as_exact_match_create_exception": row
+        == {
+            "route_family": "/api/v1/error-reports",
+            "phase_f_batch": "F-A exact-match exception; admin cleanup task still Python-owned",
+            "python_router": "backend/app/routers/error_reports.py",
+            "rust_public_surface": "rust/crates/api-shell/src/public_api/error_reports.rs",
+            "gateway_surface": "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+            "traffic_owner": "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)",
+            "db_write_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
+            "job_emitter_owner": "Python error-log cleanup task remains separate",
+            "scheduler_owner": "Python for maintenance cleanup",
+            "storage_artifact_owner": "n/a",
+            "rollback_target": "Python via ERROR_REPORTS_API_UPSTREAM rollback",
+            "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup and broader long-tail CRUD remain Python",
+            "cutover_ready": False,
+            "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup transfer, broad /api cutover, or Python retirement.",
+        },
+        "manifest_keeps_error_report_exception_below_broad_cutover": _has_all(
+            manifest,
+            "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust)",
+            "Python cleanup task remains separate",
+            "Python for error-log cleanup task",
+            "without widening into long-tail CRUD cutover, admin/error-log cleanup ownership, broad `/api` cutover, or Python retirement",
+        ),
+    }
+
+
+def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    verification_section = _normalize(
+        _section(verification_evidence, "## Error report contract truth audit")
+    )
+    command = "audit_backend_rust_error_report_contract_truth.py"
+    return {
+        "readme_indexes_error_report_contract_nonclaim": _has_all(
+            readme_addendum,
+            command,
+            "error-report frontend create Rust contract truth",
+            "existing exact-match `/api/v1/error-reports` exception",
+            "The cleanup task is not part of readiness here, while long-tail CRUD, broad public `/api`, and Python retirement remain outside this slice",
+        ),
+        "verification_evidence_indexes_error_report_contract_nonclaim": _has_all(
+            verification_section,
+            command,
+            "error_report_contracts.json",
+            "rust/crates/api-shell/src/error_report_contracts.rs",
+            "existing exact-match `/api/v1/error-reports` frontend create exception",
+            "does **not** prove long-tail CRUD cutover",
+            "treats Python cleanup ownership as a boundary marker only",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    router: str,
+    schema: str,
+    service: str,
+    model: str,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    public_error_reports_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    reference_checks = audit_python_error_report_truth(
+        router=router, schema=schema, service=service, model=model
+    )
+    rust_checks = audit_rust_error_report_contracts(
+        fixture=fixture,
+        contracts_rs=contracts_rs,
+        public_error_reports_rs=public_error_reports_rs,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    boundary_checks = audit_route_family_boundary(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    docs_checks = audit_docs_index(
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+    stop_line = {
+        "python_frontend_create_reference_ready": all(reference_checks.values()),
+        "rust_error_report_contract_ready": all(rust_checks.values()),
+        "route_family_boundary_ready": all(boundary_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["error_report_contract_truth_ready"] = all(stop_line.values())
+    return {
+        "files": {
+            "error_reports_router": display_path(ERROR_REPORTS_ROUTER),
+            "error_log_schema": display_path(ERROR_LOG_SCHEMA),
+            "error_log_service": display_path(ERROR_LOG_SERVICE),
+            "error_log_model": display_path(ERROR_LOG_MODEL),
+            "error_report_fixture": display_path(ERROR_REPORT_FIXTURE),
+            "error_report_contracts_rs": display_path(ERROR_REPORT_CONTRACTS_RS),
+            "rust_public_error_reports": display_path(RUST_PUBLIC_ERROR_REPORTS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "python_frontend_create_reference": reference_checks,
+            "rust_error_report_contracts": rust_checks,
+            "route_family_boundary": boundary_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": [
+            "not long-tail CRUD cutover",
+            "not admin/error-log cleanup ownership transfer",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
+        "conclusion": (
+            "Error-report contract truth is explicit and executable for the existing "
+            "exact-match /api/v1/error-reports frontend create exception only. It "
+            "uses Python as a reference comparison for create-shape parity only and "
+            "treats cleanup ownership as a boundary marker only; it does not "
+            "authorize long-tail CRUD cutover, broad /api cutover, or Python "
+            "retirement."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Audit error-report create contract truth without widening public route ownership."
+    )
+    parser.add_argument("--artifacts-dir", type=Path, default=None)
+    args = parser.parse_args()
+    summary = build_summary(
+        router=_read(ERROR_REPORTS_ROUTER),
+        schema=_read(ERROR_LOG_SCHEMA),
+        service=_read(ERROR_LOG_SERVICE),
+        model=_read(ERROR_LOG_MODEL),
+        fixture=_read_json(ERROR_REPORT_FIXTURE),
+        contracts_rs=_read(ERROR_REPORT_CONTRACTS_RS),
+        public_error_reports_rs=_read(RUST_PUBLIC_ERROR_REPORTS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["error_report_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

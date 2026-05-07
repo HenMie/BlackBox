@@ -35,6 +35,7 @@ pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_http_errors;
 pub mod conversation_read_contracts;
+pub mod error_report_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod media_asset;
 pub mod media_storage_path;
@@ -231,6 +232,11 @@ pub use conversation_http_errors::{
 };
 pub use conversation_read_contracts::{
     ConversationReadContracts, ConversationReadResponseContract, conversation_read_contracts,
+};
+pub use error_report_contracts::{
+    ErrorReportConstraintsContract, ErrorReportContracts, ErrorReportCreateContract,
+    ErrorReportPersistenceContract, ErrorReportResponseContract, ErrorReportSuccessContract,
+    error_report_contracts,
 };
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,

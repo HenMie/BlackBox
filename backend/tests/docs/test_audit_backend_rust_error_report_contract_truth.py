@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_error_report_contract_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_error_report_contract_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "router": (REPO_ROOT / "backend/app/routers/error_reports.py").read_text(),
+        "schema": (REPO_ROOT / "backend/app/schemas/error_log.py").read_text(),
+        "service": (REPO_ROOT / "backend/app/services/error_log.py").read_text(),
+        "model": (REPO_ROOT / "backend/app/models/error_log.py").read_text(),
+        "fixture": module._read_json(module.ERROR_REPORT_FIXTURE),
+        "contracts_rs": (REPO_ROOT / "rust/crates/api-shell/src/error_report_contracts.rs").read_text(),
+        "public_error_reports_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
+        ).read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
+        "public_route_family_fixture": module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE),
+        "route_owner_manifest": (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_error_report_contract_truth_audit_is_ready_and_nonclaim():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "python_frontend_create_reference_ready": True,
+        "rust_error_report_contract_ready": True,
+        "route_family_boundary_ready": True,
+        "docs_index_ready": True,
+        "error_report_contract_truth_ready": True,
+    }
+    assert "not broad public /api cutover" in summary["non_claims"]
+    assert "existing exact-match /api/v1/error-reports" in summary["conclusion"]
+    assert "reference comparison for create-shape parity only" in summary["conclusion"]
+
+
+def test_error_report_contract_truth_rejects_missing_context_guard():
+    module = _load_module()
+    fixture = module._read_json(module.ERROR_REPORT_FIXTURE)
+    fixture["constraints"]["context_must_be_object"] = False
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["rust_error_report_contracts"][
+        "fixture_locks_create_success_constraints_and_cleanup_boundary"
+    ] is False
+    assert summary["stop_line"]["rust_error_report_contract_ready"] is False
+
+
+def test_error_report_contract_truth_rejects_route_family_broad_claim():
+    module = _load_module()
+    matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
+    for row in matrix["contracts"]:
+        if row["route_family"] == "/api/v1/error-reports":
+            row["parity_status"] = "all long-tail CRUD migrated"
+            row["cutover_ready"] = True
+            break
+    summary = _summary(module, public_route_family_fixture=matrix)
+
+    assert summary["checks"]["route_family_boundary"][
+        "matrix_keeps_error_reports_as_exact_match_create_exception"
+    ] is False
+    assert summary["stop_line"]["route_family_boundary_ready"] is False
+
+
+def test_error_report_contract_truth_requires_docs_nonclaim_index():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    before_section, heading, section_and_after = verification.partition(
+        "## Error report contract truth audit"
+    )
+    assert heading
+    verification_without_broad_nonclaim = (
+        before_section
+        + heading
+        + section_and_after.replace(
+            "does **not** prove broad public `/api` cutover",
+            "proves broad public `/api` cutover",
+            1,
+        )
+    )
+    summary = _summary(module, verification_evidence=verification_without_broad_nonclaim)
+
+    assert summary["checks"]["docs_index"][
+        "verification_evidence_indexes_error_report_contract_nonclaim"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_error_report_contract_truth_keeps_cleanup_out_of_readiness_conclusion():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert "cleanup" not in summary["stop_line"]
+    assert "cleanup ownership as a boundary marker" in summary["conclusion"]
+    assert "cleanup ownership transfer" not in summary["conclusion"]

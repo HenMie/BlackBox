@@ -864,6 +864,29 @@ This verification maps sticker contract prep truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
+## Error report contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_error_report_contract_truth.py --artifacts-dir .omx/artifacts/error-report-contract-truth-audit`
+to confirm `error_report_contracts.json`,
+`rust/crates/api-shell/src/error_report_contracts.rs`, Rust parity payload
+wiring, `rust/crates/api-shell/src/public_api/error_reports.rs`,
+`backend/app/routers/error_reports.py`, `backend/app/schemas/error_log.py`,
+`backend/app/services/error_log.py`, `backend/app/models/error_log.py`,
+`route-owner-manifest-v0.md`, and the public route-family matrix still expose
+the existing exact-match `/api/v1/error-reports` frontend create exception
+without widening it into long-tail error-log ownership. Error-report contract
+truth uses Python as a reference comparison for create-shape parity only and
+treats Python cleanup ownership as a boundary marker only; it is not long-tail
+CRUD cutover, broad public `/api` cutover, or Python retirement.
+
+This verification maps error-report contract truth only:
+
+- it does **not** prove long-tail CRUD cutover
+- it treats Python cleanup ownership as a boundary marker only
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## User profile contract truth audit
 
 Run

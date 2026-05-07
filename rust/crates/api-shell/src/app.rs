@@ -47,19 +47,19 @@ use crate::{
     CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
     CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
-    ConversationHttpErrorContracts, ConversationReadContracts, ExportDownloadMissingFileContracts,
-    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
-    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
-    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
-    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
-    MediaAssetCreateRequest, MediaAssetCreateResponseContract, MediaAssetDeleteRequest,
-    MediaAssetDeleteResponseContract, MediaAssetListRequest, MediaAssetListResponseContract,
-    MediaAssetLookupRequest, MediaFileDeleteRequest, MediaFileDeleteResponseContract,
-    MediaFileVisibilityRequest, MediaFileVisibilityResponseContract, MediaFileWriteRequest,
-    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
-    MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
-    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
+    ConversationHttpErrorContracts, ConversationReadContracts, ErrorReportContracts,
+    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
+    ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
+    ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
+    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
+    ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
+    MediaAssetDeleteRequest, MediaAssetDeleteResponseContract, MediaAssetListRequest,
+    MediaAssetListResponseContract, MediaAssetLookupRequest, MediaFileDeleteRequest,
+    MediaFileDeleteResponseContract, MediaFileVisibilityRequest,
+    MediaFileVisibilityResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
+    MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
+    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
     MediaUploadPublicRouteCandidateValidationContract, MemoryRebuildActiveLookupRequest,
     MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
     MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
@@ -94,7 +94,7 @@ use crate::{
     build_memory_rebuild_start_payload, calendar_contracts, character_http_error_contracts,
     character_read_contracts, conversation_http_error_contracts, conversation_read_contracts,
     create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
-    delete_media_upload, export_download_missing_file_contracts,
+    delete_media_upload, error_report_contracts, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
@@ -234,6 +234,7 @@ pub struct ParityContractsPayload {
     pub character_http_error_contracts: CharacterHttpErrorContracts,
     pub calendar_contracts: CalendarContracts,
     pub sticker_contracts: StickerContracts,
+    pub error_report_contracts: ErrorReportContracts,
     pub user_profile_contracts: UserProfileContracts,
     pub character_read_contracts: CharacterReadContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
@@ -306,6 +307,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         character_http_error_contracts: character_http_error_contracts(),
         calendar_contracts: calendar_contracts(),
         sticker_contracts: sticker_contracts(),
+        error_report_contracts: error_report_contracts(),
         user_profile_contracts: user_profile_contracts(),
         character_read_contracts: character_read_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
@@ -660,6 +662,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/stickers/contracts",
             get(|| async move { Json(sticker_contracts()) }),
+        )
+        .route(
+            "/_internal/error-reports/contracts",
+            get(|| async move { Json(error_report_contracts()) }),
         )
         .route(
             "/_internal/user-profiles/contracts",
@@ -3704,6 +3710,10 @@ mod tests {
         assert_eq!(json["sticker_contracts"]["constraints"]["max_size_mb"], 5);
         assert_eq!(json["sticker_contracts"]["search_query"]["limit"], 50);
         assert_eq!(
+            json["error_report_contracts"]["constraints"]["message_max_length"],
+            2000
+        );
+        assert_eq!(
             json["user_profile_contracts"]["constraints"]["signature_max_length"],
             500
         );
@@ -4465,6 +4475,39 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("narrow hybrid")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_error_report_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/error-reports/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["success"]["status_code"], 201);
+        assert_eq!(json["constraints"]["default_level"], "error");
+        assert_eq!(
+            json["persistence"]["cleanup_owner"],
+            "Python cleanup_error_logs_task remains separate"
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .unwrap()
+                .contains("exact-match frontend create exception only")
         );
     }
 
