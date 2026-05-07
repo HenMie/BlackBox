@@ -842,7 +842,7 @@ conversations/SSE, characters, memory, provider/model/prompt/settings, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media additionally has unmounted list metadata read prep in
 `rust/crates/api-shell/src/public_api/media.rs` below route-family ownership,
-and admin additionally has unmounted system-settings, admin stats, admin user-detail, and admin audit-log read prep in
+and admin additionally has unmounted system-settings, admin stats, admin user-detail, admin audit-log, and admin error-log stats read prep in
 `rust/crates/api-shell/src/public_api/admin.rs` below route-family ownership.
 
 This verification maps public route-family matrix truth only:

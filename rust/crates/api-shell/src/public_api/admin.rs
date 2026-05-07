@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
@@ -63,6 +63,13 @@ pub struct AdminAuditLogListResponse {
     pub per_page: u32,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct ErrorLogStatsResponse {
+    pub total: i64,
+    pub by_level: std::collections::BTreeMap<String, i64>,
+    pub last_24h: i64,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminAuditLogQuery {
     pub page: Option<u32>,
@@ -113,6 +120,12 @@ struct AdminAuditLogRow {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+struct ErrorLogLevelCountRow {
+    level: String,
+    count: i64,
+}
+
 const DEFAULT_ADMIN_AUDIT_LOG_PAGE: u32 = 1;
 const DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 20;
 const MAX_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 100;
@@ -150,6 +163,18 @@ fn admin_audit_log_count_query() -> &'static str {
 fn admin_audit_log_list_query() -> &'static str {
     "SELECT id, admin_id, action, target_type, target_id, detail, ip_address, created_at \
      FROM admin_audit_logs"
+}
+
+fn error_log_total_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS count FROM error_logs"
+}
+
+fn error_log_by_level_query() -> &'static str {
+    "SELECT level, COUNT(*)::BIGINT AS count FROM error_logs GROUP BY level"
+}
+
+fn error_log_last_24h_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS count FROM error_logs WHERE created_at >= $1"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -198,6 +223,13 @@ fn admin_audit_log_row_from_pg(row: sqlx::postgres::PgRow) -> AdminAuditLogRow {
     }
 }
 
+fn error_log_level_count_row_from_pg(row: sqlx::postgres::PgRow) -> ErrorLogLevelCountRow {
+    ErrorLogLevelCountRow {
+        level: row.get("level"),
+        count: row.get("count"),
+    }
+}
+
 fn response_from_row(row: SystemSettingsRow) -> AdminSystemSettingsResponse {
     AdminSystemSettingsResponse {
         allow_public_registration: row.allow_public_registration,
@@ -241,6 +273,21 @@ fn admin_audit_log_response_from_row(row: AdminAuditLogRow) -> AdminAuditLogResp
         detail: row.detail,
         ip_address: row.ip_address,
         created_at: row.created_at,
+    }
+}
+
+fn error_log_stats_response_from_rows(
+    total: i64,
+    level_counts: Vec<ErrorLogLevelCountRow>,
+    last_24h: i64,
+) -> ErrorLogStatsResponse {
+    ErrorLogStatsResponse {
+        total,
+        by_level: level_counts
+            .into_iter()
+            .map(|row| (row.level, row.count))
+            .collect(),
+        last_24h,
     }
 }
 
@@ -378,6 +425,38 @@ pub async fn read_admin_audit_logs(
     }))
 }
 
+pub async fn read_error_log_stats(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ErrorLogStatsResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let total_row = sqlx::query(error_log_total_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count error logs"))?;
+    let total: i64 = total_row.get("count");
+
+    let level_rows = sqlx::query(error_log_by_level_query())
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count error logs by level"))?
+        .into_iter()
+        .map(error_log_level_count_row_from_pg)
+        .collect();
+
+    let cutoff = Utc::now() - Duration::hours(24);
+    let last_24h_row = sqlx::query(error_log_last_24h_query())
+        .bind(cutoff)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count recent error logs"))?;
+    let last_24h: i64 = last_24h_row.get("count");
+
+    Ok(Json(error_log_stats_response_from_rows(
+        total, level_rows, last_24h,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{extract::Path, extract::Query, extract::State, http::StatusCode};
@@ -388,11 +467,13 @@ mod tests {
     use super::{
         AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
         AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse, AdminUserRow,
-        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
-        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
-        admin_user_detail_query, admin_user_response_from_row, read_admin_audit_logs,
-        read_admin_stats, read_admin_user, read_system_settings, response_from_row,
-        system_settings_query,
+        ErrorLogLevelCountRow, ErrorLogStatsResponse, SystemSettingsRow,
+        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
+        admin_stats_query, admin_stats_response_from_row, admin_user_detail_query,
+        admin_user_response_from_row, error_log_by_level_query, error_log_last_24h_query,
+        error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
+        read_admin_stats, read_admin_user, read_error_log_stats, read_system_settings,
+        response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -400,6 +481,7 @@ mod tests {
     };
     use blackbox_runtime_kernel::RuntimeMode;
     use sqlx::{Postgres, QueryBuilder};
+    use std::collections::BTreeMap;
 
     fn sample_admin() -> AdminUser {
         AdminUser(AuthUser {
@@ -601,6 +683,56 @@ mod tests {
         assert!(!list_sql.contains("admin_audit_logs WHERE action ="));
     }
 
+    #[test]
+    fn error_log_stats_public_handler_prep_matches_python_response_shape() {
+        let response = error_log_stats_response_from_rows(
+            12,
+            vec![
+                ErrorLogLevelCountRow {
+                    level: "error".to_string(),
+                    count: 10,
+                },
+                ErrorLogLevelCountRow {
+                    level: "warning".to_string(),
+                    count: 2,
+                },
+            ],
+            3,
+        );
+
+        assert_eq!(
+            response,
+            ErrorLogStatsResponse {
+                total: 12,
+                by_level: BTreeMap::from([("error".to_string(), 10), ("warning".to_string(), 2),]),
+                last_24h: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn error_log_stats_public_handler_prep_is_read_only_query_shape() {
+        let total_query = error_log_total_query();
+        assert!(total_query.contains("FROM error_logs"));
+        assert!(!total_query.contains("INSERT"));
+        assert!(!total_query.contains("UPDATE"));
+        assert!(!total_query.contains("DELETE"));
+
+        let by_level_query = error_log_by_level_query();
+        assert!(by_level_query.contains("FROM error_logs"));
+        assert!(by_level_query.contains("GROUP BY level"));
+        assert!(!by_level_query.contains("INSERT"));
+        assert!(!by_level_query.contains("UPDATE"));
+        assert!(!by_level_query.contains("DELETE"));
+
+        let last_24h_query = error_log_last_24h_query();
+        assert!(last_24h_query.contains("FROM error_logs"));
+        assert!(last_24h_query.contains("created_at >= $1"));
+        assert!(!last_24h_query.contains("INSERT"));
+        assert!(!last_24h_query.contains("UPDATE"));
+        assert!(!last_24h_query.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn read_system_settings_valid_request_reaches_db_pool_boundary() {
         let err = read_system_settings(
@@ -626,6 +758,21 @@ mod tests {
         .await
         .expect_err(
             "valid admin audit-log request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_error_log_stats_valid_request_reaches_db_pool_boundary() {
+        let err = read_error_log_stats(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin error-log stats request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
