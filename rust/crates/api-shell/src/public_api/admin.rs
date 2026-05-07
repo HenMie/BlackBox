@@ -88,12 +88,31 @@ pub struct ErrorLogResponse {
     pub context: Option<Value>,
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ErrorLogListResponse {
+    pub items: Vec<ErrorLogResponse>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminAuditLogQuery {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
     pub action: Option<String>,
     pub admin_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ErrorLogListQuery {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub level: Option<String>,
+    pub source: Option<String>,
+    pub path: Option<String>,
+    pub start_date: Option<DateTime<Utc>>,
+    pub end_date: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -165,6 +184,9 @@ struct ErrorLogRow {
 const DEFAULT_ADMIN_AUDIT_LOG_PAGE: u32 = 1;
 const DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 20;
 const MAX_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 100;
+const DEFAULT_ERROR_LOG_PAGE: u32 = 1;
+const DEFAULT_ERROR_LOG_PER_PAGE: u32 = 20;
+const MAX_ERROR_LOG_PER_PAGE: u32 = 100;
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
@@ -217,6 +239,12 @@ fn error_log_detail_query() -> &'static str {
     "SELECT id, created_at, level, source, message, stack_trace, request_id, path, method, \
             status_code, user_id, ip_address, user_agent, context \
      FROM error_logs WHERE id = $1 LIMIT 1"
+}
+
+fn error_log_list_query() -> &'static str {
+    "SELECT id, created_at, level, source, message, stack_trace, request_id, path, method, \
+            status_code, user_id, ip_address, user_agent, context \
+     FROM error_logs"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -390,6 +418,25 @@ fn validate_admin_audit_log_pagination(
     Ok((page, per_page))
 }
 
+fn validate_error_log_pagination(
+    page: Option<u32>,
+    per_page: Option<u32>,
+) -> Result<(u32, u32), ApiError> {
+    let page = page.unwrap_or(DEFAULT_ERROR_LOG_PAGE);
+    if page == 0 {
+        return Err(ApiError::unprocessable("page must be at least 1"));
+    }
+
+    let per_page = per_page.unwrap_or(DEFAULT_ERROR_LOG_PER_PAGE);
+    if !(1..=MAX_ERROR_LOG_PER_PAGE).contains(&per_page) {
+        return Err(ApiError::unprocessable(
+            "per_page must be between 1 and 100",
+        ));
+    }
+
+    Ok((page, per_page))
+}
+
 fn push_admin_audit_log_filters(
     builder: &mut QueryBuilder<'_, Postgres>,
     action: Option<&str>,
@@ -409,6 +456,56 @@ fn push_admin_audit_log_filters(
             builder.push(" WHERE ");
         }
         builder.push("admin_id = ").push_bind(admin_id);
+    }
+}
+
+fn push_error_log_filters(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    level: Option<&str>,
+    source: Option<&str>,
+    path: Option<&str>,
+    start_date: Option<DateTime<Utc>>,
+    end_date: Option<DateTime<Utc>>,
+) {
+    let mut has_filter = false;
+    if let Some(level) = level.filter(|value| !value.is_empty()) {
+        builder.push(" WHERE level = ").push_bind(level.to_owned());
+        has_filter = true;
+    }
+    if let Some(source) = source.filter(|value| !value.is_empty()) {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("source = ").push_bind(source.to_owned());
+        has_filter = true;
+    }
+    if let Some(path) = path.filter(|value| !value.is_empty()) {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("path ILIKE ").push_bind(format!("%{path}%"));
+        has_filter = true;
+    }
+    if let Some(start_date) = start_date {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("created_at >= ").push_bind(start_date);
+        has_filter = true;
+    }
+    if let Some(end_date) = end_date {
+        if has_filter {
+            builder.push(" AND ");
+        } else {
+            builder.push(" WHERE ");
+        }
+        builder.push("created_at <= ").push_bind(end_date);
     }
 }
 
@@ -555,6 +652,64 @@ pub async fn read_error_log(
     ))))
 }
 
+pub async fn read_error_logs(
+    Query(query): Query<ErrorLogListQuery>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ErrorLogListResponse>, ApiError> {
+    let (page, per_page) = validate_error_log_pagination(query.page, query.per_page)?;
+    let pool = db_pool(&state)?;
+
+    let mut count_builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(error_log_total_query());
+    push_error_log_filters(
+        &mut count_builder,
+        query.level.as_deref(),
+        query.source.as_deref(),
+        query.path.as_deref(),
+        query.start_date,
+        query.end_date,
+    );
+    let count_row = count_builder
+        .build()
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count error logs"))?;
+    let total: i64 = count_row.get("count");
+
+    let offset = i64::from(page - 1) * i64::from(per_page);
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(error_log_list_query());
+    push_error_log_filters(
+        &mut builder,
+        query.level.as_deref(),
+        query.source.as_deref(),
+        query.path.as_deref(),
+        query.start_date,
+        query.end_date,
+    );
+    builder
+        .push(" ORDER BY created_at DESC OFFSET ")
+        .push_bind(offset)
+        .push(" LIMIT ")
+        .push_bind(i64::from(per_page));
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load error logs"))?;
+
+    Ok(Json(ErrorLogListResponse {
+        items: rows
+            .into_iter()
+            .map(error_log_row_from_pg)
+            .map(error_log_response_from_row)
+            .collect(),
+        total,
+        page,
+        per_page,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{extract::Path, extract::Query, extract::State, http::StatusCode};
@@ -565,14 +720,15 @@ mod tests {
     use super::{
         AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
         AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse, AdminUserRow,
-        ErrorLogLevelCountRow, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
-        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
-        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
-        admin_user_detail_query, admin_user_response_from_row, error_log_by_level_query,
-        error_log_detail_query, error_log_last_24h_query, error_log_response_from_row,
-        error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
-        read_admin_stats, read_admin_user, read_error_log, read_error_log_stats,
-        read_system_settings, response_from_row, system_settings_query,
+        ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
+        ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
+        admin_audit_log_list_query, admin_audit_log_response_from_row, admin_stats_query,
+        admin_stats_response_from_row, admin_user_detail_query, admin_user_response_from_row,
+        error_log_by_level_query, error_log_detail_query, error_log_last_24h_query,
+        error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
+        error_log_total_query, read_admin_audit_logs, read_admin_stats, read_admin_user,
+        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
+        response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -609,6 +765,44 @@ mod tests {
 
     fn sample_error_id() -> Uuid {
         Uuid::parse_str("00000000-0000-0000-0000-000000009333").expect("uuid should parse")
+    }
+
+    fn sample_error_log_row() -> ErrorLogRow {
+        ErrorLogRow {
+            id: sample_error_id(),
+            created_at: ts("2026-01-05T00:00:00Z"),
+            level: "error".to_string(),
+            source: "backend".to_string(),
+            message: "boom".to_string(),
+            stack_trace: Some("traceback".to_string()),
+            request_id: Some("req-1".to_string()),
+            path: Some("/api/v1/chat".to_string()),
+            method: Some("POST".to_string()),
+            status_code: Some(500),
+            user_id: Some(sample_user_id()),
+            ip_address: Some("127.0.0.1".to_string()),
+            user_agent: Some("pytest".to_string()),
+            context: Some(json!({"conversation_id": "c1"})),
+        }
+    }
+
+    fn sample_error_log_response() -> ErrorLogResponse {
+        ErrorLogResponse {
+            id: sample_error_id(),
+            created_at: ts("2026-01-05T00:00:00Z"),
+            level: "error".to_string(),
+            source: "backend".to_string(),
+            message: "boom".to_string(),
+            stack_trace: Some("traceback".to_string()),
+            request_id: Some("req-1".to_string()),
+            path: Some("/api/v1/chat".to_string()),
+            method: Some("POST".to_string()),
+            status_code: Some(500),
+            user_id: Some(sample_user_id()),
+            ip_address: Some("127.0.0.1".to_string()),
+            user_agent: Some("pytest".to_string()),
+            context: Some(json!({"conversation_id": "c1"})),
+        }
     }
 
     #[test]
@@ -838,42 +1032,9 @@ mod tests {
 
     #[test]
     fn error_log_detail_public_handler_prep_matches_python_response_shape() {
-        let response = error_log_response_from_row(ErrorLogRow {
-            id: sample_error_id(),
-            created_at: ts("2026-01-05T00:00:00Z"),
-            level: "error".to_string(),
-            source: "backend".to_string(),
-            message: "boom".to_string(),
-            stack_trace: Some("traceback".to_string()),
-            request_id: Some("req-1".to_string()),
-            path: Some("/api/v1/chat".to_string()),
-            method: Some("POST".to_string()),
-            status_code: Some(500),
-            user_id: Some(sample_user_id()),
-            ip_address: Some("127.0.0.1".to_string()),
-            user_agent: Some("pytest".to_string()),
-            context: Some(json!({"conversation_id": "c1"})),
-        });
+        let response = error_log_response_from_row(sample_error_log_row());
 
-        assert_eq!(
-            response,
-            ErrorLogResponse {
-                id: sample_error_id(),
-                created_at: ts("2026-01-05T00:00:00Z"),
-                level: "error".to_string(),
-                source: "backend".to_string(),
-                message: "boom".to_string(),
-                stack_trace: Some("traceback".to_string()),
-                request_id: Some("req-1".to_string()),
-                path: Some("/api/v1/chat".to_string()),
-                method: Some("POST".to_string()),
-                status_code: Some(500),
-                user_id: Some(sample_user_id()),
-                ip_address: Some("127.0.0.1".to_string()),
-                user_agent: Some("pytest".to_string()),
-                context: Some(json!({"conversation_id": "c1"})),
-            }
-        );
+        assert_eq!(response, sample_error_log_response());
     }
 
     #[test]
@@ -890,6 +1051,82 @@ mod tests {
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
+    }
+
+    #[test]
+    fn error_log_list_public_handler_prep_matches_python_response_shape() {
+        let response = ErrorLogListResponse {
+            items: vec![error_log_response_from_row(sample_error_log_row())],
+            total: 1,
+            page: 2,
+            per_page: 10,
+        };
+
+        assert_eq!(
+            response,
+            ErrorLogListResponse {
+                items: vec![sample_error_log_response()],
+                total: 1,
+                page: 2,
+                per_page: 10,
+            }
+        );
+    }
+
+    #[test]
+    fn error_log_list_public_handler_prep_is_read_only_query_shape() {
+        let mut count_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(error_log_total_query());
+        super::push_error_log_filters(
+            &mut count_builder,
+            Some("error"),
+            Some("backend"),
+            Some("/api/v1/chat"),
+            Some(ts("2026-01-01T00:00:00Z")),
+            Some(ts("2026-01-31T00:00:00Z")),
+        );
+        let count_sql = count_builder.sql();
+        assert!(count_sql.contains("FROM error_logs"));
+        assert!(count_sql.contains("WHERE level ="));
+        assert!(count_sql.contains("AND source ="));
+        assert!(count_sql.contains("AND path ILIKE"));
+        assert!(count_sql.contains("AND created_at >="));
+        assert!(count_sql.contains("AND created_at <="));
+
+        let mut list_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(error_log_list_query());
+        super::push_error_log_filters(&mut list_builder, None, None, None, None, None);
+        list_builder
+            .push(" ORDER BY created_at DESC OFFSET ")
+            .push_bind(20_i64)
+            .push(" LIMIT ")
+            .push_bind(20_i64);
+        let list_sql = list_builder.sql();
+        assert!(list_sql.contains("FROM error_logs"));
+        assert!(list_sql.contains("ORDER BY created_at DESC"));
+        assert!(list_sql.contains("OFFSET"));
+        assert!(list_sql.contains("LIMIT"));
+        assert!(!list_sql.contains("INSERT"));
+        assert!(!list_sql.contains("UPDATE"));
+        assert!(!list_sql.contains("DELETE"));
+    }
+
+    #[test]
+    fn error_log_list_public_handler_prep_validates_query_bounds() {
+        let err = super::validate_error_log_pagination(Some(0), Some(20))
+            .expect_err("page zero should be rejected like Python Query(ge=1)");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "page must be at least 1");
+
+        let err = super::validate_error_log_pagination(Some(1), Some(101))
+            .expect_err("per_page above 100 should be rejected like Python Query(le=100)");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "per_page must be between 1 and 100");
+
+        assert_eq!(
+            super::validate_error_log_pagination(None, None).expect("defaults should pass"),
+            (1, 20)
+        );
     }
 
     #[tokio::test]
@@ -948,6 +1185,22 @@ mod tests {
         .await
         .expect_err(
             "valid admin error-log detail request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_error_logs_valid_request_reaches_db_pool_boundary() {
+        let err = read_error_logs(
+            Query(ErrorLogListQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin error-log list request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
