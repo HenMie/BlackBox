@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "rust_public_api_mod": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
+        "prompts_public_api_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
@@ -68,6 +71,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
+        "prompt_variables_public_handler_prep_ready": True,
         "helper_security_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -76,6 +80,9 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "F-B prep only" in summary["conclusion"]
     assert "public HTTPS-only" in summary["conclusion"]
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+    ] is True
 
 
 def test_provider_model_prompt_contract_truth_rejects_public_router_claim():
@@ -139,6 +146,21 @@ def test_provider_model_prompt_contract_truth_rejects_rust_public_crud_route():
         "rust_public_api_has_no_f_b_public_crud_router"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_route_mount():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/prompts/variables", get(prompts::list_variables))\n',
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():

@@ -49,10 +49,11 @@
       "rollback_target": "Python",
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
-        "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks"
+        "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
+        "prompt variables public handler prep remains unmounted"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers are internal read/default/error contract prep only; they do not migrate prompt template/block/scheme public CRUD or preview ownership."
+      "stop_line": "Prompt Rust helpers and unmounted variables handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",

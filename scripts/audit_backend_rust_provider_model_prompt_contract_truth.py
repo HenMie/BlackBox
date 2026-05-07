@@ -15,6 +15,7 @@ CONTRACT_FIXTURE = (
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+PROMPTS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -189,6 +190,8 @@ def audit_rust_contract_surface(
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+            "prompt variables public handler prep remains unmounted",
+            "they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -246,6 +249,28 @@ def audit_python_gateway_boundary(
         "rust_public_api_has_no_f_b_public_crud_router": not any(
             prefix in rust_public_api_mod for prefix in REMAINING_PUBLIC_PREFIXES
         ),
+    }
+
+
+def audit_prompt_variables_public_handler_prep(
+    *,
+    prompts_public_api_rs: str,
+    rust_public_api_mod: str,
+    nginx_conf: str,
+) -> dict[str, bool]:
+    return {
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded": _has_all(
+            prompts_public_api_rs,
+            "pub struct PromptVariablesQuery",
+            "pub async fn list_variables(",
+            "prompt_variable_catalog_contracts()",
+            "prompt_variables_public_handler_prep_returns_shared_catalog",
+            "prompt_variables_public_handler_prep_ignores_legacy_scope_like_python",
+        )
+        and "pub mod prompts;" in rust_public_api_mod
+        and '"/api/v1/prompts' not in rust_public_api_mod
+        and "/api/v1/prompts" not in prompts_public_api_rs
+        and "/api/v1/prompts" not in nginx_conf,
     }
 
 
@@ -321,7 +346,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers only; no Rust public CRUD router",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted prompt variables read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -329,9 +354,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep exists; public CRUD owner remains Python",
+            "parity_status": "internal policy/validation/read contract prep plus unmounted prompt variables handler prep exists; public CRUD owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors are internal/helper truth only and must preserve public HTTPS-only custom base_url validation before route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors and unmounted prompt variables handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -357,8 +382,10 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             "`provider_model_prompt_contracts.rs`",
             "`provider_model_prompt_contracts.json`",
+            "`rust/crates/api-shell/src/public_api/prompts.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
+            "unmounted prompt variables read handler prep",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -377,6 +404,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             f"python3 scripts/{command} --artifacts-dir .omx/artifacts/provider-model-prompt-contract-truth-audit",
             "provider_model_prompt_contracts.json",
             "provider_model_prompt_contracts.rs",
+            "rust/crates/api-shell/src/public_api/prompts.rs",
+            "unmounted prompt variables read handler prep",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -397,6 +426,7 @@ def build_summary(
     app_rs: str,
     lib_rs: str,
     rust_public_api_mod: str,
+    prompts_public_api_rs: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -420,6 +450,11 @@ def build_summary(
         entrypoint=entrypoint,
         rust_public_api_mod=rust_public_api_mod,
     )
+    prompt_variables_handler_checks = audit_prompt_variables_public_handler_prep(
+        prompts_public_api_rs=prompts_public_api_rs,
+        rust_public_api_mod=rust_public_api_mod,
+        nginx_conf=nginx_conf,
+    )
     helper_security_checks = audit_candidate_helper_and_security_truth(
         rust_candidate_write=rust_candidate_write,
         provider_validation_service=provider_validation_service,
@@ -438,6 +473,7 @@ def build_summary(
         "contract_fixture_ready": all(contract_checks.values()),
         "rust_contract_surface_ready": all(rust_checks.values()),
         "python_gateway_boundary_ready": all(python_gateway_checks.values()),
+        "prompt_variables_public_handler_prep_ready": all(prompt_variables_handler_checks.values()),
         "helper_security_truth_ready": all(helper_security_checks.values()),
         "route_matrix_manifest_ready": all(route_matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -452,8 +488,9 @@ def build_summary(
     if stop_line["provider_model_prompt_contract_truth_ready"]:
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
-            "Rust exposes internal helper/read/error contracts for providers, prompts, "
-            "prompt schemes, model presets, and settings-model validation while Python "
+            "Rust exposes internal helper/read/error contracts plus unmounted prompt "
+            "variables read handler prep for providers, prompts, prompt schemes, "
+            "model presets, and settings-model validation while Python "
             "continues to own public CRUD traffic and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
@@ -474,6 +511,7 @@ def build_summary(
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "prompts_public_api_rs": display_path(PROMPTS_PUBLIC_API_RS),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -489,6 +527,7 @@ def build_summary(
             "contract_fixture": contract_checks,
             "rust_contract_surface": rust_checks,
             "python_gateway_boundary": python_gateway_checks,
+            "prompt_variables_public_handler_prep": prompt_variables_handler_checks,
             "helper_security_truth": helper_security_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
@@ -516,6 +555,7 @@ def main() -> int:
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        prompts_public_api_rs=_read(PROMPTS_PUBLIC_API_RS),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),

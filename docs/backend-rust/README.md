@@ -1355,12 +1355,14 @@ work:
    The cleanup task is not part of readiness here, while long-tail CRUD, broad
    public `/api`, and Python retirement remain outside this slice.
 39c5. `provider_model_prompt_contracts.rs`,
-   `provider_model_prompt_contracts.json`, and
+   `provider_model_prompt_contracts.json`,
+   `rust/crates/api-shell/src/public_api/prompts.rs`, and
    `audit_backend_rust_provider_model_prompt_contract_truth.py` now make the
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   for public providers/prompts/prompt-schemes/model-presets/settings-models
+   plus unmounted prompt variables read handler prep for public
+   providers/prompts/prompt-schemes/model-presets/settings-models
    while keeping public CRUD traffic and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
