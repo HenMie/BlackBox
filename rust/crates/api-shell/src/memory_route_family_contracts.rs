@@ -41,6 +41,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs".to_string(),
+                "rust/crates/api-shell/src/public_api/memory.rs".to_string(),
             ],
             rust_internal_helpers: vec![
                 "/_internal/memory/route-family/contracts".to_string(),
@@ -72,11 +73,11 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers, vectors-only runtime, and internal control-plane helpers exist; public route-family owner remains Python"
+                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page read prep exist; public route-family owner remains Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory Rust helpers are contract/control-plane/runtime internals only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+                "Memory Rust helpers plus unmounted vector list/page read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
@@ -145,6 +146,17 @@ mod tests {
                 .non_claims
                 .iter()
                 .any(|claim| claim == "not public /api/v1/memory cutover")
+        );
+        assert!(
+            surface
+                .rust_contract_sources
+                .iter()
+                .any(|source| source == "rust/crates/api-shell/src/public_api/memory.rs")
+        );
+        assert!(
+            surface
+                .stop_line
+                .contains("unmounted vector list/page read prep")
         );
         assert!(
             contracts

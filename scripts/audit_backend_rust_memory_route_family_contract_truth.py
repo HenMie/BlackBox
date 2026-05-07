@@ -14,6 +14,9 @@ CONTRACT_FIXTURE = (
 )
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+MEMORY_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
 MEMORY_ROUTER = REPO_ROOT / "backend/app/routers/memory.py"
 MEMORY_RETRIEVE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json"
@@ -119,8 +122,17 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             and surface.get("rust_internal_helpers")
             for surface in surfaces
         ),
+        "fixture_records_unmounted_vector_read_prep_without_public_router": _has_all(
+            json.dumps(memory, sort_keys=True),
+            "rust/crates/api-shell/src/public_api/memory.rs",
+            "unmounted vector list/page read prep",
+            "public route-family owner remains Python",
+        )
+        and memory.get("rust_public_router") is None
+        and memory.get("traffic_owner") == "Python",
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
+            "unmounted vector list/page read prep",
             "public /api/v1/memory traffic",
             "memory CRUD/table-scheme/table-fill route ownership",
             "table_fill/all runtime",
@@ -154,6 +166,8 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "memory_route_family_contracts_keep_f_d_prep_below_public_cutover",
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "not table_fill/all memory rebuild runtime migration",
+            "rust/crates/api-shell/src/public_api/memory.rs",
+            "unmounted vector list/page read prep",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -170,6 +184,31 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "MemoryRouteFamilySurfaceContract",
             "memory_route_family_contracts",
         ),
+    }
+
+
+def audit_memory_public_handler_prep(
+    *,
+    memory_public_api_rs: str,
+    rust_public_api_mod: str,
+    nginx_conf: str,
+) -> dict[str, bool]:
+    return {
+        "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded": _has_all(
+            memory_public_api_rs,
+            "pub struct VectorRecordResponse",
+            "pub struct VectorPaginatedResponse",
+            "pub async fn list_vectors(",
+            "pub async fn list_vectors_page(",
+            "response_from_vector_row",
+            "memory_vector_public_handler_prep_matches_python_response_shape",
+            "memory_vector_public_handler_prep_names_read_only_query_shape",
+            "list_memory_vectors_valid_request_reaches_db_pool_boundary",
+            "list_memory_vectors_page_valid_request_reaches_db_pool_boundary",
+        )
+        and "pub mod memory;" in rust_public_api_mod
+        and '"/api/v1/memory' not in rust_public_api_mod
+        and "/api/v1/memory" not in nginx_conf,
     }
 
 
@@ -214,6 +253,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"traffic_owner": "Python"',
             '"cutover_ready": false',
             "table_fill/all",
+            "unmounted vector list/page read prep",
         ),
         "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
             normalized_runtime,
@@ -270,17 +310,21 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`audit_backend_rust_memory_route_family_contract_truth.py`",
             "`memory_route_family_contracts.rs`",
             "`memory_route_family_contracts.json`",
+            "`rust/crates/api-shell/src/public_api/memory.rs`",
             "`backend/tests/contracts/test_memory_route_family_contracts.py`",
             "`backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`",
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
+            "unmounted vector list/page read prep",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
             "Run",
             "audit_backend_rust_memory_route_family_contract_truth.py",
             "This verification maps memory route-family contract truth only",
+            "rust/crates/api-shell/src/public_api/memory.rs",
+            "unmounted vector list/page read prep",
         )
         and _has_all(
             verification_evidence,
@@ -310,6 +354,9 @@ def build_summary(
     contracts_rs: str,
     app_rs: str,
     lib_rs: str,
+    rust_public_api_mod: str,
+    memory_public_api_rs: str,
+    nginx_conf: str,
     memory_router: str,
     retrieve_fixture: str,
     table_fill_fixture: str,
@@ -327,6 +374,11 @@ def build_summary(
 ) -> dict[str, Any]:
     fixture_checks = audit_contract_fixture(json.loads(fixture))
     rust_checks = audit_rust_contract_surface(contracts_rs=contracts_rs, app_rs=app_rs, lib_rs=lib_rs)
+    public_handler_checks = audit_memory_public_handler_prep(
+        memory_public_api_rs=memory_public_api_rs,
+        rust_public_api_mod=rust_public_api_mod,
+        nginx_conf=nginx_conf,
+    )
     memory_checks = audit_memory_truth(
         memory_router=memory_router,
         retrieve_fixture=json.loads(retrieve_fixture),
@@ -349,6 +401,7 @@ def build_summary(
     stop_line = {
         "contract_fixture_ready": all(fixture_checks.values()),
         "rust_contract_surface_ready": all(rust_checks.values()),
+        "memory_public_handler_prep_ready": all(public_handler_checks.values()),
         "memory_truth_ready": all(memory_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
     }
@@ -377,6 +430,9 @@ def build_summary(
             "contracts_rs": display_path(CONTRACTS_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "memory_public_api_rs": display_path(MEMORY_PUBLIC_API_RS),
+            "nginx_conf": display_path(NGINX_CONF),
             "memory_router": display_path(MEMORY_ROUTER),
         "retrieve_fixture": display_path(MEMORY_RETRIEVE_FIXTURE),
         "table_fill_fixture": display_path(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
@@ -395,6 +451,7 @@ def build_summary(
         "checks": {
             "contract_fixture": fixture_checks,
             "rust_contract_surface": rust_checks,
+            "memory_public_handler_prep": public_handler_checks,
             "memory_truth": memory_checks,
             "docs_index": docs_checks,
         },
@@ -423,6 +480,9 @@ def main() -> None:
         contracts_rs=_read(CONTRACTS_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        memory_public_api_rs=_read(MEMORY_PUBLIC_API_RS),
+        nginx_conf=_read(NGINX_CONF),
         memory_router=_read(MEMORY_ROUTER),
         retrieve_fixture=_read(MEMORY_RETRIEVE_FIXTURE),
         table_fill_fixture=_read(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),

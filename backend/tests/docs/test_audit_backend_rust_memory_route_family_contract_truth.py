@@ -31,6 +31,9 @@ def _summary(module, **overrides):
         "contracts_rs": (REPO_ROOT / "rust/crates/api-shell/src/memory_route_family_contracts.rs").read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
+        "rust_public_api_mod": (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text(),
+        "memory_public_api_rs": (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
         "retrieve_fixture": (REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json").read_text(),
         "table_fill_fixture": (REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_table_fill_http_error_contracts.json").read_text(),
@@ -57,6 +60,7 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["stop_line"] == {
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
+        "memory_public_handler_prep_ready": True,
         "memory_truth_ready": True,
         "docs_index_ready": True,
         "memory_route_family_contract_truth_ready": True,
@@ -76,3 +80,18 @@ def test_memory_route_family_contract_truth_rejects_public_owner_claim():
 
     assert summary["stop_line"]["contract_fixture_ready"] is False
     assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_memory_public_route_mount():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/memory/vectors/{character_id}", get(memory::list_vectors))\n',
+    )
+
+    assert summary["checks"]["memory_public_handler_prep"][
+        "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["memory_public_handler_prep_ready"] is False

@@ -30,6 +30,9 @@ def test_memory_route_family_contracts_preserve_helper_sources_and_internal_rout
     assert "rust/crates/api-shell/src/runtime_domain_ownership.rs" in surface[
         "rust_contract_sources"
     ]
+    assert "rust/crates/api-shell/src/public_api/memory.rs" in surface[
+        "rust_contract_sources"
+    ]
     assert "/_internal/memory/route-family/contracts" in surface["rust_internal_helpers"]
     assert "/_internal/memory-rebuild/control-plane/start-orchestration" in surface[
         "rust_internal_helpers"
@@ -55,6 +58,7 @@ def test_memory_route_family_contracts_preserve_stop_lines():
         "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only"
     )
     assert "public /api/v1/memory traffic" in surface["stop_line"]
+    assert "unmounted vector list/page read prep" in surface["stop_line"]
     assert "memory CRUD/table-scheme/table-fill route ownership" in surface["stop_line"]
     assert "table_fill/all runtime" in surface["stop_line"]
     assert "writeback status/SSE/result-shaping follow-up" in surface["stop_line"]

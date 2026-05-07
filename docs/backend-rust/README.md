@@ -1392,9 +1392,10 @@ work:
    now make F-D memory route-family contract truth executable before any
    owner-transfer claim. This records existing memory retrieve contracts,
    table-fill HTTP error materializers, vectors-only memory rebuild runtime /
-   control-plane helpers, and memory writeback internals while public
-   `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill route
-   ownership, `table_fill` / `all`, writeback status/SSE/result-shaping
+   control-plane helpers, memory writeback internals, and unmounted vector
+   list/page read prep in `rust/crates/api-shell/src/public_api/memory.rs`
+   while public `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill
+   route ownership, `table_fill` / `all`, writeback status/SSE/result-shaping
    follow-up, and scheduler ownership remain Python-owned through
    `DEFAULT_API_UPSTREAM`. `audit_backend_rust_memory_route_family_contract_truth.py`
    checks this against `route-owner-manifest-v0.md`,

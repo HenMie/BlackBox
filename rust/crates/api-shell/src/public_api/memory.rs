@@ -1,0 +1,473 @@
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use uuid::Uuid;
+
+use super::{error::ApiError, middleware::AuthUser};
+use crate::app::AppState;
+
+const VECTOR_PREVIEW_CHARS: usize = 180;
+
+#[derive(Debug, Deserialize, Default)]
+pub struct VectorListQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct VectorPageQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+    pub source_type: Option<String>,
+    pub q: Option<String>,
+    pub order: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct VectorRow {
+    id: Uuid,
+    content: String,
+    source_type: String,
+    chunk_metadata: Option<String>,
+    user_profile_id: Option<Uuid>,
+    source_message_ids: Option<Value>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct VectorRecordResponse {
+    pub id: Uuid,
+    pub content: String,
+    pub source_type: String,
+    pub chunk_metadata: Option<String>,
+    pub user_profile_id: Option<Uuid>,
+    pub source_message_ids: Option<Vec<String>>,
+    pub content_preview: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct VectorPaginatedResponse {
+    pub items: Vec<VectorRecordResponse>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
+    state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))
+}
+
+fn list_vectors_base_query() -> &'static str {
+    "SELECT id, content, source_type, chunk_metadata, user_profile_id, source_message_ids, created_at \
+     FROM chat_memory_vectors WHERE user_id = "
+}
+
+fn vector_page_base_query() -> &'static str {
+    "SELECT id, content, source_type, chunk_metadata, user_profile_id, source_message_ids, created_at \
+     FROM chat_memory_vectors WHERE user_id = "
+}
+
+fn vector_page_count_base_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT FROM chat_memory_vectors WHERE user_id = "
+}
+
+fn vector_row_from_pg(row: sqlx::postgres::PgRow) -> VectorRow {
+    VectorRow {
+        id: row.get("id"),
+        content: row.get("content"),
+        source_type: row.get("source_type"),
+        chunk_metadata: row.get("chunk_metadata"),
+        user_profile_id: row.get("user_profile_id"),
+        source_message_ids: row.get("source_message_ids"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn build_vector_preview(content: &str) -> String {
+    let normalized = content.replace('\n', " ").trim().to_string();
+    if normalized.chars().count() <= VECTOR_PREVIEW_CHARS {
+        return normalized;
+    }
+
+    let truncated = normalized
+        .chars()
+        .take(VECTOR_PREVIEW_CHARS)
+        .collect::<String>();
+    format!("{}…", truncated.trim_end())
+}
+
+fn normalize_source_message_ids(raw_ids: Option<Value>) -> Option<Vec<String>> {
+    match raw_ids {
+        Some(Value::Array(values)) => Some(
+            values
+                .into_iter()
+                .map(|value| match value {
+                    Value::String(inner) => inner,
+                    other => other.to_string(),
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn response_from_vector_row(row: VectorRow) -> VectorRecordResponse {
+    VectorRecordResponse {
+        id: row.id,
+        content_preview: build_vector_preview(&row.content),
+        content: row.content,
+        source_type: row.source_type,
+        chunk_metadata: row.chunk_metadata,
+        user_profile_id: row.user_profile_id,
+        source_message_ids: normalize_source_message_ids(row.source_message_ids),
+        created_at: row.created_at,
+    }
+}
+
+fn validated_limit(limit: Option<i64>) -> Result<i64, ApiError> {
+    let value = limit.unwrap_or(50);
+    if (1..=200).contains(&value) {
+        Ok(value)
+    } else {
+        Err(ApiError::bad_request("limit must be between 1 and 200"))
+    }
+}
+
+fn validated_offset(offset: Option<i64>) -> Result<i64, ApiError> {
+    let value = offset.unwrap_or(0);
+    if value >= 0 {
+        Ok(value)
+    } else {
+        Err(ApiError::bad_request(
+            "offset must be greater than or equal to 0",
+        ))
+    }
+}
+
+fn normalized_source_filter(source_type: Option<&str>) -> Option<String> {
+    let normalized = source_type.unwrap_or("").trim().to_ascii_lowercase();
+    if normalized.is_empty() || normalized == "all" {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn validated_order(order: Option<&str>) -> Result<&'static str, ApiError> {
+    let normalized = order.unwrap_or("desc").trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "asc" => Ok("ASC"),
+        "desc" => Ok("DESC"),
+        _ => Err(ApiError::bad_request("order must be asc or desc")),
+    }
+}
+
+async fn ensure_character_owned(
+    pool: &PgPool,
+    character_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
+    let exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
+            .bind(character_id)
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load character"))?;
+
+    exists
+        .map(|_| ())
+        .ok_or_else(|| ApiError::not_found("Character not found"))
+}
+
+fn push_vector_filters(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    user_id: Uuid,
+    character_id: Uuid,
+    source_type: Option<&str>,
+    keyword: Option<&str>,
+) {
+    builder
+        .push_bind(user_id)
+        .push(" AND character_id = ")
+        .push_bind(character_id);
+
+    if let Some(source_type) = source_type {
+        builder
+            .push(" AND source_type = ")
+            .push_bind(source_type.to_string());
+    }
+
+    if let Some(keyword) = keyword {
+        let normalized_keyword = keyword.trim();
+        if !normalized_keyword.is_empty() {
+            builder
+                .push(" AND content ILIKE ")
+                .push_bind(format!("%{normalized_keyword}%"));
+        }
+    }
+}
+
+pub async fn list_vectors(
+    Path(character_id): Path<Uuid>,
+    Query(query): Query<VectorListQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<VectorRecordResponse>>, ApiError> {
+    let limit = validated_limit(query.limit)?;
+    let offset = validated_offset(query.offset)?;
+    let pool = db_pool(&state)?;
+    ensure_character_owned(pool, character_id, user.id).await?;
+
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(list_vectors_base_query());
+    push_vector_filters(&mut builder, user.id, character_id, None, None);
+    builder
+        .push(" ORDER BY created_at DESC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list memory vectors"))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(vector_row_from_pg)
+            .map(response_from_vector_row)
+            .collect(),
+    ))
+}
+
+pub async fn list_vectors_page(
+    Path(character_id): Path<Uuid>,
+    Query(query): Query<VectorPageQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<VectorPaginatedResponse>, ApiError> {
+    let limit = validated_limit(query.limit)?;
+    let offset = validated_offset(query.offset)?;
+    let source_type = normalized_source_filter(query.source_type.as_deref());
+    let keyword = query.q.as_deref();
+    let order = validated_order(query.order.as_deref())?;
+    let pool = db_pool(&state)?;
+    ensure_character_owned(pool, character_id, user.id).await?;
+
+    let mut count_builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(vector_page_count_base_query());
+    push_vector_filters(
+        &mut count_builder,
+        user.id,
+        character_id,
+        source_type.as_deref(),
+        keyword,
+    );
+    let total = count_builder
+        .build_query_scalar::<i64>()
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count memory vectors"))?;
+
+    let mut page_builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(vector_page_base_query());
+    push_vector_filters(
+        &mut page_builder,
+        user.id,
+        character_id,
+        source_type.as_deref(),
+        keyword,
+    );
+    page_builder
+        .push(" ORDER BY created_at ")
+        .push(order)
+        .push(" LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+
+    let rows = page_builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list memory vectors"))?;
+
+    Ok(Json(VectorPaginatedResponse {
+        items: rows
+            .into_iter()
+            .map(vector_row_from_pg)
+            .map(response_from_vector_row)
+            .collect(),
+        total,
+        limit,
+        offset,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        extract::{Path, Query, State},
+        http::StatusCode,
+    };
+    use chrono::{DateTime, Utc};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{
+        VectorListQuery, VectorPageQuery, VectorRow, build_vector_preview, list_vectors,
+        list_vectors_base_query, list_vectors_page, normalize_source_message_ids,
+        normalized_source_filter, response_from_vector_row, validated_limit, validated_offset,
+        validated_order, vector_page_base_query, vector_page_count_base_query,
+    };
+    use crate::{app::AppState, public_api::middleware::AuthUser};
+    use blackbox_runtime_kernel::RuntimeMode;
+
+    fn sample_user() -> AuthUser {
+        AuthUser {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000004201").expect("uuid should parse"),
+            email: "memory@example.com".to_string(),
+            username: "memory".to_string(),
+            timezone: "Asia/Shanghai".to_string(),
+            display_settings: json!({}),
+            status: "active".to_string(),
+            role: "user".to_string(),
+            last_online_at: Some(Utc::now()),
+        }
+    }
+
+    fn ts(value: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(value)
+            .expect("timestamp should parse")
+            .with_timezone(&Utc)
+    }
+
+    fn sample_vector_row() -> VectorRow {
+        VectorRow {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000421").expect("uuid should parse"),
+            content: "line one\nline two".to_string(),
+            source_type: "chat".to_string(),
+            chunk_metadata: Some("turns=2".to_string()),
+            user_profile_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000422").expect("uuid should parse"),
+            ),
+            source_message_ids: Some(json!(["00000000-0000-0000-0000-000000000423"])),
+            created_at: ts("2026-01-01T00:00:00Z"),
+        }
+    }
+
+    #[test]
+    fn memory_vector_public_handler_prep_matches_python_response_shape() {
+        let response = response_from_vector_row(sample_vector_row());
+
+        assert_eq!(response.content, "line one\nline two");
+        assert_eq!(response.content_preview, "line one line two");
+        assert_eq!(response.source_type, "chat");
+        assert_eq!(response.chunk_metadata.as_deref(), Some("turns=2"));
+        assert_eq!(
+            response.source_message_ids,
+            Some(vec!["00000000-0000-0000-0000-000000000423".to_string()])
+        );
+    }
+
+    #[test]
+    fn memory_vector_public_handler_prep_preserves_preview_and_filters() {
+        let long = "a".repeat(181);
+        assert_eq!(build_vector_preview(&long), format!("{}…", "a".repeat(180)));
+        assert_eq!(normalized_source_filter(Some(" ALL ")), None);
+        assert_eq!(
+            normalized_source_filter(Some(" Chat ")).as_deref(),
+            Some("chat")
+        );
+        assert_eq!(
+            normalize_source_message_ids(Some(json!(["one", 2]))),
+            Some(vec!["one".to_string(), "2".to_string()])
+        );
+        assert!(normalize_source_message_ids(Some(json!({"id": "one"}))).is_none());
+    }
+
+    #[test]
+    fn memory_vector_public_handler_prep_validates_query_bounds() {
+        assert_eq!(validated_limit(None).expect("default limit"), 50);
+        assert_eq!(validated_limit(Some(200)).expect("max limit"), 200);
+        assert_eq!(validated_offset(None).expect("default offset"), 0);
+        assert_eq!(validated_order(None).expect("default order"), "DESC");
+        assert_eq!(validated_order(Some("asc")).expect("asc order"), "ASC");
+        assert_eq!(
+            validated_limit(Some(0)).expect_err("invalid limit").status,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            validated_offset(Some(-1))
+                .expect_err("invalid offset")
+                .status,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            validated_order(Some("sideways"))
+                .expect_err("invalid order")
+                .status,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[test]
+    fn memory_vector_public_handler_prep_names_read_only_query_shape() {
+        let joined = format!(
+            "{} {} {}",
+            list_vectors_base_query(),
+            vector_page_base_query(),
+            vector_page_count_base_query()
+        );
+
+        assert!(joined.contains("FROM chat_memory_vectors"));
+        assert!(joined.contains("WHERE user_id = "));
+        assert!(joined.contains("created_at"));
+        assert!(!joined.contains("INSERT"));
+        assert!(!joined.contains("UPDATE"));
+        assert!(!joined.contains("DELETE"));
+    }
+
+    #[tokio::test]
+    async fn list_memory_vectors_valid_request_reaches_db_pool_boundary() {
+        let err = list_vectors(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000420").expect("uuid should parse"),
+            ),
+            Query(VectorListQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_memory_vectors_page_valid_request_reaches_db_pool_boundary() {
+        let err = list_vectors_page(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000420").expect("uuid should parse"),
+            ),
+            Query(VectorPageQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+}

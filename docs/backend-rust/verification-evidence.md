@@ -783,8 +783,9 @@ F-D memory route-family work as contract/control-plane/runtime helper truth
 beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
 limited to retrieve contract truth, table-fill error materializers,
-vectors-only memory rebuild runtime/control-plane helpers, and memory
-writeback internals.
+vectors-only memory rebuild runtime/control-plane helpers, memory writeback
+internals, and unmounted vector list/page read prep in
+`rust/crates/api-shell/src/public_api/memory.rs`.
 
 This verification maps memory route-family contract truth only:
 
