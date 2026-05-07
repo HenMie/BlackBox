@@ -70,6 +70,24 @@ pub struct ErrorLogStatsResponse {
     pub last_24h: i64,
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ErrorLogResponse {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub level: String,
+    pub source: String,
+    pub message: String,
+    pub stack_trace: Option<String>,
+    pub request_id: Option<String>,
+    pub path: Option<String>,
+    pub method: Option<String>,
+    pub status_code: Option<i32>,
+    pub user_id: Option<Uuid>,
+    pub ip_address: Option<String>,
+    pub user_agent: Option<String>,
+    pub context: Option<Value>,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminAuditLogQuery {
     pub page: Option<u32>,
@@ -126,6 +144,24 @@ struct ErrorLogLevelCountRow {
     count: i64,
 }
 
+#[derive(Debug, Clone)]
+struct ErrorLogRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    level: String,
+    source: String,
+    message: String,
+    stack_trace: Option<String>,
+    request_id: Option<String>,
+    path: Option<String>,
+    method: Option<String>,
+    status_code: Option<i32>,
+    user_id: Option<Uuid>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+    context: Option<Value>,
+}
+
 const DEFAULT_ADMIN_AUDIT_LOG_PAGE: u32 = 1;
 const DEFAULT_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 20;
 const MAX_ADMIN_AUDIT_LOG_PER_PAGE: u32 = 100;
@@ -175,6 +211,12 @@ fn error_log_by_level_query() -> &'static str {
 
 fn error_log_last_24h_query() -> &'static str {
     "SELECT COUNT(*)::BIGINT AS count FROM error_logs WHERE created_at >= $1"
+}
+
+fn error_log_detail_query() -> &'static str {
+    "SELECT id, created_at, level, source, message, stack_trace, request_id, path, method, \
+            status_code, user_id, ip_address, user_agent, context \
+     FROM error_logs WHERE id = $1 LIMIT 1"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -227,6 +269,25 @@ fn error_log_level_count_row_from_pg(row: sqlx::postgres::PgRow) -> ErrorLogLeve
     ErrorLogLevelCountRow {
         level: row.get("level"),
         count: row.get("count"),
+    }
+}
+
+fn error_log_row_from_pg(row: sqlx::postgres::PgRow) -> ErrorLogRow {
+    ErrorLogRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        level: row.get("level"),
+        source: row.get("source"),
+        message: row.get("message"),
+        stack_trace: row.get("stack_trace"),
+        request_id: row.get("request_id"),
+        path: row.get("path"),
+        method: row.get("method"),
+        status_code: row.get("status_code"),
+        user_id: row.get("user_id"),
+        ip_address: row.get("ip_address"),
+        user_agent: row.get("user_agent"),
+        context: row.get("context"),
     }
 }
 
@@ -288,6 +349,25 @@ fn error_log_stats_response_from_rows(
             .map(|row| (row.level, row.count))
             .collect(),
         last_24h,
+    }
+}
+
+fn error_log_response_from_row(row: ErrorLogRow) -> ErrorLogResponse {
+    ErrorLogResponse {
+        id: row.id,
+        created_at: row.created_at,
+        level: row.level,
+        source: row.source,
+        message: row.message,
+        stack_trace: row.stack_trace,
+        request_id: row.request_id,
+        path: row.path,
+        method: row.method,
+        status_code: row.status_code,
+        user_id: row.user_id,
+        ip_address: row.ip_address,
+        user_agent: row.user_agent,
+        context: row.context,
     }
 }
 
@@ -457,6 +537,24 @@ pub async fn read_error_log_stats(
     )))
 }
 
+pub async fn read_error_log(
+    Path(error_id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ErrorLogResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(error_log_detail_query())
+        .bind(error_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load error log"))?
+        .ok_or_else(|| ApiError::not_found("Error log not found"))?;
+
+    Ok(Json(error_log_response_from_row(error_log_row_from_pg(
+        row,
+    ))))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{extract::Path, extract::Query, extract::State, http::StatusCode};
@@ -467,13 +565,14 @@ mod tests {
     use super::{
         AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
         AdminStatsRow, AdminSystemSettingsResponse, AdminUserResponse, AdminUserRow,
-        ErrorLogLevelCountRow, ErrorLogStatsResponse, SystemSettingsRow,
-        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
-        admin_stats_query, admin_stats_response_from_row, admin_user_detail_query,
-        admin_user_response_from_row, error_log_by_level_query, error_log_last_24h_query,
+        ErrorLogLevelCountRow, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
+        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
+        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
+        admin_user_detail_query, admin_user_response_from_row, error_log_by_level_query,
+        error_log_detail_query, error_log_last_24h_query, error_log_response_from_row,
         error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
-        read_admin_stats, read_admin_user, read_error_log_stats, read_system_settings,
-        response_from_row, system_settings_query,
+        read_admin_stats, read_admin_user, read_error_log, read_error_log_stats,
+        read_system_settings, response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -506,6 +605,10 @@ mod tests {
 
     fn sample_audit_id() -> Uuid {
         Uuid::parse_str("00000000-0000-0000-0000-000000009222").expect("uuid should parse")
+    }
+
+    fn sample_error_id() -> Uuid {
+        Uuid::parse_str("00000000-0000-0000-0000-000000009333").expect("uuid should parse")
     }
 
     #[test]
@@ -733,6 +836,62 @@ mod tests {
         assert!(!last_24h_query.contains("DELETE"));
     }
 
+    #[test]
+    fn error_log_detail_public_handler_prep_matches_python_response_shape() {
+        let response = error_log_response_from_row(ErrorLogRow {
+            id: sample_error_id(),
+            created_at: ts("2026-01-05T00:00:00Z"),
+            level: "error".to_string(),
+            source: "backend".to_string(),
+            message: "boom".to_string(),
+            stack_trace: Some("traceback".to_string()),
+            request_id: Some("req-1".to_string()),
+            path: Some("/api/v1/chat".to_string()),
+            method: Some("POST".to_string()),
+            status_code: Some(500),
+            user_id: Some(sample_user_id()),
+            ip_address: Some("127.0.0.1".to_string()),
+            user_agent: Some("pytest".to_string()),
+            context: Some(json!({"conversation_id": "c1"})),
+        });
+
+        assert_eq!(
+            response,
+            ErrorLogResponse {
+                id: sample_error_id(),
+                created_at: ts("2026-01-05T00:00:00Z"),
+                level: "error".to_string(),
+                source: "backend".to_string(),
+                message: "boom".to_string(),
+                stack_trace: Some("traceback".to_string()),
+                request_id: Some("req-1".to_string()),
+                path: Some("/api/v1/chat".to_string()),
+                method: Some("POST".to_string()),
+                status_code: Some(500),
+                user_id: Some(sample_user_id()),
+                ip_address: Some("127.0.0.1".to_string()),
+                user_agent: Some("pytest".to_string()),
+                context: Some(json!({"conversation_id": "c1"})),
+            }
+        );
+    }
+
+    #[test]
+    fn error_log_detail_public_handler_prep_is_read_only_query_shape() {
+        let query = error_log_detail_query();
+
+        assert!(query.contains("FROM error_logs"));
+        assert!(query.contains("WHERE id = $1"));
+        assert!(query.contains("LIMIT 1"));
+        assert!(query.contains("stack_trace"));
+        assert!(query.contains("request_id"));
+        assert!(query.contains("status_code"));
+        assert!(query.contains("context"));
+        assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn read_system_settings_valid_request_reaches_db_pool_boundary() {
         let err = read_system_settings(
@@ -773,6 +932,22 @@ mod tests {
         .await
         .expect_err(
             "valid admin error-log stats request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_error_log_valid_request_reaches_db_pool_boundary() {
+        let err = read_error_log(
+            Path(sample_error_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin error-log detail request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
