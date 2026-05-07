@@ -228,7 +228,7 @@
       "route_family": "/api/v1/moments + /api/v1/diary",
       "phase_f_batch": "F-F moments/diary after Phase 2 scheduler closure",
       "python_router": "backend/app/routers/moments.py; backend/app/routers/diary.py",
-      "rust_public_surface": "unmounted diary read handler prep in rust/crates/api-shell/src/public_api/diary.rs; no Rust public moments/diary route owner",
+      "rust_public_surface": "unmounted diary read handler prep in rust/crates/api-shell/src/public_api/diary.rs and unmounted moments feed/interactions read handler prep in rust/crates/api-shell/src/public_api/moments.rs; no Rust public moments/diary route owner",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -236,9 +236,9 @@
       "scheduler_owner": "Python TaskIQ scheduler",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "diary read handler prep exists; cron-backed moments/diary public route-family not migrated",
+      "parity_status": "diary read handler prep plus moments feed/interactions read handler prep exist; cron-backed moments/diary public route-family not migrated",
       "cutover_ready": false,
-      "stop_line": "Diary read handler prep is not public /api/v1/diary traffic ownership, diary generation ownership, moments route ownership, scheduler transfer, Rust scheduler/cron duplicate-suppression proof, broad /api cutover, or Python retirement."
+      "stop_line": "Diary/moments read handler prep is not public /api/v1/diary or /api/v1/moments traffic ownership, diary generation ownership, moments like/comment/generate ownership, scheduler transfer, Rust scheduler/cron duplicate-suppression proof, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/calendar + /api/v1/stickers",

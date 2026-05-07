@@ -31,6 +31,10 @@ def _summary(module, **overrides):
         "diary_public_api_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
         ).read_text(),
+        "moments_router": (REPO_ROOT / "backend/app/routers/moments.py").read_text(),
+        "moments_public_api_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
+        ).read_text(),
         "public_api_mod_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
@@ -58,7 +62,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "moments_service_ready": True,
         "diary_service_ready": True,
         "taskiq_scheduler_ready": True,
-        "diary_public_handler_prep_ready": True,
+        "public_handler_prep_ready": True,
         "route_owner_manifest_ready": True,
         "phase3_execution_plan_ready": True,
         "backend_rust_readme_ready": True,
@@ -68,8 +72,11 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert "moments/diary cron owner-boundary truth is explicit and executable" in summary[
         "conclusion"
     ].lower()
-    assert summary["checks"]["diary_public_handler_prep"][
+    assert summary["checks"]["public_handler_prep"][
         "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+    ] is True
+    assert summary["checks"]["public_handler_prep"][
+        "rust_moments_read_handler_prep_is_unmounted_and_guarded"
     ] is True
 
 
@@ -130,10 +137,25 @@ def test_diary_public_handler_prep_rejects_gateway_mounted_route():
         ).read_text() + '\n.route("/api/v1/diary", get(diary::get_diary_by_date))\n',
     )
 
-    assert summary["checks"]["diary_public_handler_prep"][
+    assert summary["checks"]["public_handler_prep"][
         "rust_diary_read_handler_prep_is_unmounted_and_guarded"
     ] is False
-    assert summary["stop_line"]["diary_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["public_handler_prep_ready"] is False
+
+
+def test_moments_public_handler_prep_rejects_gateway_mounted_route():
+    module = _load_module()
+    summary = _summary(
+        module,
+        public_api_mod_rs=(
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text() + '\n.route("/api/v1/moments/feed", get(moments::get_moments_feed))\n',
+    )
+
+    assert summary["checks"]["public_handler_prep"][
+        "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["public_handler_prep_ready"] is False
 
 
 def test_phase3_execution_plan_missing_scheduler_stop_line_fails_audit():
