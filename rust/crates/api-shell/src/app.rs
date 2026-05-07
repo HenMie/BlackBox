@@ -84,16 +84,17 @@ use crate::{
     RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
     SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StickerContracts, StorageArtifactHandoffContracts, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
-    delete_media_file, delete_media_upload, export_download_missing_file_contracts,
+    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, calendar_contracts, character_http_error_contracts,
+    character_read_contracts, conversation_http_error_contracts, conversation_read_contracts,
+    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
+    delete_media_upload, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
@@ -129,10 +130,11 @@ use crate::{
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
     runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
     settings_model_preset_validation_contracts, sticker_contracts,
-    storage_artifact_handoff_contracts, validate_media_asset_create_request,
-    validate_media_asset_delete_request, validate_media_upload_create_request,
-    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
-    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
+    storage_artifact_handoff_contracts, user_profile_contracts,
+    validate_media_asset_create_request, validate_media_asset_delete_request,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
+    validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -232,6 +234,7 @@ pub struct ParityContractsPayload {
     pub character_http_error_contracts: CharacterHttpErrorContracts,
     pub calendar_contracts: CalendarContracts,
     pub sticker_contracts: StickerContracts,
+    pub user_profile_contracts: UserProfileContracts,
     pub character_read_contracts: CharacterReadContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
@@ -303,6 +306,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         character_http_error_contracts: character_http_error_contracts(),
         calendar_contracts: calendar_contracts(),
         sticker_contracts: sticker_contracts(),
+        user_profile_contracts: user_profile_contracts(),
         character_read_contracts: character_read_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
@@ -656,6 +660,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/stickers/contracts",
             get(|| async move { Json(sticker_contracts()) }),
+        )
+        .route(
+            "/_internal/user-profiles/contracts",
+            get(|| async move { Json(user_profile_contracts()) }),
         )
         .route(
             "/_internal/characters/read-contracts",
@@ -3696,6 +3704,10 @@ mod tests {
         assert_eq!(json["sticker_contracts"]["constraints"]["max_size_mb"], 5);
         assert_eq!(json["sticker_contracts"]["search_query"]["limit"], 50);
         assert_eq!(
+            json["user_profile_contracts"]["constraints"]["signature_max_length"],
+            500
+        );
+        assert_eq!(
             json["prompt_variable_catalog_contracts"]["namespaces"][4]["variables"][0]["full_key"],
             "chat.recent_messages"
         );
@@ -4421,6 +4433,38 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("F-A parity prep only")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_user_profile_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/user-profiles/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["constraints"]["username_max_length"], 100);
+        assert_eq!(
+            json["delete_guards"]["last_profile"],
+            "Cannot delete the last profile"
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .unwrap()
+                .contains("narrow hybrid")
         );
     }
 

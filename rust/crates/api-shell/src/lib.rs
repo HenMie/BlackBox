@@ -62,6 +62,7 @@ pub mod runtime_job_queue_contracts;
 pub mod settings_model_policy;
 pub mod sticker_contracts;
 pub mod storage_artifact_handoff_contracts;
+pub mod user_profile_contracts;
 
 pub use app::{
     AppState, ParityContractsPayload, build_app_state_from_config, build_router, health_payload,
@@ -364,6 +365,10 @@ pub use sticker_contracts::{
 pub use storage_artifact_handoff_contracts::{
     StorageArtifactHandoffContract, StorageArtifactHandoffContracts,
     storage_artifact_handoff_contracts,
+};
+pub use user_profile_contracts::{
+    UserProfileConstraintsContract, UserProfileContracts, UserProfileCreateContract,
+    UserProfileDeleteGuardContracts, UserProfileResponseContract, user_profile_contracts,
 };
 
 pub use character_memory_recall::{

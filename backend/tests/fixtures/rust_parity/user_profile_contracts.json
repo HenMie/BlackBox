@@ -1,0 +1,73 @@
+{
+  "create_request": {
+    "username": "小夏",
+    "avatar_url": "/uploads/profiles/xia.png",
+    "persona": "温暖、可靠、喜欢夜间散步",
+    "signature": "今天也要好好聊天",
+    "birthday": "1998-06-01"
+  },
+  "update_clear_optional_fields_request": {
+    "avatar_url": null,
+    "persona": null,
+    "signature": null,
+    "birthday": null
+  },
+  "list_response": [
+    {
+      "id": "00000000-0000-0000-0000-000000000501",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "username": "小夏",
+      "avatar_url": "/uploads/profiles/xia.png",
+      "persona": "温暖、可靠、喜欢夜间散步",
+      "signature": "今天也要好好聊天",
+      "birthday": "1998-06-01",
+      "is_default": true
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000502",
+      "created_at": "2026-01-02T00:00:00Z",
+      "updated_at": "2026-01-02T00:00:00Z",
+      "username": "旅行模式",
+      "avatar_url": null,
+      "persona": null,
+      "signature": null,
+      "birthday": null,
+      "is_default": false
+    }
+  ],
+  "detail_response": {
+    "id": "00000000-0000-0000-0000-000000000501",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "username": "小夏",
+    "avatar_url": "/uploads/profiles/xia.png",
+    "persona": "温暖、可靠、喜欢夜间散步",
+    "signature": "今天也要好好聊天",
+    "birthday": "1998-06-01",
+    "is_default": true
+  },
+  "set_default_response": {
+    "id": "00000000-0000-0000-0000-000000000502",
+    "created_at": "2026-01-02T00:00:00Z",
+    "updated_at": "2026-01-02T00:00:00Z",
+    "username": "旅行模式",
+    "avatar_url": null,
+    "persona": null,
+    "signature": null,
+    "birthday": null,
+    "is_default": true
+  },
+  "constraints": {
+    "username_min_length": 1,
+    "username_max_length": 100,
+    "signature_max_length": 500
+  },
+  "delete_guards": {
+    "default_profile": "Cannot delete the default profile",
+    "last_profile": "Cannot delete the last profile",
+    "bound_conversation": "Cannot delete a profile bound to conversations",
+    "not_found": "User profile not found"
+  },
+  "stop_line": "User-profile contracts document the existing narrow hybrid CRUD/default exception only: they do not migrate calendar/stickers/characters/prompt/model families, conversations/chat ownership, broad /api cutover, storage/artifact handoff, or Python retirement."
+}

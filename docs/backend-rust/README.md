@@ -1314,6 +1314,14 @@ work:
    MediaAsset ownership, Vision auto-tag generation, search/match runtime
    ownership, broad public `/api`, and Python retirement remain Python-owned
    or blocked.
+39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
+   `audit_backend_rust_user_profile_contract_truth.py` now make
+   user-profile CRUD/default Rust contract truth executable for the existing
+   narrow hybrid `/api/v1/user-profiles` exception. This records response
+   shape, clear-optional-field update shape, default/delete guard messages,
+   and username/signature constraints while keeping calendar/stickers/characters/prompt/model
+   route-family cutover, conversations/chat ownership, broad public `/api`,
+   storage/artifact handoff, and Python retirement remain outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the

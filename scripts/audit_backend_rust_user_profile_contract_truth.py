@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+USER_PROFILES_ROUTER = REPO_ROOT / "backend/app/routers/user_profiles.py"
+USER_PROFILE_SCHEMA = REPO_ROOT / "backend/app/schemas/user_profile.py"
+USER_PROFILE_SERVICE = REPO_ROOT / "backend/app/services/user_profile.py"
+USER_PROFILE_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/user_profile_contracts.json"
+USER_PROFILE_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/user_profile_contracts.rs"
+RUST_PUBLIC_USER_PROFILES = REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-user-profile-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == "/api/v1/user-profiles"
+    )
+
+
+def audit_python_user_profile_truth(*, router: str, schema: str, service: str) -> dict[str, bool]:
+    normalized_router = _normalize(router)
+    normalized_schema = _normalize(schema)
+    normalized_service = _normalize(service)
+    return {
+        "python_router_remains_rollback_owner": _has_all(
+            normalized_router,
+            'router = APIRouter(prefix="/api/v1/user-profiles", tags=["user-profiles"])',
+            "async def create_profile(",
+            "async def list_profiles(",
+            "async def get_profile(",
+            "async def update_profile(",
+            "async def delete_profile(",
+            "async def set_default(",
+        ),
+        "python_schema_keeps_constraints": _has_all(
+            normalized_schema,
+            "username: str = Field(..., min_length=1, max_length=100)",
+            "username: str | None = Field(None, min_length=1, max_length=100)",
+            "signature: str | None = Field(None, max_length=500)",
+            "is_default: bool",
+        ),
+        "python_service_keeps_delete_guards_and_context_fallback": _has_all(
+            normalized_service,
+            "Cannot delete the default profile",
+            "Cannot delete the last profile",
+            "Cannot delete a profile bound to conversations",
+            "Priority: explicit profile_id > user's default profile > fallback from User.username",
+            '"username": uname',
+        ),
+    }
+
+
+def audit_rust_user_profile_contracts(
+    *,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    public_user_profiles_rs: str,
+    app_rs: str,
+    lib_rs: str,
+) -> dict[str, bool]:
+    stop_line = fixture.get("stop_line", "")
+    return {
+        "fixture_locks_response_constraints_and_guard_shape": fixture.get("constraints")
+        == {"username_min_length": 1, "username_max_length": 100, "signature_max_length": 500}
+        and fixture.get("delete_guards")
+        == {
+            "default_profile": "Cannot delete the default profile",
+            "last_profile": "Cannot delete the last profile",
+            "bound_conversation": "Cannot delete a profile bound to conversations",
+            "not_found": "User profile not found",
+        }
+        and fixture.get("update_clear_optional_fields_request")
+        == {"avatar_url": None, "persona": None, "signature": None, "birthday": None},
+        "rust_contracts_match_fixture_and_stop_line": _has_all(
+            contracts_rs,
+            "pub struct UserProfileContracts",
+            "pub fn user_profile_contracts() -> UserProfileContracts",
+            "user_profile_contracts_match_shared_truth_source",
+            "user_profile_contracts_lock_constraints_and_delete_guards",
+            "existing narrow hybrid CRUD/default exception only",
+        )
+        and _has_all(
+            stop_line,
+            "existing narrow hybrid CRUD/default exception only",
+            "do not migrate calendar/stickers/characters/prompt/model families",
+            "conversations/chat ownership",
+            "broad /api cutover",
+            "storage/artifact handoff",
+            "Python retirement",
+        ),
+        "rust_public_handler_still_owns_only_user_profile_prefix": _has_all(
+            public_user_profiles_rs,
+            "pub async fn create_profile(",
+            "pub async fn list_profiles(",
+            "pub async fn update_profile(",
+            "pub async fn delete_profile(",
+            "pub async fn set_default(",
+            "Cannot delete the default profile",
+            "Cannot delete the last profile",
+            "Cannot delete a profile bound to conversations",
+        ),
+        "rust_internal_endpoint_exposes_contract_only": _has_all(
+            app_rs,
+            "pub user_profile_contracts: UserProfileContracts",
+            "user_profile_contracts: user_profile_contracts()",
+            '"/_internal/user-profiles/contracts"',
+            "Json(user_profile_contracts())",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod user_profile_contracts;",
+            "UserProfileContracts",
+            "user_profile_contracts",
+        ),
+    }
+
+
+def audit_route_family_boundary(
+    *,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+) -> dict[str, bool]:
+    row = _route_row(public_route_family_fixture)
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "matrix_keeps_user_profiles_as_narrow_hybrid_exception": row
+        == {
+            "route_family": "/api/v1/user-profiles",
+            "phase_f_batch": "F-A exact-prefix user profile CRUD/default exception",
+            "python_router": "backend/app/routers/user_profiles.py",
+            "rust_public_surface": "rust/crates/api-shell/src/public_api/user_profiles.rs",
+            "gateway_surface": "GET/POST/PATCH/DELETE /api/v1/user-profiles* -> RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+            "traffic_owner": "hybrid (user profile CRUD/default prefix -> Rust; Python router still mounted)",
+            "db_write_owner": "hybrid (Rust public CRUD/default handler; Python rollback router remains mounted)",
+            "job_emitter_owner": "n/a",
+            "scheduler_owner": "n/a",
+            "storage_artifact_owner": "n/a",
+            "rollback_target": "Python via removing the user-profiles prefix exception",
+            "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/characters/prompt/model families remain Python",
+            "cutover_ready": False,
+            "stop_line": "User-profiles hybrid is not calendar/stickers/characters/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement.",
+        },
+        "manifest_keeps_user_profile_exception_below_broad_cutover": _has_all(
+            manifest,
+            "`/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust)",
+            "Python rollback/direct route owner: `backend/app/routers/user_profiles.py`, `backend/app/services/user_profile.py`",
+            "without widening into calendar/stickers/characters/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
+        ),
+    }
+
+
+def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    verification_section = _normalize(
+        _section(verification_evidence, "## User profile contract truth audit")
+    )
+    command = "audit_backend_rust_user_profile_contract_truth.py"
+    return {
+        "readme_indexes_user_profile_contract_nonclaim": _has_all(
+            readme_addendum,
+            command,
+            "user-profile CRUD/default Rust contract truth",
+            "existing narrow hybrid `/api/v1/user-profiles` exception",
+            "calendar/stickers/characters/prompt/model route-family cutover, conversations/chat ownership, broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+        ),
+        "verification_evidence_indexes_user_profile_contract_nonclaim": _has_all(
+            verification_section,
+            command,
+            "user_profile_contracts.json",
+            "rust/crates/api-shell/src/user_profile_contracts.rs",
+            "existing narrow hybrid `/api/v1/user-profiles` CRUD/default exception",
+            "does **not** prove calendar/stickers/characters/prompt/model route-family cutover",
+            "does **not** prove conversations/chat ownership transfer",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    router: str,
+    schema: str,
+    service: str,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    public_user_profiles_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    python_checks = audit_python_user_profile_truth(router=router, schema=schema, service=service)
+    rust_checks = audit_rust_user_profile_contracts(
+        fixture=fixture,
+        contracts_rs=contracts_rs,
+        public_user_profiles_rs=public_user_profiles_rs,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    boundary_checks = audit_route_family_boundary(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    docs_checks = audit_docs_index(
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+    stop_line = {
+        "python_user_profile_truth_ready": all(python_checks.values()),
+        "rust_user_profile_contract_ready": all(rust_checks.values()),
+        "route_family_boundary_ready": all(boundary_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["user_profile_contract_truth_ready"] = all(stop_line.values())
+    return {
+        "files": {
+            "user_profiles_router": display_path(USER_PROFILES_ROUTER),
+            "user_profile_schema": display_path(USER_PROFILE_SCHEMA),
+            "user_profile_service": display_path(USER_PROFILE_SERVICE),
+            "user_profile_fixture": display_path(USER_PROFILE_FIXTURE),
+            "user_profile_contracts_rs": display_path(USER_PROFILE_CONTRACTS_RS),
+            "rust_public_user_profiles": display_path(RUST_PUBLIC_USER_PROFILES),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "python_user_profile_truth": python_checks,
+            "rust_user_profile_contracts": rust_checks,
+            "route_family_boundary": boundary_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": [
+            "not calendar/stickers/characters/prompt/model route-family cutover",
+            "not conversations/chat ownership transfer",
+            "not broad public /api cutover",
+            "not storage/artifact handoff",
+            "not Python retirement",
+        ],
+        "conclusion": (
+            "User profile contract truth is explicit and executable for the existing "
+            "narrow hybrid /api/v1/user-profiles CRUD/default exception only. It "
+            "does not authorize other route-family cutover, conversations/chat "
+            "ownership transfer, broad /api cutover, storage/artifact handoff, or "
+            "Python retirement."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Audit user-profile contract truth without widening public route ownership."
+    )
+    parser.add_argument("--artifacts-dir", type=Path, default=None)
+    args = parser.parse_args()
+    summary = build_summary(
+        router=_read(USER_PROFILES_ROUTER),
+        schema=_read(USER_PROFILE_SCHEMA),
+        service=_read(USER_PROFILE_SERVICE),
+        fixture=_read_json(USER_PROFILE_FIXTURE),
+        contracts_rs=_read(USER_PROFILE_CONTRACTS_RS),
+        public_user_profiles_rs=_read(RUST_PUBLIC_USER_PROFILES),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["user_profile_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

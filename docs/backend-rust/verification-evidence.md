@@ -864,6 +864,30 @@ This verification maps sticker contract prep truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
+## User profile contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_user_profile_contract_truth.py --artifacts-dir .omx/artifacts/user-profile-contract-truth-audit`
+to confirm `user_profile_contracts.json`,
+`rust/crates/api-shell/src/user_profile_contracts.rs`, Rust parity payload
+wiring, `rust/crates/api-shell/src/public_api/user_profiles.rs`,
+`backend/app/routers/user_profiles.py`, `backend/app/schemas/user_profile.py`,
+`backend/app/services/user_profile.py`, `route-owner-manifest-v0.md`, and the
+public route-family matrix still expose the existing narrow hybrid
+`/api/v1/user-profiles` CRUD/default exception without widening it into other
+route-family ownership. User-profile contract truth is not calendar/stickers/
+characters/prompt/model route-family cutover, conversations/chat ownership
+transfer, broad public `/api` cutover, storage/artifact handoff, or Python
+retirement.
+
+This verification maps user-profile contract truth only:
+
+- it does **not** prove calendar/stickers/characters/prompt/model route-family cutover
+- it does **not** prove conversations/chat ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact handoff
+- it does **not** prove Python retirement
+
 ## Storage/artifact handoff matrix truth audit
 
 Run
