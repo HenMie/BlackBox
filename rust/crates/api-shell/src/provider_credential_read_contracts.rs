@@ -13,18 +13,22 @@ pub struct ProviderCredentialReadResponseContract {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCredentialReadContracts {
     pub list_response: Vec<ProviderCredentialReadResponseContract>,
+    pub detail_response: ProviderCredentialReadResponseContract,
 }
 
 pub fn provider_credential_read_contracts() -> ProviderCredentialReadContracts {
+    let detail_response = ProviderCredentialReadResponseContract {
+        id: "00000000-0000-0000-0000-000000000030".to_string(),
+        created_at: "2026-01-01T00:00:00Z".to_string(),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+        provider: "openai".to_string(),
+        key_hint: Some("sk-a...7890".to_string()),
+        is_valid: true,
+    };
+
     ProviderCredentialReadContracts {
-        list_response: vec![ProviderCredentialReadResponseContract {
-            id: "00000000-0000-0000-0000-000000000030".to_string(),
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            provider: "openai".to_string(),
-            key_hint: Some("sk-a...7890".to_string()),
-            is_valid: true,
-        }],
+        list_response: vec![detail_response.clone()],
+        detail_response,
     }
 }
 

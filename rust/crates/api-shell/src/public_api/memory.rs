@@ -28,6 +28,12 @@ pub struct VectorPageQuery {
     pub order: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct VectorDetailPath {
+    pub character_id: Uuid,
+    pub vector_id: Uuid,
+}
+
 #[derive(Debug, Clone)]
 struct VectorRow {
     id: Uuid,
@@ -78,6 +84,11 @@ fn vector_page_base_query() -> &'static str {
 
 fn vector_page_count_base_query() -> &'static str {
     "SELECT COUNT(*)::BIGINT FROM chat_memory_vectors WHERE user_id = "
+}
+
+fn vector_detail_base_query() -> &'static str {
+    "SELECT id, content, source_type, chunk_metadata, user_profile_id, source_message_ids, created_at \
+     FROM chat_memory_vectors WHERE user_id = "
 }
 
 fn vector_row_from_pg(row: sqlx::postgres::PgRow) -> VectorRow {
@@ -313,6 +324,33 @@ pub async fn list_vectors_page(
     }))
 }
 
+pub async fn get_vector_detail(
+    Path(path): Path<VectorDetailPath>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<VectorRecordResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    ensure_character_owned(pool, path.character_id, user.id).await?;
+
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(vector_detail_base_query());
+    builder
+        .push_bind(user.id)
+        .push(" AND character_id = ")
+        .push_bind(path.character_id)
+        .push(" AND id = ")
+        .push_bind(path.vector_id)
+        .push(" LIMIT 1");
+
+    let row = builder
+        .build()
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load memory vector"))?
+        .ok_or_else(|| ApiError::not_found("Memory vector not found"))?;
+
+    Ok(Json(response_from_vector_row(vector_row_from_pg(row))))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -324,10 +362,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        VectorListQuery, VectorPageQuery, VectorRow, build_vector_preview, list_vectors,
-        list_vectors_base_query, list_vectors_page, normalize_source_message_ids,
-        normalized_source_filter, response_from_vector_row, validated_limit, validated_offset,
-        validated_order, vector_page_base_query, vector_page_count_base_query,
+        VectorDetailPath, VectorListQuery, VectorPageQuery, VectorRow, build_vector_preview,
+        get_vector_detail, list_vectors, list_vectors_base_query, list_vectors_page,
+        normalize_source_message_ids, normalized_source_filter, response_from_vector_row,
+        validated_limit, validated_offset, validated_order, vector_detail_base_query,
+        vector_page_base_query, vector_page_count_base_query,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -423,10 +462,11 @@ mod tests {
     #[test]
     fn memory_vector_public_handler_prep_names_read_only_query_shape() {
         let joined = format!(
-            "{} {} {}",
+            "{} {} {} {}",
             list_vectors_base_query(),
             vector_page_base_query(),
-            vector_page_count_base_query()
+            vector_page_count_base_query(),
+            vector_detail_base_query()
         );
 
         assert!(joined.contains("FROM chat_memory_vectors"));
@@ -444,6 +484,25 @@ mod tests {
                 Uuid::parse_str("00000000-0000-0000-0000-000000000420").expect("uuid should parse"),
             ),
             Query(VectorListQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn get_memory_vector_detail_valid_request_reaches_db_pool_boundary() {
+        let err = get_vector_detail(
+            Path(VectorDetailPath {
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000420")
+                    .expect("uuid should parse"),
+                vector_id: Uuid::parse_str("00000000-0000-0000-0000-000000000421")
+                    .expect("uuid should parse"),
+            }),
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),
         )

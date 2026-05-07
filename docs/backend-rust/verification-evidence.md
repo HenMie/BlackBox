@@ -784,7 +784,7 @@ beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
 limited to retrieve contract truth, table-fill error materializers,
 vectors-only memory rebuild runtime/control-plane helpers, memory writeback
-internals, and unmounted vector list/page read prep in
+internals, and unmounted vector list/page/detail read prep in
 `rust/crates/api-shell/src/public_api/memory.rs`.
 
 This verification maps memory route-family contract truth only:
@@ -2289,7 +2289,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records unmounted provider credential plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep; it is not gateway-mounted Rust prompt routing
+- it records unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep; it is not gateway-mounted Rust prompt routing
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover

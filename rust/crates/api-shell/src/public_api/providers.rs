@@ -1,4 +1,7 @@
-use axum::{Json, extract::State};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -77,13 +80,33 @@ pub async fn list_credentials(
     ))
 }
 
+pub async fn get_credential(
+    Path(credential_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ProviderCredentialResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(
+        "SELECT id, created_at, updated_at, provider, key_hint, is_valid \
+         FROM user_provider_credentials WHERE id = $1 AND user_id = $2",
+    )
+    .bind(credential_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to get provider credential"))?
+    .ok_or_else(|| ApiError::not_found("User Provider Credential not found"))?;
+
+    Ok(Json(response_from_row(row_from_pg(row))))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::extract::State;
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
-    use super::{ProviderCredentialRow, list_credentials, response_from_row};
+    use super::{ProviderCredentialRow, get_credential, list_credentials, response_from_row};
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -124,6 +147,22 @@ mod tests {
         assert_eq!(response.provider, "openai");
         assert_eq!(response.key_hint.as_deref(), Some("sk-a...7890"));
         assert!(response.is_valid);
+    }
+
+    #[tokio::test]
+    async fn provider_credential_detail_valid_request_reaches_db_pool_boundary() {
+        let err = get_credential(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000030").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 
     #[tokio::test]

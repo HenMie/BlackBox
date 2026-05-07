@@ -73,11 +73,11 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page read prep exist; public route-family owner remains Python"
+                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page/detail read prep exist; public route-family owner remains Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory Rust helpers plus unmounted vector list/page read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+                "Memory Rust helpers plus unmounted vector list/page/detail read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
@@ -156,7 +156,7 @@ mod tests {
         assert!(
             surface
                 .stop_line
-                .contains("unmounted vector list/page read prep")
+                .contains("unmounted vector list/page/detail read prep")
         );
         assert!(
             contracts

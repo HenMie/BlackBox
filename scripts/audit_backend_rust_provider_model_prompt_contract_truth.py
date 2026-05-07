@@ -270,8 +270,11 @@ def audit_provider_credentials_public_handler_prep(
             providers_public_api_rs,
             "pub struct ProviderCredentialResponse",
             "pub async fn list_credentials(",
+            "pub async fn get_credential(",
             "response_from_row",
+            "User Provider Credential not found",
             "provider_credentials_public_handler_prep_matches_read_contract_shape",
+            "provider_credential_detail_valid_request_reaches_db_pool_boundary",
             "provider_credentials_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod providers;" in rust_public_api_mod
@@ -427,7 +430,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -435,9 +438,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential and prompt variables/template/block/scheme/bound-character/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
+            "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model handler prep exists; public CRUD owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -467,7 +470,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/providers.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "unmounted provider credential plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep",
+            "unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -488,7 +491,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
-            "unmounted provider credential plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep",
+            "unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -579,7 +582,7 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus unmounted "
-            "provider credential read prep plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep for providers, prompts, prompt schemes, "
+            "provider credential list/detail read prep plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
             "continues to own public CRUD traffic and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "

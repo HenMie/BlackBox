@@ -3399,6 +3399,13 @@ mod tests {
         );
         assert_eq!(
             payload
+                .provider_credential_read_contracts
+                .detail_response
+                .provider,
+            "openai"
+        );
+        assert_eq!(
+            payload
                 .model_preset_read_contracts
                 .detail_response
                 .model_name,
@@ -3879,6 +3886,10 @@ mod tests {
         assert_eq!(
             json["provider_credential_read_contracts"]["list_response"][0]["key_hint"],
             "sk-a...7890"
+        );
+        assert_eq!(
+            json["provider_credential_read_contracts"]["detail_response"]["provider"],
+            "openai"
         );
         assert_eq!(
             json["model_preset_read_contracts"]["detail_response"]["model_name"],
@@ -4545,6 +4556,7 @@ mod tests {
         .expect("json");
         assert_eq!(json["list_response"][0]["provider"], "openai");
         assert_eq!(json["list_response"][0]["key_hint"], "sk-a...7890");
+        assert_eq!(json["detail_response"]["provider"], "openai");
     }
 
     #[tokio::test]

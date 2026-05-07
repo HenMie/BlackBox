@@ -1362,7 +1362,7 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus unmounted provider credential plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep for public
+   plus unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep for public
    providers/prompts/prompt-schemes/model-presets/settings-models
    while keeping public CRUD traffic and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
@@ -1393,7 +1393,7 @@ work:
    owner-transfer claim. This records existing memory retrieve contracts,
    table-fill HTTP error materializers, vectors-only memory rebuild runtime /
    control-plane helpers, memory writeback internals, and unmounted vector
-   list/page read prep in `rust/crates/api-shell/src/public_api/memory.rs`
+   list/page/detail read prep in `rust/crates/api-shell/src/public_api/memory.rs`
    while public `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill
    route ownership, `table_fill` / `all`, writeback status/SSE/result-shaping
    follow-up, and scheduler ownership remain Python-owned through

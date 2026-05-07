@@ -58,7 +58,7 @@ def test_memory_route_family_contracts_preserve_stop_lines():
         "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only"
     )
     assert "public /api/v1/memory traffic" in surface["stop_line"]
-    assert "unmounted vector list/page read prep" in surface["stop_line"]
+    assert "unmounted vector list/page/detail read prep" in surface["stop_line"]
     assert "memory CRUD/table-scheme/table-fill route ownership" in surface["stop_line"]
     assert "table_fill/all runtime" in surface["stop_line"]
     assert "writeback status/SSE/result-shaping follow-up" in surface["stop_line"]

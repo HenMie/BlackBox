@@ -125,14 +125,14 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         "fixture_records_unmounted_vector_read_prep_without_public_router": _has_all(
             json.dumps(memory, sort_keys=True),
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
             "public route-family owner remains Python",
         )
         and memory.get("rust_public_router") is None
         and memory.get("traffic_owner") == "Python",
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
             "public /api/v1/memory traffic",
             "memory CRUD/table-scheme/table-fill route ownership",
             "table_fill/all runtime",
@@ -167,7 +167,7 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -253,7 +253,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"traffic_owner": "Python"',
             '"cutover_ready": false',
             "table_fill/all",
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
         ),
         "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
             normalized_runtime,
@@ -316,7 +316,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
@@ -324,7 +324,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "audit_backend_rust_memory_route_family_contract_truth.py",
             "This verification maps memory route-family contract truth only",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page read prep",
+            "unmounted vector list/page/detail read prep",
         )
         and _has_all(
             verification_evidence,

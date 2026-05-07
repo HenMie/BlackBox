@@ -30,3 +30,11 @@ def test_provider_credential_list_read_contract_matches_shared_truth_source():
     ]
 
     assert payload == PROVIDER_CREDENTIAL_READ_FIXTURE["list_response"]
+
+
+def test_provider_credential_detail_read_contract_matches_shared_truth_source():
+    payload = CredentialResponse.model_validate(
+        _make_credential(PROVIDER_CREDENTIAL_READ_FIXTURE["detail_response"])
+    ).model_dump(mode="json")
+
+    assert payload == PROVIDER_CREDENTIAL_READ_FIXTURE["detail_response"]
