@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+STICKERS_ROUTER = REPO_ROOT / "backend/app/routers/stickers.py"
+STICKER_SCHEMA = REPO_ROOT / "backend/app/schemas/sticker.py"
+STICKER_SERVICE = REPO_ROOT / "backend/app/services/sticker.py"
+STICKER_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/sticker_contracts.json"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+STICKER_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/sticker_contracts.rs"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-sticker-contract-prep-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == "/api/v1/calendar + /api/v1/stickers"
+    )
+
+
+def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, sticker_service: str) -> dict[str, bool]:
+    router = _normalize(stickers_router)
+    schema = _normalize(sticker_schema)
+    service = _normalize(sticker_service)
+    return {
+        "python_stickers_remain_public_owner": _has_all(
+            router,
+            'router = APIRouter(prefix="/api/v1/stickers", tags=["stickers"])',
+            "async def create_pack(",
+            "async def list_packs(",
+            "async def add_sticker(",
+            "async def update_sticker(",
+            "async def auto_tag(",
+            "async def search_stickers(",
+            "async def match_sticker(",
+        ),
+        "python_sticker_constraints_remain_source_truth": _has_all(
+            router,
+            "STICKER_MAX_SIZE_MB = 5",
+            "STICKER_MAX_SIZE_BYTES = STICKER_MAX_SIZE_MB * 1024 * 1024",
+            ".limit(50)",
+        )
+        and _has_all(
+            schema,
+            "name: str = Field(..., min_length=1, max_length=100)",
+            "tags: str = Field(..., min_length=1, max_length=1000)",
+            'locale: str = Field("zh-CN", pattern=r"^(zh-CN|en)$")',
+        ),
+        "python_sticker_runtime_logic_remains_python": _has_all(
+            service,
+            "async def match_sticker_by_keyword(",
+            "def _compute_match_score(",
+            "async def resolve_sticker_markers(",
+            "async def auto_tag_sticker(",
+            "await ModelPolicy.resolve(db, user_id, TaskType.VISION)",
+        ),
+    }
+
+
+def audit_rust_sticker_contracts(
+    *,
+    sticker_contracts_rs: str,
+    sticker_fixture: dict[str, Any],
+    app_rs: str,
+    lib_rs: str,
+) -> dict[str, bool]:
+    stop_line = sticker_fixture.get("stop_line", "")
+    return {
+        "fixture_locks_pack_sticker_match_and_constraints": sticker_fixture.get("constraints")
+        == {
+            "max_size_mb": 5,
+            "max_size_bytes": 5242880,
+            "pack_name_max_length": 100,
+            "tags_max_length": 1000,
+            "auto_tag_locale_pattern": "^(zh-CN|en)$",
+        }
+        and sticker_fixture.get("search_query")
+        == {"q": "猫", "min_length": 1, "max_length": 100, "limit": 50}
+        and sticker_fixture.get("pack_with_stickers_response", {}).get("stickers", [{}])[0]
+        == {
+            "id": "00000000-0000-0000-0000-000000000403",
+            "created_at": "2026-01-01T00:00:00Z",
+            "pack_id": "00000000-0000-0000-0000-000000000401",
+            "media_asset_id": "00000000-0000-0000-0000-000000000402",
+            "tags": "开心,猫,挥手",
+        },
+        "rust_sticker_contracts_match_fixture_and_stop_line": _has_all(
+            sticker_contracts_rs,
+            "pub struct StickerContracts",
+            "pub fn sticker_contracts() -> StickerContracts",
+            "sticker_contracts_match_shared_truth_source",
+            "sticker_contracts_lock_python_size_and_locale_semantics",
+            "Sticker contracts are F-A parity prep only",
+        )
+        and _has_all(
+            stop_line,
+            "F-A parity prep only",
+            "do not migrate public /api/v1/stickers traffic",
+            "MediaAsset ownership",
+            "Vision auto-tag generation",
+            "search/match runtime ownership",
+            "broad /api cutover",
+            "Python retirement",
+        ),
+        "rust_internal_endpoint_exposes_contract_only": _has_all(
+            app_rs,
+            "pub sticker_contracts: StickerContracts",
+            "sticker_contracts: sticker_contracts()",
+            '"/_internal/stickers/contracts"',
+            "Json(sticker_contracts())",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod sticker_contracts;",
+            "StickerContracts",
+            "sticker_contracts",
+        ),
+    }
+
+
+def audit_route_family_matrix(
+    *,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+) -> dict[str, bool]:
+    row = _route_row(public_route_family_fixture)
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "matrix_keeps_calendar_stickers_python_owned_with_contract_prep_only": row
+        == {
+            "route_family": "/api/v1/calendar + /api/v1/stickers",
+            "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
+            "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
+            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs plus sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs; no Rust public calendar or stickers router",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "traffic_owner": "Python",
+            "db_write_owner": "Python",
+            "job_emitter_owner": "Python where product side effects exist",
+            "scheduler_owner": "n/a",
+            "storage_artifact_owner": "Python",
+            "rollback_target": "Python",
+            "parity_status": "calendar month/anniversary and sticker contract prep exists; public calendar and stickers route ownership remain Python",
+            "cutover_ready": False,
+            "stop_line": "Calendar/sticker contract prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, MediaAsset/sticker search or auto-tag runtime ownership, broad /api cutover, or Python retirement.",
+        },
+        "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
+            manifest,
+            "`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
+            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+        ),
+    }
+
+
+def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    verification_section = _normalize(
+        _section(verification_evidence, "## Sticker route-family contract prep truth audit")
+    )
+    command = "audit_backend_rust_sticker_contract_prep_truth.py"
+    return {
+        "readme_indexes_sticker_contract_prep_nonclaim": _has_all(
+            readme_addendum,
+            command,
+            "sticker pack/response/search/match Rust contract prep",
+            "public `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag generation, search/match runtime ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+        ),
+        "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
+            verification_section,
+            command,
+            "sticker_contracts.json",
+            "rust/crates/api-shell/src/sticker_contracts.rs",
+            "Sticker contract prep is not public `/api/v1/stickers` traffic ownership",
+            "does **not** prove public `/api/v1/stickers` route ownership",
+            "does **not** prove MediaAsset ownership transfer",
+            "does **not** prove Vision auto-tag runtime transfer",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    stickers_router: str,
+    sticker_schema: str,
+    sticker_service: str,
+    sticker_fixture: dict[str, Any],
+    public_route_family_fixture: dict[str, Any],
+    sticker_contracts_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    python_checks = audit_python_stickers_router(
+        stickers_router=stickers_router,
+        sticker_schema=sticker_schema,
+        sticker_service=sticker_service,
+    )
+    rust_checks = audit_rust_sticker_contracts(
+        sticker_contracts_rs=sticker_contracts_rs,
+        sticker_fixture=sticker_fixture,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    matrix_checks = audit_route_family_matrix(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    docs_checks = audit_docs_index(
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+    stop_line = {
+        "python_stickers_owner_truth_ready": all(python_checks.values()),
+        "rust_sticker_contract_prep_ready": all(rust_checks.values()),
+        "route_family_matrix_boundary_ready": all(matrix_checks.values()),
+        "docs_index_ready": all(docs_checks.values()),
+    }
+    stop_line["sticker_contract_prep_truth_ready"] = all(stop_line.values())
+    return {
+        "files": {
+            "stickers_router": display_path(STICKERS_ROUTER),
+            "sticker_schema": display_path(STICKER_SCHEMA),
+            "sticker_service": display_path(STICKER_SERVICE),
+            "sticker_fixture": display_path(STICKER_FIXTURE),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "sticker_contracts_rs": display_path(STICKER_CONTRACTS_RS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "python_stickers_router": python_checks,
+            "rust_sticker_contracts": rust_checks,
+            "route_family_matrix": matrix_checks,
+            "docs_index": docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": [
+            "not public /api/v1/stickers route ownership",
+            "not MediaAsset ownership transfer",
+            "not Vision auto-tag runtime transfer",
+            "not sticker search/match runtime transfer",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
+        "conclusion": (
+            "Sticker route-family contract prep is explicit and executable for "
+            "Phase 4 F-A parity prep only. Python still owns public stickers "
+            "traffic, MediaAsset ownership, Vision auto-tag generation, and "
+            "search/match runtime behavior; no broad /api cutover or Python "
+            "retirement is authorized."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Audit Rust sticker contract prep without claiming public route ownership."
+    )
+    parser.add_argument("--artifacts-dir", type=Path, default=None)
+    args = parser.parse_args()
+    summary = build_summary(
+        stickers_router=_read(STICKERS_ROUTER),
+        sticker_schema=_read(STICKER_SCHEMA),
+        sticker_service=_read(STICKER_SERVICE),
+        sticker_fixture=_read_json(STICKER_FIXTURE),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        sticker_contracts_rs=_read(STICKER_CONTRACTS_RS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["sticker_contract_prep_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

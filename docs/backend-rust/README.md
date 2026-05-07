@@ -1305,6 +1305,15 @@ work:
    public `/api/v1/calendar` traffic, anniversary MemoryEvent writes, festival
    calculation ownership, stickers route ownership, broad public `/api`, and
    Python retirement remain Python-owned or blocked.
+39c2. `sticker_contracts.rs`, `sticker_contracts.json`, and
+   `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
+   sticker pack/response/search/match Rust contract prep executable beneath
+   the still-Python-owned public route family. This records pack and sticker
+   response shapes, search/match result shape, max-size and locale constraints,
+   and auto-tag response shape while keeping public `/api/v1/stickers` traffic,
+   MediaAsset ownership, Vision auto-tag generation, search/match runtime
+   ownership, broad public `/api`, and Python retirement remain Python-owned
+   or blocked.
 39d. `storage_artifact_handoff_contracts.rs`,
    `storage_artifact_handoff_contracts.json`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the

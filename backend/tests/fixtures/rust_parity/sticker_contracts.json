@@ -1,0 +1,70 @@
+{
+  "pack_create_request": {
+    "name": "猫猫表情",
+    "cover_url": "/uploads/stickers/cat-cover.png"
+  },
+  "pack_response": {
+    "id": "00000000-0000-0000-0000-000000000401",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "name": "猫猫表情",
+    "cover_url": "/uploads/stickers/cat-cover.png"
+  },
+  "pack_with_stickers_response": {
+    "id": "00000000-0000-0000-0000-000000000401",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "name": "猫猫表情",
+    "cover_url": "/uploads/stickers/cat-cover.png",
+    "stickers": [
+      {
+        "id": "00000000-0000-0000-0000-000000000403",
+        "created_at": "2026-01-01T00:00:00Z",
+        "pack_id": "00000000-0000-0000-0000-000000000401",
+        "media_asset_id": "00000000-0000-0000-0000-000000000402",
+        "tags": "开心,猫,挥手"
+      }
+    ]
+  },
+  "sticker_create_request": {
+    "media_asset_id": "00000000-0000-0000-0000-000000000402",
+    "tags": "开心,猫,挥手"
+  },
+  "sticker_update_request": {
+    "tags": "开心,猫,打招呼"
+  },
+  "sticker_response": {
+    "id": "00000000-0000-0000-0000-000000000403",
+    "created_at": "2026-01-01T00:00:00Z",
+    "pack_id": "00000000-0000-0000-0000-000000000401",
+    "media_asset_id": "00000000-0000-0000-0000-000000000402",
+    "tags": "开心,猫,挥手"
+  },
+  "search_query": {
+    "q": "猫",
+    "min_length": 1,
+    "max_length": 100,
+    "limit": 50
+  },
+  "match_result": {
+    "sticker_id": "00000000-0000-0000-0000-000000000403",
+    "media_asset_id": "00000000-0000-0000-0000-000000000402",
+    "tags": "开心,猫,挥手",
+    "score": 1.0
+  },
+  "auto_tag_request": {
+    "media_asset_id": "00000000-0000-0000-0000-000000000402",
+    "locale": "zh-CN"
+  },
+  "auto_tag_response": {
+    "tags": ["开心", "猫", "挥手"]
+  },
+  "constraints": {
+    "max_size_mb": 5,
+    "max_size_bytes": 5242880,
+    "pack_name_max_length": 100,
+    "tags_max_length": 1000,
+    "auto_tag_locale_pattern": "^(zh-CN|en)$"
+  },
+  "stop_line": "Sticker contracts are F-A parity prep only: they do not migrate public /api/v1/stickers traffic, MediaAsset ownership, Vision auto-tag generation, search/match runtime ownership, broad /api cutover, or Python retirement."
+}

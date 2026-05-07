@@ -84,7 +84,7 @@ use crate::{
     RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
     SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StorageArtifactHandoffContracts, apply_character_memory_toggle_patch,
+    StickerContracts, StorageArtifactHandoffContracts, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
@@ -128,11 +128,11 @@ use crate::{
     provider_validation_contracts, public_route_family_migration_contracts,
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
     runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
-    settings_model_preset_validation_contracts, storage_artifact_handoff_contracts,
-    validate_media_asset_create_request, validate_media_asset_delete_request,
-    validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_request, write_media_file,
+    settings_model_preset_validation_contracts, sticker_contracts,
+    storage_artifact_handoff_contracts, validate_media_asset_create_request,
+    validate_media_asset_delete_request, validate_media_upload_create_request,
+    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
+    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -231,6 +231,7 @@ pub struct ParityContractsPayload {
     pub memory_table_fill_http_error_contracts: MemoryTableFillHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
     pub calendar_contracts: CalendarContracts,
+    pub sticker_contracts: StickerContracts,
     pub character_read_contracts: CharacterReadContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
@@ -301,6 +302,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         memory_table_fill_http_error_contracts: memory_table_fill_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
         calendar_contracts: calendar_contracts(),
+        sticker_contracts: sticker_contracts(),
         character_read_contracts: character_read_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
@@ -650,6 +652,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/calendar/contracts",
             get(|| async move { Json(calendar_contracts()) }),
+        )
+        .route(
+            "/_internal/stickers/contracts",
+            get(|| async move { Json(sticker_contracts()) }),
         )
         .route(
             "/_internal/characters/read-contracts",
@@ -3687,6 +3693,8 @@ mod tests {
             json["provider_model_policy_contracts"]["adapter_cases"][3]["expected"],
             "openai_compat_litellm"
         );
+        assert_eq!(json["sticker_contracts"]["constraints"]["max_size_mb"], 5);
+        assert_eq!(json["sticker_contracts"]["search_query"]["limit"], 50);
         assert_eq!(
             json["prompt_variable_catalog_contracts"]["namespaces"][4]["variables"][0]["full_key"],
             "chat.recent_messages"
@@ -4384,6 +4392,35 @@ mod tests {
         assert_eq!(
             json["settings_model_detail_response"]["warning"],
             "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_sticker_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/stickers/contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["constraints"]["max_size_bytes"], 5 * 1024 * 1024);
+        assert_eq!(json["search_query"]["limit"], 50);
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .unwrap()
+                .contains("F-A parity prep only")
         );
     }
 
