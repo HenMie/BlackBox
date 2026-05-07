@@ -9,7 +9,7 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
-use crate::app::AppState;
+use crate::{app::AppState, canonicalize_model_preset_type, resolve_model_preset_request_filter};
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 
@@ -49,6 +49,25 @@ pub struct AdminUserListResponse {
     pub total: i64,
     pub page: u32,
     pub per_page: u32,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminModelPresetResponse {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub name: String,
+    pub provider: String,
+    pub base_url: Option<String>,
+    pub key_hint: Option<String>,
+    pub model_name: String,
+    pub preset_type: String,
+    pub input_price_per_million: f64,
+    pub cache_write_input_price_per_million: f64,
+    pub cache_read_input_price_per_million: f64,
+    pub output_price_per_million: f64,
+    pub is_valid: bool,
+    pub is_global: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -122,6 +141,11 @@ pub struct AdminUserListQuery {
 }
 
 #[derive(Debug, Deserialize, Default)]
+pub struct AdminModelPresetQuery {
+    pub preset_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
 pub struct ErrorLogListQuery {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
@@ -160,6 +184,25 @@ struct AdminUserRow {
     last_online_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelPresetRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    user_id: Option<Uuid>,
+    name: String,
+    provider: String,
+    base_url: Option<String>,
+    key_hint: Option<String>,
+    model_name: String,
+    preset_type: String,
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+    is_valid: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -243,6 +286,20 @@ fn admin_user_list_query() -> &'static str {
      FROM users"
 }
 
+fn admin_model_preset_list_query() -> &'static str {
+    "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            cache_read_input_price_per_million, output_price_per_million, is_valid \
+     FROM model_presets WHERE user_id IS NULL ORDER BY created_at"
+}
+
+fn admin_model_preset_detail_query() -> &'static str {
+    "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            cache_read_input_price_per_million, output_price_per_million, is_valid \
+     FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+}
+
 fn admin_audit_log_count_query() -> &'static str {
     "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs"
 }
@@ -306,6 +363,26 @@ fn admin_user_row_from_pg(row: sqlx::postgres::PgRow) -> AdminUserRow {
         last_online_at: row.get("last_online_at"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
+    }
+}
+
+fn admin_model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelPresetRow {
+    AdminModelPresetRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        user_id: row.get("user_id"),
+        name: row.get("name"),
+        provider: row.get("provider"),
+        base_url: row.get("base_url"),
+        key_hint: row.get("key_hint"),
+        model_name: row.get("model_name"),
+        preset_type: row.get("preset_type"),
+        input_price_per_million: row.get("input_price_per_million"),
+        cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
+        cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
+        output_price_per_million: row.get("output_price_per_million"),
+        is_valid: row.get("is_valid"),
     }
 }
 
@@ -378,6 +455,28 @@ fn admin_user_response_from_row(row: AdminUserRow) -> AdminUserResponse {
         last_online_at: row.last_online_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
+    }
+}
+
+fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelPresetResponse {
+    let preset_type =
+        canonicalize_model_preset_type(Some(&row.preset_type), &row.provider, &row.model_name);
+    AdminModelPresetResponse {
+        id: row.id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        name: row.name,
+        provider: row.provider,
+        base_url: row.base_url,
+        key_hint: row.key_hint,
+        model_name: row.model_name,
+        preset_type,
+        input_price_per_million: row.input_price_per_million,
+        cache_write_input_price_per_million: row.cache_write_input_price_per_million,
+        cache_read_input_price_per_million: row.cache_read_input_price_per_million,
+        output_price_per_million: row.output_price_per_million,
+        is_valid: row.is_valid,
+        is_global: row.user_id.is_none(),
     }
 }
 
@@ -694,6 +793,53 @@ pub async fn read_admin_users(
     }))
 }
 
+pub async fn read_admin_model_presets(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(query): Query<AdminModelPresetQuery>,
+) -> Result<Json<Vec<AdminModelPresetResponse>>, ApiError> {
+    let canonical_filter = query
+        .preset_type
+        .filter(|value| !value.is_empty())
+        .map(|preset_type| resolve_model_preset_request_filter(&preset_type))
+        .transpose()
+        .map_err(ApiError::bad_request)?;
+    let pool = db_pool(&state)?;
+    let rows = sqlx::query(admin_model_preset_list_query())
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list admin model presets"))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(admin_model_preset_row_from_pg)
+            .map(admin_model_preset_response_from_row)
+            .filter(|row| match canonical_filter.as_ref() {
+                Some(preset_type) => row.preset_type == *preset_type,
+                None => true,
+            })
+            .collect(),
+    ))
+}
+
+pub async fn read_admin_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminModelPresetResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(admin_model_preset_detail_query())
+        .bind(preset_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+
+    Ok(Json(admin_model_preset_response_from_row(
+        admin_model_preset_row_from_pg(row),
+    )))
+}
+
 pub async fn read_admin_audit_logs(
     Query(query): Query<AdminAuditLogQuery>,
     State(state): State<AppState>,
@@ -855,18 +1001,21 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminStatsResponse,
-        AdminStatsRow, AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse,
-        AdminUserResponse, AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery,
-        ErrorLogListResponse, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
-        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
-        admin_audit_log_response_from_row, admin_stats_query, admin_stats_response_from_row,
+        AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminModelPresetQuery,
+        AdminModelPresetResponse, AdminModelPresetRow, AdminStatsResponse, AdminStatsRow,
+        AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse, AdminUserResponse,
+        AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
+        ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
+        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
+        admin_model_preset_detail_query, admin_model_preset_list_query,
+        admin_model_preset_response_from_row, admin_stats_query, admin_stats_response_from_row,
         admin_user_count_query, admin_user_detail_query, admin_user_list_query,
         admin_user_response_from_row, error_log_by_level_query, error_log_detail_query,
         error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
         error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
-        read_admin_stats, read_admin_user, read_admin_users, read_error_log, read_error_log_stats,
-        read_error_logs, read_system_settings, response_from_row, system_settings_query,
+        read_admin_model_preset, read_admin_model_presets, read_admin_stats, read_admin_user,
+        read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
+        read_system_settings, response_from_row, system_settings_query,
     };
     use crate::{
         app::AppState,
@@ -930,6 +1079,56 @@ mod tests {
             last_online_at: Some(ts("2026-01-03T00:00:00Z")),
             created_at: ts("2026-01-01T00:00:00Z"),
             updated_at: ts("2026-01-02T00:00:00Z"),
+        }
+    }
+
+    fn sample_model_preset_id() -> Uuid {
+        Uuid::parse_str("00000000-0000-0000-0000-000000009444").expect("uuid should parse")
+    }
+
+    fn sample_admin_model_preset_row(
+        user_id: Option<Uuid>,
+        preset_type: &str,
+    ) -> AdminModelPresetRow {
+        AdminModelPresetRow {
+            id: sample_model_preset_id(),
+            created_at: ts("2026-01-06T00:00:00Z"),
+            updated_at: ts("2026-01-07T00:00:00Z"),
+            user_id,
+            name: "Default Chat".to_string(),
+            provider: "openai".to_string(),
+            base_url: Some("https://api.openai.com/v1".to_string()),
+            key_hint: Some("sk-...abcd".to_string()),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: preset_type.to_string(),
+            input_price_per_million: 0.15,
+            cache_write_input_price_per_million: 0.075,
+            cache_read_input_price_per_million: 0.01,
+            output_price_per_million: 0.6,
+            is_valid: true,
+        }
+    }
+
+    fn sample_admin_model_preset_response(
+        preset_type: &str,
+        is_global: bool,
+    ) -> AdminModelPresetResponse {
+        AdminModelPresetResponse {
+            id: sample_model_preset_id(),
+            created_at: ts("2026-01-06T00:00:00Z"),
+            updated_at: ts("2026-01-07T00:00:00Z"),
+            name: "Default Chat".to_string(),
+            provider: "openai".to_string(),
+            base_url: Some("https://api.openai.com/v1".to_string()),
+            key_hint: Some("sk-...abcd".to_string()),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: preset_type.to_string(),
+            input_price_per_million: 0.15,
+            cache_write_input_price_per_million: 0.075,
+            cache_read_input_price_per_million: 0.01,
+            output_price_per_million: 0.6,
+            is_valid: true,
+            is_global,
         }
     }
 
@@ -1134,6 +1333,52 @@ mod tests {
             super::validate_admin_user_pagination(None, None).expect("defaults should pass"),
             (1, 20)
         );
+    }
+
+    #[test]
+    fn admin_model_preset_public_handler_prep_matches_python_response_shape() {
+        let response =
+            admin_model_preset_response_from_row(sample_admin_model_preset_row(None, "chat"));
+
+        assert_eq!(response, sample_admin_model_preset_response("text", true));
+    }
+
+    #[test]
+    fn admin_model_preset_public_handler_prep_marks_user_owned_rows_non_global() {
+        let response = admin_model_preset_response_from_row(sample_admin_model_preset_row(
+            Some(sample_user_id()),
+            "embedding",
+        ));
+
+        assert_eq!(
+            response,
+            AdminModelPresetResponse {
+                is_global: false,
+                ..sample_admin_model_preset_response("embedding", false)
+            }
+        );
+    }
+
+    #[test]
+    fn admin_model_preset_public_handler_prep_is_read_only_query_shape() {
+        let list_query = admin_model_preset_list_query();
+        assert!(list_query.contains("FROM model_presets"));
+        assert!(list_query.contains("WHERE user_id IS NULL"));
+        assert!(list_query.contains("ORDER BY created_at"));
+        assert!(list_query.contains("key_hint"));
+        assert!(!list_query.contains("encrypted_key"));
+        assert!(!list_query.contains("INSERT"));
+        assert!(!list_query.contains("UPDATE"));
+        assert!(!list_query.contains("DELETE"));
+
+        let detail_query = admin_model_preset_detail_query();
+        assert!(detail_query.contains("FROM model_presets"));
+        assert!(detail_query.contains("WHERE id = $1 AND user_id IS NULL"));
+        assert!(detail_query.contains("LIMIT 1"));
+        assert!(!detail_query.contains("encrypted_key"));
+        assert!(!detail_query.contains("INSERT"));
+        assert!(!detail_query.contains("UPDATE"));
+        assert!(!detail_query.contains("DELETE"));
     }
 
     #[test]
@@ -1465,6 +1710,38 @@ mod tests {
         .await
         .expect_err(
             "valid admin user list request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_model_presets_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_model_presets(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            Query(AdminModelPresetQuery::default()),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset list request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn read_admin_model_preset_valid_request_reaches_db_pool_boundary() {
+        let err = read_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset detail request should reach db pool boundary while handler remains unmounted",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
