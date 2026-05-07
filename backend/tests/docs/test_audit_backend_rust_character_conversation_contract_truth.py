@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "rust_public_api_mod": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
+        "characters_public_api_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "characters_router": (REPO_ROOT / "backend/app/routers/characters.py").read_text(),
         "conversations_router": (REPO_ROOT / "backend/app/routers/conversations.py").read_text(),
@@ -68,6 +71,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
+        "character_public_handler_prep_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -76,6 +80,9 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "F-C prep only" in summary["conclusion"]
     assert "SSE" in summary["conclusion"]
+    assert summary["checks"]["character_public_handler_prep"][
+        "rust_character_public_handler_prep_is_unmounted_and_guarded"
+    ] is True
 
 
 def test_character_conversation_contract_truth_rejects_public_router_claim():
@@ -139,6 +146,21 @@ def test_character_conversation_contract_truth_rejects_rust_public_route():
         "rust_public_api_has_no_f_c_public_router"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_character_public_route_mount():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/characters", get(characters::list_characters))\n',
+    )
+
+    assert summary["checks"]["character_public_handler_prep"][
+        "rust_character_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
 
 def test_character_conversation_contract_truth_rejects_docs_missing_nonclaim():

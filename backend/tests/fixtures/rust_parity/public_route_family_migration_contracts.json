@@ -132,7 +132,7 @@
       "route_family": "/api/v1/characters",
       "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
       "python_router": "backend/app/routers/characters.py",
-      "rust_public_surface": "character read/toggle contract helpers only; no Rust public characters router",
+      "rust_public_surface": "character read/toggle contract helpers plus unmounted character list/detail read handler prep in rust/crates/api-shell/src/public_api/characters.rs; no Rust public characters router",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -140,9 +140,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "read/toggle helper contracts only; route-family owner remains Python",
+      "parity_status": "read/toggle helper contracts plus unmounted character list/detail read prep exist; route-family owner remains Python",
       "cutover_ready": false,
-      "stop_line": "Character contract helpers are not public character route ownership transfer."
+      "stop_line": "Character contract helpers and unmounted read handler prep are not public character route ownership transfer, character CRUD write transfer, memory-write side effects, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/memory",

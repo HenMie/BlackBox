@@ -15,6 +15,7 @@ CONTRACT_FIXTURE = (
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+CHARACTERS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 CHARACTERS_ROUTER = REPO_ROOT / "backend/app/routers/characters.py"
 CONVERSATIONS_ROUTER = REPO_ROOT / "backend/app/routers/conversations.py"
@@ -296,6 +297,29 @@ def audit_python_gateway_boundary(
     }
 
 
+def audit_character_public_handler_prep(
+    *,
+    characters_public_api_rs: str,
+    rust_public_api_mod: str,
+    nginx_conf: str,
+) -> dict[str, bool]:
+    return {
+        "rust_character_public_handler_prep_is_unmounted_and_guarded": _has_all(
+            characters_public_api_rs,
+            "pub async fn list_characters(",
+            "pub async fn get_character(",
+            "response_from_row",
+            "character_public_handler_prep_normalizes_default_memory_recall_like_python",
+            "character_public_handler_prep_normalizes_legacy_memory_recall_like_python",
+            "list_characters_valid_request_reaches_db_pool_boundary",
+            "get_character_valid_request_reaches_db_pool_boundary",
+        )
+        and "pub mod characters;" in rust_public_api_mod
+        and '"/api/v1/characters' not in rust_public_api_mod
+        and "/api/v1/characters" not in nginx_conf,
+    }
+
+
 
 def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> dict[str, bool]:
     normalized_candidate = _normalize(rust_candidate_write)
@@ -349,7 +373,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/characters",
             "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
             "python_router": "backend/app/routers/characters.py",
-            "rust_public_surface": "character read/toggle contract helpers only; no Rust public characters router",
+            "rust_public_surface": "character read/toggle contract helpers plus unmounted character list/detail read handler prep in rust/crates/api-shell/src/public_api/characters.rs; no Rust public characters router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -357,9 +381,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "read/toggle helper contracts only; route-family owner remains Python",
+            "parity_status": "read/toggle helper contracts plus unmounted character list/detail read prep exist; route-family owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Character contract helpers are not public character route ownership transfer.",
+            "stop_line": "Character contract helpers and unmounted read handler prep are not public character route ownership transfer, character CRUD write transfer, memory-write side effects, broad /api cutover, or Python retirement.",
         }
         and conversation_row
         == {
@@ -416,8 +440,10 @@ def audit_phase_c_and_docs(
             readme_addendum,
             "`character_conversation_contracts.rs`",
             "`character_conversation_contracts.json`",
+            "`rust/crates/api-shell/src/public_api/characters.rs`",
             f"`{command}`",
             "F-C character/conversation/message-history contract truth executable",
+            "unmounted character list/detail read handler prep",
             "public `/api/v1/characters` traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain on Python through `DEFAULT_API_UPSTREAM`",
             "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -436,6 +462,7 @@ def audit_phase_c_and_docs(
             f"python3 scripts/{command} --artifacts-dir .omx/artifacts/character-conversation-contract-truth-audit",
             "character_conversation_contracts.json",
             "character_conversation_contracts.rs",
+            "rust/crates/api-shell/src/public_api/characters.rs",
             "character_read_contracts.rs",
             "conversation_read_contracts.rs",
             "message_history_read_contracts.rs",
@@ -459,6 +486,7 @@ def build_summary(
     app_rs: str,
     lib_rs: str,
     rust_public_api_mod: str,
+    characters_public_api_rs: str,
     python_main: str,
     characters_router: str,
     conversations_router: str,
@@ -487,6 +515,11 @@ def build_summary(
         entrypoint=entrypoint,
         rust_public_api_mod=rust_public_api_mod,
     )
+    character_public_handler_checks = audit_character_public_handler_prep(
+        characters_public_api_rs=characters_public_api_rs,
+        rust_public_api_mod=rust_public_api_mod,
+        nginx_conf=nginx_conf,
+    )
     helper_checks = audit_candidate_helper_truth(
         rust_candidate_write=rust_candidate_write,
         app_rs=app_rs,
@@ -505,6 +538,7 @@ def build_summary(
         "contract_fixture_ready": all(contract_checks.values()),
         "rust_contract_surface_ready": all(rust_checks.values()),
         "python_gateway_boundary_ready": all(python_gateway_checks.values()),
+        "character_public_handler_prep_ready": all(character_public_handler_checks.values()),
         "helper_truth_ready": all(helper_checks.values()),
         "route_matrix_manifest_ready": all(route_matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -520,7 +554,8 @@ def build_summary(
         conclusion = (
             "Character/conversation F-C contract truth is explicit and executable: "
             "Rust exposes internal read/error/memory-toggle/memory-recall contracts "
-            "for characters and read/error/message-history plus narrow candidate_write "
+            "plus unmounted public character read handler prep for characters and "
+            "read/error/message-history plus narrow candidate_write "
             "internals for conversations. Python continues to own public character "
             "CRUD, conversations, chat import, SSE, and message write/regeneration "
             "route traffic through the broad DEFAULT_API_UPSTREAM lane. This is F-C "
@@ -540,6 +575,7 @@ def build_summary(
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "characters_public_api_rs": display_path(CHARACTERS_PUBLIC_API_RS),
             "python_main": display_path(PYTHON_MAIN),
             "characters_router": display_path(CHARACTERS_ROUTER),
             "conversations_router": display_path(CONVERSATIONS_ROUTER),
@@ -557,6 +593,7 @@ def build_summary(
             "contract_fixture": contract_checks,
             "rust_contract_surface": rust_checks,
             "python_gateway_boundary": python_gateway_checks,
+            "character_public_handler_prep": character_public_handler_checks,
             "helper_truth": helper_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
@@ -585,6 +622,7 @@ def main() -> int:
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        characters_public_api_rs=_read(CHARACTERS_PUBLIC_API_RS),
         python_main=_read(PYTHON_MAIN),
         characters_router=_read(CHARACTERS_ROUTER),
         conversations_router=_read(CONVERSATIONS_ROUTER),

@@ -2300,7 +2300,9 @@ This verification maps provider/model/prompt F-B contract truth only:
 Run
 `python3 scripts/audit_backend_rust_character_conversation_contract_truth.py --artifacts-dir .omx/artifacts/character-conversation-contract-truth-audit`
 to confirm `character_conversation_contracts.json`,
-`character_conversation_contracts.rs`, `character_read_contracts.rs`,
+`character_conversation_contracts.rs`,
+`rust/crates/api-shell/src/public_api/characters.rs`,
+`character_read_contracts.rs`,
 `conversation_read_contracts.rs`, `message_history_read_contracts.rs`, Rust
 parity payload wiring, `backend/app/main.py`,
 `backend/app/routers/characters.py`, `backend/app/routers/conversations.py`,
@@ -2311,10 +2313,12 @@ still keep F-C character/conversation/message-history as contract truth only
 beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/characters` traffic remains Python-owned and public
 `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned while
-Rust helper coverage stays internal.
+Rust helper coverage stays internal and the character list/detail handler prep
+stays unmounted.
 
 This verification maps character/conversation F-C contract truth only:
 
+- it records unmounted character list/detail read handler prep; it is not gateway-mounted Rust character routing
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove public `/api/v1/conversations` or chat-import cutover
 - it does **not** prove character CRUD or memory-write ownership transfer
