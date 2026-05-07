@@ -11,6 +11,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
+DIARY_ROUTER = REPO_ROOT / "backend/app/routers/diary.py"
+DIARY_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
+PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
@@ -147,6 +151,36 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
     }
 
 
+def audit_diary_public_handler_prep(
+    *, diary_router: str, diary_public_api_rs: str, public_api_mod_rs: str, nginx_conf: str
+) -> dict[str, bool]:
+    normalized_router = _normalize(diary_router)
+    return {
+        "python_diary_router_remains_public_owner": _has_all(
+            normalized_router,
+            'router = APIRouter(prefix="/api/v1/diary", tags=["diary"])',
+            "async def get_diary_by_date(",
+            "async def list_diary_entries(",
+            "async def list_diary_dates(",
+            "async def trigger_diary_generation(",
+            "generate_diary_for_user_character(",
+        ),
+        "rust_diary_read_handler_prep_is_unmounted_and_guarded": _has_all(
+            diary_public_api_rs,
+            "pub async fn get_diary_by_date(",
+            "pub async fn list_diary_entries(",
+            "pub async fn list_diary_dates(",
+            "diary_public_handler_prep_serializes_python_entry_shape",
+            "diary_public_handler_prep_keeps_python_range_error",
+            "diary_public_handler_prep_calculates_month_end_like_python_monthrange",
+            "get_diary_by_date_valid_request_reaches_db_pool_boundary",
+        )
+        and "pub mod diary;" in public_api_mod_rs
+        and '"/api/v1/diary' not in public_api_mod_rs
+        and "/api/v1/diary" not in nginx_conf,
+    }
+
+
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -197,6 +231,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
             "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth rather than drifting into cron-runtime handoff, scheduler owner transfer, or Phase 5 decommission claims.",
+        )
+        and _has_all(
+            normalized,
+            "`rust/crates/api-shell/src/public_api/diary.rs`",
+            "unmounted diary read handler prep",
+            "public `/api/v1/diary` traffic, diary generation, moments route ownership, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "readme_keeps_moments_diary_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -220,13 +260,19 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/services/moments.py",
             "backend/app/services/diary.py",
             "backend/app/taskiq_scheduler.py",
+            "backend/app/routers/diary.py",
+            "rust/crates/api-shell/src/public_api/diary.rs",
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
+            "it records unmounted diary read handler prep; it is not gateway-mounted Rust diary routing",
+            "does **not** prove public `/api/v1/diary` traffic ownership",
             "does **not** prove moments cron runtime migration to Rust",
             "does **not** prove diary cron runtime migration to Rust",
+            "does **not** prove diary generation handoff",
+            "does **not** prove moments route ownership transfer",
             "does **not** prove scheduler owner transfer",
             "does **not** prove auto-post or auto-generation handoff",
             "does **not** prove Phase 5 decommission",
@@ -240,6 +286,10 @@ def build_summary(
     moments_service: str,
     diary_service: str,
     taskiq_scheduler: str,
+    diary_router: str,
+    diary_public_api_rs: str,
+    public_api_mod_rs: str,
+    nginx_conf: str,
     route_owner_manifest: str,
     phase3_execution_plan: str,
     backend_rust_readme: str,
@@ -248,6 +298,12 @@ def build_summary(
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
+    diary_public_handler_checks = audit_diary_public_handler_prep(
+        diary_router=diary_router,
+        diary_public_api_rs=diary_public_api_rs,
+        public_api_mod_rs=public_api_mod_rs,
+        nginx_conf=nginx_conf,
+    )
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
@@ -257,6 +313,7 @@ def build_summary(
         "moments_service_ready": all(moments_checks.values()),
         "diary_service_ready": all(diary_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
+        "diary_public_handler_prep_ready": all(diary_public_handler_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
         "backend_rust_readme_ready": all(readme_checks.values()),
@@ -272,11 +329,12 @@ def build_summary(
     if stop_line["moments_diary_cron_owner_truth_ready"]:
         conclusion = (
             "Moments/diary cron owner-boundary truth is explicit and executable "
-            "across the Python cron tasks, TaskIQ scheduler wiring, route-owner "
-            "manifest, Phase 3 stop-line, README index, and verification map. "
-            "The repo keeps cron evaluation, auto-post/auto-generation semantics, "
-            "and scheduler ownership on Python while any Rust cron-runtime handoff "
-            "remains out of scope."
+            "across the Python cron tasks, TaskIQ scheduler wiring, unmounted "
+            "diary read handler prep, route-owner manifest, Phase 3 stop-line, "
+            "README index, and verification map. The repo keeps public diary "
+            "traffic, diary generation, cron evaluation, auto-post/auto-generation "
+            "semantics, and scheduler ownership on Python while any Rust cron-runtime "
+            "handoff remains out of scope."
         )
     else:
         conclusion = (
@@ -289,6 +347,10 @@ def build_summary(
             "moments_service": display_path(MOMENTS_SERVICE),
             "diary_service": display_path(DIARY_SERVICE),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
+            "diary_router": display_path(DIARY_ROUTER),
+            "diary_public_api_rs": display_path(DIARY_PUBLIC_API_RS),
+            "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
+            "nginx_conf": display_path(NGINX_CONF),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -298,6 +360,7 @@ def build_summary(
             "moments_service": moments_checks,
             "diary_service": diary_checks,
             "taskiq_scheduler": scheduler_checks,
+            "diary_public_handler_prep": diary_public_handler_checks,
             "route_owner_manifest": manifest_checks,
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
@@ -323,6 +386,10 @@ def main() -> int:
         moments_service=_read(MOMENTS_SERVICE),
         diary_service=_read(DIARY_SERVICE),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
+        diary_router=_read(DIARY_ROUTER),
+        diary_public_api_rs=_read(DIARY_PUBLIC_API_RS),
+        public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
+        nginx_conf=_read(NGINX_CONF),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),

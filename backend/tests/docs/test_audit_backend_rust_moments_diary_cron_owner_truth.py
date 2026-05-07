@@ -27,6 +27,14 @@ def _summary(module, **overrides):
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
+        "diary_router": (REPO_ROOT / "backend/app/routers/diary.py").read_text(),
+        "diary_public_api_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
+        ).read_text(),
+        "public_api_mod_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -50,6 +58,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "moments_service_ready": True,
         "diary_service_ready": True,
         "taskiq_scheduler_ready": True,
+        "diary_public_handler_prep_ready": True,
         "route_owner_manifest_ready": True,
         "phase3_execution_plan_ready": True,
         "backend_rust_readme_ready": True,
@@ -59,6 +68,9 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert "moments/diary cron owner-boundary truth is explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["checks"]["diary_public_handler_prep"][
+        "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+    ] is True
 
 
 def test_moments_service_missing_cron_schedule_fails_audit():
@@ -107,6 +119,21 @@ def test_route_owner_manifest_missing_cron_exclusion_fails_audit():
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_diary_public_handler_prep_rejects_gateway_mounted_route():
+    module = _load_module()
+    summary = _summary(
+        module,
+        public_api_mod_rs=(
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text() + '\n.route("/api/v1/diary", get(diary::get_diary_by_date))\n',
+    )
+
+    assert summary["checks"]["diary_public_handler_prep"][
+        "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["diary_public_handler_prep_ready"] is False
 
 
 def test_phase3_execution_plan_missing_scheduler_stop_line_fails_audit():

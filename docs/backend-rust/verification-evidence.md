@@ -1375,15 +1375,22 @@ Run
 to confirm `backend/app/services/moments.py`,
 `backend/app/services/diary.py`,
 `backend/app/taskiq_scheduler.py`,
+`backend/app/routers/diary.py`,
+`rust/crates/api-shell/src/public_api/diary.rs`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
-evaluation, and auto-post/auto-generation semantics grounded as Python-owned
-truth rather than drifting into owner-transfer claims.
+evaluation, auto-post/auto-generation semantics, and public diary traffic
+grounded as Python-owned truth while the Rust diary read handler remains
+unmounted prep rather than drifting into owner-transfer claims.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
+- it records unmounted diary read handler prep; it is not gateway-mounted Rust diary routing
+- it does **not** prove public `/api/v1/diary` traffic ownership
 - it does **not** prove moments cron runtime migration to Rust
 - it does **not** prove diary cron runtime migration to Rust
+- it does **not** prove diary generation handoff
+- it does **not** prove moments route ownership transfer
 - it does **not** prove scheduler owner transfer
 - it does **not** prove auto-post or auto-generation handoff
 - it does **not** prove Phase 5 decommission

@@ -1322,6 +1322,14 @@ work:
    `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag
    generation, search/match runtime ownership, broad public `/api`, and Python
    retirement remain Python-owned or blocked.
+39c2a. `rust/crates/api-shell/src/public_api/diary.rs` and
+   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make a narrow
+   unmounted diary read handler prep executable beneath the still-Python-owned
+   `/api/v1/diary` route family. This records get-by-date, date-range list,
+   and month date-list read shapes plus Python-compatible range/month
+   validation while keeping public `/api/v1/diary` traffic, diary generation,
+   moments route ownership, scheduler/cron ownership, broad public `/api`, and
+   Python retirement remain Python-owned or blocked.
 39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
    `audit_backend_rust_user_profile_contract_truth.py` now make
    user-profile CRUD/default Rust contract truth executable for the existing
