@@ -2322,12 +2322,12 @@ beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/characters` traffic remains Python-owned and public
 `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned while
 Rust helper coverage stays internal, the character list/detail handler prep
-stays unmounted, and the conversation list/detail/messages handler prep stays
+stays unmounted, and the conversation list/detail/messages/branches handler prep stays
 unmounted.
 
 This verification maps character/conversation F-C contract truth only:
 
-- it records unmounted character list/detail read handler prep plus unmounted conversation list/detail/messages read handler prep; it is not gateway-mounted Rust character or conversation routing
+- it records unmounted character list/detail read handler prep plus unmounted conversation list/detail/messages/branches read handler prep; it is not gateway-mounted Rust character or conversation routing
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove public `/api/v1/conversations` or chat-import cutover
 - it does **not** prove character CRUD or memory-write ownership transfer

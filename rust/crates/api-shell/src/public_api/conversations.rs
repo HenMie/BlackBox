@@ -25,6 +25,11 @@ pub struct MessagesQuery {
     pub limit: Option<i64>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct BranchesQuery {
+    pub parent_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone)]
 struct ConversationRow {
     id: Uuid,
@@ -155,6 +160,13 @@ fn message_page_base_query() -> &'static str {
      WHERE conversation_id = "
 }
 
+fn message_branches_base_query() -> &'static str {
+    "SELECT id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
+     is_active, is_deleted, thinking, metadata \
+     FROM messages \
+     WHERE conversation_id = "
+}
+
 fn conversation_row_from_pg(row: sqlx::postgres::PgRow) -> ConversationRow {
     ConversationRow {
         id: row.get("id"),
@@ -259,6 +271,14 @@ fn parse_before_cursor(before: Option<&str>) -> Result<Option<DateTime<Utc>>, Ap
                 .map_err(|_| ApiError::bad_request("Invalid cursor format"))
         })
         .transpose()
+}
+
+fn push_branch_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id: Option<Uuid>) {
+    if let Some(parent_id) = parent_id {
+        builder.push(" AND parent_id = ").push_bind(parent_id);
+    } else {
+        builder.push(" AND parent_id IS NULL");
+    }
 }
 
 pub async fn list_conversations(
@@ -419,6 +439,43 @@ pub async fn list_messages(
     }))
 }
 
+pub async fn list_branches(
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<BranchesQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<MessageResponse>>, ApiError> {
+    let pool = db_pool(&state)?;
+    ensure_conversation_owned(pool, conversation_id, user.id).await?;
+
+    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(message_branches_base_query());
+    builder.push_bind(conversation_id);
+    builder.push(" AND is_deleted = FALSE");
+    push_branch_parent_filter(&mut builder, query.parent_id);
+    builder.push(" ORDER BY created_at");
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to list conversation branches"))?
+        .into_iter()
+        .map(message_row_from_pg)
+        .collect::<Vec<_>>();
+
+    let message_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
+    let mut media_map = load_message_media(pool, &message_ids).await?;
+    let messages = rows
+        .into_iter()
+        .map(|row| {
+            let media = media_map.remove(&row.id).unwrap_or_default();
+            response_from_message_row(row, media)
+        })
+        .collect();
+
+    Ok(Json(messages))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -427,13 +484,16 @@ mod tests {
     };
     use chrono::{DateTime, Utc};
     use serde_json::json;
+    use sqlx::{Postgres, QueryBuilder};
     use uuid::Uuid;
 
     use super::{
-        ConversationRow, ConversationsQuery, MessageMediaRow, MessageRow, MessagesQuery,
-        bounded_message_limit, conversation_detail_query, get_conversation, list_conversations,
-        list_conversations_base_query, list_messages, message_page_base_query, parse_before_cursor,
-        response_from_conversation_row, response_from_media_row, response_from_message_row,
+        BranchesQuery, ConversationRow, ConversationsQuery, MessageMediaRow, MessageRow,
+        MessagesQuery, bounded_message_limit, conversation_detail_query, get_conversation,
+        list_branches, list_conversations, list_conversations_base_query, list_messages,
+        message_branches_base_query, message_page_base_query, parse_before_cursor,
+        push_branch_parent_filter, response_from_conversation_row, response_from_media_row,
+        response_from_message_row,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -529,10 +589,11 @@ mod tests {
     #[test]
     fn conversation_public_handler_prep_names_read_only_query_shape() {
         let joined = format!(
-            "{} {} {}",
+            "{} {} {} {}",
             list_conversations_base_query(),
             conversation_detail_query(),
-            message_page_base_query()
+            message_page_base_query(),
+            message_branches_base_query()
         );
 
         assert!(joined.contains("FROM conversations"));
@@ -543,6 +604,40 @@ mod tests {
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
+    }
+
+    #[test]
+    fn message_branches_public_handler_prep_matches_python_parent_filter() {
+        let mut root_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(message_branches_base_query());
+        root_builder.push_bind(
+            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+        );
+        root_builder.push(" AND is_deleted = FALSE");
+        push_branch_parent_filter(&mut root_builder, None);
+        root_builder.push(" ORDER BY created_at");
+        let root_sql = root_builder.sql();
+        assert!(root_sql.contains("FROM messages"));
+        assert!(root_sql.contains("AND parent_id IS NULL"));
+        assert!(root_sql.contains("ORDER BY created_at"));
+
+        let mut child_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(message_branches_base_query());
+        child_builder.push_bind(
+            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+        );
+        child_builder.push(" AND is_deleted = FALSE");
+        push_branch_parent_filter(
+            &mut child_builder,
+            Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
+            ),
+        );
+        let child_sql = child_builder.sql();
+        assert!(child_sql.contains("AND parent_id ="));
+        assert!(!child_sql.contains("INSERT"));
+        assert!(!child_sql.contains("UPDATE"));
+        assert!(!child_sql.contains("DELETE"));
     }
 
     #[test]
@@ -602,6 +697,23 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn list_branches_valid_request_reaches_db_pool_boundary() {
+        let err = list_branches(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            Query(BranchesQuery::default()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid branch list request should reach db pool boundary while handler remains unmounted");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

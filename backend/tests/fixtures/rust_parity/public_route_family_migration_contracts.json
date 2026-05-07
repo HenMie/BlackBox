@@ -116,7 +116,7 @@
       "route_family": "/api/v1/conversations + chat import",
       "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
       "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-      "rust_public_surface": "chat/conversation contract fixtures plus unmounted conversation list/detail/messages read handler prep in rust/crates/api-shell/src/public_api/conversations.rs and candidate_write internals only; no Rust public conversations router",
+      "rust_public_surface": "chat/conversation contract fixtures plus unmounted conversation list/detail/messages/branches read handler prep in rust/crates/api-shell/src/public_api/conversations.rs and candidate_write internals only; no Rust public conversations router",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
@@ -124,7 +124,7 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "fixture/parity prep plus unmounted conversation read prep exists; public SSE/import route-family owner remains Python",
+      "parity_status": "fixture/parity prep plus unmounted conversation read/branches prep exists; public SSE/import route-family owner remains Python",
       "cutover_ready": false,
       "stop_line": "Chat/conversation unmounted read prep and candidate_write internals do not migrate public conversations, import, SSE event ownership, message write/regeneration route ownership, or broad /api."
     },

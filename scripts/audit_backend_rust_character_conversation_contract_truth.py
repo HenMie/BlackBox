@@ -190,7 +190,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "/_internal/candidate-write/message-start",
             "/_internal/candidate-write/chat-finalize",
             "/_internal/candidate-write/message-content",
-            "unmounted /api/v1/conversations list/detail/message read handler prep",
+            "unmounted /api/v1/conversations list/detail/messages/branches read handler prep",
         )
         and conversation.get("db_write_owner")
         == "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
@@ -223,7 +223,7 @@ def audit_rust_contract_surface(
             "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
             "character_conversation_contracts_anchor_existing_helper_truth",
             "not conversation/message write/regeneration or SSE ownership transfer",
-            "unmounted conversation list/detail/messages read prep",
+            "unmounted conversation list/detail/messages/branches read prep",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -327,14 +327,17 @@ def audit_character_conversation_public_handler_prep(
             "pub async fn list_conversations(",
             "pub async fn get_conversation(",
             "pub async fn list_messages(",
+            "pub async fn list_branches(",
             "response_from_conversation_row",
             "response_from_message_row",
             "conversation_public_handler_prep_matches_read_contract_shape",
             "message_public_handler_prep_preserves_history_response_shape",
+            "message_branches_public_handler_prep_matches_python_parent_filter",
             "conversation_public_handler_prep_names_read_only_query_shape",
             "list_conversations_valid_request_reaches_db_pool_boundary",
             "get_conversation_valid_request_reaches_db_pool_boundary",
             "list_messages_valid_request_reaches_db_pool_boundary",
+            "list_branches_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod conversations;" in rust_public_api_mod
         and '"/api/v1/conversations' not in rust_public_api_mod
@@ -412,7 +415,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/conversations + chat import",
             "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
             "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-            "rust_public_surface": "chat/conversation contract fixtures plus unmounted conversation list/detail/messages read handler prep in rust/crates/api-shell/src/public_api/conversations.rs and candidate_write internals only; no Rust public conversations router",
+            "rust_public_surface": "chat/conversation contract fixtures plus unmounted conversation list/detail/messages/branches read handler prep in rust/crates/api-shell/src/public_api/conversations.rs and candidate_write internals only; no Rust public conversations router",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
@@ -420,7 +423,7 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "fixture/parity prep plus unmounted conversation read prep exists; public SSE/import route-family owner remains Python",
+            "parity_status": "fixture/parity prep plus unmounted conversation read/branches prep exists; public SSE/import route-family owner remains Python",
             "cutover_ready": False,
             "stop_line": "Chat/conversation unmounted read prep and candidate_write internals do not migrate public conversations, import, SSE event ownership, message write/regeneration route ownership, or broad /api.",
         },
@@ -467,7 +470,7 @@ def audit_phase_c_and_docs(
             f"`{command}`",
             "F-C character/conversation/message-history contract truth executable",
             "unmounted character list/detail read handler prep",
-            "unmounted conversation list/detail/messages read handler prep",
+            "unmounted conversation list/detail/messages/branches read handler prep",
             "public `/api/v1/characters` traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain on Python through `DEFAULT_API_UPSTREAM`",
             "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )

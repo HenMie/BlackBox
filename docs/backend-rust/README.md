@@ -1383,7 +1383,7 @@ work:
    any owner-transfer claim. This records the existing Rust internal
    character read/error/memory-toggle/memory-recall helper contracts plus
    unmounted character list/detail read handler prep plus unmounted
-   conversation list/detail/messages read handler prep plus conversation
+   conversation list/detail/messages/branches read handler prep plus conversation
    read/error/message-history contracts and narrow chat
    `candidate_write` helper contracts, while public `/api/v1/characters`
    traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain

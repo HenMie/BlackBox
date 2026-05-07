@@ -70,7 +70,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/candidate-write/message-start".to_string(),
                     "/_internal/candidate-write/chat-finalize".to_string(),
                     "/_internal/candidate-write/message-content".to_string(),
-                    "unmounted /api/v1/conversations list/detail/message read handler prep in rust/crates/api-shell/src/public_api/conversations.rs".to_string(),
+                    "unmounted /api/v1/conversations list/detail/messages/branches read handler prep in rust/crates/api-shell/src/public_api/conversations.rs".to_string(),
                 ],
                 rust_public_router: None,
                 gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
@@ -81,7 +81,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 job_emitter_owner: "Python public route".to_string(),
                 rollback_target: "Python".to_string(),
                 parity_status:
-                    "read/error/message-history contracts plus unmounted conversation list/detail/messages read prep and candidate_write internals only; public SSE/import owner remains Python"
+                    "read/error/message-history contracts plus unmounted conversation list/detail/messages/branches read prep and candidate_write internals only; public SSE/import owner remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
