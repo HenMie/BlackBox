@@ -496,6 +496,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn token_history_valid_request_reaches_db_pool_boundary() {
+        let err = token_history(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Query(TokenHistoryQuery {
+                from_date: Some("2026-02-01".to_string()),
+                to_date: Some("2026-02-28".to_string()),
+                task_type: Some("main_chat".to_string()),
+                limit: Some(25),
+                offset: Some(10),
+            }),
+        )
+        .await
+        .expect_err("valid history request should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn token_summary_valid_request_reaches_db_pool_boundary() {
+        let err = token_summary(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Query(TokenSummaryQuery {
+                from_date: Some("2026-02-01".to_string()),
+                to_date: Some("2026-02-28".to_string()),
+            }),
+        )
+        .await
+        .expect_err("valid summary request should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
     async fn trigger_aggregate_valid_payload_requires_db_pool() {
         let err = trigger_aggregate(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),

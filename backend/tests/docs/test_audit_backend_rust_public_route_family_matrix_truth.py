@@ -205,6 +205,31 @@ def test_error_log_public_handler_prep_missing_read_only_guard_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
+def test_token_usage_public_handler_missing_db_boundary_guard_fails_audit():
+    module = _load_module()
+    token_usage_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/token_usage.rs"
+    ).read_text()
+    for sentinel in (
+        "token_history_valid_request_reaches_db_pool_boundary",
+        "token_summary_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            rust_public_token_usage=token_usage_rs.replace(
+                sentinel,
+                "token_usage_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
 def test_adding_rust_public_memory_route_without_matrix_update_fails_audit():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()

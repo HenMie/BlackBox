@@ -301,6 +301,8 @@ def audit_rust_public_routes(
             "trigger_restore",
             "RestoreStartResponseContract",
             "restore_start",
+            "token_history_valid_request_reaches_db_pool_boundary",
+            "token_summary_valid_request_reaches_db_pool_boundary",
             "pub async fn list_media_assets(",
             "storage_path",
             "media_asset_public_handler_prep_keeps_storage_path_out_of_public_shape",
