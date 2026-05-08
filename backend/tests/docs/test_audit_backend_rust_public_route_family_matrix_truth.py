@@ -219,6 +219,36 @@ def test_admin_public_handler_prep_missing_db_boundary_guard_fails_audit():
         assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
+def test_admin_public_handler_prep_missing_read_only_guard_fails_audit():
+    module = _load_module()
+    admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
+    for sentinel in (
+        "admin_system_settings_public_handler_prep_is_read_only_query_shape",
+        "admin_audit_log_public_handler_prep_is_read_only_query_shape",
+        "error_log_stats_public_handler_prep_is_read_only_query_shape",
+        "error_log_detail_public_handler_prep_is_read_only_query_shape",
+        "admin_stats_public_handler_prep_is_read_only_query_shape",
+        "admin_user_detail_public_handler_prep_is_read_only_query_shape",
+        "admin_user_list_public_handler_prep_is_read_only_query_shape",
+        "admin_model_preset_public_handler_prep_is_read_only_query_shape",
+        "admin_model_task_default_public_handler_prep_is_read_only_query_shape",
+    ):
+        summary = _summary(
+            module,
+            rust_public_admin=admin_rs.replace(
+                sentinel,
+                "admin_read_only_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
 def test_error_log_public_handler_prep_missing_read_only_guard_fails_audit():
     module = _load_module()
     admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
