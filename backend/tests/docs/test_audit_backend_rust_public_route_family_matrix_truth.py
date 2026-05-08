@@ -167,6 +167,44 @@ def test_media_public_handler_prep_missing_query_guard_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
+def test_admin_public_handler_prep_missing_db_boundary_guard_fails_audit():
+    module = _load_module()
+    admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_admin=admin_rs.replace(
+            "read_admin_user_valid_request_reaches_db_pool_boundary",
+            "read_admin_user_db_boundary_guard_removed",
+            1,
+        ),
+    )
+
+    assert summary["details"]["rust_public_routes"][
+        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+    ] is False
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_error_log_public_handler_prep_missing_read_only_guard_fails_audit():
+    module = _load_module()
+    admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_admin=admin_rs.replace(
+            "error_log_list_public_handler_prep_is_read_only_query_shape",
+            "error_log_list_public_handler_prep_query_shape_removed",
+            1,
+        ),
+    )
+
+    assert summary["details"]["rust_public_routes"][
+        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+    ] is False
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
 def test_adding_rust_public_memory_route_without_matrix_update_fails_audit():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
