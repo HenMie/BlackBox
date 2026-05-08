@@ -304,6 +304,55 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contr
         assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
 
 
+def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_semantic_guard():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    for sentinel in (
+        "prompt_variables_public_handler_prep_returns_shared_catalog",
+        "prompt_variables_public_handler_prep_ignores_legacy_scope_like_python",
+        "prompt_template_public_handler_prep_counts_scheme_first_then_legacy_bindings",
+        "prompt_template_public_handler_prep_does_not_fallback_when_scheme_mapping_missing",
+        "prompt_scheme_public_handler_prep_counts_scheme_bindings_by_scope_columns",
+        "prompt_bound_character_public_handler_prep_uses_scope_specific_scheme_columns",
+        "model_preset_public_handler_prep_marks_user_owned_rows_non_global",
+        "prompt_render_preview_public_handler_prep_supports_parameterized_variables",
+        "prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text",
+    ):
+        summary = _summary(
+            module,
+            prompts_public_api_rs=prompts_rs.replace(
+                sentinel,
+                "prompt_model_semantic_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["prompt_variables_public_handler_prep"][
+            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cutover_drift():
+    module = _load_module()
+    contracts_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/provider_model_prompt_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        contracts_rs=contracts_rs.replace(
+            "provider_model_prompt_contracts_keep_f_b_prep_below_public_cutover",
+            "provider_model_prompt_contracts_claim_f_b_public_cutover",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_contract_module_matches_fixture_and_stop_lines"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_guard():
     module = _load_module()
     prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
