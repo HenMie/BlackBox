@@ -216,6 +216,26 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_read_only
     assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
 
 
+def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_shape_guard():
+    module = _load_module()
+    providers_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/providers.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        providers_public_api_rs=providers_rs.replace(
+            "provider_credentials_public_handler_prep_matches_read_contract_shape",
+            "provider_credentials_public_handler_prep_contract_shape_guard_removed",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["provider_credentials_public_handler_prep"][
+        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
@@ -248,6 +268,32 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
             prompts_public_api_rs=prompts_rs.replace(
                 sentinel,
                 "prompt_model_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["prompt_variables_public_handler_prep"][
+            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contract_shape_guard():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    for sentinel in (
+        "prompt_template_public_handler_prep_matches_read_contract_shape",
+        "prompt_bound_character_public_handler_prep_matches_character_response_shape",
+        "prompt_scheme_public_handler_prep_matches_read_contract_shape",
+        "model_preset_public_handler_prep_matches_read_contract_shape",
+        "settings_model_public_handler_prep_matches_follow_admin_shape",
+        "settings_model_public_handler_prep_matches_custom_preset_shape",
+    ):
+        summary = _summary(
+            module,
+            prompts_public_api_rs=prompts_rs.replace(
+                sentinel,
+                "prompt_model_contract_shape_guard_removed",
                 1,
             ),
         )
