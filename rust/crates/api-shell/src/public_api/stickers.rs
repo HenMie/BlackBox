@@ -620,7 +620,7 @@ pub async fn match_sticker(
 mod tests {
     use axum::{
         Json,
-        extract::{Path, State},
+        extract::{Path, Query, State},
         http::StatusCode,
     };
     use chrono::{DateTime, Utc};
@@ -628,9 +628,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AutoTagRequest, NullablePatchField, StickerCreate, StickerPackCreate, StickerPackUpdate,
-        StickerRow, StickerUpdate, add_sticker, auto_tag, best_sticker_match, compute_match_score,
-        create_pack, escaped_like_pattern, next_cover_url, next_sticker_tags, update_pack,
+        AutoTagRequest, NullablePatchField, StickerCreate, StickerMatchQuery, StickerPackCreate,
+        StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate, add_sticker, auto_tag,
+        best_sticker_match, compute_match_score, create_pack, escaped_like_pattern, get_pack,
+        list_packs, match_sticker, next_cover_url, next_sticker_tags, search_stickers, update_pack,
         validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
@@ -799,6 +800,75 @@ mod tests {
         .expect_err("invalid tags should fail before db pool is required");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "tags must be between 1 and 1000 characters");
+    }
+
+    #[tokio::test]
+    async fn list_packs_valid_request_reaches_db_pool_boundary() {
+        let err = list_packs(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid list request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn get_pack_valid_request_reaches_db_pool_boundary() {
+        let err = get_pack(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid detail request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn search_stickers_valid_request_reaches_db_pool_boundary() {
+        let err = search_stickers(
+            Query(StickerSearchQuery {
+                q: "happy".to_string(),
+            }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid search request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn match_sticker_valid_request_reaches_db_pool_boundary() {
+        let err = match_sticker(
+            Query(StickerMatchQuery {
+                keyword: "happy".to_string(),
+            }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid match request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 
     #[tokio::test]

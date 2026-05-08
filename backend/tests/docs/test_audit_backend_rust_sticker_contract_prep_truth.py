@@ -72,6 +72,26 @@ def test_sticker_contract_prep_rejects_missing_size_limit_truth():
     assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False
 
 
+def test_sticker_contract_prep_rejects_missing_db_boundary_guard():
+    module = _load_module()
+    sticker_public_api_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/stickers.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        sticker_public_api_rs=sticker_public_api_rs.replace(
+            "search_stickers_valid_request_reaches_db_pool_boundary",
+            "search_stickers_db_boundary_guard_removed",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_sticker_contracts"][
+        "rust_sticker_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False
+
+
 def test_sticker_contract_prep_rejects_route_owner_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)

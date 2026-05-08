@@ -204,6 +204,10 @@ def audit_rust_sticker_contracts(
             "sticker_public_handler_prep_distinguishes_missing_and_null_cover_url",
             "sticker_public_handler_prep_treats_omitted_sticker_tags_as_noop",
             "sticker_public_handler_prep_matches_python_score_semantics",
+            "list_packs_valid_request_reaches_db_pool_boundary",
+            "get_pack_valid_request_reaches_db_pool_boundary",
+            "search_stickers_valid_request_reaches_db_pool_boundary",
+            "match_sticker_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod stickers;" in public_api_mod_rs
         and '"/api/v1/stickers' not in public_api_mod_rs
