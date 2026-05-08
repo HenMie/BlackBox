@@ -200,3 +200,53 @@ def test_character_conversation_contract_truth_rejects_docs_missing_nonclaim():
         "verification_evidence_indexes_f_c_contract_truth_nonclaim"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_missing_character_db_boundary_guard():
+    module = _load_module()
+    characters_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs"
+    ).read_text()
+    for sentinel in (
+        "list_characters_valid_request_reaches_db_pool_boundary",
+        "get_character_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            characters_public_api_rs=characters_rs.replace(
+                sentinel,
+                "character_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["character_public_handler_prep"][
+            "rust_character_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["character_public_handler_prep_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_missing_conversation_db_boundary_guard():
+    module = _load_module()
+    conversations_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+    ).read_text()
+    for sentinel in (
+        "list_conversations_valid_request_reaches_db_pool_boundary",
+        "get_conversation_valid_request_reaches_db_pool_boundary",
+        "list_messages_valid_request_reaches_db_pool_boundary",
+        "list_branches_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            conversations_public_api_rs=conversations_rs.replace(
+                sentinel,
+                "conversation_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["character_public_handler_prep"][
+            "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["character_public_handler_prep_ready"] is False
