@@ -171,6 +171,31 @@ def test_provider_model_prompt_contract_truth_rejects_provider_credentials_publi
     ] is False
     assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
 
+
+def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_boundary_guard():
+    module = _load_module()
+    providers_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/providers.rs"
+    ).read_text()
+    for sentinel in (
+        "provider_credential_detail_valid_request_reaches_db_pool_boundary",
+        "provider_credentials_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            providers_public_api_rs=providers_rs.replace(
+                sentinel,
+                "provider_credentials_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["provider_credentials_public_handler_prep"][
+            "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
