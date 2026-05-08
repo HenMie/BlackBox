@@ -185,3 +185,23 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
 
         assert summary["checks"]["memory_public_handler_prep"][check_name] is False
         assert summary["stop_line"]["memory_public_handler_prep_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_drift():
+    module = _load_module()
+    contracts_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_route_family_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        contracts_rs=contracts_rs.replace(
+            "memory_route_family_contracts_keep_f_d_prep_below_public_cutover",
+            "memory_route_family_contracts_claim_f_d_public_cutover",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_contract_module_matches_fixture_and_stop_lines"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
