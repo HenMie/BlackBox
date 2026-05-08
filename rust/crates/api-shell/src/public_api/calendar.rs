@@ -484,8 +484,8 @@ mod tests {
     use super::{
         AnniversaryCreate, AnniversaryEventRow, AnniversaryUpdate, CalendarMonthQuery,
         NullablePatchField, calendar_items_from_anniversaries, create_anniversary,
-        get_calendar_month, next_content_with_update, resolve_anniversary_occurrence_date,
-        update_anniversary,
+        delete_anniversary, get_calendar_month, next_content_with_update,
+        resolve_anniversary_occurrence_date, update_anniversary,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -690,5 +690,65 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "title must be between 1 and 200 characters");
+    }
+
+    #[tokio::test]
+    async fn create_anniversary_valid_request_reaches_db_pool_boundary() {
+        let err = create_anniversary(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(AnniversaryCreate {
+                title: "相识纪念".to_string(),
+                date: NaiveDate::from_ymd_opt(2026, 6, 1).expect("valid date"),
+                note: Some("一起看电影".to_string()),
+            }),
+        )
+        .await
+        .expect_err("valid create should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_anniversary_valid_request_reaches_db_pool_boundary() {
+        let err = update_anniversary(
+            Path((
+                Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000705").expect("uuid should parse"),
+            )),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(AnniversaryUpdate {
+                title: Some("更新纪念".to_string()),
+                date: NaiveDate::from_ymd_opt(2026, 6, 2),
+                note: NullablePatchField::Value("更新备注".to_string()),
+            }),
+        )
+        .await
+        .expect_err("valid update should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_anniversary_valid_request_reaches_db_pool_boundary() {
+        let err = delete_anniversary(
+            Path((
+                Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000705").expect("uuid should parse"),
+            )),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid delete should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 }

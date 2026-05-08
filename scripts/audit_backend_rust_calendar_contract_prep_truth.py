@@ -184,6 +184,9 @@ def audit_rust_calendar_contracts(
             "calendar_public_handler_prep_keeps_python_leap_day_rule",
             "calendar_public_handler_prep_builds_sorted_anniversary_items_only",
             "calendar_public_handler_prep_distinguishes_omitted_note_from_null",
+            "create_anniversary_valid_request_reaches_db_pool_boundary",
+            "update_anniversary_valid_request_reaches_db_pool_boundary",
+            "delete_anniversary_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod calendar;" in public_api_mod_rs
         and '"/api/v1/calendar' not in public_api_mod_rs
