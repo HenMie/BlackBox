@@ -274,3 +274,23 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_prep
             "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_contract_surface_cutover_drift():
+    module = _load_module()
+    contracts_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/character_conversation_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        contracts_rs=contracts_rs.replace(
+            "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
+            "character_conversation_contracts_claim_f_c_public_cutover",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_contract_module_matches_fixture_and_stop_lines"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
