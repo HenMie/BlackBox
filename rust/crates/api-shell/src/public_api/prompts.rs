@@ -261,6 +261,38 @@ pub struct PromptTemplateDetailResponse {
     pub blocks: Vec<PromptBlockResponse>,
 }
 
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct RenderPreviewSegment {
+    pub text: String,
+    pub kind: String,
+    pub full_key: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct RenderPreviewBlock {
+    pub block_id: Uuid,
+    pub role: String,
+    pub title: String,
+    pub content: String,
+    pub segments: Vec<RenderPreviewSegment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderPreviewInputBlock {
+    pub block_id: Uuid,
+    pub role: String,
+    pub title: String,
+    pub content: String,
+    pub enabled: bool,
+    pub order_no: i32,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct RenderPreviewPrepResponse {
+    pub rendered_blocks: Vec<RenderPreviewBlock>,
+    pub total_chars: usize,
+}
+
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
         .db_pool
@@ -553,6 +585,155 @@ fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
         content: row.content,
         enabled: row.enabled,
         order_no: row.order_no,
+    }
+}
+
+fn merge_preview_variables(
+    context: &mut HashMap<String, HashMap<String, String>>,
+    input_variables: &HashMap<String, String>,
+) {
+    for (key, value) in input_variables {
+        let Some((namespace, var_key)) = key.split_once('.') else {
+            continue;
+        };
+        if namespace.is_empty() || var_key.is_empty() {
+            continue;
+        }
+        context
+            .entry(namespace.to_string())
+            .or_default()
+            .insert(var_key.to_string(), value.clone());
+    }
+}
+
+fn resolve_preview_placeholder(
+    namespace: &str,
+    key: &str,
+    raw_text: &str,
+    context: &HashMap<String, HashMap<String, String>>,
+) -> (String, bool, String) {
+    let full_key = format!("{namespace}.{key}");
+    match context.get(namespace).and_then(|values| values.get(key)) {
+        Some(value) => (value.clone(), true, full_key),
+        None => (raw_text.to_string(), false, full_key),
+    }
+}
+
+fn is_preview_identifier(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|ch| ch == '_' || ch.is_alphanumeric())
+}
+
+fn parse_preview_variable_placeholder(text: &str, start: usize) -> Option<(usize, String, String)> {
+    let rest = text.get(start..)?;
+    if !rest.starts_with("{{") {
+        return None;
+    }
+    let close_relative = rest.get(2..)?.find("}}")?;
+    let close = start + 2 + close_relative;
+    let body = text.get(start + 2..close)?;
+    let (namespace, key_and_params) = body.split_once('.')?;
+    let key_end = key_and_params.find('(').unwrap_or(key_and_params.len());
+    let key = &key_and_params[..key_end];
+    let params = &key_and_params[key_end..];
+    if !is_preview_identifier(namespace) || !is_preview_identifier(key) {
+        return None;
+    }
+    if !params.is_empty() {
+        if !params.starts_with('(') || !params.ends_with(')') {
+            return None;
+        }
+        let inner_params = &params[1..params.len() - 1];
+        if inner_params.contains(')') {
+            return None;
+        }
+    }
+    Some((close + 2, namespace.to_string(), key.to_string()))
+}
+
+fn render_preview_segments(
+    text: &str,
+    context: &HashMap<String, HashMap<String, String>>,
+) -> (String, Vec<RenderPreviewSegment>) {
+    let mut rendered = String::new();
+    let mut segments = Vec::new();
+    let mut cursor = 0;
+    let mut search_at = 0;
+
+    while let Some(relative_start) = text[search_at..].find("{{") {
+        let start = search_at + relative_start;
+        if let Some((end, namespace, key)) = parse_preview_variable_placeholder(text, start) {
+            if start > cursor {
+                let plain = &text[cursor..start];
+                rendered.push_str(plain);
+                segments.push(RenderPreviewSegment {
+                    text: plain.to_string(),
+                    kind: "text".to_string(),
+                    full_key: None,
+                });
+            }
+            let raw_text = &text[start..end];
+            let (value, resolved, full_key) =
+                resolve_preview_placeholder(&namespace, &key, raw_text, context);
+            rendered.push_str(&value);
+            segments.push(RenderPreviewSegment {
+                text: value,
+                kind: if resolved {
+                    "resolved_variable".to_string()
+                } else {
+                    "unresolved_variable".to_string()
+                },
+                full_key: Some(full_key),
+            });
+            cursor = end;
+            search_at = end;
+        } else {
+            search_at = start + 2;
+        }
+    }
+
+    if cursor < text.len() {
+        let plain = &text[cursor..];
+        rendered.push_str(plain);
+        segments.push(RenderPreviewSegment {
+            text: plain.to_string(),
+            kind: "text".to_string(),
+            full_key: None,
+        });
+    }
+
+    (rendered, segments)
+}
+
+pub fn render_preview_prep_response(
+    blocks: Vec<RenderPreviewInputBlock>,
+    mut context: HashMap<String, HashMap<String, String>>,
+    variables: &HashMap<String, String>,
+) -> RenderPreviewPrepResponse {
+    merge_preview_variables(&mut context, variables);
+    let mut enabled: Vec<_> = blocks.into_iter().filter(|block| block.enabled).collect();
+    enabled.sort_by_key(|block| block.order_no);
+
+    let rendered_blocks: Vec<RenderPreviewBlock> = enabled
+        .into_iter()
+        .map(|block| {
+            let (content, segments) = render_preview_segments(&block.content, &context);
+            RenderPreviewBlock {
+                block_id: block.block_id,
+                role: block.role,
+                title: block.title,
+                content,
+                segments,
+            }
+        })
+        .collect();
+    let total_chars = rendered_blocks
+        .iter()
+        .map(|block| block.content.chars().count())
+        .sum();
+
+    RenderPreviewPrepResponse {
+        rendered_blocks,
+        total_chars,
     }
 }
 
@@ -1161,10 +1342,11 @@ mod tests {
     use super::{
         AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
         ModelPresetsQuery, PromptBlockRow, PromptSchemeRow, PromptSchemesQuery, PromptTemplateRow,
-        PromptTemplatesQuery, PromptVariablesQuery, SettingsModelProfileRow,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows,
-        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
-        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
+        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock,
+        SettingsModelProfileRow, count_scheme_bindings_from_rows,
+        count_template_bindings_from_rows, get_scheme_bound_characters,
+        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
+        list_template_blocks, list_templates, list_variables, render_preview_prep_response,
         response_from_block, response_from_bound_character, response_from_model_preset,
         response_from_scheme, response_from_settings_model, response_from_template,
         scheme_scope_field, select_bound_character_columns,
@@ -1580,6 +1762,155 @@ mod tests {
         assert_eq!(response.model.as_deref(), Some("nai-diffusion-4-5-full"));
         assert_eq!(response.effective_preset_name.as_deref(), Some("My Preset"));
         assert!(!response.is_legacy_custom_config);
+    }
+
+    #[test]
+    fn prompt_render_preview_public_handler_prep_matches_segment_shape() {
+        let mut context = HashMap::new();
+        context.insert(
+            "user".to_string(),
+            HashMap::from([("username".to_string(), "alice".to_string())]),
+        );
+        let variables = HashMap::from([
+            ("chat.current_input".to_string(), "hello".to_string()),
+            ("bad_key".to_string(), "ignored".to_string()),
+        ]);
+        let response = render_preview_prep_response(
+            vec![
+                RenderPreviewInputBlock {
+                    block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000091")
+                        .expect("uuid should parse"),
+                    role: "system".to_string(),
+                    title: "disabled".to_string(),
+                    content: "disabled".to_string(),
+                    enabled: false,
+                    order_no: 0,
+                },
+                RenderPreviewInputBlock {
+                    block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000094")
+                        .expect("uuid should parse"),
+                    role: "system".to_string(),
+                    title: "earlier".to_string(),
+                    content: "Earlier={{user.username}}".to_string(),
+                    enabled: true,
+                    order_no: -1,
+                },
+                RenderPreviewInputBlock {
+                    block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000092")
+                        .expect("uuid should parse"),
+                    role: "user".to_string(),
+                    title: "enabled".to_string(),
+                    content: "U={{user.username}} CI={{chat.current_input}} M={{memory.chat_hits}}"
+                        .to_string(),
+                    enabled: true,
+                    order_no: 1,
+                },
+            ],
+            context,
+            &variables,
+        );
+
+        assert_eq!(response.rendered_blocks.len(), 2);
+        assert_eq!(response.rendered_blocks[0].title, "earlier");
+        let block = &response.rendered_blocks[1];
+        assert_eq!(block.content, "U=alice CI=hello M={{memory.chat_hits}}");
+        assert_eq!(
+            response.total_chars,
+            response
+                .rendered_blocks
+                .iter()
+                .map(|block| block.content.chars().count())
+                .sum::<usize>()
+        );
+        let resolved_keys: Vec<_> = block
+            .segments
+            .iter()
+            .filter(|segment| segment.kind == "resolved_variable")
+            .filter_map(|segment| segment.full_key.as_deref())
+            .collect();
+        assert_eq!(resolved_keys, vec!["user.username", "chat.current_input"]);
+        let unresolved_keys: Vec<_> = block
+            .segments
+            .iter()
+            .filter(|segment| segment.kind == "unresolved_variable")
+            .filter_map(|segment| segment.full_key.as_deref())
+            .collect();
+        assert_eq!(unresolved_keys, vec!["memory.chat_hits"]);
+    }
+
+    #[test]
+    fn prompt_render_preview_public_handler_prep_supports_parameterized_variables() {
+        let context = HashMap::from([("chat".to_string(), HashMap::new())]);
+        let variables = HashMap::from([("chat.recent_messages".to_string(), "recent".to_string())]);
+        let response = render_preview_prep_response(
+            vec![RenderPreviewInputBlock {
+                block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000093")
+                    .expect("uuid should parse"),
+                role: "system".to_string(),
+                title: "parameterized".to_string(),
+                content: "R={{chat.recent_messages(count=3)}}".to_string(),
+                enabled: true,
+                order_no: 0,
+            }],
+            context,
+            &variables,
+        );
+
+        assert_eq!(response.rendered_blocks[0].content, "R=recent");
+        assert_eq!(
+            response.rendered_blocks[0].segments[1].full_key.as_deref(),
+            Some("chat.recent_messages")
+        );
+    }
+
+    #[test]
+    fn prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text() {
+        let context = HashMap::from([
+            (
+                "user".to_string(),
+                HashMap::from([("username".to_string(), "alice".to_string())]),
+            ),
+            (
+                "custom".to_string(),
+                HashMap::from([("名字".to_string(), "名称".to_string())]),
+            ),
+        ]);
+        let variables = HashMap::new();
+        let raw = "A={{ user.username }} B={{user.username(unclosed}} C={{user.username()}} D={{custom.名字}}";
+        let response = render_preview_prep_response(
+            vec![RenderPreviewInputBlock {
+                block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000095")
+                    .expect("uuid should parse"),
+                role: "system".to_string(),
+                title: "regex-boundary".to_string(),
+                content: raw.to_string(),
+                enabled: true,
+                order_no: 0,
+            }],
+            context,
+            &variables,
+        );
+
+        let block = &response.rendered_blocks[0];
+        assert_eq!(
+            block.content,
+            "A={{ user.username }} B={{user.username(unclosed}} C=alice D=名称"
+        );
+        assert_eq!(
+            block
+                .segments
+                .iter()
+                .filter(|segment| segment.kind == "resolved_variable")
+                .count(),
+            2
+        );
+        assert_eq!(
+            block
+                .segments
+                .last()
+                .and_then(|segment| segment.full_key.as_deref()),
+            Some("custom.名字")
+        );
     }
 
     #[tokio::test]

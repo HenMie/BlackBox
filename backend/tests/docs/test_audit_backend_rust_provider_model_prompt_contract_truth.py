@@ -186,6 +186,42 @@ def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_ro
     assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
 
 
+def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_guard():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(
+            "prompt_render_preview_public_handler_prep_matches_segment_shape",
+            "prompt_render_preview_public_handler_removed_segment_shape",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_response():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(
+            "pub struct RenderPreviewPrepResponse",
+            "pub struct RemovedPreviewPrepResponse",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()

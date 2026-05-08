@@ -49,7 +49,7 @@ def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep
         "rust_internal_helpers"
     ]
     assert (
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep remains unmounted"
         in prompt_surface["safety_guards"]
     )
     assert "template/block" in prompt_surface["stop_line"]

@@ -1366,7 +1366,7 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep for public
+   plus unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep for public
    providers/prompts/prompt-schemes/model-presets/settings-models
    while keeping public CRUD traffic and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains

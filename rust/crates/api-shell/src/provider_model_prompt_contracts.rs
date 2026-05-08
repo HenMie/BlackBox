@@ -77,10 +77,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 safety_guards: vec![
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep remains unmounted".to_string(),
+                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep remains unmounted".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers and unmounted variables/template/block/scheme/bound-character/model-preset/settings-model read handler prep are read/default/error/catalog prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
+                stop_line: "Prompt Rust helpers and unmounted variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep are read/default/error/catalog/preview prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
