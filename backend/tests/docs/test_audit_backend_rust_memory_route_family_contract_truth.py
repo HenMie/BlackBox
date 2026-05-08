@@ -127,3 +127,32 @@ def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
 
         assert summary["checks"]["memory_public_handler_prep"][check_name] is False
         assert summary["stop_line"]["memory_public_handler_prep_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard():
+    module = _load_module()
+    memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
+    expected_check_by_sentinel = {
+        "memory_vector_public_handler_prep_matches_python_response_shape": (
+            "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+        ),
+        "table_scheme_public_handler_prep_matches_python_response_shape": (
+            "rust_memory_table_scheme_list_prep_is_existing_rows_only_and_unmounted"
+        ),
+        "table_fill_scheme_public_handler_prep_matches_python_response_shape": (
+            "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted"
+        ),
+    }
+
+    for sentinel, check_name in expected_check_by_sentinel.items():
+        summary = _summary(
+            module,
+            memory_public_api_rs=memory_rs.replace(
+                sentinel,
+                "memory_response_shape_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["memory_public_handler_prep"][check_name] is False
+        assert summary["stop_line"]["memory_public_handler_prep_ready"] is False
