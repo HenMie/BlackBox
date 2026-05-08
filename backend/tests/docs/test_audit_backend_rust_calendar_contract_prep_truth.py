@@ -124,16 +124,21 @@ def test_calendar_contract_prep_rejects_missing_write_boundary_guard():
     calendar_rs = (
         REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"
     ).read_text()
-    summary = _summary(
-        module,
-        calendar_public_api_rs=calendar_rs.replace(
-            "create_anniversary_valid_request_reaches_db_pool_boundary",
-            "create_anniversary_removed_request_reaches_db_pool_boundary",
-            1,
-        ),
-    )
+    for sentinel in (
+        "create_anniversary_valid_request_reaches_db_pool_boundary",
+        "update_anniversary_valid_request_reaches_db_pool_boundary",
+        "delete_anniversary_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            calendar_public_api_rs=calendar_rs.replace(
+                sentinel,
+                "anniversary_db_boundary_guard_removed",
+                1,
+            ),
+        )
 
-    assert summary["checks"]["rust_calendar_contracts"][
-        "rust_calendar_public_handler_prep_is_unmounted_and_guarded"
-    ] is False
-    assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False
+        assert summary["checks"]["rust_calendar_contracts"][
+            "rust_calendar_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False
