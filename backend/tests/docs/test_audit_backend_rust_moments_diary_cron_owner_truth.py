@@ -198,6 +198,55 @@ def test_moments_public_handler_prep_missing_interaction_query_guard_fails_audit
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
 
+def test_diary_public_handler_prep_missing_db_boundary_guard_fails_audit():
+    module = _load_module()
+    diary_public_api_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
+    ).read_text()
+    for sentinel in (
+        "get_diary_by_date_valid_request_reaches_db_pool_boundary",
+        "list_diary_entries_valid_request_reaches_db_pool_boundary",
+        "list_diary_dates_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            diary_public_api_rs=diary_public_api_rs.replace(
+                sentinel,
+                "diary_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["public_handler_prep"][
+            "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["public_handler_prep_ready"] is False
+
+
+def test_moments_public_handler_prep_missing_db_boundary_guard_fails_audit():
+    module = _load_module()
+    moments_public_api_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
+    ).read_text()
+    for sentinel in (
+        "get_moments_feed_valid_request_reaches_db_pool_boundary",
+        "list_interactions_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            moments_public_api_rs=moments_public_api_rs.replace(
+                sentinel,
+                "moments_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["public_handler_prep"][
+            "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["public_handler_prep_ready"] is False
+
+
 def test_phase3_execution_plan_missing_scheduler_stop_line_fails_audit():
     module = _load_module()
     execution_plan = (
