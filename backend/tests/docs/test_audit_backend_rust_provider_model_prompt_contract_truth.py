@@ -211,6 +211,33 @@ def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_ro
     assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
 
 
+def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary_guard():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    for sentinel in (
+        "prompt_template_blocks_valid_request_reaches_db_pool_boundary",
+        "prompt_template_bound_characters_valid_request_reaches_db_pool_boundary",
+        "prompt_templates_valid_request_reaches_db_pool_boundary",
+        "prompt_scheme_bound_characters_valid_request_reaches_db_pool_boundary",
+        "prompt_schemes_valid_request_reaches_db_pool_boundary",
+        "model_presets_valid_request_reaches_db_pool_boundary",
+        "settings_models_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            prompts_public_api_rs=prompts_rs.replace(
+                sentinel,
+                "prompt_model_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["prompt_variables_public_handler_prep"][
+            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_guard():
     module = _load_module()
     prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
