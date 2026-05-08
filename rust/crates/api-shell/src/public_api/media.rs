@@ -147,6 +147,22 @@ mod tests {
         assert!(!query.contains("user_id,"));
     }
 
+    #[test]
+    fn media_asset_public_handler_prep_is_read_only_query_shape() {
+        let query = list_media_assets_query();
+
+        assert!(query.contains(
+            "SELECT id, created_at, filename, mime_type, file_size, checksum, width, height"
+        ));
+        assert!(query.contains("FROM media_assets"));
+        assert!(query.contains("WHERE user_id = $1"));
+        assert!(query.contains("ORDER BY created_at DESC"));
+        assert!(!query.contains("SELECT *"));
+        assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
+    }
+
     #[tokio::test]
     async fn list_media_assets_valid_request_reaches_db_pool_boundary() {
         let err = list_media_assets(

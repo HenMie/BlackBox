@@ -148,6 +148,25 @@ def test_app_missing_route_family_parity_payload_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
+def test_media_public_handler_prep_missing_query_guard_fails_audit():
+    module = _load_module()
+    media_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_media=media_rs.replace(
+            "media_asset_public_handler_prep_is_read_only_query_shape",
+            "media_asset_public_handler_prep_query_shape_removed",
+            1,
+        ),
+    )
+
+    assert summary["details"]["rust_public_routes"][
+        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+    ] is False
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
 def test_adding_rust_public_memory_route_without_matrix_update_fails_audit():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()

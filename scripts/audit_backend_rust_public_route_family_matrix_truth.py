@@ -304,6 +304,8 @@ def audit_rust_public_routes(
             "pub async fn list_media_assets(",
             "storage_path",
             "media_asset_public_handler_prep_keeps_storage_path_out_of_public_shape",
+            "media_asset_public_handler_prep_is_read_only_query_shape",
+            "list_media_assets_valid_request_reaches_db_pool_boundary",
             "pub async fn read_system_settings(",
             "system_settings_query",
             "admin_system_settings_public_handler_prep_is_read_only_query_shape",
