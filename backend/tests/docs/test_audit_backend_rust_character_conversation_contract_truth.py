@@ -250,3 +250,27 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_db_b
             "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_missing_conversation_prep_guard():
+    module = _load_module()
+    conversations_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+    ).read_text()
+    for sentinel in (
+        "conversation_public_handler_prep_matches_read_contract_shape",
+        "conversation_public_handler_prep_names_read_only_query_shape",
+    ):
+        summary = _summary(
+            module,
+            conversations_public_api_rs=conversations_rs.replace(
+                sentinel,
+                "conversation_prep_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["checks"]["character_public_handler_prep"][
+            "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+        ] is False
+        assert summary["stop_line"]["character_public_handler_prep_ready"] is False
