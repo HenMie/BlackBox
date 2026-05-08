@@ -189,20 +189,34 @@ def test_media_public_handler_prep_missing_db_boundary_guard_fails_audit():
 def test_admin_public_handler_prep_missing_db_boundary_guard_fails_audit():
     module = _load_module()
     admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
-    summary = _summary(
-        module,
-        rust_public_admin=admin_rs.replace(
-            "read_admin_user_valid_request_reaches_db_pool_boundary",
-            "read_admin_user_db_boundary_guard_removed",
-            1,
-        ),
-    )
+    for sentinel in (
+        "read_system_settings_valid_request_reaches_db_pool_boundary",
+        "read_admin_audit_logs_valid_request_reaches_db_pool_boundary",
+        "read_error_log_stats_valid_request_reaches_db_pool_boundary",
+        "read_error_log_valid_request_reaches_db_pool_boundary",
+        "read_error_logs_valid_request_reaches_db_pool_boundary",
+        "read_admin_stats_valid_request_reaches_db_pool_boundary",
+        "read_admin_user_valid_request_reaches_db_pool_boundary",
+        "read_admin_users_valid_request_reaches_db_pool_boundary",
+        "read_admin_model_presets_valid_request_reaches_db_pool_boundary",
+        "read_admin_model_preset_valid_request_reaches_db_pool_boundary",
+        "read_admin_model_task_defaults_valid_request_reaches_db_pool_boundary",
+        "read_admin_model_task_default_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            rust_public_admin=admin_rs.replace(
+                sentinel,
+                "admin_db_boundary_guard_removed",
+                1,
+            ),
+        )
 
-    assert summary["details"]["rust_public_routes"][
-        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
-    ] is False
-    assert summary["stop_line"]["rust_public_routes_ready"] is False
-    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
 def test_error_log_public_handler_prep_missing_read_only_guard_fails_audit():
