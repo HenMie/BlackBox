@@ -840,14 +840,14 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, and moments/diary direct Rust sidecar read route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
+characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media direct Rust sidecar list/lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
 moments/diary direct Rust sidecar read route registration in
 `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
-and admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in
-`rust/crates/api-shell/src/public_api/admin.rs` below route-family ownership.
+and admin now has direct Rust sidecar read route registration for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in
+`rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception.
 
 This verification maps public route-family matrix truth only:
 

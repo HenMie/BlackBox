@@ -103,10 +103,15 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "direct Rust sidecar metadata read route registration" in media["stop_line"]
     assert "production /api/v1/media traffic" in media["stop_line"]
     admin = _row("/api/v1/admin*")
-    assert "unmounted admin system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep" in admin[
+    assert "direct Rust sidecar admin read route registration" in admin[
         "rust_public_surface"
     ]
+    assert "no Rust admin write route owner or gateway exception" in admin[
+        "rust_public_surface"
+    ]
+    assert "production /api/v1/admin traffic" in admin["stop_line"]
     assert "admin authz/audit write transfer" in admin["stop_line"]
+    assert "cleanup job runtime" in admin["stop_line"]
     assert "direct Rust sidecar GET /api/v1/diary" in moments_diary["rust_public_surface"]
     assert "GET /api/v1/moments/feed" in moments_diary["rust_public_surface"]
     assert "production /api/v1/diary" in moments_diary["stop_line"]

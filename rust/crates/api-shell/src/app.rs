@@ -3278,6 +3278,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_admin_read_sidecar_routes() {
+        let user_id = "00000000-0000-0000-0000-000000000c01";
+        let preset_id = "00000000-0000-0000-0000-000000000c02";
+        let error_id = "00000000-0000-0000-0000-000000000c03";
+        for path in [
+            "/api/v1/admin/system-settings",
+            "/api/v1/admin/stats",
+            "/api/v1/admin/users?page=1&per_page=20",
+            &format!("/api/v1/admin/users/{user_id}"),
+            "/api/v1/admin/model-presets?preset_type=chat",
+            &format!("/api/v1/admin/model-presets/{preset_id}"),
+            "/api/v1/admin/model-task-defaults",
+            "/api/v1/admin/model-task-defaults/main_chat",
+            "/api/v1/admin/audit-logs?page=1&per_page=20",
+            "/api/v1/admin/error-logs/stats",
+            "/api/v1/admin/error-logs?page=1&per_page=20",
+            &format!("/api/v1/admin/error-logs/{error_id}"),
+        ] {
+            assert_public_sidecar_route_requires_db(Method::GET, path, Body::empty()).await;
+        }
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";

@@ -1851,7 +1851,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin request should reach db pool boundary while handler remains unmounted",
+            "valid admin request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1867,7 +1867,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin audit-log request should reach db pool boundary while handler remains unmounted",
+            "valid admin audit-log request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1882,7 +1882,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin error-log stats request should reach db pool boundary while handler remains unmounted",
+            "valid admin error-log stats request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1898,7 +1898,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin error-log detail request should reach db pool boundary while handler remains unmounted",
+            "valid admin error-log detail request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1914,7 +1914,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin error-log list request should reach db pool boundary while handler remains unmounted",
+            "valid admin error-log list request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1929,7 +1929,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin request should reach db pool boundary while handler remains unmounted",
+            "valid admin request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1945,7 +1945,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin user detail request should reach db pool boundary while handler remains unmounted",
+            "valid admin user detail request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1961,7 +1961,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin user list request should reach db pool boundary while handler remains unmounted",
+            "valid admin user list request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1977,7 +1977,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin model-preset list request should reach db pool boundary while handler remains unmounted",
+            "valid admin model-preset list request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1993,7 +1993,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin model-preset detail request should reach db pool boundary while handler remains unmounted",
+            "valid admin model-preset detail request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -2008,7 +2008,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin model-task-default list request should reach db pool boundary while handler remains unmounted",
+            "valid admin model-task-default list request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -2024,7 +2024,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid admin model-task-default detail request should reach db pool boundary while handler remains unmounted",
+            "valid admin model-task-default detail request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

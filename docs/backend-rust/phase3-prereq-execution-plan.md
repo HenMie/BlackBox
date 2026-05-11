@@ -2352,10 +2352,11 @@ Latest closeout update:
 - architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly
   Python-owned: the admin surfaces still sit on a single Python traffic / DB
   write / job-emitter / storage owner chain, all public admin routers are
-  still mounted directly from the Python FastAPI app, and current Rust hits
-  are only helper/read-path usage rather than any admin route ownership
-  transfer, so this slice should close with a stop line rather than overclaim
-  an admin cutover”
+  still mounted directly from the Python FastAPI app; direct Rust admin
+  read sidecar registration is below production gateway ownership because nginx
+  still has no admin exception and no admin write/runtime/auth boundary moved,
+  so this slice should close with a stop line rather than overclaim an admin
+  cutover”
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts
     `admin`, `admin_model_presets`, `admin_model_task_defaults`, and
@@ -2365,10 +2366,10 @@ Latest closeout update:
     transport shims: admin user management, audit-log listing, admin model
     preset encryption/decryption/validation, admin task-default mutation, and
     global system-settings persistence
-  - explicit evidence that Rust currently has no matching `/api/v1/admin`
-    route-path handlers, and the remaining Rust hits are only provider/runtime
-    helper reads of `admin_model_task_defaults` rather than admin ownership
-    transfer
+  - explicit evidence that Rust now has direct `/api/v1/admin` read sidecar
+    route registration for system-settings, stats, users, model presets,
+    model task defaults, audit logs, and error logs, while nginx still has no
+    admin exception and admin writes/runtime ownership remain Python-owned
   - explicit evidence that the cleanup nuance also remains Python-owned:
     `/api/v1/admin/error-logs/cleanup` only enqueues the Python
     `cleanup_error_logs_task`, and this job-emitter/runtime boundary was not

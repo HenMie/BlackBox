@@ -141,6 +141,42 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(moments::list_interactions),
         )
         .route(
+            "/api/v1/admin/system-settings",
+            get(admin::read_system_settings),
+        )
+        .route("/api/v1/admin/stats", get(admin::read_admin_stats))
+        .route("/api/v1/admin/users", get(admin::read_admin_users))
+        .route("/api/v1/admin/users/{user_id}", get(admin::read_admin_user))
+        .route(
+            "/api/v1/admin/model-presets",
+            get(admin::read_admin_model_presets),
+        )
+        .route(
+            "/api/v1/admin/model-presets/{preset_id}",
+            get(admin::read_admin_model_preset),
+        )
+        .route(
+            "/api/v1/admin/model-task-defaults",
+            get(admin::read_admin_model_task_defaults),
+        )
+        .route(
+            "/api/v1/admin/model-task-defaults/{task_type}",
+            get(admin::read_admin_model_task_default),
+        )
+        .route(
+            "/api/v1/admin/audit-logs",
+            get(admin::read_admin_audit_logs),
+        )
+        .route(
+            "/api/v1/admin/error-logs/stats",
+            get(admin::read_error_log_stats),
+        )
+        .route("/api/v1/admin/error-logs", get(admin::read_error_logs))
+        .route(
+            "/api/v1/admin/error-logs/{error_id}",
+            get(admin::read_error_log),
+        )
+        .route(
             "/api/v1/calendar/{character_id}",
             get(calendar::get_calendar_month),
         )

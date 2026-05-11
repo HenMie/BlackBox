@@ -36,6 +36,8 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
 
 
 def now_utc_compact() -> str:
@@ -84,6 +86,81 @@ def _section(markdown: str, heading: str) -> str:
             break
     return "\n".join(lines[start:end])
 
+
+
+def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bool]:
+    normalized_mod = _normalize(public_mod)
+    admin_source = f"{public_mod}\n{admin_rs}"
+    return {
+        "rust_registers_admin_read_sidecars_without_write_routes": _has_all(
+            normalized_mod,
+            '"/api/v1/admin/system-settings"',
+            "get(admin::read_system_settings)",
+            '"/api/v1/admin/stats"',
+            "get(admin::read_admin_stats)",
+            '"/api/v1/admin/users"',
+            "get(admin::read_admin_users)",
+            '"/api/v1/admin/users/{user_id}"',
+            "get(admin::read_admin_user)",
+            '"/api/v1/admin/model-presets"',
+            "get(admin::read_admin_model_presets)",
+            '"/api/v1/admin/model-presets/{preset_id}"',
+            "get(admin::read_admin_model_preset)",
+            '"/api/v1/admin/model-task-defaults"',
+            "get(admin::read_admin_model_task_defaults)",
+            '"/api/v1/admin/model-task-defaults/{task_type}"',
+            "get(admin::read_admin_model_task_default)",
+            '"/api/v1/admin/audit-logs"',
+            "get(admin::read_admin_audit_logs)",
+            '"/api/v1/admin/error-logs/stats"',
+            "get(admin::read_error_log_stats)",
+            '"/api/v1/admin/error-logs"',
+            "get(admin::read_error_logs)",
+            '"/api/v1/admin/error-logs/{error_id}"',
+            "get(admin::read_error_log)",
+        )
+        and "post(admin::" not in public_mod
+        and "patch(admin::" not in public_mod
+        and "delete(admin::" not in public_mod
+        and '"/api/v1/admin/error-logs/cleanup"' not in public_mod,
+        "rust_admin_read_handlers_keep_db_and_read_only_guards": _has_all(
+            admin_source,
+            "pub async fn read_system_settings(",
+            "admin_system_settings_public_handler_prep_is_read_only_query_shape",
+            "read_system_settings_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_stats(",
+            "admin_stats_public_handler_prep_is_read_only_query_shape",
+            "read_admin_stats_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_users(",
+            "admin_user_list_public_handler_prep_is_read_only_query_shape",
+            "read_admin_users_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_user(",
+            "admin_user_detail_public_handler_prep_is_read_only_query_shape",
+            "read_admin_user_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_model_presets(",
+            "pub async fn read_admin_model_preset(",
+            "admin_model_preset_public_handler_prep_is_read_only_query_shape",
+            "read_admin_model_presets_valid_request_reaches_db_pool_boundary",
+            "read_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_model_task_defaults(",
+            "pub async fn read_admin_model_task_default(",
+            "admin_model_task_default_public_handler_prep_is_read_only_query_shape",
+            "read_admin_model_task_defaults_valid_request_reaches_db_pool_boundary",
+            "read_admin_model_task_default_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_admin_audit_logs(",
+            "admin_audit_log_public_handler_prep_is_read_only_query_shape",
+            "read_admin_audit_logs_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_error_log_stats(",
+            "error_log_stats_public_handler_prep_is_read_only_query_shape",
+            "read_error_log_stats_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_error_logs(",
+            "error_log_list_public_handler_prep_is_read_only_query_shape",
+            "read_error_logs_valid_request_reaches_db_pool_boundary",
+            "pub async fn read_error_log(",
+            "error_log_detail_public_handler_prep_is_read_only_query_shape",
+            "read_error_log_valid_request_reaches_db_pool_boundary",
+        ),
+    }
 
 def audit_main_app(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
@@ -247,7 +324,8 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "`/api/v1/admin*` remains explicitly Python-owned",
             "`backend/app/main.py` still mounts",
             "admin model preset encryption/decryption/validation",
-            "Rust currently has no matching `/api/v1/admin` route-path handlers",
+            "Rust now has direct `/api/v1/admin` read sidecar",
+            "nginx still has no admin exception",
             "`cleanup_error_logs_task`, and this job-emitter/runtime boundary was not moved",
             "no Rust admin route cutover",
             "no Rust admin runtime migration",
@@ -320,6 +398,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 
 def build_summary(
     *,
+    rust_public_api_mod: str,
+    rust_public_admin: str,
     main_app: str,
     admin_router: str,
     admin_model_presets_router: str,
@@ -337,6 +417,10 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
+    rust_sidecar_checks = audit_rust_admin_sidecars(
+        public_mod=rust_public_api_mod,
+        admin_rs=rust_public_admin,
+    )
     main_app_checks = audit_main_app(main_app)
     router_checks = audit_routers(
         admin_router=admin_router,
@@ -361,6 +445,7 @@ def build_summary(
     verification_checks = audit_verification_evidence(verification_evidence)
 
     stop_line = {
+        "rust_admin_sidecars_ready": all(rust_sidecar_checks.values()),
         "main_app_ready": all(main_app_checks.values()),
         "routers_ready": all(router_checks.values()),
         "services_ready": all(service_checks.values()),
@@ -381,8 +466,9 @@ def build_summary(
             "admin routers, authz/audit/secret-management/settings services, current "
             "admin API regression tests, the route-owner manifest, the Phase 3 "
             "stop-line, the README index, and the verification map. The repo keeps "
-            "admin traffic, DB writes, cleanup scheduling, and rollback ownership on "
-            "Python while Rust still provides only helper/read-path support."
+            "admin production traffic, DB writes, cleanup scheduling, and rollback "
+            "ownership on Python while Rust direct read sidecars remain below "
+            "gateway/write/runtime ownership."
         )
     else:
         conclusion = (
@@ -393,6 +479,8 @@ def build_summary(
 
     return {
         "files": {
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "rust_public_admin": display_path(RUST_PUBLIC_ADMIN),
             "main_app": display_path(MAIN_APP),
             "admin_router": display_path(ADMIN_ROUTER),
             "admin_model_presets_router": display_path(ADMIN_MODEL_PRESETS_ROUTER),
@@ -415,6 +503,7 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
+            "rust_admin_sidecars": rust_sidecar_checks,
             "main_app": main_app_checks,
             "routers": router_checks,
             "services": service_checks,
@@ -441,6 +530,8 @@ def main() -> int:
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        rust_public_admin=_read(RUST_PUBLIC_ADMIN),
         main_app=_read(MAIN_APP),
         admin_router=_read(ADMIN_ROUTER),
         admin_model_presets_router=_read(ADMIN_MODEL_PRESETS_ROUTER),

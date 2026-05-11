@@ -173,6 +173,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
     ]
     media = by_family["/api/v1/media"]
     moments_diary = by_family["/api/v1/moments + /api/v1/diary"]
+    admin = by_family["/api/v1/admin*"]
 
     return {
         "has_expected_route_family_contracts": route_families
@@ -212,7 +213,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "Restore/import writes are not migrated just because the exact restore trigger can land on Rust.",
         ),
         "blocked_dependency_rows_are_explicit": _has_all(
-            json.dumps([memory, provider, media, moments_diary], sort_keys=True),
+            json.dumps([memory, provider, media, moments_diary, admin], sort_keys=True),
             "table_fill/all",
             "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "production public route-family remain Python",
@@ -221,6 +222,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration",
             "direct Rust sidecar GET /api/v1/diary, GET /api/v1/diary/list, GET /api/v1/diary/dates, GET /api/v1/moments/feed, and GET /api/v1/moments/{moment_id}/interactions route registration",
             "Rust scheduler/cron duplicate-suppression proof",
+            "Direct Rust admin read sidecar route registration",
+            "admin writes",
+            "cleanup job runtime",
         ),
     }
 
@@ -264,7 +268,6 @@ def audit_rust_public_routes(
     )
     remaining_public_prefixes = [
         "/api/v1/conversations",
-        "/api/v1/admin",
     ]
     return {
         "rust_public_api_contains_only_current_public_exceptions": _has_all(
@@ -357,6 +360,30 @@ def audit_rust_public_routes(
             '.route("/api/v1/moments/feed", get(moments::get_moments_feed))',
             '"/api/v1/moments/{moment_id}/interactions"',
             "get(moments::list_interactions)",
+            '"/api/v1/admin/system-settings"',
+            "get(admin::read_system_settings)",
+            '"/api/v1/admin/stats"',
+            "get(admin::read_admin_stats)",
+            '"/api/v1/admin/users"',
+            "get(admin::read_admin_users)",
+            '"/api/v1/admin/users/{user_id}"',
+            "get(admin::read_admin_user)",
+            '"/api/v1/admin/model-presets"',
+            "get(admin::read_admin_model_presets)",
+            '"/api/v1/admin/model-presets/{preset_id}"',
+            "get(admin::read_admin_model_preset)",
+            '"/api/v1/admin/model-task-defaults"',
+            "get(admin::read_admin_model_task_defaults)",
+            '"/api/v1/admin/model-task-defaults/{task_type}"',
+            "get(admin::read_admin_model_task_default)",
+            '"/api/v1/admin/audit-logs"',
+            "get(admin::read_admin_audit_logs)",
+            '"/api/v1/admin/error-logs/stats"',
+            "get(admin::read_error_log_stats)",
+            '"/api/v1/admin/error-logs"',
+            "get(admin::read_error_logs)",
+            '"/api/v1/admin/error-logs/{error_id}"',
+            "get(admin::read_error_log)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/export", post(backup::trigger_export))',
             '.route("/api/v1/data/restore", post(backup::trigger_restore))',
@@ -380,6 +407,10 @@ def audit_rust_public_routes(
         and '"/api/v1/moments/generate"' not in public_mod
         and '"/api/v1/moments/{moment_id}/like"' not in public_mod
         and '"/api/v1/moments/{moment_id}/comments"' not in public_mod
+        and "post(admin::" not in public_mod
+        and "patch(admin::" not in public_mod
+        and "delete(admin::" not in public_mod
+        and '"/api/v1/admin/error-logs/cleanup"' not in public_mod
         and not any(prefix in public_mod for prefix in remaining_public_prefixes),
         "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
             rust_public_api_source,
@@ -571,7 +602,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and moments/diary read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
+            "characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
             "conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media now has direct Rust sidecar list/lookup metadata read route registration in",
             "rust/crates/api-shell/src/public_api/media.rs",
@@ -579,8 +610,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "moments/diary now have direct Rust sidecar read route registration in",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in",
+            "admin now has direct Rust sidecar read route registration for",
+            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
+            "rust/crates/api-shell/src/public_api/mod.rs",
         ),
         "keeps_public_route_family_matrix_nonclaims_explicit": _has_all(
             normalized,
@@ -607,7 +640,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, and moments/diary direct Rust sidecar read route registration",
+            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
             "production gateway traffic remains Python-owned",
             "media direct Rust sidecar list/lookup metadata read route registration",
             "rust/crates/api-shell/src/public_api/media.rs",
@@ -615,8 +648,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "moments/diary direct Rust sidecar read route registration",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep",
+            "admin now has direct Rust sidecar read route registration for",
+            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
+            "rust/crates/api-shell/src/public_api/mod.rs",
         ),
         "keeps_public_route_family_matrix_verification_nonclaims_explicit": _has_all(
             section,

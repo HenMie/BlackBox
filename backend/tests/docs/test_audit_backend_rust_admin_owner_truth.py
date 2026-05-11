@@ -24,6 +24,12 @@ def _load_module():
 
 def _summary(module, **overrides):
     payload = {
+        "rust_public_api_mod": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
+        "rust_public_admin": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
+        ).read_text(),
         "main_app": (REPO_ROOT / "backend/app/main.py").read_text(),
         "admin_router": (REPO_ROOT / "backend/app/routers/admin.py").read_text(),
         "admin_model_presets_router": (
@@ -74,6 +80,7 @@ def test_repo_admin_owner_truth_audit_is_ready():
     summary = _summary(module)
 
     assert summary["stop_line"] == {
+        "rust_admin_sidecars_ready": True,
         "main_app_ready": True,
         "routers_ready": True,
         "services_ready": True,
@@ -88,6 +95,24 @@ def test_repo_admin_owner_truth_audit_is_ready():
         "conclusion"
     ].lower()
 
+
+
+def test_missing_rust_admin_sidecar_registration_fails_audit():
+    module = _load_module()
+    public_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod.replace(
+            '"/api/v1/admin/system-settings"',
+            '"/api/v1/admin/system-settings-removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_admin_sidecars_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 def test_main_app_missing_admin_router_mount_fails_audit():
     module = _load_module()

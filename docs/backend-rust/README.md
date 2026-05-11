@@ -1293,15 +1293,14 @@ work:
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
    trigger as hybrid exceptions while conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and
-   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and
-   moments/diary read routes now have direct Rust sidecar route registration while production gateway traffic
+   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic
    remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    with no nginx exception below route-family ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
-   with no nginx exception below route-family ownership, and admin additionally has unmounted
-   system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
-   below route-family ownership. This makes the
+   with no nginx exception below route-family ownership, and admin now has direct Rust sidecar read route registration for
+   system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
+   below route-family ownership with no nginx exception. This makes the
    remaining public route-family migration matrix executable as parity/rollback
    prep only; the public route-family matrix truth audit is **not** broad public
    `/api` cutover, **not** route-family owner transfer, **not**
@@ -1438,11 +1437,11 @@ work:
    remaining simple CRUD, and admin route families remain Python-owned. Memory read sidecars are registered in
    `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Moments/diary now have direct Rust sidecar read route registration in
-   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin additionally has
-   unmounted system-settings, admin stats, admin user-list/detail, admin
-   model-preset list/detail, admin model-task-default list/detail, admin
-   audit-log, admin error-log stats, admin error-log detail, and admin error-log
-   list read prep in `rust/crates/api-shell/src/public_api/admin.rs`. Broad
+   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin now has
+   direct Rust sidecar read route registration for system-settings, stats, users
+   list/detail, model-preset list/detail, model-task-default list/detail,
+   audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
+   with no nginx exception. Broad
    public `/api`, storage/artifact handoff, and Python retirement remain
    outside this slice.
 
