@@ -321,6 +321,40 @@ pub struct PromptBlockReorderRequest {
     pub block_ids: Vec<Uuid>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PromptSchemeCreateRequest {
+    pub name: String,
+    #[serde(default = "default_prompt_scope")]
+    pub scope: String,
+    pub template_id: Option<Uuid>,
+    pub model_preset_id: Option<Uuid>,
+    #[serde(default = "default_prompt_temperature")]
+    pub temperature: f64,
+    #[serde(default = "default_prompt_top_p")]
+    pub top_p: f64,
+    #[serde(default = "default_prompt_max_tokens")]
+    pub max_tokens: i32,
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub enable_thinking: bool,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct PromptSchemeUpdateRequest {
+    pub name: Option<String>,
+    pub scope: Option<String>,
+    #[serde(default)]
+    template_id: NullablePatchField<Uuid>,
+    #[serde(default)]
+    model_preset_id: NullablePatchField<Uuid>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub max_tokens: Option<i32>,
+    #[serde(default)]
+    reasoning_effort: NullablePatchField<String>,
+    pub enable_thinking: Option<bool>,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct RenderPreviewSegment {
     pub text: String,
@@ -766,6 +800,38 @@ fn validate_prompt_template_update(body: &PromptTemplateUpdateRequest) -> Result
     Ok(())
 }
 
+fn validate_prompt_scheme_create(body: &PromptSchemeCreateRequest) -> Result<(), ApiError> {
+    validate_template_name(&body.name)?;
+    validate_template_scope(&body.scope)?;
+    validate_template_temperature(body.temperature)?;
+    validate_template_top_p(body.top_p)?;
+    validate_template_max_tokens(body.max_tokens)?;
+    validate_reasoning_effort(body.reasoning_effort.as_deref())?;
+    Ok(())
+}
+
+fn validate_prompt_scheme_update(body: &PromptSchemeUpdateRequest) -> Result<(), ApiError> {
+    if let Some(name) = body.name.as_deref() {
+        validate_template_name(name)?;
+    }
+    if let Some(scope) = body.scope.as_deref() {
+        validate_template_scope(scope)?;
+    }
+    if let Some(temperature) = body.temperature {
+        validate_template_temperature(temperature)?;
+    }
+    if let Some(top_p) = body.top_p {
+        validate_template_top_p(top_p)?;
+    }
+    if let Some(max_tokens) = body.max_tokens {
+        validate_template_max_tokens(max_tokens)?;
+    }
+    if let NullablePatchField::Value(reasoning_effort) = &body.reasoning_effort {
+        validate_reasoning_effort(Some(reasoning_effort))?;
+    }
+    Ok(())
+}
+
 fn validate_prompt_block_create(body: &PromptBlockCreateRequest) -> Result<(), ApiError> {
     validate_block_role(&body.role)?;
     validate_block_title(&body.title)?;
@@ -951,6 +1017,88 @@ async fn load_owned_template_row(
     .map_err(|_| ApiError::internal("Failed to load prompt template"))?
     .ok_or_else(|| ApiError::not_found("Prompt Template not found"))?;
     Ok(template_row_from_pg(row))
+}
+
+fn check_scheme_not_default(row: &PromptSchemeRow) -> Result<(), ApiError> {
+    if row.is_default {
+        return Err(ApiError::forbidden("Cannot modify default scheme"));
+    }
+    Ok(())
+}
+
+fn check_scheme_delete_allowed(row: &PromptSchemeRow) -> Result<(), ApiError> {
+    if row.is_default {
+        return Err(ApiError::forbidden("Cannot delete default scheme"));
+    }
+    Ok(())
+}
+
+async fn load_owned_scheme_row(
+    pool: &PgPool,
+    scheme_id: Uuid,
+    user_id: Uuid,
+) -> Result<PromptSchemeRow, ApiError> {
+    let row = sqlx::query(
+        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
+         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default \
+         FROM prompt_schemes WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(scheme_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt scheme"))?
+    .ok_or_else(|| ApiError::not_found("Prompt Scheme not found"))?;
+    Ok(scheme_row_from_pg(row))
+}
+
+async fn validate_scheme_template_scope(
+    pool: &PgPool,
+    user_id: Uuid,
+    scope: &str,
+    template_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let Some(template_id) = template_id else {
+        return Ok(());
+    };
+    let exists: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM prompt_templates WHERE id = $1 AND user_id = $2 AND scope = $3 LIMIT 1",
+    )
+    .bind(template_id)
+    .bind(user_id)
+    .bind(scope)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to validate prompt scheme template"))?;
+    if exists.is_none() {
+        return Err(ApiError::bad_request(format!(
+            "Invalid {scope} prompt template"
+        )));
+    }
+    Ok(())
+}
+
+async fn ensure_scheme_not_bound(
+    pool: &PgPool,
+    scheme_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
+    let existing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ai_characters \
+         WHERE user_id = $1 AND (chat_scheme_id = $2 OR diary_scheme_id = $2 OR moment_scheme_id = $2) \
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(scheme_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to check prompt scheme bindings"))?;
+    if existing.is_some() {
+        return Err(ApiError::conflict(
+            "Prompt scheme is bound by one or more characters",
+        ));
+    }
+    Ok(())
 }
 
 async fn load_owned_block_row_with_default(
@@ -2037,6 +2185,45 @@ pub async fn get_template_bound_characters(
     Ok(Json(bound))
 }
 
+pub async fn create_scheme(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptSchemeCreateRequest>,
+) -> Result<(axum::http::StatusCode, Json<PromptSchemeResponse>), ApiError> {
+    validate_prompt_scheme_create(&body)?;
+    let pool = db_pool(&state)?;
+    validate_scheme_template_scope(pool, user.id, &body.scope, body.template_id).await?;
+    let row = sqlx::query(
+        "INSERT INTO prompt_schemes \
+         (id, user_id, name, scope, template_id, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
+         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user.id)
+    .bind(body.name)
+    .bind(body.scope)
+    .bind(body.template_id)
+    .bind(body.model_preset_id)
+    .bind(body.temperature)
+    .bind(body.top_p)
+    .bind(body.max_tokens)
+    .bind(body.reasoning_effort)
+    .bind(body.enable_thinking)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create prompt scheme"))?;
+
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(response_from_scheme(
+            scheme_row_from_pg(row),
+            &HashMap::new(),
+        )),
+    ))
+}
+
 pub async fn list_schemes(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2091,6 +2278,77 @@ pub async fn get_scheme(
         scheme_row_from_pg(row),
         &binding_counts,
     )))
+}
+
+pub async fn update_scheme(
+    Path(scheme_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptSchemeUpdateRequest>,
+) -> Result<Json<PromptSchemeResponse>, ApiError> {
+    validate_prompt_scheme_update(&body)?;
+    let pool = db_pool(&state)?;
+    let existing = load_owned_scheme_row(pool, scheme_id, user.id).await?;
+    check_scheme_not_default(&existing)?;
+
+    let next_name = body.name.clone().unwrap_or_else(|| existing.name.clone());
+    let next_scope = body.scope.clone().unwrap_or_else(|| existing.scope.clone());
+    let next_template_id = next_optional_uuid(existing.template_id, body.template_id.clone());
+    validate_scheme_template_scope(pool, user.id, &next_scope, next_template_id).await?;
+    let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
+    let next_temperature = body.temperature.unwrap_or(existing.temperature);
+    let next_top_p = body.top_p.unwrap_or(existing.top_p);
+    let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
+    let next_reasoning_effort =
+        next_optional_string(existing.reasoning_effort, body.reasoning_effort);
+    let next_enable_thinking = body.enable_thinking.unwrap_or(existing.enable_thinking);
+
+    let row = sqlx::query(
+        "UPDATE prompt_schemes SET \
+         name = $1, scope = $2, template_id = $3, model_preset_id = $4, temperature = $5, \
+         top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
+         WHERE id = $10 AND user_id = $11 \
+         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
+         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default",
+    )
+    .bind(next_name)
+    .bind(next_scope)
+    .bind(next_template_id)
+    .bind(next_model_preset_id)
+    .bind(next_temperature)
+    .bind(next_top_p)
+    .bind(next_max_tokens)
+    .bind(next_reasoning_effort)
+    .bind(next_enable_thinking)
+    .bind(scheme_id)
+    .bind(user.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to update prompt scheme"))?;
+    let binding_counts = count_scheme_bindings(pool, user.id).await?;
+
+    Ok(Json(response_from_scheme(
+        scheme_row_from_pg(row),
+        &binding_counts,
+    )))
+}
+
+pub async fn delete_scheme(
+    Path(scheme_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<axum::http::StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let existing = load_owned_scheme_row(pool, scheme_id, user.id).await?;
+    check_scheme_delete_allowed(&existing)?;
+    ensure_scheme_not_bound(pool, scheme_id, user.id).await?;
+    sqlx::query("DELETE FROM prompt_schemes WHERE id = $1 AND user_id = $2")
+        .bind(scheme_id)
+        .bind(user.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete prompt scheme"))?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 fn scheme_scope_field(scope: &str) -> Result<&'static str, ApiError> {
@@ -2254,19 +2512,21 @@ mod tests {
     use super::{
         AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
         ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest, PromptBlockRow,
-        PromptBlockUpdateRequest, PromptSchemeRow, PromptSchemesQuery, PromptTemplateCreateRequest,
+        PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
+        PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
         count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
-        create_template, delete_block, delete_template, get_scheme_bound_characters,
-        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
-        list_template_blocks, list_templates, list_variables, render_preview,
-        render_preview_prep_response, response_from_block, response_from_bound_character,
-        response_from_model_preset, response_from_scheme, response_from_settings_model,
-        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
-        update_template, validate_default_template_update, validate_prompt_block_create,
-        validate_prompt_block_update, validate_prompt_template_create,
-        validate_prompt_template_update,
+        create_scheme, create_template, delete_block, delete_scheme, delete_template,
+        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
+        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
+        render_preview, render_preview_prep_response, response_from_block,
+        response_from_bound_character, response_from_model_preset, response_from_scheme,
+        response_from_settings_model, response_from_template, scheme_scope_field,
+        select_bound_character_columns, update_block, update_scheme, update_template,
+        validate_default_template_update, validate_prompt_block_create,
+        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
+        validate_prompt_template_create, validate_prompt_template_update,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -3134,6 +3394,101 @@ mod tests {
         .expect_err("valid request should reach db pool boundary for the direct preview sidecar");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn prompt_scheme_write_sidecar_validators_match_python_schema_bounds() {
+        validate_prompt_scheme_create(&PromptSchemeCreateRequest {
+            name: "Chat Scheme".to_string(),
+            scope: "chat".to_string(),
+            template_id: None,
+            model_preset_id: None,
+            temperature: 0.7,
+            top_p: 1.0,
+            max_tokens: 65_535,
+            reasoning_effort: Some("medium".to_string()),
+            enable_thinking: false,
+        })
+        .expect("valid prompt scheme create request should pass");
+
+        assert_eq!(
+            validate_prompt_scheme_create(&PromptSchemeCreateRequest {
+                name: "".to_string(),
+                scope: "chat".to_string(),
+                template_id: None,
+                model_preset_id: None,
+                temperature: 0.7,
+                top_p: 1.0,
+                max_tokens: 65_535,
+                reasoning_effort: None,
+                enable_thinking: false,
+            })
+            .expect_err("empty scheme name should fail")
+            .detail,
+            "name must be between 1 and 100 characters"
+        );
+        assert_eq!(
+            validate_prompt_scheme_update(&PromptSchemeUpdateRequest {
+                scope: Some("invalid".to_string()),
+                ..PromptSchemeUpdateRequest::default()
+            })
+            .expect_err("invalid scheme scope should fail")
+            .detail,
+            "scope must match pattern ^(chat|diary|moment)$"
+        );
+        assert_eq!(
+            validate_prompt_scheme_update(&PromptSchemeUpdateRequest {
+                max_tokens: Some(65_537),
+                ..PromptSchemeUpdateRequest::default()
+            })
+            .expect_err("oversized max tokens should fail")
+            .detail,
+            "max_tokens must be between 1 and 65536"
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_scheme_write_sidecar_valid_requests_reach_db_pool_boundary() {
+        let scheme_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse");
+        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+
+        let err = create_scheme(
+            state.clone(),
+            sample_user(),
+            Json(PromptSchemeCreateRequest {
+                name: "Chat Scheme".to_string(),
+                scope: "chat".to_string(),
+                template_id: None,
+                model_preset_id: None,
+                temperature: 0.7,
+                top_p: 1.0,
+                max_tokens: 65_535,
+                reasoning_effort: None,
+                enable_thinking: false,
+            }),
+        )
+        .await
+        .expect_err("valid scheme create should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = update_scheme(
+            axum::extract::Path(scheme_id),
+            state.clone(),
+            sample_user(),
+            Json(PromptSchemeUpdateRequest {
+                name: Some("Renamed Scheme".to_string()),
+                ..PromptSchemeUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("valid scheme update should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = delete_scheme(axum::extract::Path(scheme_id), state.clone(), sample_user())
+            .await
+            .expect_err("valid scheme delete should reach db pool boundary");
         assert_eq!(err.detail, "database pool not configured");
     }
 

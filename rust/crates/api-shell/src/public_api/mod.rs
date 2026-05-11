@@ -125,10 +125,15 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/prompts/templates/{template_id}/bound-characters",
             get(prompts::get_template_bound_characters),
         )
-        .route("/api/v1/prompt-schemes", get(prompts::list_schemes))
+        .route(
+            "/api/v1/prompt-schemes",
+            get(prompts::list_schemes).post(prompts::create_scheme),
+        )
         .route(
             "/api/v1/prompt-schemes/{scheme_id}",
-            get(prompts::get_scheme),
+            get(prompts::get_scheme)
+                .patch(prompts::update_scheme)
+                .delete(prompts::delete_scheme),
         )
         .route(
             "/api/v1/prompt-schemes/{scheme_id}/bound-characters",

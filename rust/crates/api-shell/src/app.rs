@@ -3215,6 +3215,24 @@ mod tests {
             Body::empty(),
         )
         .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/prompt-schemes",
+            Body::from(r#"{"name":"Chat Scheme","scope":"chat"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/prompt-schemes/{scheme_id}"),
+            Body::from(r#"{"name":"Renamed Scheme"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/prompt-schemes/{scheme_id}"),
+            Body::empty(),
+        )
+        .await;
     }
 
     #[tokio::test]

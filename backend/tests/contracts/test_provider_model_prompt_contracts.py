@@ -50,7 +50,7 @@ def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep
         "rust_internal_helpers"
     ]
     assert (
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block write sidecar registration exists; token metrics remain Python production truth"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth"
         in prompt_surface["safety_guards"]
     )
     assert "template/block/scheme" in prompt_surface["stop_line"]

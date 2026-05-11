@@ -235,7 +235,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_
     assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
-def test_provider_model_prompt_contract_truth_allows_prompt_template_block_write_sidecars():
+def test_provider_model_prompt_contract_truth_allows_prompt_template_block_scheme_write_sidecars():
     module = _load_module()
     summary = _summary(module)
 
@@ -248,7 +248,6 @@ def test_provider_model_prompt_contract_truth_allows_prompt_template_block_write
 @pytest.mark.parametrize(
     ("route_path", "method_expr", "handler_expr"),
     [
-        ("/api/v1/prompt-schemes", "post", "prompts::create_scheme"),
         ("/api/v1/model-presets", "post", "prompts::create_model_preset"),
         ("/api/v1/settings/models", "patch", "prompts::update_settings_model"),
     ],
@@ -280,6 +279,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
         "prompt_templates_valid_request_reaches_db_pool_boundary",
         "prompt_scheme_bound_characters_valid_request_reaches_db_pool_boundary",
         "prompt_schemes_valid_request_reaches_db_pool_boundary",
+        "prompt_scheme_write_sidecar_valid_requests_reach_db_pool_boundary",
         "model_presets_valid_request_reaches_db_pool_boundary",
         "settings_models_valid_request_reaches_db_pool_boundary",
         "prompt_render_preview_valid_request_reaches_db_pool_boundary",
@@ -306,6 +306,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contr
         "prompt_template_public_handler_prep_matches_read_contract_shape",
         "prompt_bound_character_public_handler_prep_matches_character_response_shape",
         "prompt_scheme_public_handler_prep_matches_read_contract_shape",
+        "prompt_scheme_write_sidecar_validators_match_python_schema_bounds",
         "model_preset_public_handler_prep_matches_read_contract_shape",
         "settings_model_public_handler_prep_matches_follow_admin_shape",
         "settings_model_public_handler_prep_matches_custom_preset_shape",
