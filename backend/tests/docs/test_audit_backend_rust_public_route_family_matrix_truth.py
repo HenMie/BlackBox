@@ -190,7 +190,7 @@ def test_app_missing_route_family_parity_payload_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
-def test_media_public_handler_prep_missing_query_guard_fails_audit():
+def test_media_public_sidecar_missing_query_guard_fails_audit():
     module = _load_module()
     media_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs").read_text()
     for sentinel in (
@@ -213,7 +213,7 @@ def test_media_public_handler_prep_missing_query_guard_fails_audit():
         assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
-def test_media_public_handler_prep_missing_db_boundary_guard_fails_audit():
+def test_media_public_sidecar_missing_db_boundary_guard_fails_audit():
     module = _load_module()
     media_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs").read_text()
     for sentinel in (
@@ -350,6 +350,19 @@ def test_adding_rust_public_memory_write_route_fails_audit():
         module,
         rust_public_api_mod=public_mod
         + '\n.route("/api/v1/memory/vectors/{character_id}", post(memory::list_vectors))\n',
+    )
+
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_adding_rust_public_media_write_route_fails_audit():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/media/upload", post(media::list_media_assets))\n',
     )
 
     assert summary["stop_line"]["rust_public_routes_ready"] is False

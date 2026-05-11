@@ -842,8 +842,8 @@ keeps current gateway-routed Rust public traffic limited to auth, exact error-re
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
 characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, and memory direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
-media additionally has unmounted list/lookup metadata read prep in
-`rust/crates/api-shell/src/public_api/media.rs` below route-family ownership,
+media direct Rust sidecar list/lookup metadata read route registration in
+`rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
 and admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in
 `rust/crates/api-shell/src/public_api/admin.rs` below route-family ownership.
 

@@ -130,6 +130,8 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/memory/table-fill/schemes",
             get(memory::list_table_fill_schemes),
         )
+        .route("/api/v1/media", get(media::list_media_assets))
+        .route("/api/v1/media/{media_id}", get(media::lookup_media_asset))
         .route(
             "/api/v1/calendar/{character_id}",
             get(calendar::get_calendar_month),

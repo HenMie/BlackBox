@@ -590,6 +590,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
                 "rust/crates/api-shell/src/media_asset.rs",
                 "rust/crates/api-shell/src/media_upload.rs",
                 "rust/crates/api-shell/src/media_storage_path.rs",
+                "direct sidecar GET `/api/v1/media` list and GET `/api/v1/media/{media_id}` lookup metadata route registration",
+                "rust/crates/api-shell/src/public_api/media.rs",
+                "rust/crates/api-shell/src/public_api/mod.rs",
+                "no nginx exception",
+                "no Rust upload/delete/serve route owner",
             )
         ),
         "manifest_keeps_media_excluded_from_phase3": (

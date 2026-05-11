@@ -212,17 +212,17 @@
       "route_family": "/api/v1/media",
       "phase_f_batch": "F-E data/media after Phase E storage/artifact handoff",
       "python_router": "backend/app/routers/media.py",
-      "rust_public_surface": "media asset/upload/path/link prep helpers, unmounted media asset list/lookup metadata read prep in rust/crates/api-shell/src/public_api/media.rs, and candidate public-list/serve/delete guards only; no Rust public media route owner",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "rust_public_surface": "media asset/upload/path/link prep helpers, direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration in rust/crates/api-shell/src/public_api/media.rs and rust/crates/api-shell/src/public_api/mod.rs, and candidate public-list/serve/delete guards only; no Rust media upload/delete/serve route owner",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python public route; Rust candidate media helpers remain below route-family ownership",
       "job_emitter_owner": "Python/generated-image pipeline",
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "candidate helper plus unmounted metadata read prep only; byte-level MIME/generated-image/storage handoff remains pending",
+      "parity_status": "candidate helper plus direct Rust sidecar metadata read route registration only; byte-level MIME/generated-image/storage handoff remains pending",
       "cutover_ready": false,
-      "stop_line": "Media candidate helpers and unmounted metadata read prep do not migrate upload/serve/delete route ownership, generated-image storage, or storage/artifact handoff."
+      "stop_line": "Media candidate helpers and direct Rust sidecar metadata read route registration do not migrate production /api/v1/media traffic, upload/serve/delete route ownership, generated-image storage, or storage/artifact handoff."
     },
     {
       "route_family": "/api/v1/moments + /api/v1/diary",

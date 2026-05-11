@@ -99,8 +99,9 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     )
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert "storage/artifact handoff" in media["stop_line"]
-    assert "unmounted media asset list/lookup metadata read prep" in media["rust_public_surface"]
-    assert "unmounted metadata read prep" in media["stop_line"]
+    assert "direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration" in media["rust_public_surface"]
+    assert "direct Rust sidecar metadata read route registration" in media["stop_line"]
+    assert "production /api/v1/media traffic" in media["stop_line"]
     admin = _row("/api/v1/admin*")
     assert "unmounted admin system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep" in admin[
         "rust_public_surface"

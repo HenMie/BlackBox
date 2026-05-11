@@ -924,6 +924,10 @@ def audit_route_owner_manifest_boundary(content: str) -> dict[str, bool]:
             "write/delete/visibility prep only; no storage handoff) | Python |",
             "backend/app/routers/media.py",
             "rust/crates/api-shell/src/media_storage_path.rs",
+            "direct sidecar GET `/api/v1/media` list and GET `/api/v1/media/{media_id}` lookup metadata route registration",
+            "rust/crates/api-shell/src/public_api/media.rs",
+            "rust/crates/api-shell/src/public_api/mod.rs",
+            "no nginx exception",
         ),
     }
 

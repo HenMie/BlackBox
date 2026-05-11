@@ -3228,6 +3228,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_media_read_sidecar_routes() {
+        let media_id = "00000000-0000-0000-0000-000000000a01";
+        assert_public_sidecar_route_requires_db(Method::GET, "/api/v1/media", Body::empty()).await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/media/{media_id}"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";

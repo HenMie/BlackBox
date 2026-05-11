@@ -1295,9 +1295,9 @@ work:
    trigger as hybrid exceptions while conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and
    admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now have
    direct Rust sidecar route registration while production gateway traffic
-   remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media additionally has unmounted
-   list/lookup metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
-   below route-family ownership, and admin additionally has unmounted
+   remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
+   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
+   with no nginx exception below route-family ownership, and admin additionally has unmounted
    system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
    below route-family ownership. This makes the
    remaining public route-family migration matrix executable as parity/rollback
@@ -1434,9 +1434,8 @@ work:
    have direct Rust sidecar route registration while production gateway traffic
    remains Python-owned, and conversations/SSE, memory production traffic, media, moments/diary,
    remaining simple CRUD, and admin route families remain Python-owned. Memory read sidecars are registered in
-   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media additionally has
-   unmounted list/lookup metadata read prep in
-   `rust/crates/api-shell/src/public_api/media.rs`, and admin additionally has
+   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has direct Rust sidecar list/lookup metadata read route registration in
+   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin additionally has
    unmounted system-settings, admin stats, admin user-list/detail, admin
    model-preset list/detail, admin model-task-default list/detail, admin
    audit-log, admin error-log stats, admin error-log detail, and admin error-log
