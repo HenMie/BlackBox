@@ -77,7 +77,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
         "provider_credentials_public_read_sidecar_ready": True,
-        "prompt_model_public_read_sidecars_ready": True,
+        "prompt_model_public_sidecars_ready": True,
         "helper_security_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -90,7 +90,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
     ] is True
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+        "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is True
 
 
@@ -149,7 +149,7 @@ def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_han
     summary = _summary(module, rust_public_api_mod=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_registers_f_b_read_sidecar_only"
+        "rust_public_api_registers_f_b_sidecars_without_write_cutover"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -245,9 +245,9 @@ def test_provider_model_prompt_contract_truth_rejects_prompt_write_route_mount()
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+        "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 @pytest.mark.parametrize(
@@ -271,9 +271,9 @@ def test_provider_model_prompt_contract_truth_rejects_public_write_route_mount(
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+        "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary_guard():
@@ -287,6 +287,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
         "prompt_schemes_valid_request_reaches_db_pool_boundary",
         "model_presets_valid_request_reaches_db_pool_boundary",
         "settings_models_valid_request_reaches_db_pool_boundary",
+        "prompt_render_preview_valid_request_reaches_db_pool_boundary",
     ):
         summary = _summary(
             module,
@@ -298,9 +299,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+            "rust_prompt_model_public_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contract_shape_guard():
@@ -324,9 +325,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contr
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+            "rust_prompt_model_public_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_semantic_guard():
@@ -353,9 +354,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_seman
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+            "rust_prompt_model_public_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cutover_drift():
@@ -391,9 +392,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_pre
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+        "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_response():
@@ -409,9 +410,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_pre
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
+        "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():

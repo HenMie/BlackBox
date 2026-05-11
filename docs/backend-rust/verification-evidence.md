@@ -2299,7 +2299,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and unmounted render-preview segment prep; it is not gateway-mounted Rust prompt routing
+- it records direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and render-preview POST sidecar registration; it is not gateway-mounted Rust prompt routing and does not transfer production preview/token truth
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover

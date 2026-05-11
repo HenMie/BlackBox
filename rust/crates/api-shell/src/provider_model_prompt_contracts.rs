@@ -69,7 +69,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/prompts/error/template-not-found/materialize".to_string(),
                     "/_internal/prompts/error/scheme-not-found/materialize".to_string(),
                 ],
-                rust_public_router: Some("GET /api/v1/prompts/variables, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
+                rust_public_router: Some("GET /api/v1/prompts/variables, POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
                 gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
                 traffic_owner: "Python".to_string(),
                 db_write_owner: "Python".to_string(),
@@ -77,10 +77,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 safety_guards: vec![
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration exists while render-preview segment prep remains unmounted".to_string(),
+                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar registration exists; token metrics remain Python production truth".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration and unmounted render-preview segment prep are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, preview ownership, or gateway ownership.".to_string(),
+                stop_line: "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar registration are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, production preview ownership, production token-estimate truth, or gateway ownership.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),

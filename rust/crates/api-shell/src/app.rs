@@ -3135,6 +3135,14 @@ mod tests {
             Body::empty(),
         )
         .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/prompts/render-preview",
+            Body::from(
+                r#"{"template_id":"00000000-0000-0000-0000-000000000601","variables":{"user.username":"alice"}}"#,
+            ),
+        )
+        .await;
     }
 
     #[tokio::test]

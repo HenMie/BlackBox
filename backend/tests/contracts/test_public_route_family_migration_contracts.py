@@ -123,4 +123,6 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "no nginx exception" in calendar_stickers["rust_public_surface"]
     assert "production /api/v1/calendar" in calendar_stickers["stop_line"]
     assert "production /api/v1/stickers" in calendar_stickers["stop_line"]
+    assert "render-preview POST sidecar" in provider["rust_public_surface"]
+    assert "production preview/token owner remains Python" in provider["parity_status"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]

@@ -44,7 +44,7 @@
         "/_internal/prompts/error/template-not-found/materialize",
         "/_internal/prompts/error/scheme-not-found/materialize"
       ],
-      "rust_public_router": "GET /api/v1/prompts/variables, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs",
+      "rust_public_router": "GET /api/v1/prompts/variables, POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -52,10 +52,10 @@
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration exists while render-preview segment prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar registration exists; token metrics remain Python production truth"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration and unmounted render-preview segment prep are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, preview ownership, or gateway ownership."
+      "stop_line": "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar registration are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, production preview ownership, production token-estimate truth, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",

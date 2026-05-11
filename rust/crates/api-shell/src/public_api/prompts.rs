@@ -4,7 +4,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
@@ -293,6 +293,29 @@ pub struct RenderPreviewPrepResponse {
     pub total_chars: usize,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenderPreviewRequest {
+    pub template_id: Uuid,
+    pub character_id: Option<Uuid>,
+    #[serde(default)]
+    pub variables: HashMap<String, String>,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct RenderPreviewResponse {
+    pub rendered_blocks: Vec<RenderPreviewBlock>,
+    pub total_chars: usize,
+    pub total_token_estimate: usize,
+}
+
+#[derive(Debug, Clone)]
+struct UserProfileContextRow {
+    username: String,
+    persona: Option<String>,
+    signature: Option<String>,
+    birthday: Option<NaiveDate>,
+}
+
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
         .db_pool
@@ -383,6 +406,17 @@ fn block_row_from_pg(row: sqlx::postgres::PgRow) -> PromptBlockRow {
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
         template_id: row.get("template_id"),
+        role: row.get("role"),
+        title: row.get("title"),
+        content: row.get("content"),
+        enabled: row.get("enabled"),
+        order_no: row.get("order_no"),
+    }
+}
+
+fn render_preview_input_block_from_pg(row: sqlx::postgres::PgRow) -> RenderPreviewInputBlock {
+    RenderPreviewInputBlock {
+        block_id: row.get("id"),
         role: row.get("role"),
         title: row.get("title"),
         content: row.get("content"),
@@ -588,6 +622,164 @@ fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
     }
 }
 
+fn user_profile_context_row_from_pg(row: sqlx::postgres::PgRow) -> UserProfileContextRow {
+    UserProfileContextRow {
+        username: row.get("username"),
+        persona: row.get("persona"),
+        signature: row.get("signature"),
+        birthday: row.get("birthday"),
+    }
+}
+
+async fn build_preview_system_context(
+    pool: &PgPool,
+    timezone: &str,
+) -> Result<HashMap<String, String>, ApiError> {
+    let (row, timezone_name) = match sqlx::query(
+        "SELECT \
+         to_char(CURRENT_TIMESTAMP AT TIME ZONE $1, 'YYYY-MM-DD') AS date, \
+         to_char(CURRENT_TIMESTAMP AT TIME ZONE $1, 'HH24:MI') AS time",
+    )
+    .bind(timezone)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(row) => (row, timezone.to_string()),
+        Err(_) => {
+            let row = sqlx::query(
+                "SELECT \
+                 to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, \
+                 to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'HH24:MI') AS time",
+            )
+            .fetch_one(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to build prompt preview time context"))?;
+            (row, "UTC".to_string())
+        }
+    };
+
+    Ok(HashMap::from([
+        ("date".to_string(), row.get("date")),
+        ("time".to_string(), row.get("time")),
+        ("timezone".to_string(), timezone_name),
+    ]))
+}
+
+async fn load_preview_user_context(
+    pool: &PgPool,
+    user: &AuthUser,
+) -> Result<HashMap<String, String>, ApiError> {
+    let row = sqlx::query(
+        "SELECT username, persona, signature, birthday \
+         FROM user_profiles WHERE user_id = $1 AND is_default = TRUE LIMIT 1",
+    )
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt preview user profile"))?;
+
+    if let Some(row) = row {
+        let profile = user_profile_context_row_from_pg(row);
+        return Ok(HashMap::from([
+            ("username".to_string(), profile.username),
+            ("persona".to_string(), profile.persona.unwrap_or_default()),
+            (
+                "signature".to_string(),
+                profile.signature.unwrap_or_default(),
+            ),
+            (
+                "birthday".to_string(),
+                profile
+                    .birthday
+                    .map(|birthday| birthday.to_string())
+                    .unwrap_or_default(),
+            ),
+        ]));
+    }
+
+    Ok(HashMap::from([
+        ("username".to_string(), user.username.clone()),
+        ("persona".to_string(), String::new()),
+        ("signature".to_string(), String::new()),
+        ("birthday".to_string(), String::new()),
+    ]))
+}
+
+async fn build_preview_context(
+    pool: &PgPool,
+    user: &AuthUser,
+    template: &PromptTemplateRow,
+    request_character_id: Option<Uuid>,
+) -> Result<HashMap<String, HashMap<String, String>>, ApiError> {
+    let mut system = build_preview_system_context(pool, &user.timezone).await?;
+    let effective_character_id = request_character_id.or(template.character_id);
+    if let Some(character_id) = effective_character_id {
+        let character_name: Option<String> = sqlx::query_scalar(
+            "SELECT name FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
+        )
+        .bind(character_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load prompt preview character"))?;
+        if let Some(character_name) = character_name {
+            system.insert("character_name".to_string(), character_name);
+        }
+    }
+
+    Ok(HashMap::from([
+        ("system".to_string(), system),
+        (
+            "user".to_string(),
+            load_preview_user_context(pool, user).await?,
+        ),
+    ]))
+}
+
+async fn load_preview_token_context(
+    pool: &PgPool,
+    model_preset_id: Option<Uuid>,
+) -> Result<(Option<String>, Option<String>, Option<String>), ApiError> {
+    let Some(model_preset_id) = model_preset_id else {
+        return Ok((None, None, None));
+    };
+    let row = sqlx::query(
+        "SELECT provider, model_name, base_url FROM model_presets WHERE id = $1 LIMIT 1",
+    )
+    .bind(model_preset_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt preview model preset"))?;
+
+    Ok(row
+        .map(|row| {
+            (
+                Some(row.get::<String, _>("provider")),
+                Some(row.get::<String, _>("model_name")),
+                row.get::<Option<String>, _>("base_url"),
+            )
+        })
+        .unwrap_or((None, None, None)))
+}
+
+const PREVIEW_ESTIMATED_CHARS_PER_TOKEN: usize = 4;
+
+fn estimate_preview_tokens(
+    rendered_blocks: &[RenderPreviewBlock],
+    provider: Option<&str>,
+    model: Option<&str>,
+    base_url: Option<&str>,
+) -> usize {
+    // Keep the public sidecar dependency-light: Python remains the production
+    // token truth source for OpenAI/tiktoken-specific estimates until the
+    // preview owner-transfer gate explicitly approves widening this route.
+    let _ = (provider, model, base_url);
+    rendered_blocks
+        .iter()
+        .map(|block| block.content.chars().count() / PREVIEW_ESTIMATED_CHARS_PER_TOKEN)
+        .sum()
+}
+
 fn merge_preview_variables(
     context: &mut HashMap<String, HashMap<String, String>>,
     input_variables: &HashMap<String, String>,
@@ -735,6 +927,56 @@ pub fn render_preview_prep_response(
         rendered_blocks,
         total_chars,
     }
+}
+
+pub async fn render_preview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<RenderPreviewRequest>,
+) -> Result<Json<RenderPreviewResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let template_row = sqlx::query(
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+         FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(body.template_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt template"))?
+    .ok_or_else(|| ApiError::not_found("Template not found"))?;
+    let template = template_row_from_pg(template_row);
+
+    let block_rows = sqlx::query(
+        "SELECT id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(body.template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+    let blocks = block_rows
+        .into_iter()
+        .map(render_preview_input_block_from_pg)
+        .collect();
+
+    let context = build_preview_context(pool, &user, &template, body.character_id).await?;
+    let preview = render_preview_prep_response(blocks, context, &body.variables);
+    let (provider, model, base_url) =
+        load_preview_token_context(pool, template.model_preset_id).await?;
+    let total_token_estimate = estimate_preview_tokens(
+        &preview.rendered_blocks,
+        provider.as_deref(),
+        model.as_deref(),
+        base_url.as_deref(),
+    );
+
+    Ok(Json(RenderPreviewResponse {
+        rendered_blocks: preview.rendered_blocks,
+        total_chars: preview.total_chars,
+        total_token_estimate,
+    }))
 }
 
 fn response_from_bound_character(row: BoundCharacterRow) -> Result<CharacterResponse, ApiError> {
@@ -1342,14 +1584,14 @@ mod tests {
     use super::{
         AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
         ModelPresetsQuery, PromptBlockRow, PromptSchemeRow, PromptSchemesQuery, PromptTemplateRow,
-        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock,
+        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock, RenderPreviewRequest,
         SettingsModelProfileRow, count_scheme_bindings_from_rows,
         count_template_bindings_from_rows, get_scheme_bound_characters,
         get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
-        list_template_blocks, list_templates, list_variables, render_preview_prep_response,
-        response_from_block, response_from_bound_character, response_from_model_preset,
-        response_from_scheme, response_from_settings_model, response_from_template,
-        scheme_scope_field, select_bound_character_columns,
+        list_template_blocks, list_templates, list_variables, render_preview,
+        render_preview_prep_response, response_from_block, response_from_bound_character,
+        response_from_model_preset, response_from_scheme, response_from_settings_model,
+        response_from_template, scheme_scope_field, select_bound_character_columns,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -1957,6 +2199,28 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn prompt_render_preview_valid_request_reaches_db_pool_boundary() {
+        let err = render_preview(
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(RenderPreviewRequest {
+                template_id: Uuid::parse_str("00000000-0000-0000-0000-000000000020")
+                    .expect("uuid should parse"),
+                character_id: None,
+                variables: HashMap::from([(
+                    "user.username".to_string(),
+                    "preview-user".to_string(),
+                )]),
+            }),
+        )
+        .await
+        .expect_err("valid request should reach db pool boundary for the direct preview sidecar");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

@@ -91,6 +91,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(providers::get_credential),
         )
         .route("/api/v1/prompts/variables", get(prompts::list_variables))
+        .route(
+            "/api/v1/prompts/render-preview",
+            post(prompts::render_preview),
+        )
         .route("/api/v1/prompts/templates", get(prompts::list_templates))
         .route(
             "/api/v1/prompts/templates/{template_id}",
