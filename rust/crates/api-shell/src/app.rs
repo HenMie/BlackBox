@@ -3112,6 +3112,12 @@ mod tests {
             Body::empty(),
         )
         .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/providers/credentials/{credential_id}/validate"),
+            Body::empty(),
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -3934,7 +3940,7 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert!(
@@ -4412,7 +4418,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][1]["route_family"],
@@ -5133,7 +5139,7 @@ mod tests {
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert!(
             json["surfaces"][0]["safety_guards"]

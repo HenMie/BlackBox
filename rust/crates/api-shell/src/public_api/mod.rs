@@ -90,6 +90,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/providers/credentials/{credential_id}",
             get(providers::get_credential).delete(providers::delete_credential),
         )
+        .route(
+            "/api/v1/providers/credentials/{credential_id}/validate",
+            post(providers::validate_credential),
+        )
         .route("/api/v1/prompts/variables", get(prompts::list_variables))
         .route(
             "/api/v1/prompts/render-preview",

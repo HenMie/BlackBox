@@ -3,7 +3,8 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use blackbox_auth::{encrypt_api_key, key_hint};
+use blackbox_auth::{decrypt_api_key, encrypt_api_key, key_hint};
+use blackbox_provider_gateway::validate_provider_api_key;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sqlx::{PgPool, Row};
@@ -22,6 +23,12 @@ struct ProviderCredentialRow {
     is_valid: bool,
 }
 
+#[derive(Debug, Clone)]
+struct ProviderCredentialValidationRow {
+    provider: String,
+    encrypted_key: String,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct ProviderCredentialResponse {
     pub id: Uuid,
@@ -30,6 +37,13 @@ pub struct ProviderCredentialResponse {
     pub provider: String,
     pub key_hint: Option<String>,
     pub is_valid: bool,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct ProviderCredentialValidateResponse {
+    pub provider: String,
+    pub is_valid: bool,
+    pub message: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +70,13 @@ fn row_from_pg(row: sqlx::postgres::PgRow) -> ProviderCredentialRow {
     }
 }
 
+fn validation_row_from_pg(row: sqlx::postgres::PgRow) -> ProviderCredentialValidationRow {
+    ProviderCredentialValidationRow {
+        provider: row.get("provider"),
+        encrypted_key: row.get("encrypted_key"),
+    }
+}
+
 fn response_from_row(row: ProviderCredentialRow) -> ProviderCredentialResponse {
     ProviderCredentialResponse {
         id: row.id,
@@ -77,6 +98,11 @@ fn provider_credential_detail_query() -> &'static str {
      FROM user_provider_credentials WHERE id = $1 AND user_id = $2"
 }
 
+fn provider_credential_validation_query() -> &'static str {
+    "SELECT provider, encrypted_key \
+     FROM user_provider_credentials WHERE id = $1 AND user_id = $2"
+}
+
 fn provider_credential_update_query() -> &'static str {
     "UPDATE user_provider_credentials \
      SET encrypted_key = $1, key_hint = $2, is_valid = TRUE, updated_at = NOW() \
@@ -93,6 +119,12 @@ fn provider_credential_insert_query() -> &'static str {
 
 fn provider_credential_delete_query() -> &'static str {
     "DELETE FROM user_provider_credentials WHERE id = $1 AND user_id = $2"
+}
+
+fn provider_credential_validation_update_query() -> &'static str {
+    "UPDATE user_provider_credentials \
+     SET is_valid = $1, updated_at = NOW() \
+     WHERE id = $2 AND user_id = $3"
 }
 
 fn validate_provider_credential_create(
@@ -212,6 +244,40 @@ pub async fn delete_credential(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn validate_credential(
+    Path(credential_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ProviderCredentialValidateResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(provider_credential_validation_query())
+        .bind(credential_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to get provider credential"))?
+        .ok_or_else(|| ApiError::not_found("User Provider Credential not found"))?;
+    let credential = validation_row_from_pg(row);
+    let encryption_key = encryption_key_from_env()?;
+    let api_key = decrypt_api_key(&credential.encrypted_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to decrypt provider credential"))?;
+    let (is_valid, message) = validate_provider_api_key(&credential.provider, &api_key, None).await;
+
+    sqlx::query(provider_credential_validation_update_query())
+        .bind(is_valid)
+        .bind(credential_id)
+        .bind(user.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update provider credential validation"))?;
+
+    Ok(Json(ProviderCredentialValidateResponse {
+        provider: credential.provider,
+        is_valid,
+        message,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::extract::State;
@@ -219,10 +285,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        ProviderCredentialCreateRequest, ProviderCredentialRow, create_credential,
-        delete_credential, get_credential, list_credentials, provider_credential_delete_query,
-        provider_credential_detail_query, provider_credential_insert_query,
-        provider_credential_update_query, provider_credentials_list_query, response_from_row,
+        ProviderCredentialCreateRequest, ProviderCredentialRow, ProviderCredentialValidationRow,
+        create_credential, delete_credential, get_credential, list_credentials,
+        provider_credential_delete_query, provider_credential_detail_query,
+        provider_credential_insert_query, provider_credential_update_query,
+        provider_credential_validation_query, provider_credential_validation_update_query,
+        provider_credentials_list_query, response_from_row, validate_credential,
         validate_provider_credential_create,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
@@ -255,6 +323,13 @@ mod tests {
             provider: "openai".to_string(),
             key_hint: Some("sk-a...7890".to_string()),
             is_valid: true,
+        }
+    }
+
+    fn credential_validation_row() -> ProviderCredentialValidationRow {
+        ProviderCredentialValidationRow {
+            provider: "openai".to_string(),
+            encrypted_key: "cipher-text".to_string(),
         }
     }
 
@@ -332,6 +407,24 @@ mod tests {
         assert!(!joined.contains("base_url"));
     }
 
+    #[test]
+    fn provider_credential_validate_sidecar_preserves_secret_status_write_shape() {
+        let joined = format!(
+            "{} {}",
+            provider_credential_validation_query(),
+            provider_credential_validation_update_query(),
+        );
+        let validation_row = credential_validation_row();
+
+        assert_eq!(validation_row.provider, "openai");
+        assert_eq!(validation_row.encrypted_key, "cipher-text");
+        assert!(joined.contains("SELECT provider, encrypted_key"));
+        assert!(joined.contains("FROM user_provider_credentials WHERE id = $1 AND user_id = $2"));
+        assert!(joined.contains("SET is_valid = $1, updated_at = NOW()"));
+        assert!(joined.contains("WHERE id = $2 AND user_id = $3"));
+        assert!(!joined.contains("base_url"));
+    }
+
     #[tokio::test]
     async fn provider_credential_detail_valid_request_reaches_db_pool_boundary() {
         let err = get_credential(
@@ -400,5 +493,21 @@ mod tests {
             create_err.detail == "database pool not configured"
                 || create_err.detail == "ENCRYPTION_KEY is not configured"
         );
+
+        let validate_err = validate_credential(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000030").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid validate should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(
+            validate_err.status,
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(validate_err.detail, "database pool not configured");
     }
 }

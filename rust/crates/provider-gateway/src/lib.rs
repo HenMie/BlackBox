@@ -21,6 +21,6 @@ pub use text_runtime::{
 };
 pub use validation::{
     ValidationError, ValidationProbe, official_validation_candidates,
-    unsupported_provider_validation_result, validate_custom_base_url,
+    unsupported_provider_validation_result, validate_custom_base_url, validate_provider_api_key,
     validation_result_from_status,
 };

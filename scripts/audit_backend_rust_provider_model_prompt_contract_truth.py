@@ -192,7 +192,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         ]
         and _has_all(
             provider.get("stop_line", ""),
-            "do not migrate public credential validate routes",
+            "do not migrate provider credential validation gateway ownership",
             "no nginx exception",
             "public HTTPS targets",
         ),
@@ -281,6 +281,8 @@ def audit_python_gateway_boundary(
             "get(providers::list_credentials).post(providers::create_credential)",
             '"/api/v1/providers/credentials/{credential_id}"',
             "get(providers::get_credential).delete(providers::delete_credential)",
+            '"/api/v1/providers/credentials/{credential_id}/validate"',
+            "post(providers::validate_credential)",
             '"/api/v1/prompts/variables"',
             "get(prompts::list_variables)",
             '"/api/v1/prompts/render-preview"',
@@ -319,7 +321,6 @@ def audit_python_gateway_boundary(
             '"/api/v1/settings/models/{task_type}"',
             "get(prompts::get_settings_model).patch(prompts::update_settings_model)",
         )
-        and "post(providers::validate" not in rust_public_api_mod
         and "patch(providers::" not in rust_public_api_mod
         and "post(prompts::create_template)" in rust_public_api_mod
         and "patch(prompts::update_template)" in rust_public_api_mod
@@ -329,7 +330,6 @@ def audit_python_gateway_boundary(
         and "patch(prompts::update_block)" in rust_public_api_mod
         and "delete(prompts::delete_block)" in rust_public_api_mod
         and "post(prompts::reorder_blocks)" in rust_public_api_mod
-        and "post(providers::validate" not in rust_public_api_mod
         and "patch(providers::" not in rust_public_api_mod
         and "prompts::create_model_preset" not in rust_public_api_mod
         and "prompts::update_model_preset" not in rust_public_api_mod
@@ -352,6 +352,8 @@ def audit_provider_credentials_public_handler_prep(
             "pub async fn get_credential(",
             "pub async fn create_credential(",
             "pub async fn delete_credential(",
+            "pub struct ProviderCredentialValidateResponse",
+            "pub async fn validate_credential(",
             "ProviderCredentialCreateRequest",
             "validate_provider_credential_create",
             "provider_credentials_list_query",
@@ -359,14 +361,19 @@ def audit_provider_credentials_public_handler_prep(
             "provider_credential_update_query",
             "provider_credential_insert_query",
             "provider_credential_delete_query",
+            "provider_credential_validation_query",
+            "provider_credential_validation_update_query",
             "encrypt_api_key",
+            "decrypt_api_key",
             "key_hint",
+            "validate_provider_api_key",
             "response_from_row",
             "User Provider Credential not found",
             "provider_credentials_public_handler_prep_matches_read_contract_shape",
             "provider_credentials_public_handler_prep_is_read_only_query_shape",
             "provider_credential_write_sidecar_validators_match_python_schema_bounds",
             "provider_credential_write_sidecar_preserves_secret_write_shape",
+            "provider_credential_validate_sidecar_preserves_secret_status_write_shape",
             "provider_credential_detail_valid_request_reaches_db_pool_boundary",
             "provider_credentials_valid_request_reaches_db_pool_boundary",
             "provider_credential_write_sidecar_valid_requests_reach_db_pool_boundary",
@@ -380,8 +387,9 @@ def audit_provider_credentials_public_handler_prep(
             "get(providers::list_credentials).post(providers::create_credential)",
             '"/api/v1/providers/credentials/{credential_id}"',
             "get(providers::get_credential).delete(providers::delete_credential)",
+            '"/api/v1/providers/credentials/{credential_id}/validate"',
+            "post(providers::validate_credential)",
         )
-        and "post(providers::validate" not in rust_public_api_mod
         and "patch(providers::" not in rust_public_api_mod
         and "/api/v1/providers/credentials" not in providers_public_api_rs
         and "/api/v1/providers/credentials" not in nginx_conf,
@@ -545,7 +553,6 @@ def audit_prompt_variables_public_handler_prep(
         and "/api/v1/prompt-schemes" not in nginx_conf
         and "/api/v1/model-presets" not in nginx_conf
         and "/api/v1/settings/models" not in nginx_conf
-        and "post(providers::validate" not in rust_public_api_mod
         and "patch(providers::" not in rust_public_api_mod
         and "prompts::create_model_preset" not in rust_public_api_mod
         and "prompts::update_model_preset" not in rust_public_api_mod
@@ -627,7 +634,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar provider credential list/detail/create/delete route registration in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public provider validate or model-preset CRUD route owner, no nginx exception, and no production preview/token truth owner",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar provider credential list/detail/create/delete/validate route registration in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no provider credential validation or model-preset CRUD gateway owner, no nginx exception, and no production preview/token truth owner",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -635,9 +642,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider credential validate route ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
+            "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail/create/delete/validate and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider credential validation gateway ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar provider create/delete, model-preset validate, and prompt/settings write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar provider create/delete/validate, model-preset validate, and prompt/settings write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -667,7 +674,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/providers.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "direct sidecar provider credential list/detail/create/delete/validate plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -688,7 +695,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
-            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "direct sidecar provider credential list/detail/create/delete/validate plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -779,9 +786,9 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus direct sidecar "
-            "provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registrations plus render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for providers, prompts, prompt schemes, "
+            "provider credential list/detail/create/delete/validate and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registrations plus render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
-            "continues to own public gateway traffic, provider credential validate route ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, prompt-scheme production route ownership, production preview/token truth, and DB writes through the broad "
+            "continues to own public gateway traffic, provider credential validation gateway ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, prompt-scheme production route ownership, production preview/token truth, and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
             "embedded credentials, and does not widen trusted success semantics. This "

@@ -5,12 +5,7 @@ use axum::{
     extract::{Path, Query, State},
 };
 use blackbox_auth::decrypt_api_key;
-use blackbox_provider_gateway::validation::{
-    custom_validation_candidates, official_validation_candidates, validate_custom_base_url,
-};
-use blackbox_provider_gateway::{
-    unsupported_provider_validation_result, validation_result_from_status,
-};
+use blackbox_provider_gateway::validate_provider_api_key;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -895,38 +890,9 @@ async fn load_accessible_model_preset_for_validation(
     Ok(model_preset_validation_row_from_pg(row))
 }
 
-fn encryption_key_from_env() -> Result<String, ApiError> {
+pub(super) fn encryption_key_from_env() -> Result<String, ApiError> {
     std::env::var("ENCRYPTION_KEY")
         .map_err(|_| ApiError::internal("ENCRYPTION_KEY is not configured"))
-}
-
-async fn probe_provider_validation_candidate(
-    client: &reqwest::Client,
-    url: &str,
-    header: Option<&str>,
-    prefix: &str,
-    extra_headers: &[(String, String)],
-    api_key: &str,
-) -> ModelPresetValidateResponseProbe {
-    let formatted_url = url.replace("{key}", api_key);
-    let mut request = client.get(formatted_url);
-    if let Some(header) = header {
-        request = request.header(header, format!("{prefix}{api_key}"));
-    }
-    for (name, value) in extra_headers {
-        request = request.header(name, value);
-    }
-    let response = match request.send().await {
-        Ok(response) => response,
-        Err(err) => {
-            return ModelPresetValidateResponseProbe {
-                is_valid: false,
-                message: format!("Connection error: {err}"),
-            };
-        }
-    };
-    let (is_valid, message) = validation_result_from_status(response.status().as_u16());
-    ModelPresetValidateResponseProbe { is_valid, message }
 }
 
 struct ModelPresetValidateResponseProbe {
@@ -938,55 +904,9 @@ async fn validate_model_preset_key(
     preset: &ModelPresetValidationRow,
     api_key: &str,
 ) -> Result<ModelPresetValidateResponseProbe, ApiError> {
-    let candidates = if let Some(base_url) = preset
-        .base_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        if let Err(err) = validate_custom_base_url(base_url) {
-            return Ok(ModelPresetValidateResponseProbe {
-                is_valid: false,
-                message: err.to_string(),
-            });
-        }
-        custom_validation_candidates(&preset.provider, base_url)
-    } else if let Some(candidates) = official_validation_candidates(&preset.provider) {
-        candidates
-    } else {
-        let (is_valid, message) = unsupported_provider_validation_result();
-        return Ok(ModelPresetValidateResponseProbe { is_valid, message });
-    };
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| ApiError::internal("Failed to build provider validation client"))?;
-    let mut first_error: Option<ModelPresetValidateResponseProbe> = None;
-    for candidate in candidates {
-        let result = probe_provider_validation_candidate(
-            &client,
-            &candidate.url,
-            candidate.header.as_deref(),
-            candidate.prefix,
-            &candidate.extra_headers,
-            api_key,
-        )
-        .await;
-        if result.is_valid {
-            return Ok(result);
-        }
-        if first_error.is_none() {
-            first_error = Some(result);
-        }
-    }
-    Ok(
-        first_error.unwrap_or_else(|| ModelPresetValidateResponseProbe {
-            is_valid: false,
-            message: "Validation failed: no provider probe candidates".to_string(),
-        }),
-    )
+    let (is_valid, message) =
+        validate_provider_api_key(&preset.provider, api_key, preset.base_url.as_deref()).await;
+    Ok(ModelPresetValidateResponseProbe { is_valid, message })
 }
 
 fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {

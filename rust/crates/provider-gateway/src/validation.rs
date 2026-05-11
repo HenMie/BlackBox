@@ -1,4 +1,7 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    time::Duration,
+};
 
 use thiserror::Error;
 use url::Url;
@@ -170,6 +173,71 @@ pub fn official_validation_candidates(provider: &str) -> Option<Vec<ValidationPr
     }
 }
 
+async fn probe_validation_candidate(
+    client: &reqwest::Client,
+    probe: &ValidationProbe,
+    api_key: &str,
+) -> (bool, String) {
+    let formatted_url = probe.url.replace("{key}", api_key);
+    let mut request = client.get(formatted_url);
+    if let Some(header) = probe.header.as_deref() {
+        request = request.header(header, format!("{}{api_key}", probe.prefix));
+    }
+    for (name, value) in &probe.extra_headers {
+        request = request.header(name, value);
+    }
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(err) => return (false, format!("Connection error: {err}")),
+    };
+    validation_result_from_status(response.status().as_u16())
+}
+
+pub async fn validate_provider_api_key(
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+) -> (bool, String) {
+    let candidates =
+        if let Some(base_url) = base_url.map(str::trim).filter(|value| !value.is_empty()) {
+            if let Err(err) = validate_custom_base_url(base_url) {
+                return (false, err.to_string());
+            }
+            custom_validation_candidates(provider, base_url)
+        } else if let Some(candidates) = official_validation_candidates(provider) {
+            candidates
+        } else {
+            return unsupported_provider_validation_result();
+        };
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    {
+        Ok(client) => client,
+        Err(err) => return (false, format!("Connection error: {err}")),
+    };
+
+    let mut first_error: Option<(bool, String)> = None;
+    for candidate in candidates {
+        let result = probe_validation_candidate(&client, &candidate, api_key).await;
+        if result.0 {
+            return result;
+        }
+        if first_error.is_none() {
+            first_error = Some(result);
+        }
+    }
+
+    first_error.unwrap_or_else(|| {
+        (
+            false,
+            "Validation failed: no provider probe candidates".to_string(),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
@@ -179,7 +247,7 @@ mod tests {
     use super::{
         ValidationError, custom_validation_candidates, official_validation_candidates,
         unsupported_provider_validation_result, validate_custom_base_url,
-        validation_result_from_status,
+        validate_provider_api_key, validation_result_from_status,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -237,6 +305,26 @@ mod tests {
         assert!(gemini[0].url.contains("?key={key}"));
 
         assert!(official_validation_candidates("custom").is_none());
+    }
+
+    #[tokio::test]
+    async fn validates_unsupported_provider_without_network_probe() {
+        let (is_valid, message) = validate_provider_api_key("custom", "sk-test", None).await;
+
+        assert!(is_valid);
+        assert_eq!(message, "Validation not supported for this provider");
+    }
+
+    #[tokio::test]
+    async fn validates_custom_base_url_security_before_network_probe() {
+        let (is_valid, message) =
+            validate_provider_api_key("openai", "sk-test", Some("https://127.0.0.1:4000/v1")).await;
+
+        assert!(!is_valid);
+        assert_eq!(
+            message,
+            "Custom base_url validation blocks localhost and private network targets"
+        );
     }
 
     #[test]

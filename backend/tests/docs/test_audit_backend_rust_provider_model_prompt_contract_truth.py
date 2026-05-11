@@ -156,13 +156,16 @@ def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_han
 
 
 
-def test_provider_model_prompt_contract_truth_rejects_provider_validate_route_mount():
+def test_provider_model_prompt_contract_truth_rejects_provider_validate_route_wrong_handler():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/providers/credentials/{credential_id}/validate", post(providers::validate_credential))\n',
+        rust_public_api_mod=public_mod.replace(
+            "post(providers::validate_credential)",
+            "post(prompts::validate_model_preset)",
+            1,
+        ),
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][

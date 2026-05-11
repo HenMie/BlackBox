@@ -13,7 +13,7 @@
         "/_internal/providers/credentials/read-contracts",
         "/_internal/providers/credentials/error/not-found/materialize"
       ],
-      "rust_public_router": "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs",
+      "rust_public_router": "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -25,7 +25,7 @@
         "validation success remains limited to explicit trusted HTTP success codes"
       ],
       "cutover_ready": false,
-      "stop_line": "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration and credential create/delete write-prep sidecars are validation/read/error/write-prep only with no nginx exception; they do not migrate public credential validate routes, gateway ownership, or widen custom base_url probing beyond public HTTPS targets."
+      "stop_line": "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration and credential create/delete/validate write-prep sidecars are validation/read/error/write-prep only with no nginx exception; they do not migrate provider credential validation gateway ownership or widen custom base_url probing beyond public HTTPS targets."
     },
     {
       "route_family": "/api/v1/prompts + /api/v1/prompt-schemes",
