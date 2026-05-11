@@ -171,10 +171,10 @@ def audit_rust_sticker_contracts(
         and _has_all(
             stop_line,
             "F-A parity prep only",
-            "do not migrate public /api/v1/stickers traffic",
-            "MediaAsset ownership",
+            "does not migrate production /api/v1/stickers gateway traffic",
+            "MediaAsset production ownership",
             "Vision auto-tag generation",
-            "search/match runtime ownership",
+            "search/match production runtime ownership",
             "broad /api cutover",
             "Python retirement",
         ),
@@ -191,7 +191,7 @@ def audit_rust_sticker_contracts(
             "StickerContracts",
             "sticker_contracts",
         ),
-        "rust_sticker_public_handler_prep_is_unmounted_and_guarded": _has_all(
+        "rust_sticker_public_sidecar_routes_are_registered_and_guarded": _has_all(
             sticker_public_api_rs,
             "pub async fn create_pack(",
             "pub async fn add_sticker(",
@@ -210,7 +210,25 @@ def audit_rust_sticker_contracts(
             "match_sticker_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod stickers;" in public_api_mod_rs
-        and '"/api/v1/stickers' not in public_api_mod_rs
+        and _has_all(
+            public_api_mod_rs,
+            '"/api/v1/stickers/packs"',
+            "get(stickers::list_packs).post(stickers::create_pack)",
+            '"/api/v1/stickers/packs/{pack_id}"',
+            "get(stickers::get_pack)",
+            ".patch(stickers::update_pack)",
+            ".delete(stickers::delete_pack)",
+            '"/api/v1/stickers/packs/{pack_id}/stickers"',
+            "post(stickers::add_sticker)",
+            '"/api/v1/stickers/stickers/{sticker_id}"',
+            "patch(stickers::update_sticker).delete(stickers::delete_sticker)",
+            '"/api/v1/stickers/auto-tag"',
+            "post(stickers::auto_tag)",
+            '"/api/v1/stickers/search"',
+            "get(stickers::search_stickers)",
+            '"/api/v1/stickers/match"',
+            "get(stickers::match_sticker)",
+        )
         and "/api/v1/stickers" not in nginx_conf,
     }
 
@@ -228,7 +246,7 @@ def audit_route_family_matrix(
             "route_family": "/api/v1/calendar + /api/v1/stickers",
             "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
             "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-            "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs, and unmounted sticker handler prep in rust/crates/api-shell/src/public_api/stickers.rs; no gateway-mounted Rust public calendar or stickers router",
+            "rust_public_surface": "calendar month/anniversary contract prep plus direct Rust sidecar calendar month/anniversary route registration in rust/crates/api-shell/src/public_api/calendar.rs and rust/crates/api-shell/src/public_api/mod.rs; sticker pack/search/match contract prep plus direct Rust sidecar sticker pack/sticker/search/match route registration in rust/crates/api-shell/src/public_api/stickers.rs and rust/crates/api-shell/src/public_api/mod.rs; no nginx exception",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -236,9 +254,9 @@ def audit_route_family_matrix(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "calendar month/anniversary contract prep plus unmounted calendar handler prep exist; sticker contract prep plus unmounted sticker handler prep exist; public calendar and stickers route ownership remain Python",
+            "parity_status": "calendar month/anniversary contract prep plus direct Rust sidecar calendar route registration exists; sticker contract prep plus direct Rust sidecar stickers route registration exists; production calendar and stickers route ownership remain Python",
             "cutover_ready": False,
-            "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement.",
+            "stop_line": "Calendar/sticker direct Rust sidecar route registration is not production /api/v1/calendar gateway traffic ownership or production /api/v1/stickers gateway traffic ownership, anniversary MemoryEvent production write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement.",
         },
         "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
             manifest,
@@ -259,8 +277,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             command,
             "sticker pack/response/search/match Rust contract prep",
-            "unmounted Rust sticker handler prep",
-            "public `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag generation, search/match runtime ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "direct Rust sidecar sticker route registration",
+            "production `/api/v1/stickers` gateway traffic, MediaAsset production ownership, Vision auto-tag generation, search/match production runtime ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -268,10 +286,10 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "sticker_contracts.json",
             "rust/crates/api-shell/src/sticker_contracts.rs",
             "rust/crates/api-shell/src/public_api/stickers.rs",
-            "unmounted sticker handler prep",
-            "Sticker contract prep is not public `/api/v1/stickers` traffic ownership",
-            "does **not** prove public `/api/v1/stickers` route ownership",
-            "does **not** prove MediaAsset ownership transfer",
+            "direct Rust sidecar sticker route registration",
+            "Sticker sidecar route registration is not production `/api/v1/stickers` gateway traffic ownership",
+            "does **not** prove production `/api/v1/stickers` gateway route ownership",
+            "does **not** prove MediaAsset production ownership transfer",
             "does **not** prove Vision auto-tag runtime transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
@@ -350,20 +368,20 @@ def build_summary(
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not public /api/v1/stickers route ownership",
-            "not gateway-mounted Rust stickers routing",
-            "not MediaAsset ownership transfer",
+            "not production /api/v1/stickers gateway route ownership",
+            "not nginx-mounted Rust stickers routing",
+            "not MediaAsset production ownership transfer",
             "not Vision auto-tag runtime transfer",
-            "not sticker search/match runtime transfer",
+            "not sticker search/match production runtime transfer",
             "not broad public /api cutover",
             "not Python retirement",
         ],
         "conclusion": (
             "Sticker route-family contract prep is explicit and executable for "
-            "Phase 4 F-A parity prep only. Rust has unmounted handler prep, "
-            "but Python still owns public stickers "
-            "traffic, MediaAsset ownership, Vision auto-tag generation, and "
-            "search/match runtime behavior; no broad /api cutover or Python "
+            "Phase 4 F-A parity prep only. Rust has direct sidecar route "
+            "registration, but Python still owns production stickers gateway "
+            "traffic, MediaAsset production ownership, Vision auto-tag "
+            "generation, and search/match production runtime behavior; no broad /api cutover or Python "
             "retirement is authorized."
         ),
     }

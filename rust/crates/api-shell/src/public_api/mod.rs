@@ -19,7 +19,7 @@ pub mod user_profiles;
 
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 
 use crate::app::AppState;
@@ -66,6 +66,39 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/characters/{character_id}",
             get(characters::get_character),
         )
+        .route(
+            "/api/v1/calendar/{character_id}",
+            get(calendar::get_calendar_month),
+        )
+        .route(
+            "/api/v1/calendar/{character_id}/anniversaries",
+            post(calendar::create_anniversary),
+        )
+        .route(
+            "/api/v1/calendar/{character_id}/anniversaries/{event_id}",
+            patch(calendar::update_anniversary).delete(calendar::delete_anniversary),
+        )
+        .route(
+            "/api/v1/stickers/packs",
+            get(stickers::list_packs).post(stickers::create_pack),
+        )
+        .route(
+            "/api/v1/stickers/packs/{pack_id}",
+            get(stickers::get_pack)
+                .patch(stickers::update_pack)
+                .delete(stickers::delete_pack),
+        )
+        .route(
+            "/api/v1/stickers/packs/{pack_id}/stickers",
+            post(stickers::add_sticker),
+        )
+        .route(
+            "/api/v1/stickers/stickers/{sticker_id}",
+            patch(stickers::update_sticker).delete(stickers::delete_sticker),
+        )
+        .route("/api/v1/stickers/auto-tag", post(stickers::auto_tag))
+        .route("/api/v1/stickers/search", get(stickers::search_stickers))
+        .route("/api/v1/stickers/match", get(stickers::match_sticker))
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))
         .route("/api/v1/data/restore", post(backup::trigger_restore))

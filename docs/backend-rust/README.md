@@ -1292,9 +1292,10 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
-   trigger as hybrid exceptions while conversations/SSE, characters, memory,
-   provider/model/prompt/settings, media, moments/diary, remaining simple CRUD,
-   and admin route families remain Python-owned; media additionally has unmounted
+   trigger as hybrid exceptions while conversations/SSE, memory, provider/model/prompt/settings, media, moments/diary,
+   remaining simple CRUD, and admin route families remain Python-owned; characters
+   and calendar/stickers now have direct Rust sidecar route registration while
+   production gateway traffic remains Python-owned; media additionally has unmounted
    list/lookup metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
    below route-family ownership, and admin additionally has unmounted
    system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
@@ -1307,25 +1308,27 @@ work:
 39c1. `calendar_contracts.rs`, `calendar_contracts.json`,
    `rust/crates/api-shell/src/public_api/calendar.rs`, and
    `audit_backend_rust_calendar_contract_prep_truth.py` now make the first
-   F-A calendar month/anniversary Rust contract prep plus unmounted Rust
-   calendar handler prep executable beneath the still-Python-owned public route
-   family. This records the month response shape, anniversary response shape,
-   Python leap-day rule, anniversary-only handler validation, and the explicit
-   festival-owner guard while keeping public `/api/v1/calendar` traffic,
-   anniversary MemoryEvent writes, festival calculation ownership, stickers
-   route ownership, broad public `/api`, and Python retirement remain
-   Python-owned or blocked.
+   F-A calendar month/anniversary Rust contract prep plus direct Rust sidecar
+   calendar route registration for month/anniversary handlers executable beneath the
+   still-Python-owned production gateway route family. This records the month
+   response shape, anniversary response shape, Python leap-day rule,
+   anniversary-only handler validation, and the explicit festival-owner guard
+   while keeping production `/api/v1/calendar` gateway traffic, anniversary
+   MemoryEvent production writes, festival calculation ownership, stickers
+   production route ownership, broad public `/api`, and Python retirement
+   remain Python-owned or blocked.
 39c2. `sticker_contracts.rs`, `sticker_contracts.json`,
    `rust/crates/api-shell/src/public_api/stickers.rs`, and
    `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
-   sticker pack/response/search/match Rust contract prep plus unmounted Rust
-   sticker handler prep executable beneath the still-Python-owned public route
-   family. This records pack and sticker response shapes, search/match result
-   shape, max-size and locale constraints, nullable cover-url patch behavior,
-   and the explicit Vision auto-tag owner guard while keeping public
-   `/api/v1/stickers` traffic, MediaAsset ownership, Vision auto-tag
-   generation, search/match runtime ownership, broad public `/api`, and Python
-   retirement remain Python-owned or blocked.
+   sticker pack/response/search/match Rust contract prep plus direct Rust
+   sidecar sticker route registration for pack/sticker/search/match handlers executable
+   beneath the still-Python-owned production gateway route family. This records
+   pack and sticker response shapes, search/match result shape, max-size and
+   locale constraints, nullable cover-url patch behavior, and the explicit
+   Vision auto-tag owner guard while keeping production `/api/v1/stickers`
+   gateway traffic, MediaAsset production ownership, Vision auto-tag
+   generation, search/match production runtime ownership, broad public `/api`,
+   and Python retirement remain Python-owned or blocked.
 39c2a. `rust/crates/api-shell/src/public_api/diary.rs` and
    `audit_backend_rust_moments_diary_cron_owner_truth.py` now make a narrow
    unmounted diary read handler prep executable beneath the still-Python-owned

@@ -52,10 +52,10 @@ def test_calendar_contract_prep_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "calendar_contract_prep_truth_ready": True,
     }
-    assert "not public /api/v1/calendar route ownership" in summary["non_claims"]
-    assert "not gateway-mounted Rust calendar routing" in summary["non_claims"]
-    assert "Rust has unmounted handler prep" in summary["conclusion"]
-    assert "Python still owns public calendar traffic" in summary["conclusion"]
+    assert "not production /api/v1/calendar gateway route ownership" in summary["non_claims"]
+    assert "not nginx-mounted Rust calendar routing" in summary["non_claims"]
+    assert "Rust has direct sidecar route registration" in summary["conclusion"]
+    assert "Python still owns production calendar gateway traffic" in summary["conclusion"]
 
 
 def test_calendar_contract_prep_rejects_missing_leap_day_truth():
@@ -92,8 +92,8 @@ def test_calendar_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove public `/api/v1/calendar` route ownership",
-            "proves public `/api/v1/calendar` route ownership",
+            "does **not** prove production `/api/v1/calendar` gateway route ownership",
+            "proves production `/api/v1/calendar` gateway route ownership",
             1,
         ),
     )
@@ -104,17 +104,22 @@ def test_calendar_contract_prep_requires_docs_nonclaim_index():
     assert summary["stop_line"]["docs_index_ready"] is False
 
 
-def test_calendar_contract_prep_rejects_gateway_mounted_rust_route():
+def test_calendar_contract_prep_rejects_missing_sidecar_route_registration():
     module = _load_module()
+    public_api_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
     summary = _summary(
         module,
-        public_api_mod_rs=(
-            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
-        ).read_text() + '\n.route("/api/v1/calendar/{character_id}", get(calendar::get_calendar_month))\n',
+        public_api_mod_rs=public_api_mod.replace(
+            '        .route(\n            "/api/v1/calendar/{character_id}",\n            get(calendar::get_calendar_month),\n        )\n',
+            "",
+            1,
+        ),
     )
 
     assert summary["checks"]["rust_calendar_contracts"][
-        "rust_calendar_public_handler_prep_is_unmounted_and_guarded"
+        "rust_calendar_public_sidecar_routes_are_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False
 
@@ -139,6 +144,6 @@ def test_calendar_contract_prep_rejects_missing_write_boundary_guard():
         )
 
         assert summary["checks"]["rust_calendar_contracts"][
-            "rust_calendar_public_handler_prep_is_unmounted_and_guarded"
+            "rust_calendar_public_sidecar_routes_are_registered_and_guarded"
         ] is False
         assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False

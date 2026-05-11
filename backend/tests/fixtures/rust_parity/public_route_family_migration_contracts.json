@@ -244,7 +244,7 @@
       "route_family": "/api/v1/calendar + /api/v1/stickers",
       "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
       "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-      "rust_public_surface": "calendar month/anniversary contract prep in rust/crates/api-shell/src/calendar_contracts.rs, unmounted calendar handler prep in rust/crates/api-shell/src/public_api/calendar.rs, sticker pack/search/match contract prep in rust/crates/api-shell/src/sticker_contracts.rs, and unmounted sticker handler prep in rust/crates/api-shell/src/public_api/stickers.rs; no gateway-mounted Rust public calendar or stickers router",
+      "rust_public_surface": "calendar month/anniversary contract prep plus direct Rust sidecar calendar month/anniversary route registration in rust/crates/api-shell/src/public_api/calendar.rs and rust/crates/api-shell/src/public_api/mod.rs; sticker pack/search/match contract prep plus direct Rust sidecar sticker pack/sticker/search/match route registration in rust/crates/api-shell/src/public_api/stickers.rs and rust/crates/api-shell/src/public_api/mod.rs; no nginx exception",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -252,9 +252,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "calendar month/anniversary contract prep plus unmounted calendar handler prep exist; sticker contract prep plus unmounted sticker handler prep exist; public calendar and stickers route ownership remain Python",
+      "parity_status": "calendar month/anniversary contract prep plus direct Rust sidecar calendar route registration exists; sticker contract prep plus direct Rust sidecar stickers route registration exists; production calendar and stickers route ownership remain Python",
       "cutover_ready": false,
-      "stop_line": "Calendar/sticker contract and unmounted handler prep is not public /api/v1/calendar or /api/v1/stickers traffic ownership, anniversary MemoryEvent write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement."
+      "stop_line": "Calendar/sticker direct Rust sidecar route registration is not production /api/v1/calendar gateway traffic ownership or production /api/v1/stickers gateway traffic ownership, anniversary MemoryEvent production write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/admin*",

@@ -168,7 +168,7 @@ pub fn sticker_contracts() -> StickerContracts {
             tags_max_length: 1000,
             auto_tag_locale_pattern: "^(zh-CN|en)$".to_string(),
         },
-        stop_line: "Sticker contracts are F-A parity prep only: they do not migrate public /api/v1/stickers traffic, MediaAsset ownership, Vision auto-tag generation, search/match runtime ownership, broad /api cutover, or Python retirement.".to_string(),
+        stop_line: "Sticker contracts are F-A parity prep only: direct Rust sidecar route registration does not migrate production /api/v1/stickers gateway traffic, MediaAsset production ownership, Vision auto-tag generation, search/match production runtime ownership, broad /api cutover, or Python retirement.".to_string(),
     }
 }
 

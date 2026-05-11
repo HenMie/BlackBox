@@ -54,10 +54,10 @@ def test_sticker_contract_prep_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "sticker_contract_prep_truth_ready": True,
     }
-    assert "not public /api/v1/stickers route ownership" in summary["non_claims"]
-    assert "not gateway-mounted Rust stickers routing" in summary["non_claims"]
-    assert "Rust has unmounted handler prep" in summary["conclusion"]
-    assert "Python still owns public stickers traffic" in summary["conclusion"]
+    assert "not production /api/v1/stickers gateway route ownership" in summary["non_claims"]
+    assert "not nginx-mounted Rust stickers routing" in summary["non_claims"]
+    assert "Rust has direct sidecar route registration" in summary["conclusion"]
+    assert "Python still owns production stickers gateway traffic" in summary["conclusion"]
 
 
 def test_sticker_contract_prep_rejects_missing_size_limit_truth():
@@ -93,7 +93,7 @@ def test_sticker_contract_prep_rejects_missing_db_boundary_guard():
         )
 
         assert summary["checks"]["rust_sticker_contracts"][
-            "rust_sticker_public_handler_prep_is_unmounted_and_guarded"
+            "rust_sticker_public_sidecar_routes_are_registered_and_guarded"
         ] is False
         assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False
 
@@ -120,8 +120,8 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove public `/api/v1/stickers` route ownership",
-            "proves public `/api/v1/stickers` route ownership",
+            "does **not** prove production `/api/v1/stickers` gateway route ownership",
+            "proves production `/api/v1/stickers` gateway route ownership",
             1,
         ),
     )
@@ -132,16 +132,21 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
     assert summary["stop_line"]["docs_index_ready"] is False
 
 
-def test_sticker_contract_prep_rejects_gateway_mounted_rust_route():
+def test_sticker_contract_prep_rejects_missing_sidecar_route_registration():
     module = _load_module()
+    public_api_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
     summary = _summary(
         module,
-        public_api_mod_rs=(
-            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
-        ).read_text() + '\n.route("/api/v1/stickers/packs", get(stickers::list_packs))\n',
+        public_api_mod_rs=public_api_mod.replace(
+            '        .route(\n            "/api/v1/stickers/packs",\n            get(stickers::list_packs).post(stickers::create_pack),\n        )\n',
+            "",
+            1,
+        ),
     )
 
     assert summary["checks"]["rust_sticker_contracts"][
-        "rust_sticker_public_handler_prep_is_unmounted_and_guarded"
+        "rust_sticker_public_sidecar_routes_are_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False

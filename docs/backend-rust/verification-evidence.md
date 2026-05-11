@@ -840,7 +840,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration exists but production gateway traffic remains Python-owned, and conversations/SSE, memory, provider/model/prompt/settings, media,
+characters direct Rust sidecar GET list/detail route registration and calendar/stickers direct Rust sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory, provider/model/prompt/settings, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media additionally has unmounted list/lookup metadata read prep in
 `rust/crates/api-shell/src/public_api/media.rs` below route-family ownership,
@@ -864,18 +864,19 @@ to confirm `calendar_contracts.json`,
 `rust/crates/api-shell/src/public_api/calendar.rs`, Rust parity payload wiring,
 `backend/app/routers/calendar.py`, `route-owner-manifest-v0.md`, and the
 public route-family matrix still expose calendar month/anniversary contract
-prep and unmounted calendar handler prep as F-A parity prep only. Calendar
-contract prep is not public `/api/v1/calendar` traffic ownership, anniversary
-MemoryEvent write transfer, festival calculation owner transfer, stickers route
-ownership, broad public `/api` cutover, or Python retirement.
+prep plus direct Rust sidecar calendar route registration as F-A parity prep
+only. Calendar sidecar route registration is not production `/api/v1/calendar`
+gateway traffic ownership, anniversary MemoryEvent production write transfer,
+festival calculation owner transfer, stickers production route ownership, broad
+public `/api` cutover, or Python retirement.
 
 This verification maps calendar contract prep truth only:
 
-- it records unmounted calendar handler prep; it is not gateway-mounted Rust calendar routing
-- it does **not** prove public `/api/v1/calendar` route ownership
-- it does **not** prove anniversary MemoryEvent write transfer
+- it records direct Rust sidecar calendar route registration; it is not nginx-mounted Rust calendar routing
+- it does **not** prove production `/api/v1/calendar` gateway route ownership
+- it does **not** prove anniversary MemoryEvent production write transfer
 - it does **not** prove festival calculation owner transfer
-- it does **not** prove stickers route ownership
+- it does **not** prove stickers production route ownership
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -888,19 +889,20 @@ to confirm `sticker_contracts.json`,
 `rust/crates/api-shell/src/public_api/stickers.rs`, Rust parity payload wiring,
 `backend/app/routers/stickers.py`, `backend/app/schemas/sticker.py`,
 `backend/app/services/sticker.py`, `route-owner-manifest-v0.md`, and the public
-route-family matrix still expose sticker pack/search/match contract prep and
-unmounted sticker handler prep as F-A parity prep only. Sticker contract prep is
-not public `/api/v1/stickers` traffic ownership, MediaAsset ownership transfer,
-Vision auto-tag runtime transfer, search/match runtime transfer, broad public
-`/api` cutover, or Python retirement.
+route-family matrix still expose sticker pack/search/match contract prep plus
+direct Rust sidecar sticker route registration as F-A parity prep only. Sticker
+sidecar route registration is not production `/api/v1/stickers` gateway traffic
+ownership, MediaAsset production ownership transfer, Vision auto-tag runtime
+transfer, search/match production runtime transfer, broad public `/api` cutover,
+or Python retirement.
 
 This verification maps sticker contract prep truth only:
 
-- it records unmounted sticker handler prep; it is not gateway-mounted Rust stickers routing
-- it does **not** prove public `/api/v1/stickers` route ownership
-- it does **not** prove MediaAsset ownership transfer
+- it records direct Rust sidecar sticker route registration; it is not nginx-mounted Rust stickers routing
+- it does **not** prove production `/api/v1/stickers` gateway route ownership
+- it does **not** prove MediaAsset production ownership transfer
 - it does **not** prove Vision auto-tag runtime transfer
-- it does **not** prove sticker search/match runtime transfer
+- it does **not** prove sticker search/match production runtime transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 

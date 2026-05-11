@@ -30,9 +30,9 @@ def test_calendar_contracts_lock_month_response_shape_and_leap_day_rule():
 def test_calendar_contracts_remain_parity_prep_not_route_ownership():
     stop_line = CALENDAR_CONTRACTS["stop_line"]
     assert "F-A parity prep only" in stop_line
-    assert "do not migrate public /api/v1/calendar traffic" in stop_line
-    assert "anniversary MemoryEvent writes" in stop_line
+    assert "does not migrate production /api/v1/calendar gateway traffic" in stop_line
+    assert "anniversary MemoryEvent production writes" in stop_line
     assert "festival calculation ownership" in stop_line
-    assert "stickers route ownership" in stop_line
+    assert "stickers production route ownership" in stop_line
     assert "broad /api cutover" in stop_line
     assert "Python retirement" in stop_line

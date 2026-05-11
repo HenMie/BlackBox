@@ -41,9 +41,9 @@ def test_sticker_contracts_lock_python_constraints():
 def test_sticker_contracts_remain_parity_prep_not_route_ownership():
     stop_line = STICKER_CONTRACTS["stop_line"]
     assert "F-A parity prep only" in stop_line
-    assert "do not migrate public /api/v1/stickers traffic" in stop_line
-    assert "MediaAsset ownership" in stop_line
+    assert "does not migrate production /api/v1/stickers gateway traffic" in stop_line
+    assert "MediaAsset production ownership" in stop_line
     assert "Vision auto-tag generation" in stop_line
-    assert "search/match runtime ownership" in stop_line
+    assert "search/match production runtime ownership" in stop_line
     assert "broad /api cutover" in stop_line
     assert "Python retirement" in stop_line

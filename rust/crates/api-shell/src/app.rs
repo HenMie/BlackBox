@@ -3023,6 +3023,30 @@ mod tests {
         );
     }
 
+    async fn assert_public_sidecar_route_requires_db(method: Method, path: &str, body: Body) {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(body)
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
     #[tokio::test]
     async fn router_registers_public_export_trigger_route() {
         assert_public_export_trigger_route_is_registered().await;
@@ -3059,6 +3083,133 @@ mod tests {
             "/api/v1/data/jobs/00000000-0000-0000-0000-000000000099",
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_calendar_sidecar_routes() {
+        let character_id = "00000000-0000-0000-0000-000000000301";
+        let event_id = "00000000-0000-0000-0000-000000000302";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/calendar/{character_id}?year=2026&month=2"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/calendar/{character_id}/anniversaries"),
+            Body::from(r#"{"title":"相识纪念","date":"2026-02-14","note":"一起看电影"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/calendar/{character_id}/anniversaries/{event_id}"),
+            Body::from(r#"{"note":null}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/calendar/{character_id}/anniversaries/{event_id}"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_sticker_sidecar_routes() {
+        let pack_id = "00000000-0000-0000-0000-000000000401";
+        let sticker_id = "00000000-0000-0000-0000-000000000403";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/stickers/packs",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/stickers/packs",
+            Body::from(r#"{"name":"猫猫表情","cover_url":"/uploads/stickers/cat-cover.png"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/stickers/packs/{pack_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/stickers/packs/{pack_id}"),
+            Body::from(r#"{"cover_url":null}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/stickers/packs/{pack_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/stickers/packs/{pack_id}/stickers"),
+            Body::from(
+                r#"{"media_asset_id":"00000000-0000-0000-0000-000000000402","tags":"开心,猫,挥手"}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/stickers/stickers/{sticker_id}"),
+            Body::from(r#"{"tags":"开心,猫"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/stickers/stickers/{sticker_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/stickers/search?q=%E7%8C%AB",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/stickers/match?keyword=%E7%8C%AB",
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_sticker_auto_tag_guard_route() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/stickers/auto-tag")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"media_asset_id":"00000000-0000-0000-0000-000000000402","locale":"zh-CN"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "detail": "Vision auto-tag generation remains Python-owned for stickers"
+            })
+        );
     }
 
     #[tokio::test]

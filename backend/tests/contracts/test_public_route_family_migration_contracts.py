@@ -106,4 +106,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     ]
     assert "admin authz/audit write transfer" in admin["stop_line"]
     assert "Rust scheduler" in moments_diary["stop_line"]
+    calendar_stickers = _row("/api/v1/calendar + /api/v1/stickers")
+    assert "direct Rust sidecar calendar route registration exists" in calendar_stickers["parity_status"]
+    assert "direct Rust sidecar stickers route registration exists" in calendar_stickers["parity_status"]
+    assert "no nginx exception" in calendar_stickers["rust_public_surface"]
+    assert "production /api/v1/calendar" in calendar_stickers["stop_line"]
+    assert "production /api/v1/stickers" in calendar_stickers["stop_line"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]

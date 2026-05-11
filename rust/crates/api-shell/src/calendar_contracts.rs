@@ -96,7 +96,7 @@ pub fn calendar_contracts() -> CalendarContracts {
             target_year: 2025,
             occurrence_date: NaiveDate::from_ymd_opt(2025, 2, 28).expect("valid fixture date"),
         },
-        stop_line: "Calendar contracts are F-A parity prep only: they do not migrate public /api/v1/calendar traffic, anniversary MemoryEvent writes, festival calculation ownership, stickers route ownership, broad /api cutover, or Python retirement.".to_string(),
+        stop_line: "Calendar contracts are F-A parity prep only: direct Rust sidecar route registration does not migrate production /api/v1/calendar gateway traffic, anniversary MemoryEvent production writes, festival calculation ownership, stickers production route ownership, broad /api cutover, or Python retirement.".to_string(),
     }
 }
 
