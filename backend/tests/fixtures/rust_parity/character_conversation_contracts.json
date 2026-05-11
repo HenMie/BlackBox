@@ -14,15 +14,15 @@
                 "/_internal/character-memory/recall/response-payload",
                 "/_internal/character-memory/toggles/apply"
             ],
-            "rust_public_router": null,
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "rust_public_router": "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
             "job_emitter_owner": "Python where side effects exist",
             "rollback_target": "Python",
-            "parity_status": "read/error/memory-toggle/memory-recall helper contracts only; route-family owner remains Python",
+            "parity_status": "read/error/memory-toggle/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration; production route-family owner remains Python",
             "cutover_ready": false,
-            "stop_line": "Character Rust helpers are internal read/error/memory-toggle/memory-recall contracts only; they do not migrate public character CRUD, permission behavior, memory write side effects, broad /api, or Python retirement."
+            "stop_line": "Character direct Rust sidecar GET registration and helper contracts do not migrate production gateway traffic, character CRUD writes, permission-write behavior, memory write side effects, broad /api, or Python retirement."
         },
         {
             "route_family": "/api/v1/conversations + chat import",

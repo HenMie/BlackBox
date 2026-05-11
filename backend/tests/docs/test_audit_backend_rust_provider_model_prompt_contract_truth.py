@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = (
@@ -243,6 +245,31 @@ def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_ro
         module,
         rust_public_api_mod=public_mod
         + '\n.route("/api/v1/prompts/variables", get(prompts::list_variables))\n',
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+    ] is False
+    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+
+
+@pytest.mark.parametrize(
+    ("route_path", "handler_expr"),
+    [
+        ("/api/v1/prompt-schemes", "prompts::list_schemes"),
+        ("/api/v1/model-presets", "prompts::list_model_presets"),
+        ("/api/v1/settings/models", "prompts::list_settings_models"),
+    ],
+)
+def test_provider_model_prompt_contract_truth_rejects_public_route_mount(
+    route_path: str,
+    handler_expr: str,
+):
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod + f'\n.route("{route_path}", get({handler_expr}))\n',
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][

@@ -335,7 +335,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "Python | Python | Python |",
             "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
             "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list truth; Python fallback/generated-image runtime) | Python | "
+            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
             "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
             "storage/artifact ownership remains Python until storage ADR approval",

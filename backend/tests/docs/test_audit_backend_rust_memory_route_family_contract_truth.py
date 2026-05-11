@@ -56,6 +56,18 @@ def _summary(module, **overrides):
 def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     module = _load_module()
     summary = _summary(module)
+    expected_non_claims = [
+        "not public /api/v1/memory cutover",
+        "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+        "not table-scheme default materialization/demotion transfer",
+        "not table-fill default scheme creation/legacy block patch transfer",
+        "not table_fill/all memory rebuild runtime migration",
+        "not writeback status/SSE/result-shaping follow-up transfer",
+        "not scheduler ownership transfer",
+        "not broad public /api cutover",
+        "not storage/artifact ownership handoff",
+        "not Python retirement",
+    ]
 
     assert summary["stop_line"] == {
         "contract_fixture_ready": True,
@@ -67,7 +79,10 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     }
     assert "public /api/v1/memory python-owned" in summary["conclusion"].lower()
     assert "table_fill/all" in summary["conclusion"].lower()
-    assert "not public /api/v1/memory cutover" in summary["non_claims"]
+    assert summary["non_claims"] == expected_non_claims
+    assert "public /api/v1/memory cutover" not in summary["conclusion"].lower()
+    assert "table_fill/all memory rebuild runtime migration" not in summary["conclusion"].lower()
+    assert "python retirement" not in summary["conclusion"].lower()
 
 
 def test_memory_route_family_contract_truth_rejects_public_owner_claim():
@@ -205,3 +220,112 @@ def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_dri
         "rust_contract_module_matches_fixture_and_stop_lines"
     ] is False
     assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_route_owner_manifest_row():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "Python for public ingress; Rust for the landed vectors-only internal rebuild slice",
+            "Rust for public ingress; Rust for the landed vectors-only internal rebuild slice",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "route_owner_manifest_keeps_memory_python_owned"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_readme_index():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`memory-route-family-contract-truth-20260507.md`",
+            "`removed-memory-route-family-contract-truth.md`",
+            1,
+        ).replace(
+            "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
+            "`removed-phase-d-memory-rebuild-table-fill-all-runtime-prep.md`",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "readme_indexes_memory_route_family_contract_truth"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_verification_nonclaim():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove public /api/v1/memory cutover",
+            "does **not** prove memory route-family state",
+            1,
+        ).replace(
+            "This verification maps memory route-family contract truth only",
+            "This verification maps memory route-family contract state only",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "verification_evidence_indexes_memory_route_family_audit"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_phase_d_runtime_prep():
+    module = _load_module()
+    phase_d_runtime_prep = (
+        REPO_ROOT / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_runtime_prep=phase_d_runtime_prep.replace(
+            "Rust mutation/audit equivalent for table-fill apply semantics",
+            "Rust mutation semantics for table-fill apply semantics",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "phase_d_runtime_prep_indexes_table_fill_owner_flip_primitives"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
+
+
+def test_memory_route_family_contract_truth_rejects_missing_phase_c_blockers():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_c_blockers=blockers.replace(
+            "The cutover is still intentionally narrow: `table_fill` / `all` remain",
+            "The cutover is still intentionally broad: `table_fill` / `all` remain",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["docs_index"][
+        "phase_c_blockers_keeps_vectors_only_boundary_narrow"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False

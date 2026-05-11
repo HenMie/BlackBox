@@ -376,14 +376,14 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "does **not** prove table_fill/all memory rebuild runtime migration",
             "does **not** prove broad public /api cutover",
             "does **not** prove Python retirement",
-        )
-        and _has_all(
+        ),
+        "phase_d_runtime_prep_indexes_table_fill_owner_flip_primitives": _has_all(
             phase_d_runtime_prep,
             "## Exact missing primitives before a truthful `table_fill` / `all` owner flip",
             "Rust mutation/audit equivalent for table-fill apply semantics",
             "Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`",
-        )
-        and _has_all(
+        ),
+        "phase_c_blockers_keeps_vectors_only_boundary_narrow": _has_all(
             _normalize(phase_c_blockers),
             "This artifact **does** claim Rust runtime ownership for the **vectors-only** memory rebuild lane.",
             "The cutover is still intentionally narrow: `table_fill` / `all` remain Python-owned",

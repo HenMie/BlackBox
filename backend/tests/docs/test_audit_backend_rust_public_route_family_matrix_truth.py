@@ -132,6 +132,25 @@ def test_fixture_missing_restore_runtime_stop_line_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
+def test_fixture_claiming_provider_model_prompt_public_cutover_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_route_family_fixture=fixture.replace(
+            '"route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",\n      "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",\n      "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",\n      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Python"',
+            '"route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",\n      "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",\n      "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",\n      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Rust"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
 def test_app_missing_route_family_parity_payload_fails_audit():
     module = _load_module()
     app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
@@ -151,39 +170,47 @@ def test_app_missing_route_family_parity_payload_fails_audit():
 def test_media_public_handler_prep_missing_query_guard_fails_audit():
     module = _load_module()
     media_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs").read_text()
-    summary = _summary(
-        module,
-        rust_public_media=media_rs.replace(
-            "media_asset_public_handler_prep_is_read_only_query_shape",
-            "media_asset_public_handler_prep_query_shape_removed",
-            1,
-        ),
-    )
+    for sentinel in (
+        "media_asset_public_handler_prep_is_read_only_query_shape",
+        "media_asset_public_handler_prep_lookup_query_is_read_only_query_shape",
+        "FROM media_assets WHERE id = $1 AND user_id = $2",
+    ):
+        summary = _summary(
+            module,
+            rust_public_media=media_rs.replace(
+                sentinel,
+                "media_asset_public_handler_prep_query_shape_removed",
+            ),
+        )
 
-    assert summary["details"]["rust_public_routes"][
-        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
-    ] is False
-    assert summary["stop_line"]["rust_public_routes_ready"] is False
-    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
 def test_media_public_handler_prep_missing_db_boundary_guard_fails_audit():
     module = _load_module()
     media_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs").read_text()
-    summary = _summary(
-        module,
-        rust_public_media=media_rs.replace(
-            "list_media_assets_valid_request_reaches_db_pool_boundary",
-            "media_db_boundary_guard_removed",
-            1,
-        ),
-    )
+    for sentinel in (
+        "list_media_assets_valid_request_reaches_db_pool_boundary",
+        "lookup_media_asset_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            rust_public_media=media_rs.replace(
+                sentinel,
+                "media_db_boundary_guard_removed",
+                1,
+            ),
+        )
 
-    assert summary["details"]["rust_public_routes"][
-        "rust_public_route_sources_keep_restore_and_storage_nonclaims"
-    ] is False
-    assert summary["stop_line"]["rust_public_routes_ready"] is False
-    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
 def test_admin_public_handler_prep_missing_db_boundary_guard_fails_audit():
@@ -333,7 +360,6 @@ def test_readme_missing_route_family_matrix_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "`removed_public_route_family_matrix_truth.py`",
-            1,
         ),
     )
 

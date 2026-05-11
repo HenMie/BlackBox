@@ -61,6 +61,11 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/user-profiles/{profile_id}/set-default",
             post(user_profiles::set_default),
         )
+        .route("/api/v1/characters", get(characters::list_characters))
+        .route(
+            "/api/v1/characters/{character_id}",
+            get(characters::get_character),
+        )
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))
         .route("/api/v1/data/restore", post(backup::trigger_restore))

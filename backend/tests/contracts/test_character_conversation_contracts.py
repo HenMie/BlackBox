@@ -14,12 +14,24 @@ def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
 
     for surface in CONTRACTS["surfaces"]:
         assert surface["phase_f_batch"].startswith("F-C ")
-        assert surface["rust_public_router"] is None
-        assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
         assert surface["traffic_owner"] == "Python"
         assert surface["rollback_target"] == "Python"
         assert surface["cutover_ready"] is False
         assert surface["rust_internal_helpers"]
+
+    character_surface = CONTRACTS["surfaces"][0]
+    assert character_surface["rust_public_router"] == (
+        "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
+        "in rust/crates/api-shell/src/public_api/mod.rs"
+    )
+    assert character_surface["gateway_surface"] == (
+        "broad location /api/ -> DEFAULT_API_UPSTREAM; "
+        "direct Rust sidecar has no nginx exception"
+    )
+
+    conversation_surface = CONTRACTS["surfaces"][1]
+    assert conversation_surface["rust_public_router"] is None
+    assert conversation_surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
 
 
 def test_character_conversation_contracts_preserve_character_stop_lines():
@@ -29,7 +41,9 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
     assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
     assert "/_internal/characters/read-contracts" in character_surface["rust_internal_helpers"]
     assert "/_internal/character-memory/toggles/apply" in character_surface["rust_internal_helpers"]
-    assert "public character CRUD" in character_surface["stop_line"]
+    assert "direct Rust sidecar GET registration" in character_surface["stop_line"]
+    assert "production gateway traffic" in character_surface["stop_line"]
+    assert "character CRUD writes" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
 
@@ -48,7 +62,7 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
         "rust_internal_helpers"
     ]
     assert (
-        "unmounted /api/v1/conversations list/detail/message read handler prep "
+        "unmounted /api/v1/conversations list/detail/messages/branches read handler prep "
         "in rust/crates/api-shell/src/public_api/conversations.rs"
     ) in conversation_surface["rust_internal_helpers"]
     assert conversation_surface["db_write_owner"] == (

@@ -39,18 +39,20 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/character-memory/recall/response-payload".to_string(),
                     "/_internal/character-memory/toggles/apply".to_string(),
                 ],
-                rust_public_router: None,
-                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+                rust_public_router: Some(
+                    "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
+                ),
+                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
                 traffic_owner: "Python".to_string(),
                 db_write_owner: "Python".to_string(),
                 job_emitter_owner: "Python where side effects exist".to_string(),
                 rollback_target: "Python".to_string(),
                 parity_status:
-                    "read/error/memory-toggle/memory-recall helper contracts only; route-family owner remains Python"
+                    "read/error/memory-toggle/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration; production route-family owner remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Character Rust helpers are internal read/error/memory-toggle/memory-recall contracts only; they do not migrate public character CRUD, permission behavior, memory write side effects, broad /api, or Python retirement."
+                    "Character direct Rust sidecar GET registration and helper contracts do not migrate production gateway traffic, character CRUD writes, permission-write behavior, memory write side effects, broad /api, or Python retirement."
                         .to_string(),
             },
             CharacterConversationSurfaceContract {
@@ -135,13 +137,36 @@ mod tests {
         assert_eq!(contracts.surfaces.len(), 2);
         assert!(contracts.surfaces.iter().all(|surface| {
             surface.phase_f_batch.starts_with("F-C ")
-                && surface.rust_public_router.is_none()
-                && surface.gateway_surface == "broad location /api/ -> DEFAULT_API_UPSTREAM"
                 && surface.traffic_owner == "Python"
                 && surface.rollback_target == "Python"
                 && !surface.cutover_ready
                 && !surface.rust_internal_helpers.is_empty()
         }));
+        let character = contracts
+            .surfaces
+            .iter()
+            .find(|surface| surface.route_family == "/api/v1/characters")
+            .expect("character surface");
+        assert_eq!(
+            character.rust_public_router.as_deref(),
+            Some(
+                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            )
+        );
+        assert_eq!(
+            character.gateway_surface,
+            "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+        );
+        let conversation = contracts
+            .surfaces
+            .iter()
+            .find(|surface| surface.route_family == "/api/v1/conversations + chat import")
+            .expect("conversation surface");
+        assert!(conversation.rust_public_router.is_none());
+        assert_eq!(
+            conversation.gateway_surface,
+            "broad location /api/ -> DEFAULT_API_UPSTREAM"
+        );
         assert!(
             contracts
                 .surfaces

@@ -79,7 +79,7 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         row = _row(route_family)
         assert row["traffic_owner"] == "Python"
         assert row["rollback_target"] == "Python"
-        assert row["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+        assert row["gateway_surface"].startswith("broad location /api/ -> DEFAULT_API_UPSTREAM")
         assert row["cutover_ready"] is False
 
 
@@ -98,7 +98,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     )
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert "storage/artifact handoff" in media["stop_line"]
-    assert "unmounted media asset list metadata read prep" in media["rust_public_surface"]
+    assert "unmounted media asset list/lookup metadata read prep" in media["rust_public_surface"]
     assert "unmounted metadata read prep" in media["stop_line"]
     admin = _row("/api/v1/admin*")
     assert "unmounted admin system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep" in admin[

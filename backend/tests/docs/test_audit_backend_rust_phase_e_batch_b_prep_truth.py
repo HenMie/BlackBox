@@ -259,7 +259,7 @@ def test_route_owner_manifest_media_storage_flip_fails_audit():
         route_owner_manifest=manifest.replace(
             "| `/api/v1/media` media/image pipeline | Python | production with "
             "candidate_write internal helpers | hybrid (Rust candidate_write "
-            "MediaAsset upload/delete helpers plus list truth; Python fallback/generated-image "
+            "MediaAsset upload/delete helpers plus list/lookup truth; Python fallback/generated-image "
             "runtime) | Python | n/a | Python (Rust candidate_write file "
             "write/delete/visibility prep only; no storage handoff) | Python |",
             "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match → Rust) | "

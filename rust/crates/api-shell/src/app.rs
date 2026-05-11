@@ -3477,14 +3477,20 @@ mod tests {
             payload.character_conversation_contracts.surfaces[1].route_family,
             "/api/v1/conversations + chat import"
         );
+        assert_eq!(
+            payload.character_conversation_contracts.surfaces[0]
+                .rust_public_router
+                .as_deref(),
+            Some(
+                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            )
+        );
         assert!(
             payload
                 .character_conversation_contracts
                 .surfaces
                 .iter()
-                .all(|surface| surface.rust_public_router.is_none()
-                    && surface.traffic_owner == "Python"
-                    && !surface.cutover_ready)
+                .all(|surface| surface.traffic_owner == "Python" && !surface.cutover_ready)
         );
         assert!(
             payload
@@ -3945,6 +3951,10 @@ mod tests {
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["route_family"],
             "/api/v1/conversations + chat import"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][0]["rust_public_router"],
+            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
@@ -4804,6 +4814,10 @@ mod tests {
             "/api/v1/conversations + chat import"
         );
         assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(
+            json["surfaces"][0]["rust_public_router"],
+            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+        );
         assert_eq!(json["surfaces"][1]["rust_public_router"], Value::Null);
         assert_eq!(json["surfaces"][1]["cutover_ready"], false);
         assert!(
