@@ -13,8 +13,8 @@ def test_memory_route_family_contracts_keep_f_d_surface_python_owned():
 
     surface = CONTRACTS["surfaces"][0]
     assert surface["phase_f_batch"].startswith("F-D ")
-    assert surface["rust_public_router"] is None
-    assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+    assert surface["rust_public_router"] == ('GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs')
+    assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
     assert surface["traffic_owner"] == "Python"
     assert surface["rollback_target"] == "Python"
     assert surface["cutover_ready"] is False
@@ -31,6 +31,9 @@ def test_memory_route_family_contracts_preserve_helper_sources_and_internal_rout
         "rust_contract_sources"
     ]
     assert "rust/crates/api-shell/src/public_api/memory.rs" in surface[
+        "rust_contract_sources"
+    ]
+    assert "rust/crates/api-shell/src/public_api/mod.rs" in surface[
         "rust_contract_sources"
     ]
     assert "/_internal/memory/route-family/contracts" in surface["rust_internal_helpers"]
@@ -57,12 +60,12 @@ def test_memory_route_family_contracts_preserve_stop_lines():
     assert surface["job_emitter_owner"] == (
         "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only"
     )
-    assert "public /api/v1/memory traffic" in surface["stop_line"]
+    assert "public /api/v1/memory production traffic" in surface["stop_line"]
     assert (
-        "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep"
+        "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
         in surface["stop_line"]
     )
-    assert "memory CRUD/table-scheme/table-fill route ownership" in surface["stop_line"]
+    assert "memory CRUD/table-scheme/table-fill write route ownership" in surface["stop_line"]
     assert "default table-scheme materialization/demotion" in surface["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in surface["stop_line"]
     assert "table_fill/all runtime" in surface["stop_line"]

@@ -92,8 +92,9 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     )
 
     assert "table_fill/all" in memory["stop_line"]
+    assert "production public /api/v1/memory traffic" in memory["stop_line"]
     assert (
-        "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep"
+        "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
         in memory["stop_line"]
     )
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]

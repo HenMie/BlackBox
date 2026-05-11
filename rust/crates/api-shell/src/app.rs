@@ -3190,6 +3190,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_memory_read_sidecar_routes() {
+        let character_id = "00000000-0000-0000-0000-000000000901";
+        let vector_id = "00000000-0000-0000-0000-000000000902";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/memory/vectors/{character_id}?limit=20&offset=0"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!(
+                "/api/v1/memory/vectors/{character_id}/page?limit=20&offset=0&source_type=chat&q=hello&order=desc"
+            ),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/memory/vectors/{character_id}/{vector_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/memory/table-schemes",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/memory/table-fill/schemes",
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";

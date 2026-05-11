@@ -212,6 +212,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "blocked_dependency_rows_are_explicit": _has_all(
             json.dumps([memory, provider, media, moments_diary], sort_keys=True),
             "table_fill/all",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "production public route-family remain Python",
             "public HTTPS-only custom base_url validation",
             "storage/artifact handoff",
             "unmounted media asset list/lookup metadata read prep",
@@ -256,7 +258,6 @@ def audit_rust_public_routes(
     )
     remaining_public_prefixes = [
         "/api/v1/conversations",
-        "/api/v1/memory",
         "/api/v1/media",
         "/api/v1/moments",
         "/api/v1/diary",
@@ -334,12 +335,25 @@ def audit_rust_public_routes(
             "get(prompts::list_settings_models)",
             '"/api/v1/settings/models/{task_type}"',
             "get(prompts::get_settings_model)",
+            '"/api/v1/memory/vectors/{character_id}"',
+            "get(memory::list_vectors)",
+            '"/api/v1/memory/vectors/{character_id}/page"',
+            "get(memory::list_vectors_page)",
+            '"/api/v1/memory/vectors/{character_id}/{vector_id}"',
+            "get(memory::get_vector_detail)",
+            '"/api/v1/memory/table-schemes"',
+            "get(memory::list_table_schemes)",
+            '"/api/v1/memory/table-fill/schemes"',
+            "get(memory::list_table_fill_schemes)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/export", post(backup::trigger_export))',
             '.route("/api/v1/data/restore", post(backup::trigger_restore))',
             '.route("/api/v1/data/backups", get(backup::get_backup_list))',
             '.route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))',
         )
+        and "post(memory::" not in public_mod
+        and "patch(memory::" not in public_mod
+        and "delete(memory::" not in public_mod
         and not any(prefix in public_mod for prefix in remaining_public_prefixes),
         "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
             rust_public_api_source,
@@ -531,8 +545,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "characters, calendar/stickers, and provider/model/prompt/settings now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
-            "conversations/SSE, memory, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
+            "characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
+            "conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media additionally has unmounted list/lookup metadata read prep in",
             "rust/crates/api-shell/src/public_api/media.rs",
             "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in",
@@ -563,7 +577,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, and provider/model/prompt/settings direct Rust read sidecar route registration",
+            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, and memory direct Rust read sidecar route registration",
             "production gateway traffic remains Python-owned",
             "media additionally has unmounted list/lookup metadata read prep",
             "rust/crates/api-shell/src/public_api/media.rs",

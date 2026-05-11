@@ -112,9 +112,9 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         == ["/api/v1/memory"],
         "fixture_keeps_memory_surface_python_owned_and_not_ready": all(
             surface.get("phase_f_batch", "").startswith("F-D ")
-            and surface.get("rust_public_router") is None
+            and surface.get("rust_public_router") == "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
             and surface.get("gateway_surface")
-            == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
             and surface.get("traffic_owner") == "Python"
             and surface.get("rollback_target") == "Python"
             and surface.get("cutover_ready") is False
@@ -122,19 +122,21 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             and surface.get("rust_internal_helpers")
             for surface in surfaces
         ),
-        "fixture_records_unmounted_vector_read_prep_without_public_router": _has_all(
+        "fixture_records_direct_memory_read_sidecars_without_gateway_exception": _has_all(
             json.dumps(memory, sort_keys=True),
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "rust/crates/api-shell/src/public_api/mod.rs",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "public route-family owner remains Python",
         )
-        and memory.get("rust_public_router") is None
+        and memory.get("rust_public_router") == "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
+        and memory.get("gateway_surface") == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
         and memory.get("traffic_owner") == "Python",
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
-            "public /api/v1/memory traffic",
-            "memory CRUD/table-scheme/table-fill route ownership",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "public /api/v1/memory production traffic",
+            "memory CRUD/table-scheme/table-fill write route ownership",
             "default table-fill scheme creation/legacy block patching",
             "table_fill/all runtime",
             "writeback status/SSE/result-shaping follow-up",
@@ -166,11 +168,12 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "pub struct MemoryRouteFamilyContracts",
             "pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts",
             "memory_route_family_contracts_match_shared_truth_source",
-            "memory_route_family_contracts_keep_f_d_prep_below_public_cutover",
+            "memory_route_family_contracts_keep_f_d_sidecars_below_public_cutover",
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "rust/crates/api-shell/src/public_api/mod.rs",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "not table-fill default scheme creation/legacy block patch transfer",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
@@ -198,7 +201,7 @@ def audit_memory_public_handler_prep(
     nginx_conf: str,
 ) -> dict[str, bool]:
     return {
-        "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded": _has_all(
+        "rust_memory_vector_public_read_sidecars_are_registered_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct VectorRecordResponse",
             "pub struct VectorPaginatedResponse",
@@ -209,11 +212,23 @@ def audit_memory_public_handler_prep(
             "memory_vector_public_handler_prep_names_read_only_query_shape",
             "list_memory_vectors_valid_request_reaches_db_pool_boundary",
             "list_memory_vectors_page_valid_request_reaches_db_pool_boundary",
+            "get_memory_vector_detail_valid_request_reaches_db_pool_boundary",
         )
-        and "pub mod memory;" in rust_public_api_mod
-        and '"/api/v1/memory' not in rust_public_api_mod
+        and _has_all(
+            rust_public_api_mod,
+            "pub mod memory;",
+            '"/api/v1/memory/vectors/{character_id}"',
+            "get(memory::list_vectors)",
+            '"/api/v1/memory/vectors/{character_id}/page"',
+            "get(memory::list_vectors_page)",
+            '"/api/v1/memory/vectors/{character_id}/{vector_id}"',
+            "get(memory::get_vector_detail)",
+        )
+        and "post(memory::" not in rust_public_api_mod
+        and "patch(memory::" not in rust_public_api_mod
+        and "delete(memory::" not in rust_public_api_mod
         and "/api/v1/memory" not in nginx_conf,
-        "rust_memory_table_scheme_list_prep_is_existing_rows_only_and_unmounted": _has_all(
+        "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableSchemeResponse",
             "pub async fn list_table_schemes(",
@@ -227,10 +242,17 @@ def audit_memory_public_handler_prep(
         and "ensure_default_scheme" not in memory_public_api_rs
         and "INSERT INTO table_schemes" not in memory_public_api_rs
         and "UPDATE table_schemes" not in memory_public_api_rs
-        and "pub mod memory;" in rust_public_api_mod
-        and '"/api/v1/memory' not in rust_public_api_mod
+        and _has_all(
+            rust_public_api_mod,
+            "pub mod memory;",
+            '"/api/v1/memory/table-schemes"',
+            "get(memory::list_table_schemes)",
+        )
+        and "post(memory::" not in rust_public_api_mod
+        and "patch(memory::" not in rust_public_api_mod
+        and "delete(memory::" not in rust_public_api_mod
         and "/api/v1/memory" not in nginx_conf,
-        "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted": _has_all(
+        "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableFillSchemeResponse",
             "pub struct TableFillSchemeBlockResponse",
@@ -248,8 +270,15 @@ def audit_memory_public_handler_prep(
         and "INSERT INTO table_fill_schemes" not in memory_public_api_rs
         and "UPDATE table_fill_schemes" not in memory_public_api_rs
         and "DELETE FROM table_fill_scheme_blocks" not in memory_public_api_rs
-        and "pub mod memory;" in rust_public_api_mod
-        and '"/api/v1/memory' not in rust_public_api_mod
+        and _has_all(
+            rust_public_api_mod,
+            "pub mod memory;",
+            '"/api/v1/memory/table-fill/schemes"',
+            "get(memory::list_table_fill_schemes)",
+        )
+        and "post(memory::" not in rust_public_api_mod
+        and "patch(memory::" not in rust_public_api_mod
+        and "delete(memory::" not in rust_public_api_mod
         and "/api/v1/memory" not in nginx_conf,
     }
 
@@ -295,7 +324,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"traffic_owner": "Python"',
             '"cutover_ready": false',
             "table_fill/all",
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "default table-fill scheme creation/legacy block patching",
         ),
         "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
@@ -341,6 +370,8 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
         "route_owner_manifest_keeps_memory_python_owned": _has_all(
             route_owner_manifest,
             "| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python for public ingress; Rust for the landed vectors-only internal rebuild slice | Python for rebuild-related cron remains global Python lane | Python | Python |",
+            "direct sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "no nginx exception",
             "table_fill/all and public /api traffic remain Python-owned",
         ),
         "readme_indexes_memory_route_family_contract_truth": _has_all(
@@ -354,12 +385,13 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`memory_route_family_contracts.rs`",
             "`memory_route_family_contracts.json`",
             "`rust/crates/api-shell/src/public_api/memory.rs`",
+            "`rust/crates/api-shell/src/public_api/mod.rs`",
             "`backend/tests/contracts/test_memory_route_family_contracts.py`",
             "`backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`",
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
@@ -367,7 +399,8 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "audit_backend_rust_memory_route_family_contract_truth.py",
             "This verification maps memory route-family contract truth only",
             "rust/crates/api-shell/src/public_api/memory.rs",
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep",
+            "rust/crates/api-shell/src/public_api/mod.rs",
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
         )
         and _has_all(
             verification_evidence,
@@ -458,8 +491,8 @@ def build_summary(
     if stop_line["memory_route_family_contract_truth_ready"]:
         conclusion = (
             "Memory route-family contract truth is now explicit and executable. "
-            "The repo-backed record keeps public /api/v1/memory Python-owned, keeps table_fill/all Python-owned, "
-            "and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
+            "The repo-backed record keeps public /api/v1/memory production traffic Python-owned, keeps table_fill/all Python-owned, "
+            "records the direct Rust read sidecars with no nginx exception, and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
         )
     else:
         conclusion = (

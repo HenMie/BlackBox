@@ -77,7 +77,7 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "memory_route_family_contract_truth_ready": True,
     }
-    assert "public /api/v1/memory python-owned" in summary["conclusion"].lower()
+    assert "public /api/v1/memory production traffic python-owned" in summary["conclusion"].lower()
     assert "table_fill/all" in summary["conclusion"].lower()
     assert summary["non_claims"] == expected_non_claims
     assert "public /api/v1/memory cutover" not in summary["conclusion"].lower()
@@ -97,17 +97,23 @@ def test_memory_route_family_contract_truth_rejects_public_owner_claim():
     assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is False
 
 
-def test_memory_route_family_contract_truth_rejects_memory_public_route_mount():
+def test_memory_route_family_contract_truth_rejects_memory_public_write_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
         rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/memory/vectors/{character_id}", get(memory::list_vectors))\n',
+        + '\n.route("/api/v1/memory/vectors/{character_id}", post(memory::list_vectors))\n',
     )
 
     assert summary["checks"]["memory_public_handler_prep"][
-        "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+        "rust_memory_vector_public_read_sidecars_are_registered_and_guarded"
+    ] is False
+    assert summary["checks"]["memory_public_handler_prep"][
+        "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded"
+    ] is False
+    assert summary["checks"]["memory_public_handler_prep"][
+        "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded"
     ] is False
     assert summary["stop_line"]["memory_public_handler_prep_ready"] is False
 
@@ -117,16 +123,16 @@ def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "list_memory_vectors_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+            "rust_memory_vector_public_read_sidecars_are_registered_and_guarded"
         ),
         "list_memory_vectors_page_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+            "rust_memory_vector_public_read_sidecars_are_registered_and_guarded"
         ),
         "list_table_schemes_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_table_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
         "list_table_fill_schemes_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
     }
 
@@ -149,13 +155,13 @@ def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "memory_vector_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+            "rust_memory_vector_public_read_sidecars_are_registered_and_guarded"
         ),
         "table_scheme_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_table_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
         "table_fill_scheme_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
     }
 
@@ -178,13 +184,13 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "memory_vector_public_handler_prep_names_read_only_query_shape": (
-            "rust_memory_vector_public_handler_prep_is_unmounted_and_guarded"
+            "rust_memory_vector_public_read_sidecars_are_registered_and_guarded"
         ),
         "table_scheme_public_handler_prep_is_existing_rows_read_only_query_shape": (
-            "rust_memory_table_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
         "table_fill_scheme_public_handler_prep_is_existing_rows_read_only_query_shape": (
-            "rust_memory_table_fill_scheme_list_prep_is_existing_rows_only_and_unmounted"
+            "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded"
         ),
     }
 
@@ -210,7 +216,7 @@ def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_dri
     summary = _summary(
         module,
         contracts_rs=contracts_rs.replace(
-            "memory_route_family_contracts_keep_f_d_prep_below_public_cutover",
+            "memory_route_family_contracts_keep_f_d_sidecars_below_public_cutover",
             "memory_route_family_contracts_claim_f_d_public_cutover",
             1,
         ),

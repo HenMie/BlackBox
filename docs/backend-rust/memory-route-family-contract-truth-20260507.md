@@ -11,12 +11,13 @@ Python-owned.
 ## Current truth
 
 - public `/api/v1/memory` traffic remains Python-owned
-- Rust helper coverage stays internal:
+- Rust helper/sidecar coverage stays below production owner transfer:
   - memory retrieve contract helpers
   - table-fill HTTP error materializers
   - vectors-only memory rebuild runtime/control-plane helpers
   - candidate_write memory writeback internals
-  - unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep
+  - no nginx exception for `/api/v1/memory`; production traffic remains Python-owned
+  - direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration
 - default table-scheme materialization/demotion remains Python-owned
 - default table-fill scheme creation/legacy block patching remains Python-owned
 - `table_fill` / `all` remain Python-owned

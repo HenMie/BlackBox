@@ -784,8 +784,8 @@ beneath the broad Python-owned `/api` lane. The audit records that public
 `/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
 limited to retrieve contract truth, table-fill error materializers,
 vectors-only memory rebuild runtime/control-plane helpers, memory writeback
-internals, and unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep in
-`rust/crates/api-shell/src/public_api/memory.rs`.
+internals, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration in
+`rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs`, with no nginx exception.
 
 This verification maps memory route-family contract truth only:
 
@@ -840,7 +840,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, and provider/model/prompt/settings direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory, media,
+characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, and memory direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media additionally has unmounted list/lookup metadata read prep in
 `rust/crates/api-shell/src/public_api/media.rs` below route-family ownership,

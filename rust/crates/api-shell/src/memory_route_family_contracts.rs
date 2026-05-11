@@ -42,6 +42,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs".to_string(),
                 "rust/crates/api-shell/src/public_api/memory.rs".to_string(),
+                "rust/crates/api-shell/src/public_api/mod.rs".to_string(),
             ],
             rust_internal_helpers: vec![
                 "/_internal/memory/route-family/contracts".to_string(),
@@ -61,8 +62,8 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "/_internal/candidate-write/memory-writeback".to_string(),
                 "/_internal/candidate-write/memory-writeback-execute".to_string(),
             ],
-            rust_public_router: None,
-            gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+            rust_public_router: Some("GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
+            gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
             traffic_owner: "Python".to_string(),
             db_write_owner:
                 "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only"
@@ -73,11 +74,11 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep exist; public route-family owner remains Python"
+                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration exist; public route-family owner remains Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory Rust helpers plus unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+                "Memory Rust helpers plus direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration are contract/control-plane/runtime/read-prep only with no nginx exception; they do not migrate public /api/v1/memory production traffic, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
@@ -125,17 +126,22 @@ mod tests {
     }
 
     #[test]
-    fn memory_route_family_contracts_keep_f_d_prep_below_public_cutover() {
+    fn memory_route_family_contracts_keep_f_d_sidecars_below_public_cutover() {
         let contracts = memory_route_family_contracts();
 
         assert_eq!(contracts.surfaces.len(), 1);
         let surface = &contracts.surfaces[0];
         assert_eq!(surface.route_family, "/api/v1/memory");
         assert!(surface.phase_f_batch.starts_with("F-D "));
-        assert_eq!(surface.rust_public_router, None);
+        assert_eq!(
+            surface.rust_public_router.as_deref(),
+            Some(
+                "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
+            )
+        );
         assert_eq!(
             surface.gateway_surface,
-            "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
         );
         assert_eq!(surface.traffic_owner, "Python");
         assert_eq!(surface.rollback_target, "Python");
@@ -155,8 +161,14 @@ mod tests {
                 .iter()
                 .any(|source| source == "rust/crates/api-shell/src/public_api/memory.rs")
         );
+        assert!(
+            surface
+                .rust_contract_sources
+                .iter()
+                .any(|source| source == "rust/crates/api-shell/src/public_api/mod.rs")
+        );
         assert!(surface.stop_line.contains(
-            "unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep"
+            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
         ));
         assert!(
             contracts

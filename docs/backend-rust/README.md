@@ -47,7 +47,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
   record for the vectors-only `memory_rebuild_runtime` lane, kept as the
   memory-runtime sub-slice beneath the wider Phase C boundary
-- `memory-route-family-contract-truth-20260507.md` — repo-backed memory route-family contract truth pack for the still-Python-owned `/api/v1/memory` family; keeps retrieve contracts, table-fill error materializers, vectors-only runtime, and internal control-plane helpers beneath the public route boundary
+- `memory-route-family-contract-truth-20260507.md` — repo-backed memory route-family contract truth pack for the still-Python-owned production `/api/v1/memory` family; keeps retrieve contracts, table-fill error materializers, vectors-only runtime, internal control-plane helpers, and direct Rust read sidecar registration with no nginx exception beneath public owner transfer
 - `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` — repo-backed Phase D runtime-prep record for the still-Python-owned `table_fill` / `all` lane, kept as the prep-only boundary beneath the memory route-family contract truth pack
 - `remaining-flow-ralplan-20260331.md` — tracked repo copy of the remaining-flow
   ralplan truth source for full replacement sequencing and non-claims
@@ -1292,10 +1292,10 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
-   trigger as hybrid exceptions while conversations/SSE, memory, media, moments/diary, remaining simple CRUD, and
-   admin route families remain Python-owned; characters, calendar/stickers, and provider/model/prompt/settings now have
+   trigger as hybrid exceptions while conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and
+   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now have
    direct Rust sidecar route registration while production gateway traffic
-   remains Python-owned; media additionally has unmounted
+   remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media additionally has unmounted
    list/lookup metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
    below route-family ownership, and admin additionally has unmounted
    system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
@@ -1401,10 +1401,11 @@ work:
    now make F-D memory route-family contract truth executable before any
    owner-transfer claim. This records existing memory retrieve contracts,
    table-fill HTTP error materializers, vectors-only memory rebuild runtime /
-   control-plane helpers, memory writeback internals, and unmounted vector
-   list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep in `rust/crates/api-shell/src/public_api/memory.rs`
-   while public `/api/v1/memory` traffic, memory CRUD/table-scheme/table-fill
-   route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, `table_fill` / `all`, writeback status/SSE/result-shaping
+   control-plane helpers, memory writeback internals, and direct Rust sidecar vector
+   list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration in `rust/crates/api-shell/src/public_api/memory.rs`
+   and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception,
+   while public `/api/v1/memory` production traffic, memory CRUD/table-scheme/table-fill
+   write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, `table_fill` / `all`, writeback status/SSE/result-shaping
    follow-up, and scheduler ownership remain Python-owned through
    `DEFAULT_API_UPSTREAM`. `audit_backend_rust_memory_route_family_contract_truth.py`
    checks this against `route-owner-manifest-v0.md`,
@@ -1429,10 +1430,11 @@ work:
    owner-transfer claim. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup
    public-read GETs, exact export trigger/download, exact backup trigger, and
-   exact restore trigger as hybrid exceptions while characters, calendar/stickers, and provider/model/prompt/settings now
+   exact restore trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now
    have direct Rust sidecar route registration while production gateway traffic
-   remains Python-owned, and conversations/SSE, memory, media, moments/diary,
-   remaining simple CRUD, and admin route families remain Python-owned. Media additionally has
+   remains Python-owned, and conversations/SSE, memory production traffic, media, moments/diary,
+   remaining simple CRUD, and admin route families remain Python-owned. Memory read sidecars are registered in
+   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media additionally has
    unmounted list/lookup metadata read prep in
    `rust/crates/api-shell/src/public_api/media.rs`, and admin additionally has
    unmounted system-settings, admin stats, admin user-list/detail, admin

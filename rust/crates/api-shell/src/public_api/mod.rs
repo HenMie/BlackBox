@@ -111,6 +111,26 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(prompts::get_settings_model),
         )
         .route(
+            "/api/v1/memory/vectors/{character_id}",
+            get(memory::list_vectors),
+        )
+        .route(
+            "/api/v1/memory/vectors/{character_id}/page",
+            get(memory::list_vectors_page),
+        )
+        .route(
+            "/api/v1/memory/vectors/{character_id}/{vector_id}",
+            get(memory::get_vector_detail),
+        )
+        .route(
+            "/api/v1/memory/table-schemes",
+            get(memory::list_table_schemes),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes",
+            get(memory::list_table_fill_schemes),
+        )
+        .route(
             "/api/v1/calendar/{character_id}",
             get(calendar::get_calendar_month),
         )

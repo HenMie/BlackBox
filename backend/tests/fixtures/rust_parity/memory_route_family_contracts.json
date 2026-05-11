@@ -14,7 +14,8 @@
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs",
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
-                "rust/crates/api-shell/src/public_api/memory.rs"
+                "rust/crates/api-shell/src/public_api/memory.rs",
+                "rust/crates/api-shell/src/public_api/mod.rs"
             ],
             "rust_internal_helpers": [
                 "/_internal/memory/route-family/contracts",
@@ -34,16 +35,16 @@
                 "/_internal/candidate-write/memory-writeback",
                 "/_internal/candidate-write/memory-writeback-execute"
             ],
-            "rust_public_router": null,
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "rust_public_router": "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
             "traffic_owner": "Python",
             "db_write_owner": "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only",
             "job_emitter_owner": "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only",
             "scheduler_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep exist; public route-family owner remains Python",
+            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration exist; public route-family owner remains Python",
             "cutover_ready": false,
-            "stop_line": "Memory Rust helpers plus unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep are contract/control-plane/runtime/read-prep only; they do not migrate public /api/v1/memory traffic, memory CRUD/table-scheme/table-fill route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+            "stop_line": "Memory Rust helpers plus direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration are contract/control-plane/runtime/read-prep only with no nginx exception; they do not migrate public /api/v1/memory production traffic, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
         }
     ],
     "non_claims": [

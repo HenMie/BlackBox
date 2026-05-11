@@ -97,18 +97,17 @@ def test_repo_public_route_family_matrix_truth_audit_is_ready():
 
 def test_fixture_claiming_memory_public_cutover_fails_audit():
     module = _load_module()
-    fixture = (
-        REPO_ROOT
-        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
-    ).read_text()
-    summary = _summary(
-        module,
-        public_route_family_fixture=fixture.replace(
-            '"route_family": "/api/v1/memory",\n      "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",\n      "python_router": "backend/app/routers/memory.py",\n      "rust_public_surface": "memory retrieve/table-fill error contracts plus vectors-only runtime/internal control-plane helpers plus unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep in rust/crates/api-shell/src/public_api/memory.rs; no Rust public memory router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Python"',
-            '"route_family": "/api/v1/memory",\n      "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",\n      "python_router": "backend/app/routers/memory.py",\n      "rust_public_surface": "memory retrieve/table-fill error contracts plus vectors-only runtime/internal control-plane helpers plus unmounted vector list/page/detail, existing table-scheme list, and existing table-fill scheme list read prep in rust/crates/api-shell/src/public_api/memory.rs; no Rust public memory router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Rust"',
-            1,
-        ),
+    fixture = json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
     )
+    memory = next(
+        row for row in fixture["contracts"] if row["route_family"] == "/api/v1/memory"
+    )
+    memory["traffic_owner"] = "Rust"
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
 
     assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
@@ -344,16 +343,13 @@ def test_token_usage_public_handler_missing_db_boundary_guard_fails_audit():
         assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
-def test_adding_rust_public_memory_route_without_matrix_update_fails_audit():
+def test_adding_rust_public_memory_write_route_fails_audit():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod.replace(
-            '        .route("/api/v1/data/backups", get(backup::get_backup_list))',
-            '        .route("/api/v1/memory", get(backup::get_backup_list))\n        .route("/api/v1/data/backups", get(backup::get_backup_list))',
-            1,
-        ),
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/memory/vectors/{character_id}", post(memory::list_vectors))\n',
     )
 
     assert summary["stop_line"]["rust_public_routes_ready"] is False
