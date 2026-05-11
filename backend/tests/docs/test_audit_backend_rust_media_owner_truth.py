@@ -211,7 +211,7 @@ def test_route_manifest_promoting_media_to_rust_owner_fails_audit():
     summary = _build_summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write internal helpers |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers |",
             "| `/api/v1/media` media/image pipeline | Rust | production |",
             1,
         ),
@@ -228,7 +228,7 @@ def test_route_manifest_missing_media_candidate_write_truth_fails_audit():
     summary = _build_summary(
         module,
         route_owner_manifest=manifest.replace(
-            "hybrid (Rust candidate_write MediaAsset upload/delete helpers plus list/lookup truth; Python fallback/generated-image runtime)",
+            "hybrid (Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python public writes/file-serving/generated-image runtime)",
             "Python",
             1,
         ),
@@ -812,7 +812,7 @@ def test_verification_missing_media_nonclaim_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "does **not** prove public media route cutover",
+            "does **not** prove route-family-complete public media cutover",
             "does **not** prove media state",
         ),
     )

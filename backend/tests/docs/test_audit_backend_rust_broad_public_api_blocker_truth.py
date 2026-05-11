@@ -86,6 +86,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/error-reports",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
+        "/api/v1/media metadata list",
         "/api/v1/characters memory-toggle writes",
         "/api/v1/calendar anniversary writes",
         "/api/v1/data backup public-read GET family",
@@ -108,7 +109,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/memory",
         "/api/v1/providers/credentials",
         "/api/v1/calendar month/festival reads",
-        "/api/v1/media",
+        "/api/v1/media upload/delete/file-serving + generated-image runtime",
         "/api/admin*",
         "/api/v1/moments + /api/v1/diary",
     ]:
@@ -229,6 +230,41 @@ def test_gateway_wrong_calendar_anniversary_exception_upstream_fails_audit():
             "            proxy_pass http://${RUST_API_UPSTREAM};",
             "        location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {\n"
             "            proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_gateway_missing_media_metadata_list_exception_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "        location = /api/v1/media {\n",
+            "        location = /api/v1/media-disabled {\n",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_gateway_media_metadata_list_without_method_fallback_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "            error_page 418 = @default_api_upstream;\n"
+            "            if ($request_method !~ ^(GET|OPTIONS)$) {\n"
+            "                return 418;\n"
+            "            }\n",
+            "",
             1,
         ),
     )

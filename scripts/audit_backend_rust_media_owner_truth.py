@@ -569,11 +569,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     media_evidence = media_row["Evidence"]
     return {
         "manifest_keeps_media_python_mounted_with_candidate_helpers": (
-            media_row["Traffic owner"] == "Python"
-            and media_row["Traffic mode"] == "production with candidate_write internal helpers"
-            and "Rust candidate_write MediaAsset upload/delete helpers plus list/lookup truth"
+            media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
+            and media_row["Traffic mode"] == "production metadata-list exception with candidate_write internal helpers"
+            and "Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth"
             in media_row["DB write owner"]
-            and "Python fallback/generated-image runtime" in media_row["DB write owner"]
+            and "Python public writes/file-serving/generated-image runtime" in media_row["DB write owner"]
             and media_row["Job emitter owner"] == "Python"
             and (
                 media_row["Storage / artifact owner"]
@@ -590,11 +590,12 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
                 "rust/crates/api-shell/src/media_asset.rs",
                 "rust/crates/api-shell/src/media_upload.rs",
                 "rust/crates/api-shell/src/media_storage_path.rs",
-                "direct sidecar GET `/api/v1/media` list and GET `/api/v1/media/{media_id}` lookup metadata route registration",
+                "exact `GET/OPTIONS /api/v1/media` → `RUST_API_UPSTREAM` metadata-list exception",
+                "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+                "GET `/api/v1/media/{media_id}` lookup metadata route registration",
                 "rust/crates/api-shell/src/public_api/media.rs",
                 "rust/crates/api-shell/src/public_api/mod.rs",
-                "no nginx exception",
-                "no Rust upload/delete/serve route owner",
+                "no Rust upload/delete/file-serving route owner",
             )
         ),
         "manifest_keeps_media_excluded_from_phase3": (
@@ -665,9 +666,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The media/image owner-boundary truth audit is **not** image job runtime ownership handoff",
             "**not** generated-image `MediaAsset` / `MessageMedia` ownership handoff",
             "**not** route-family-complete public-route-wired `MediaAsset` ownership",
+            "**not** media upload/delete/file-serving ownership handoff",
             "**not** `MessageMedia` ownership",
             "**not** generated-image storage ownership transfer",
-            "**not** public media route cutover",
+            "**not** route-family-complete public media cutover",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -697,9 +699,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove image job runtime ownership handoff",
             "does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff",
             "does **not** prove route-family-complete public-route-wired `MediaAsset` ownership",
+            "does **not** prove media upload/delete/file-serving ownership handoff",
             "does **not** prove `MessageMedia` ownership",
             "does **not** prove generated-image storage ownership transfer",
-            "does **not** prove public media route cutover",
+            "does **not** prove route-family-complete public media cutover",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -765,7 +768,7 @@ def build_summary(
             "the Python chat/image runtime path, media route/storage helpers, route-owner "
             "manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
-            "the `/api/v1/media` public router and generated-image ownership stay on Python while candidate_write list/lookup uses Rust truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
+            "the exact GET/OPTIONS `/api/v1/media` metadata-list route can land on Rust while upload/delete/file-serving and generated-image ownership stay on Python; candidate_write list/lookup uses Rust truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
             "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/Ogg/MP3/WAV signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
             "candidate_write public list/lookup can use Rust MediaAsset truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "

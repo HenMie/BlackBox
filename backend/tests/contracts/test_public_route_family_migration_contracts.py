@@ -52,6 +52,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/data restore trigger",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
+        "/api/v1/media",
         "/api/v1/characters memory-toggle writes",
         "/api/v1/calendar anniversary writes",
     ]:
@@ -73,7 +74,6 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/characters list/detail + CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
-        "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
         "/api/v1/calendar month reads + /api/v1/stickers",
         "/api/v1/admin*",
@@ -104,10 +104,16 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         in memory["stop_line"]
     )
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
+    assert media["traffic_owner"].startswith("hybrid")
+    assert "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM" in media["gateway_surface"]
+    assert "/api/v1/media/{media_id}" in media["gateway_surface"]
+    assert "DEFAULT_API_UPSTREAM" in media["gateway_surface"]
     assert "storage/artifact handoff" in media["stop_line"]
-    assert "direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration" in media["rust_public_surface"]
-    assert "direct Rust sidecar metadata read route registration" in media["stop_line"]
-    assert "production /api/v1/media traffic" in media["stop_line"]
+    assert "gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler" in media["rust_public_surface"]
+    assert "direct Rust sidecar GET /api/v1/media/{media_id} lookup metadata route registration" in media["rust_public_surface"]
+    assert "upload/serve/delete route ownership" in media["stop_line"]
+    assert "unauthenticated /api/v1/media/{media_id} file-serving handoff" in media["stop_line"]
+    assert "route-family-complete /api/v1/media cutover" in media["stop_line"]
     admin = _row("/api/v1/admin*")
     assert "direct Rust sidecar admin read route registration" in admin[
         "rust_public_surface"

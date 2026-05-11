@@ -50,6 +50,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
+        "route_family": "/api/v1/media metadata list",
+        "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
+        "owner_truth": "hybrid media metadata-list read only; Python owns upload/delete/file-serving and generated-image/storage runtime",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
         "route_family": "/api/v1/data backup public-read GET family",
         "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
         "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
@@ -134,9 +140,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-A simple CRUD remaining after anniversary-write exception",
     },
     {
-        "route_family": "/api/v1/media",
+        "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
         "python_router": "backend/app/routers/media.py",
-        "phase_f_batch": "F-F media upload/serve",
+        "phase_f_batch": "F-F media residual after metadata-list exception",
     },
     {
         "route_family": "/api/admin*",
@@ -239,9 +245,11 @@ def _location_block(nginx_conf: str, location_line: str) -> str:
         if line.strip() != location_line:
             continue
         block_lines = [line]
+        depth = line.count("{") - line.count("}")
         for block_line in lines[idx + 1 :]:
             block_lines.append(block_line)
-            if block_line.strip() == "}":
+            depth += block_line.count("{") - block_line.count("}")
+            if depth == 0:
                 break
         return "\n".join(block_lines)
     return ""
@@ -269,6 +277,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/error-reports {",
         "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/user-profiles {",
+        "location = /api/v1/media {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -300,6 +309,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
+            "location = /api/v1/media {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
+            "location @default_api_upstream {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
             "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
@@ -361,6 +375,18 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location = /api/v1/media {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/media {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -378,6 +404,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     nginx_conf,
                     "location ^~ /api/v1/auth/ {",
                     "proxy_pass http://${AUTH_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location @default_api_upstream {",
+                    "proxy_pass http://${DEFAULT_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
@@ -452,6 +483,9 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/user-profiles" in row["Route prefix / domain"]
     )
+    media_row = next(
+        row for row in rows if "/api/v1/media" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -489,6 +523,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and token_usage_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
             and user_profiles_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
+            and media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -500,6 +535,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and error_reports_row["Rollback target"] == "Python"
             and token_usage_row["Rollback target"] == "Python"
             and user_profiles_row["Rollback target"] == "Python"
+            and media_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -510,6 +546,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and error_reports_row["Storage / artifact owner"] == "n/a"
             and token_usage_row["Storage / artifact owner"] == "n/a"
             and user_profiles_row["Storage / artifact owner"] == "n/a"
+            and media_row["Storage / artifact owner"].startswith("Python")
         )
         and _has_all(
             auth_row["Evidence"],
@@ -538,6 +575,14 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
             "without widening into calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover",
             "conversations/chat ownership",
+        )
+        and _has_all(
+            media_row["Evidence"],
+            "GET/OPTIONS /api/v1/media",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "`/api/v1/media/{media_id}` file-serving",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into upload/delete/file-serving, generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -757,7 +802,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "media metadata-list GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

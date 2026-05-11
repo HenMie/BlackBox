@@ -226,19 +226,19 @@
     },
     {
       "route_family": "/api/v1/media",
-      "phase_f_batch": "F-E data/media after Phase E storage/artifact handoff",
+      "phase_f_batch": "F-E/F-F media metadata-list exact exception; upload/delete/file-serving still blocked by storage/artifact handoff",
       "python_router": "backend/app/routers/media.py",
-      "rust_public_surface": "media asset/upload/path/link prep helpers, direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration in rust/crates/api-shell/src/public_api/media.rs and rust/crates/api-shell/src/public_api/mod.rs, and candidate public-list/serve/delete guards only; no Rust media upload/delete/serve route owner",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-      "traffic_owner": "Python",
-      "db_write_owner": "Python public route; Rust candidate media helpers remain below route-family ownership",
+      "rust_public_surface": "media asset/upload/path/link prep helpers, gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler in rust/crates/api-shell/src/public_api/media.rs and rust/crates/api-shell/src/public_api/mod.rs, direct Rust sidecar GET /api/v1/media/{media_id} lookup metadata route registration with no nginx exception, and candidate public-list/serve/delete guards only; no Rust media upload/delete/file-serving route owner",
+      "gateway_surface": "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; /api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (metadata-list exact GET/OPTIONS -> Rust; Python router still owns upload/delete/file-serving/generated-image runtime)",
+      "db_write_owner": "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership",
       "job_emitter_owner": "Python/generated-image pipeline",
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
-      "rollback_target": "Python",
-      "parity_status": "candidate helper plus direct Rust sidecar metadata read route registration only; byte-level MIME/generated-image/storage handoff remains pending",
+      "rollback_target": "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM",
+      "parity_status": "metadata-list hybrid exception plus candidate helper and direct Rust lookup sidecar registration only; byte-level MIME/generated-image/storage handoff remains pending",
       "cutover_ready": false,
-      "stop_line": "Media candidate helpers and direct Rust sidecar metadata read route registration do not migrate production /api/v1/media traffic, upload/serve/delete route ownership, generated-image storage, or storage/artifact handoff."
+      "stop_line": "Media metadata-list hybrid is not upload/serve/delete route ownership, unauthenticated /api/v1/media/{media_id} file-serving handoff, generated-image storage, storage/artifact handoff, route-family-complete /api/v1/media cutover, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/moments + /api/v1/diary",

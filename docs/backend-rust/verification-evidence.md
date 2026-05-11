@@ -810,9 +810,11 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `public-backup-read-gateway-verification.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the default public
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
-user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, the character memory-toggle regex exception, the calendar anniversary write regex exception, the narrow backup
-public-read GET family, exact export trigger/download, and exact backup/restore
-triggers remain route-family-specific hybrid exceptions only. The emitted Phase F readiness
+user profile CRUD/default, media metadata-list GET/OPTIONS, character memory-toggle
+writes, calendar anniversary writes, the character memory-toggle regex exception,
+the calendar anniversary write regex exception, the narrow backup public-read GET
+family, exact export trigger/download, and exact backup/restore triggers remain
+route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
 `leader_only_f3_cutover_allowed_now=false`: current safe Phase F work is
 remaining public route-family matrix and parity/rollback prep, not F3 broad
@@ -840,11 +842,11 @@ to confirm `public_route_family_contracts.rs`,
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
-user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership,
+user profile CRUD/default, media metadata-list GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
+character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
-media direct Rust sidecar list/lookup metadata read route registration in
-`rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
+media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
+`rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
 moments/diary direct Rust sidecar read route registration in
 `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
 and admin now has direct Rust sidecar read route registration for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in
@@ -1266,9 +1268,10 @@ This verification maps media/image owner-boundary truth only:
 - it does **not** prove image job runtime ownership handoff
 - it does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff
 - it does **not** prove route-family-complete public-route-wired `MediaAsset` ownership
+- it does **not** prove media upload/delete/file-serving ownership handoff
 - it does **not** prove `MessageMedia` ownership
 - it does **not** prove generated-image storage ownership transfer
-- it does **not** prove public media route cutover
+- it does **not** prove route-family-complete public media cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure

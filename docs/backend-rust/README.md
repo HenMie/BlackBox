@@ -1222,9 +1222,9 @@ work:
    current Phase F readiness matrix directly: Phase F broad cutover remains
    `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not
    leader-allowed now, and the current Rust public exceptions are auth,
-   token usage read/manual aggregate, user profile CRUD/default, calendar
-   anniversary writes, backup public-read GETs, exact export trigger/download,
-   exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
+   token usage read/manual aggregate, user profile CRUD/default, media metadata-list
+   GET/OPTIONS, calendar anniversary writes, backup public-read GETs, exact export
+   trigger/download, exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
    work should stay in matrix/parity/rollback prep until Phase E, approval,
    runtime/scheduler, storage/artifact, and rollback gates close.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
@@ -1291,16 +1291,16 @@ work:
    `audit_backend_rust_public_route_family_matrix_truth.py` now make the Phase
    4 remaining public route-family migration matrix executable before any
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
-   token usage read/manual aggregate, user profile CRUD/default, character
-   memory-toggle writes, calendar anniversary writes, backup public-read GETs,
-   exact export trigger/download, exact backup trigger, and exact restore
-   trigger as hybrid exceptions while character list/detail, calendar month
-   reads/stickers, provider/model/prompt/settings, memory read routes,
-   moments/diary read routes, and admin read routes now have direct Rust
+   token usage read/manual aggregate, user profile CRUD/default, media metadata-list
+   GET/OPTIONS, character memory-toggle writes, calendar anniversary writes,
+   backup public-read GETs, exact export trigger/download, exact backup trigger,
+   and exact restore trigger as hybrid exceptions while character list/detail,
+   calendar month reads/stickers, provider/model/prompt/settings, memory read
+   routes, moments/diary read routes, and admin read routes now have direct Rust
    sidecar route registration while production gateway traffic remains
-   Python-owned; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
+   Python-owned; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
-   with no nginx exception below route-family ownership; moments/diary now have direct Rust sidecar read route registration in
+   below route-family-complete ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
    with no nginx exception below route-family ownership, and admin now has direct Rust sidecar read route registration for
    system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
@@ -1433,12 +1433,12 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
-   production traffic, media storage/artifact ownership, moments/diary
-   scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup
-   route families remain Python-owned. Memory read sidecars are registered in
-   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has direct Rust sidecar list/lookup metadata read route registration in
-   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Moments/diary now have direct Rust sidecar read route registration in
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   production traffic, media upload/delete/file-serving and storage/artifact
+   ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
+   and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
+   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership. Moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin now has
    direct Rust sidecar read route registration for system-settings, stats, users
    list/detail, model-preset list/detail, model-task-default list/detail,
@@ -1700,8 +1700,11 @@ work:
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The media/image owner-boundary truth audit is **not** image job runtime
   ownership handoff, **not** generated-image `MediaAsset` / `MessageMedia` ownership handoff, even though candidate_write can exercise the Rust generated-image MessageMedia-link prep helper,
-  **not** route-family-complete public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** public media
-  route cutover, **not** Phase 5 decommission, and **not** Python retirement.
+  **not** route-family-complete public-route-wired `MediaAsset` ownership,
+  **not** media upload/delete/file-serving ownership handoff, **not** `MessageMedia`
+  ownership, **not** generated-image storage ownership transfer, **not**
+  route-family-complete public media cutover, **not** Phase 5 decommission, and
+  **not** Python retirement.
 - The export/restore owner-boundary truth audit is **not**
   backup/export/restore runtime ownership handoff, **not** archive/storage
   ownership handoff, **not** restore/import status closeout handoff, **not**
