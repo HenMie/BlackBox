@@ -3240,6 +3240,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_diary_and_moments_read_sidecar_routes() {
+        let character_id = "00000000-0000-0000-0000-000000000b01";
+        let moment_id = "00000000-0000-0000-0000-000000000b02";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/diary?character_id={character_id}&date=2026-02-09"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!(
+                "/api/v1/diary/list?character_id={character_id}&from=2026-02-01&to=2026-02-28"
+            ),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/diary/dates?character_id={character_id}&year=2026&month=2"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/moments/feed?limit=20",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/moments/{moment_id}/interactions"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";

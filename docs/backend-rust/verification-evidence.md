@@ -840,10 +840,12 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, and memory direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
+characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, and moments/diary direct Rust sidecar read route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory production traffic, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media direct Rust sidecar list/lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
+moments/diary direct Rust sidecar read route registration in
+`rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
 and admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in
 `rust/crates/api-shell/src/public_api/admin.rs` below route-family ownership.
 
@@ -1390,17 +1392,17 @@ to confirm `backend/app/services/moments.py`,
 `rust/crates/api-shell/src/public_api/moments.rs`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
-evaluation, auto-post/auto-generation semantics, and public diary traffic
-plus public moments traffic grounded as Python-owned truth while the Rust diary
-and moments read handlers remain unmounted prep rather than drifting into
+evaluation, auto-post/auto-generation semantics, and production diary traffic
+plus production moments traffic grounded as Python-owned truth while the Rust diary
+and moments read handlers are direct sidecar registrations rather than nginx-routed
 owner-transfer claims.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
-- it records unmounted diary read handler prep; it is not gateway-mounted Rust diary routing
-- it records unmounted moments feed/interactions read handler prep; it is not gateway-mounted Rust moments routing
-- it does **not** prove public `/api/v1/diary` traffic ownership
-- it does **not** prove public `/api/v1/moments` traffic ownership
+- it records direct Rust diary read sidecar route registration; it is not nginx-routed production Rust diary traffic
+- it records direct Rust moments feed/interactions read sidecar route registration; it is not nginx-routed production Rust moments traffic
+- it does **not** prove production `/api/v1/diary` traffic ownership
+- it does **not** prove production `/api/v1/moments` traffic ownership
 - it does **not** prove moments cron runtime migration to Rust
 - it does **not** prove diary cron runtime migration to Rust
 - it does **not** prove diary generation handoff

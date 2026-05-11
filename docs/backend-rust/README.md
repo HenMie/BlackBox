@@ -1293,10 +1293,12 @@ work:
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
    trigger as hybrid exceptions while conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and
-   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now have
-   direct Rust sidecar route registration while production gateway traffic
+   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and
+   moments/diary read routes now have direct Rust sidecar route registration while production gateway traffic
    remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
+   with no nginx exception below route-family ownership; moments/diary now have direct Rust sidecar read route registration in
+   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
    with no nginx exception below route-family ownership, and admin additionally has unmounted
    system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
    below route-family ownership. This makes the
@@ -1329,20 +1331,20 @@ work:
    gateway traffic, MediaAsset production ownership, Vision auto-tag
    generation, search/match production runtime ownership, broad public `/api`,
    and Python retirement remain Python-owned or blocked.
-39c2a. `rust/crates/api-shell/src/public_api/diary.rs` and
-   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make a narrow
-   unmounted diary read handler prep executable beneath the still-Python-owned
-   `/api/v1/diary` route family. This records get-by-date, date-range list,
+39c2a. `rust/crates/api-shell/src/public_api/diary.rs`,
+   `rust/crates/api-shell/src/public_api/mod.rs`, and
+   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make direct Rust diary read sidecar route registration executable beneath the still-Python-owned
+   `/api/v1/diary` production gateway route family. This records get-by-date, date-range list,
    and month date-list read shapes plus Python-compatible range/month
-   validation while keeping public `/api/v1/diary` traffic, diary generation,
+   validation while keeping production `/api/v1/diary` gateway traffic, diary generation,
    moments route ownership, scheduler/cron ownership, broad public `/api`, and
    Python retirement remain Python-owned or blocked.
-39c2b. `rust/crates/api-shell/src/public_api/moments.rs` and
-   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make a narrow
-   unmounted moments read handler prep executable beneath the still-Python-owned
-   `/api/v1/moments` route family. This records feed pagination, cursor
+39c2b. `rust/crates/api-shell/src/public_api/moments.rs`,
+   `rust/crates/api-shell/src/public_api/mod.rs`, and
+   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make direct Rust moments feed/interactions read sidecar route registration executable beneath the still-Python-owned
+   `/api/v1/moments` production gateway route family. This records feed pagination, cursor
    parsing, interaction/media enrichment, like/comment counts, and user-liked
-   response shape while keeping public `/api/v1/moments` traffic, like/comment
+   response shape while keeping production `/api/v1/moments` gateway traffic, like/comment
    writes, manual/cron moment generation, scheduler/cron ownership, broad public
    `/api`, and Python retirement remain Python-owned or blocked.
 39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
@@ -1430,12 +1432,13 @@ work:
    owner-transfer claim. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup
    public-read GETs, exact export trigger/download, exact backup trigger, and
-   exact restore trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now
+   exact restore trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and moments/diary read routes now
    have direct Rust sidecar route registration while production gateway traffic
    remains Python-owned, and conversations/SSE, memory production traffic, media, moments/diary,
    remaining simple CRUD, and admin route families remain Python-owned. Memory read sidecars are registered in
    `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has direct Rust sidecar list/lookup metadata read route registration in
-   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin additionally has
+   `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Moments/diary now have direct Rust sidecar read route registration in
+   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin additionally has
    unmounted system-settings, admin stats, admin user-list/detail, admin
    model-preset list/detail, admin model-task-default list/detail, admin
    audit-log, admin error-log stats, admin error-log detail, and admin error-log

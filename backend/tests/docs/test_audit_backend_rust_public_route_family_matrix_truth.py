@@ -57,6 +57,12 @@ def _summary(module, **overrides):
         "rust_public_media": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
         ).read_text(),
+        "rust_public_diary": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
+        ).read_text(),
+        "rust_public_moments": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
+        ).read_text(),
         "rust_public_admin": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
         ).read_text(),
@@ -367,6 +373,20 @@ def test_adding_rust_public_media_write_route_fails_audit():
 
     assert summary["stop_line"]["rust_public_routes_ready"] is False
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_adding_rust_public_diary_or_moments_write_route_fails_audit():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    for route in (
+        '\n.route("/api/v1/diary/generate", post(diary::get_diary_by_date))\n',
+        '\n.route("/api/v1/moments/generate", post(moments::get_moments_feed))\n',
+        '\n.route("/api/v1/moments/{moment_id}/like", post(moments::list_interactions))\n',
+    ):
+        summary = _summary(module, rust_public_api_mod=public_mod + route)
+
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
+        assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
 def test_python_main_removing_conversations_mount_fails_audit():

@@ -73,10 +73,10 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "conclusion"
     ].lower()
     assert summary["checks"]["public_handler_prep"][
-        "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+        "rust_diary_read_sidecar_is_registered_and_guarded"
     ] is True
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+        "rust_moments_read_sidecar_is_registered_and_guarded"
     ] is True
 
 
@@ -128,17 +128,15 @@ def test_route_owner_manifest_missing_cron_exclusion_fails_audit():
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
-def test_diary_public_handler_prep_rejects_gateway_mounted_route():
+def test_diary_public_sidecar_rejects_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        public_api_mod_rs=(
-            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
-        ).read_text() + '\n.route("/api/v1/diary", get(diary::get_diary_by_date))\n',
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text() + "\nlocation ^~ /api/v1/diary { }\n",
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+        "rust_diary_read_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -158,22 +156,20 @@ def test_diary_public_handler_prep_missing_query_guard_fails_audit():
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+        "rust_diary_read_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
 
-def test_moments_public_handler_prep_rejects_gateway_mounted_route():
+def test_moments_public_sidecar_rejects_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        public_api_mod_rs=(
-            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
-        ).read_text() + '\n.route("/api/v1/moments/feed", get(moments::get_moments_feed))\n',
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text() + "\nlocation ^~ /api/v1/moments { }\n",
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+        "rust_moments_read_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -193,7 +189,7 @@ def test_moments_public_handler_prep_missing_interaction_query_guard_fails_audit
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+        "rust_moments_read_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -218,7 +214,7 @@ def test_diary_public_handler_prep_missing_db_boundary_guard_fails_audit():
         )
 
         assert summary["checks"]["public_handler_prep"][
-            "rust_diary_read_handler_prep_is_unmounted_and_guarded"
+            "rust_diary_read_sidecar_is_registered_and_guarded"
         ] is False
         assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -242,7 +238,7 @@ def test_moments_public_handler_prep_missing_db_boundary_guard_fails_audit():
         )
 
         assert summary["checks"]["public_handler_prep"][
-            "rust_moments_read_handler_prep_is_unmounted_and_guarded"
+            "rust_moments_read_sidecar_is_registered_and_guarded"
         ] is False
         assert summary["stop_line"]["public_handler_prep_ready"] is False
 

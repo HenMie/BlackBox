@@ -30,6 +30,8 @@ RUST_PUBLIC_USER_PROFILES = (
     REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
 )
 RUST_PUBLIC_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
+RUST_PUBLIC_DIARY = REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
+RUST_PUBLIC_MOMENTS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
 RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
@@ -217,6 +219,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "public HTTPS-only custom base_url validation",
             "storage/artifact handoff",
             "direct Rust sidecar GET /api/v1/media list and GET /api/v1/media/{media_id} lookup metadata route registration",
+            "direct Rust sidecar GET /api/v1/diary, GET /api/v1/diary/list, GET /api/v1/diary/dates, GET /api/v1/moments/feed, and GET /api/v1/moments/{moment_id}/interactions route registration",
             "Rust scheduler/cron duplicate-suppression proof",
         ),
     }
@@ -249,17 +252,18 @@ def audit_rust_public_routes(
     token_usage_rs: str,
     user_profiles_rs: str,
     media_rs: str,
+    diary_rs: str,
+    moments_rs: str,
     admin_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
     rust_public_api_source = (
         f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n"
-        f"{token_usage_rs}\n{user_profiles_rs}\n{media_rs}\n{admin_rs}"
+        f"{token_usage_rs}\n{user_profiles_rs}\n{media_rs}\n{diary_rs}\n"
+        f"{moments_rs}\n{admin_rs}"
     )
     remaining_public_prefixes = [
         "/api/v1/conversations",
-        "/api/v1/moments",
-        "/api/v1/diary",
         "/api/v1/admin",
     ]
     return {
@@ -347,6 +351,12 @@ def audit_rust_public_routes(
             '.route("/api/v1/media", get(media::list_media_assets))',
             '"/api/v1/media/{media_id}"',
             "get(media::lookup_media_asset)",
+            '.route("/api/v1/diary", get(diary::get_diary_by_date))',
+            '.route("/api/v1/diary/list", get(diary::list_diary_entries))',
+            '.route("/api/v1/diary/dates", get(diary::list_diary_dates))',
+            '.route("/api/v1/moments/feed", get(moments::get_moments_feed))',
+            '"/api/v1/moments/{moment_id}/interactions"',
+            "get(moments::list_interactions)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/export", post(backup::trigger_export))',
             '.route("/api/v1/data/restore", post(backup::trigger_restore))',
@@ -360,6 +370,16 @@ def audit_rust_public_routes(
         and "patch(media::" not in public_mod
         and "delete(media::" not in public_mod
         and '"/api/v1/media/upload"' not in public_mod
+        and "post(diary::" not in public_mod
+        and "patch(diary::" not in public_mod
+        and "delete(diary::" not in public_mod
+        and "post(moments::" not in public_mod
+        and "patch(moments::" not in public_mod
+        and "delete(moments::" not in public_mod
+        and '"/api/v1/diary/generate"' not in public_mod
+        and '"/api/v1/moments/generate"' not in public_mod
+        and '"/api/v1/moments/{moment_id}/like"' not in public_mod
+        and '"/api/v1/moments/{moment_id}/comments"' not in public_mod
         and not any(prefix in public_mod for prefix in remaining_public_prefixes),
         "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
             rust_public_api_source,
@@ -551,11 +571,14 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "characters, calendar/stickers, provider/model/prompt/settings, and memory read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
+            "characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and moments/diary read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
             "conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
             "media now has direct Rust sidecar list/lookup metadata read route registration in",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
+            "moments/diary now have direct Rust sidecar read route registration in",
+            "rust/crates/api-shell/src/public_api/diary.rs",
+            "rust/crates/api-shell/src/public_api/moments.rs",
             "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
@@ -584,11 +607,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, and memory direct Rust read sidecar route registration",
+            "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, and moments/diary direct Rust sidecar read route registration",
             "production gateway traffic remains Python-owned",
             "media direct Rust sidecar list/lookup metadata read route registration",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
+            "moments/diary direct Rust sidecar read route registration",
+            "rust/crates/api-shell/src/public_api/diary.rs",
+            "rust/crates/api-shell/src/public_api/moments.rs",
             "admin additionally has unmounted system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep",
             "rust/crates/api-shell/src/public_api/admin.rs",
         ),
@@ -620,6 +646,8 @@ def build_summary(
     rust_public_token_usage: str,
     rust_public_user_profiles: str,
     rust_public_media: str,
+    rust_public_diary: str,
+    rust_public_moments: str,
     rust_public_admin: str,
     python_main: str,
     nginx_conf: str,
@@ -642,6 +670,8 @@ def build_summary(
         rust_public_token_usage,
         rust_public_user_profiles,
         rust_public_media,
+        rust_public_diary,
+        rust_public_moments,
         rust_public_admin,
     )
     python_gateway_audit = audit_python_gateway_truth(
@@ -683,6 +713,8 @@ def build_summary(
             "rust_public_token_usage": display_path(RUST_PUBLIC_TOKEN_USAGE),
             "rust_public_user_profiles": display_path(RUST_PUBLIC_USER_PROFILES),
             "rust_public_media": display_path(RUST_PUBLIC_MEDIA),
+            "rust_public_diary": display_path(RUST_PUBLIC_DIARY),
+            "rust_public_moments": display_path(RUST_PUBLIC_MOMENTS),
             "rust_public_admin": display_path(RUST_PUBLIC_ADMIN),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
@@ -744,6 +776,8 @@ def main() -> int:
         rust_public_token_usage=_read(RUST_PUBLIC_TOKEN_USAGE),
         rust_public_user_profiles=_read(RUST_PUBLIC_USER_PROFILES),
         rust_public_media=_read(RUST_PUBLIC_MEDIA),
+        rust_public_diary=_read(RUST_PUBLIC_DIARY),
+        rust_public_moments=_read(RUST_PUBLIC_MOMENTS),
         rust_public_admin=_read(RUST_PUBLIC_ADMIN),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
