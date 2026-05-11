@@ -56,7 +56,8 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/data restore trigger",
     "/api/v1/data restore/import writes except trigger",
     "/api/v1/conversations + chat import",
-    "/api/v1/characters",
+    "/api/v1/characters memory-toggle writes",
+    "/api/v1/characters list/detail + CRUD except memory toggles",
     "/api/v1/memory",
     "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
     "/api/v1/usage/tokens",
@@ -159,6 +160,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/data restore trigger",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
+        "/api/v1/characters memory-toggle writes",
         "/api/v1/calendar anniversary writes",
     }
     hybrid_rows = [
@@ -173,6 +175,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
     ]
     restore_trigger = by_family["/api/v1/data restore trigger"]
     restore_import = by_family["/api/v1/data restore/import writes except trigger"]
+    character_memory_toggle = by_family["/api/v1/characters memory-toggle writes"]
+    character_remaining = by_family["/api/v1/characters list/detail + CRUD except memory toggles"]
     memory = by_family["/api/v1/memory"]
     provider = by_family[
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
@@ -223,6 +227,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "blocked_dependency_rows_are_explicit": _has_all(
             json.dumps(
                 [
+                    character_memory_toggle,
+                    character_remaining,
                     memory,
                     provider,
                     media,
@@ -233,6 +239,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
                 ],
                 sort_keys=True,
             ),
+            "memory-toggle write exception only",
+            "character list/detail ownership transfer",
+            "character CRUD create/update/delete write transfer beyond memory toggles",
             "table_fill/all",
             "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "production public route-family remain Python",
@@ -593,6 +602,7 @@ def audit_python_gateway_truth(
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
+            "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
@@ -630,12 +640,13 @@ def audit_manifest_and_broad_api(
             "/api/v1/usage/tokens` token usage read + manual aggregate API",
             "TOKEN_USAGE_API_UPSTREAM",
             "/api/v1/user-profiles` user profile CRUD/default",
+            "/api/v1/characters` memory-toggle writes",
             "/api/v1/calendar` anniversary write routes",
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
             "/api/v1/admin*` admin surfaces",
-            "/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
+            "/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -673,8 +684,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "characters, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "character list/detail, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
             "conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
             "memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned",
             "media now has direct Rust sidecar list/lookup metadata read route registration in",
@@ -713,7 +724,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "characters direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
+            "character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
             "conversation direct Rust sidecar list/detail/messages/branches GET route registration",
             "production gateway traffic remains Python-owned",
             "production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
@@ -854,7 +865,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, calendar anniversary writes, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining public route families, and "
+            "user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."

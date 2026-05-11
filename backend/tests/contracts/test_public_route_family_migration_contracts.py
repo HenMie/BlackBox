@@ -28,7 +28,8 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/data restore trigger",
         "/api/v1/data restore/import writes except trigger",
         "/api/v1/conversations + chat import",
-        "/api/v1/characters",
+        "/api/v1/characters memory-toggle writes",
+        "/api/v1/characters list/detail + CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/usage/tokens",
@@ -51,6 +52,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/data restore trigger",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
+        "/api/v1/characters memory-toggle writes",
         "/api/v1/calendar anniversary writes",
     ]:
         row = _row(route_family)
@@ -68,7 +70,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
 def test_public_route_family_matrix_keeps_remaining_families_python_owned():
     remaining = [
         "/api/v1/conversations + chat import",
-        "/api/v1/characters",
+        "/api/v1/characters list/detail + CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/media",
@@ -92,7 +94,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     provider = _row(
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
     )
-    characters = _row("/api/v1/characters")
+    character_memory_toggle = _row("/api/v1/characters memory-toggle writes")
+    characters = _row("/api/v1/characters list/detail + CRUD except memory toggles")
 
     assert "table_fill/all" in memory["stop_line"]
     assert "production public /api/v1/memory traffic" in memory["stop_line"]
@@ -115,9 +118,12 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "production /api/v1/admin traffic" in admin["stop_line"]
     assert "admin authz/audit write transfer" in admin["stop_line"]
     assert "cleanup job runtime" in admin["stop_line"]
-    assert "memory-toggle PATCH route registration" in characters["rust_public_surface"]
-    assert "no Rust character CRUD route owner" in characters["rust_public_surface"]
-    assert "production gateway traffic ownership transfer" in characters["stop_line"]
+    assert "memory-toggle write exception only" in character_memory_toggle["parity_status"]
+    assert "RUST_API_UPSTREAM" in character_memory_toggle["gateway_surface"]
+    assert "full public /api/v1/characters route-family cutover" in character_memory_toggle["stop_line"]
+    assert "direct Rust sidecar GET list/detail route registration" in characters["rust_public_surface"]
+    assert "no Rust character CRUD create/update/delete route owner" in characters["rust_public_surface"]
+    assert "list/detail ownership transfer" in characters["stop_line"]
     assert "character CRUD create/update/delete write transfer beyond memory toggles" in characters["stop_line"]
     assert "direct Rust sidecar GET /api/v1/diary" in moments_diary["rust_public_surface"]
     assert "GET /api/v1/moments/feed" in moments_diary["rust_public_surface"]

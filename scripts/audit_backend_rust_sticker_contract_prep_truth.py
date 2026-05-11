@@ -265,7 +265,7 @@ def audit_route_family_matrix(
         "route_owner_manifest_keeps_stickers_in_python_row": _has_all(
             manifest,
             "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
-            "`/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
+            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
             "stickers have direct Rust sidecar pack/sticker/search/match route registration",
             "no `/api/v1/stickers` nginx exception",
         ),

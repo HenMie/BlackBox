@@ -1291,10 +1291,14 @@ work:
    `audit_backend_rust_public_route_family_matrix_truth.py` now make the Phase
    4 remaining public route-family migration matrix executable before any
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
-   token usage read/manual aggregate, user profile CRUD/default, calendar
-   anniversary writes, backup public-read GETs, exact export trigger/download,
-   exact backup trigger, and exact restore trigger as hybrid exceptions while
-   characters, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
+   token usage read/manual aggregate, user profile CRUD/default, character
+   memory-toggle writes, calendar anniversary writes, backup public-read GETs,
+   exact export trigger/download, exact backup trigger, and exact restore
+   trigger as hybrid exceptions while character list/detail, calendar month
+   reads/stickers, provider/model/prompt/settings, memory read routes,
+   moments/diary read routes, and admin read routes now have direct Rust
+   sidecar route registration while production gateway traffic remains
+   Python-owned; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    with no nginx exception below route-family ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
@@ -1348,7 +1352,7 @@ work:
    user-profile CRUD/default Rust contract truth executable for the existing
    narrow hybrid `/api/v1/user-profiles` exception. This records response
    shape, clear-optional-field update shape, default/delete guard messages,
-   and username/signature constraints while keeping calendar/stickers/characters/prompt/model
+   and username/signature constraints while keeping calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model
    route-family cutover, conversations/chat ownership, broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
 39c4. `error_report_contracts.rs`, `error_report_contracts.json`, and
@@ -1382,17 +1386,20 @@ work:
    `audit_backend_rust_character_conversation_contract_truth.py` now make
    F-C character/conversation/message-history contract truth executable before
    any owner-transfer claim. This records the existing Rust internal
-   character read/error/memory-toggle/memory-recall helper contracts plus
-   direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration and direct Rust
-   sidecar conversation list/detail/messages/branches GET route registration,
-   conversation read/error/message-history contracts, and narrow chat
-   `candidate_write` helper contracts, while public `/api/v1/characters`
-   production gateway traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
-   on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,
-   storage/artifact handoff, and Python retirement remain outside this slice.
-   characters now have direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration
-   and conversation read routes now have direct Rust sidecar route registration
-   while production gateway traffic remains Python-owned.
+   character read/error/memory-toggle/memory-recall helper contracts, the
+   character memory-toggle write hybrid exception plus direct Rust sidecar GET
+   list/detail route registration, and direct Rust sidecar conversation
+   list/detail/messages/branches GET route registration, conversation
+   read/error/message-history contracts, and narrow chat `candidate_write`
+   helper contracts, while public `/api/v1/characters` list/detail and CRUD
+   beyond memory toggles and public `/api/v1/conversations`/chat-import/SSE
+   traffic remain on Python through `DEFAULT_API_UPSTREAM`. Broad public
+   `/api`, storage/artifact handoff, and Python retirement remain outside this
+   slice.
+   Character memory-toggle writes now land on Rust as a rollback-scoped regex
+   exception; character list/detail, character CRUD beyond memory toggles, and
+   conversation read routes remain below route-family ownership boundaries
+   unless an explicit later owner-transfer row changes them.
 39c7. `memory_route_family_contracts.rs`,
    `memory_route_family_contracts.json`,
    `backend/tests/contracts/test_memory_route_family_contracts.py`, and
@@ -1426,7 +1433,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while characters, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
    production traffic, media storage/artifact ownership, moments/diary
    scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup
    route families remain Python-owned. Memory read sidecars are registered in
@@ -1836,10 +1843,11 @@ work:
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.
 - The character/conversation F-C contract truth audit is **not** public
-  `/api/v1/characters` cutover, **not** public `/api/v1/conversations` or
-  chat-import cutover, **not** conversation/message write/regeneration or SSE
-  ownership transfer, **not** broad public `/api` cutover, **not**
-  storage/artifact ownership handoff, and **not** Python retirement.
+  `/api/v1/characters` cutover, **not** character list/detail ownership
+  transfer, **not** public `/api/v1/conversations` or chat-import cutover,
+  **not** conversation/message write/regeneration or SSE ownership transfer,
+  **not** broad public `/api` cutover, **not** storage/artifact ownership
+  handoff, and **not** Python retirement.
 - The memory route-family contract truth audit is **not** public
   `/api/v1/memory` cutover, **not** memory CRUD/table-scheme/table-fill route
   ownership transfer, **not** `table_fill` / `all` memory rebuild runtime

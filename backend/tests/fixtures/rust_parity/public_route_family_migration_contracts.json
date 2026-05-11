@@ -129,20 +129,36 @@
       "stop_line": "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
     },
     {
-      "route_family": "/api/v1/characters",
+      "route_family": "/api/v1/characters memory-toggle writes",
+      "phase_f_batch": "F-C character memory-toggle exact-path exception",
+      "python_router": "backend/app/routers/characters.py",
+      "rust_public_surface": "character memory-toggle PATCH route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; no Rust character list/detail/create/update/delete route owner",
+      "gateway_surface": "PATCH path family /api/v1/characters/{character_id}/memory-toggles -> RUST_API_UPSTREAM; GET /api/v1/characters, GET /api/v1/characters/{character_id}, character CRUD create/update/delete, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)",
+      "db_write_owner": "hybrid (Rust public memory-toggle write handler; Python rollback router remains mounted)",
+      "job_emitter_owner": "n/a",
+      "scheduler_owner": "n/a",
+      "storage_artifact_owner": "n/a",
+      "rollback_target": "Python via removing the character memory-toggle regex exception",
+      "parity_status": "memory-toggle write exception only; character list/detail and CRUD beyond memory toggles remain Python",
+      "cutover_ready": false,
+      "stop_line": "Character memory-toggle hybrid is not full public /api/v1/characters route-family cutover, character list/detail ownership transfer, character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement."
+    },
+    {
+      "route_family": "/api/v1/characters list/detail + CRUD except memory toggles",
       "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
       "python_router": "backend/app/routers/characters.py",
-      "rust_public_surface": "character read/toggle contract helpers plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; no Rust character CRUD route owner or gateway exception",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
+      "rust_public_surface": "character read/error/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; memory-toggle write is a separate hybrid exception; no Rust character CRUD create/update/delete route owner",
+      "gateway_surface": "GET /api/v1/characters and GET /api/v1/characters/{character_id} plus character create/update/delete -> broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust read sidecars have no nginx exception",
       "traffic_owner": "Python",
-      "db_write_owner": "Python",
+      "db_write_owner": "Python except memory-toggle hybrid exception",
       "job_emitter_owner": "Python where side effects exist",
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "read/toggle helper contracts plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration exist; production route-family owner remains Python",
+      "parity_status": "read helper contracts plus direct Rust sidecar GET list/detail route registration exist; memory-toggle write is a separate hybrid exception; production list/detail and CRUD beyond memory toggles remain Python",
       "cutover_ready": false,
-      "stop_line": "Character direct Rust sidecar GET plus memory-toggle PATCH registration is not public production gateway traffic ownership transfer, character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement."
+      "stop_line": "Character direct Rust sidecar GET registration is not public production gateway list/detail ownership transfer, character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/memory",
@@ -204,9 +220,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "n/a",
       "rollback_target": "Python via removing the user-profiles prefix exception",
-      "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/characters/prompt/model families remain Python",
+      "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model families remain Python",
       "cutover_ready": false,
-      "stop_line": "User-profiles hybrid is not calendar/stickers/characters/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement."
+      "stop_line": "User-profiles hybrid is not calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/media",

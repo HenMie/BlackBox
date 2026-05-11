@@ -8,29 +8,48 @@ CONTRACTS = json.loads((FIXTURES_DIR / "character_conversation_contracts.json").
 
 def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
-        "/api/v1/characters",
+        "/api/v1/characters memory-toggle writes",
+        "/api/v1/characters list/detail + CRUD except memory toggles",
         "/api/v1/conversations + chat import",
     ]
 
     for surface in CONTRACTS["surfaces"]:
         assert surface["phase_f_batch"].startswith("F-C ")
-        assert surface["traffic_owner"] == "Python"
-        assert surface["rollback_target"] == "Python"
         assert surface["cutover_ready"] is False
         assert surface["rust_internal_helpers"]
 
-    character_surface = CONTRACTS["surfaces"][0]
-    assert character_surface["rust_public_router"] == (
-        "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and "
+    memory_toggle_surface = CONTRACTS["surfaces"][0]
+    assert memory_toggle_surface["traffic_owner"] == (
+        "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)"
+    )
+    assert memory_toggle_surface["rollback_target"] == (
+        "Python via removing the character memory-toggle regex exception"
+    )
+    assert memory_toggle_surface["rust_public_router"] == (
         "PATCH /api/v1/characters/{character_id}/memory-toggles "
         "in rust/crates/api-shell/src/public_api/mod.rs"
     )
-    assert character_surface["gateway_surface"] == (
-        "broad location /api/ -> DEFAULT_API_UPSTREAM; "
-        "direct Rust sidecar has no nginx exception"
+    assert memory_toggle_surface["gateway_surface"] == (
+        "PATCH path family /api/v1/characters/{character_id}/memory-toggles -> "
+        "RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM"
     )
 
-    conversation_surface = CONTRACTS["surfaces"][1]
+    character_surface = CONTRACTS["surfaces"][1]
+    assert character_surface["traffic_owner"] == "Python"
+    assert character_surface["rollback_target"] == "Python"
+    assert character_surface["rust_public_router"] == (
+        "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
+        "in rust/crates/api-shell/src/public_api/mod.rs"
+    )
+    assert character_surface["gateway_surface"] == (
+        "GET /api/v1/characters and GET /api/v1/characters/{character_id} -> "
+        "broad location /api/ -> DEFAULT_API_UPSTREAM; "
+        "direct Rust read sidecars have no nginx exception"
+    )
+
+    conversation_surface = CONTRACTS["surfaces"][2]
+    assert conversation_surface["traffic_owner"] == "Python"
+    assert conversation_surface["rollback_target"] == "Python"
     assert conversation_surface["rust_public_router"] == (
         "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, "
         "GET /api/v1/conversations/{conversation_id}/messages, and "
@@ -44,20 +63,37 @@ def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
 
 
 def test_character_conversation_contracts_preserve_character_stop_lines():
-    character_surface = CONTRACTS["surfaces"][0]
+    memory_toggle_surface = CONTRACTS["surfaces"][0]
+    character_surface = CONTRACTS["surfaces"][1]
 
-    assert character_surface["route_family"] == "/api/v1/characters"
+    assert memory_toggle_surface["route_family"] == "/api/v1/characters memory-toggle writes"
+    assert memory_toggle_surface["python_routers"] == ["backend/app/routers/characters.py"]
+    assert "/_internal/character-memory/toggles/apply" in memory_toggle_surface[
+        "rust_internal_helpers"
+    ]
+    assert "direct Rust public PATCH route registration" in memory_toggle_surface[
+        "parity_status"
+    ]
+    assert "gateway regex exception" in memory_toggle_surface["parity_status"]
+    assert "full production /api/v1/characters route-family traffic" in memory_toggle_surface[
+        "stop_line"
+    ]
+    assert "character list/detail ownership" in memory_toggle_surface["stop_line"]
+
+    assert character_surface["route_family"] == "/api/v1/characters list/detail + CRUD except memory toggles"
     assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
     assert "/_internal/characters/read-contracts" in character_surface["rust_internal_helpers"]
-    assert "/_internal/character-memory/toggles/apply" in character_surface["rust_internal_helpers"]
-    assert "direct Rust sidecar GET plus memory-toggle PATCH registration" in character_surface["stop_line"]
-    assert "production gateway traffic" in character_surface["stop_line"]
+    assert "/_internal/character-memory/toggles/apply" not in character_surface[
+        "rust_internal_helpers"
+    ]
+    assert "direct Rust GET sidecar registration" in character_surface["stop_line"]
+    assert "production list/detail gateway traffic" in character_surface["stop_line"]
     assert "character CRUD create/update/delete writes beyond memory toggles" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
 
 def test_character_conversation_contracts_preserve_conversation_sse_stop_lines():
-    conversation_surface = CONTRACTS["surfaces"][1]
+    conversation_surface = CONTRACTS["surfaces"][2]
 
     assert conversation_surface["route_family"] == "/api/v1/conversations + chat import"
     assert conversation_surface["python_routers"] == [
@@ -82,8 +118,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
 
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
-        "not public /api/v1/characters cutover",
-        "not character CRUD create/update/delete or memory-write ownership transfer",
+        "not full public /api/v1/characters cutover",
+        "not character list/detail ownership transfer",
+        "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
         "not public /api/v1/conversations or chat import cutover",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",

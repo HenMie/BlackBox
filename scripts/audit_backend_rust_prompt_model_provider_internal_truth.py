@@ -117,7 +117,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "does_not_recast_internal_helpers_as_route_transfer": _has_all(
             normalized,
             "`/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python",
-            "`/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python",
+            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }

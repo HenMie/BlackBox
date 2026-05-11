@@ -154,7 +154,7 @@ def audit_rust_user_profile_contracts(
         and _has_all(
             stop_line,
             "existing narrow hybrid CRUD/default exception only",
-            "do not migrate calendar/stickers/characters/prompt/model families",
+            "do not migrate calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model families",
             "conversations/chat ownership",
             "broad /api cutover",
             "storage/artifact handoff",
@@ -208,15 +208,15 @@ def audit_route_family_boundary(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "n/a",
             "rollback_target": "Python via removing the user-profiles prefix exception",
-            "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/characters/prompt/model families remain Python",
+            "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model families remain Python",
             "cutover_ready": False,
-            "stop_line": "User-profiles hybrid is not calendar/stickers/characters/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement.",
+            "stop_line": "User-profiles hybrid is not calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement.",
         },
         "manifest_keeps_user_profile_exception_below_broad_cutover": _has_all(
             manifest,
             "`/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust)",
             "Python rollback/direct route owner: `backend/app/routers/user_profiles.py`, `backend/app/services/user_profile.py`",
-            "without widening into calendar/stickers/characters/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
+            "without widening into calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
         ),
     }
 
@@ -233,7 +233,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "user-profile CRUD/default Rust contract truth",
             "existing narrow hybrid `/api/v1/user-profiles` exception",
-            "calendar/stickers/characters/prompt/model route-family cutover, conversations/chat ownership, broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+            "calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         ),
         "verification_evidence_indexes_user_profile_contract_nonclaim": _has_all(
             verification_section,
@@ -241,7 +241,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "user_profile_contracts.json",
             "rust/crates/api-shell/src/user_profile_contracts.rs",
             "existing narrow hybrid `/api/v1/user-profiles` CRUD/default exception",
-            "does **not** prove calendar/stickers/characters/prompt/model route-family cutover",
+            "does **not** prove calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover",
             "does **not** prove conversations/chat ownership transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact handoff",
@@ -311,7 +311,7 @@ def build_summary(
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not calendar/stickers/characters/prompt/model route-family cutover",
+            "not calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover",
             "not conversations/chat ownership transfer",
             "not broad public /api cutover",
             "not storage/artifact handoff",

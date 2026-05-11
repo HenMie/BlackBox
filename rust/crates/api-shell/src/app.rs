@@ -2654,7 +2654,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.public_route_family_migration_contracts.contracts;
 
-        assert_eq!(contracts.len(), 17);
+        assert_eq!(contracts.len(), 19);
         let auth = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/auth")
@@ -2667,6 +2667,17 @@ mod tests {
             .iter()
             .find(|contract| contract.route_family == "/api/v1/user-profiles")
             .expect("user-profiles route-family contract should exist");
+        let character_memory_toggle = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/characters memory-toggle writes")
+            .expect("character memory-toggle route-family contract should exist");
+        let character_remaining = contracts
+            .iter()
+            .find(|contract| {
+                contract.route_family
+                    == "/api/v1/characters list/detail + CRUD except memory toggles"
+            })
+            .expect("remaining character route-family contract should exist");
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/data restore trigger")
@@ -2698,6 +2709,24 @@ mod tests {
         assert_eq!(user_profiles.storage_artifact_owner, "n/a");
         assert!(user_profiles.gateway_surface.contains("RUST_API_UPSTREAM"));
         assert!(user_profiles.stop_line.contains("not calendar/stickers"));
+        assert!(character_memory_toggle.traffic_owner.starts_with("hybrid"));
+        assert_eq!(character_memory_toggle.storage_artifact_owner, "n/a");
+        assert!(
+            character_memory_toggle
+                .gateway_surface
+                .contains("RUST_API_UPSTREAM")
+        );
+        assert!(
+            character_memory_toggle
+                .stop_line
+                .contains("not full public /api/v1/characters route-family cutover")
+        );
+        assert_eq!(character_remaining.traffic_owner, "Python");
+        assert!(
+            character_remaining
+                .stop_line
+                .contains("list/detail ownership transfer")
+        );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
         assert_eq!(memory.traffic_owner, "Python");
@@ -2722,7 +2751,11 @@ mod tests {
         );
         assert_eq!(memory.scheduler_owner, "Python");
         assert!(!memory.cutover_ready);
-        assert!(memory.stop_line.contains("public /api/v1/memory traffic"));
+        assert!(
+            memory
+                .stop_line
+                .contains("public /api/v1/memory production traffic")
+        );
         assert!(memory.stop_line.contains("table_fill/all runtime"));
         assert!(
             memory
@@ -3977,10 +4010,14 @@ mod tests {
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[0].route_family,
-            "/api/v1/characters"
+            "/api/v1/characters memory-toggle writes"
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[1].route_family,
+            "/api/v1/characters list/detail + CRUD except memory toggles"
+        );
+        assert_eq!(
+            payload.character_conversation_contracts.surfaces[2].route_family,
             "/api/v1/conversations + chat import"
         );
         assert_eq!(
@@ -3988,7 +4025,15 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+                "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+            )
+        );
+        assert_eq!(
+            payload.character_conversation_contracts.surfaces[1]
+                .rust_public_router
+                .as_deref(),
+            Some(
+                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert!(
@@ -3996,7 +4041,11 @@ mod tests {
                 .character_conversation_contracts
                 .surfaces
                 .iter()
-                .all(|surface| surface.traffic_owner == "Python" && !surface.cutover_ready)
+                .all(|surface| !surface.cutover_ready)
+        );
+        assert_eq!(
+            payload.character_conversation_contracts.surfaces[1].traffic_owner,
+            "Python"
         );
         assert!(
             payload
@@ -4452,19 +4501,27 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][0]["route_family"],
-            "/api/v1/characters"
+            "/api/v1/characters memory-toggle writes"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["route_family"],
+            "/api/v1/characters list/detail + CRUD except memory toggles"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][2]["route_family"],
             "/api/v1/conversations + chat import"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            Value::Null
+            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
+            "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
@@ -5317,21 +5374,35 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
-        assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/characters");
+        assert_eq!(
+            json["surfaces"][0]["route_family"],
+            "/api/v1/characters memory-toggle writes"
+        );
         assert_eq!(
             json["surfaces"][1]["route_family"],
+            "/api/v1/characters list/detail + CRUD except memory toggles"
+        );
+        assert_eq!(
+            json["surfaces"][2]["route_family"],
             "/api/v1/conversations + chat import"
         );
-        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(
+            json["surfaces"][0]["traffic_owner"],
+            "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)"
+        );
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],
+            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+        );
+        assert_eq!(
+            json["surfaces"][2]["rust_public_router"],
             "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
         );
-        assert_eq!(json["surfaces"][1]["cutover_ready"], false);
+        assert_eq!(json["surfaces"][2]["cutover_ready"], false);
         assert!(
             json["non_claims"]
                 .as_array()

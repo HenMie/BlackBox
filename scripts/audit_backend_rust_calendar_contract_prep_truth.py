@@ -245,7 +245,7 @@ def audit_route_family_matrix(
             "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
             "GET `/api/v1/calendar/{character_id}` still falls through to `DEFAULT_API_UPSTREAM`",
             "without widening into full `/api/v1/calendar` route-family cutover, festival calculation ownership, stickers production route ownership, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
+            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
         ),
     }
 

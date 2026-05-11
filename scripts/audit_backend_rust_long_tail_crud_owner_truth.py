@@ -258,11 +258,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "manifest_keeps_long_tail_crud_python_owned": _has_all(
             normalized,
-            "| `/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "| `/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
             "| `/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback) | Python cleanup task remains separate | Python for error-log cleanup task | n/a | Python |",
-            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
+            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, character memory-toggle writes, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
             "| `/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust) | production | hybrid (Rust public CRUD/default handler; Python router still mounted for rollback) | n/a | n/a | n/a | Python |",
-            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
+            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, character memory-toggle writes, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
             "| long-tail CRUD | not part of first write-owner proof |",
         ),
     }

@@ -41,7 +41,7 @@ def test_user_profile_contracts_lock_constraints_and_delete_guards():
 def test_user_profile_contracts_remain_narrow_hybrid_not_broad_cutover():
     stop_line = USER_PROFILE_CONTRACTS["stop_line"]
     assert "existing narrow hybrid CRUD/default exception only" in stop_line
-    assert "do not migrate calendar/stickers/characters/prompt/model families" in stop_line
+    assert "do not migrate calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model families" in stop_line
     assert "conversations/chat ownership" in stop_line
     assert "broad /api cutover" in stop_line
     assert "storage/artifact handoff" in stop_line

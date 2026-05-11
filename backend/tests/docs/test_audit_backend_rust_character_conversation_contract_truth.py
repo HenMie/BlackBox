@@ -94,14 +94,14 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
 def test_character_conversation_contract_truth_rejects_conversation_public_router_claim():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][1]["rust_public_router"] = (
+    fixture["surfaces"][2]["rust_public_router"] = (
         "rust/crates/api-shell/src/public_api/conversations.rs"
     )
-    fixture["surfaces"][1]["traffic_owner"] = "Rust"
+    fixture["surfaces"][2]["traffic_owner"] = "Rust"
     summary = _summary(module, fixture=fixture)
 
     assert summary["checks"]["contract_fixture"][
-        "fixture_keeps_every_surface_python_owned_and_not_ready"
+        "fixture_keeps_surfaces_owner_scoped_and_not_ready"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
@@ -109,12 +109,12 @@ def test_character_conversation_contract_truth_rejects_conversation_public_route
 def test_character_conversation_contract_truth_rejects_character_gateway_claim():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][0]["traffic_owner"] = "Rust"
-    fixture["surfaces"][0]["gateway_surface"] = "location ^~ /api/v1/characters -> RUST_API_UPSTREAM"
+    fixture["surfaces"][1]["traffic_owner"] = "Rust"
+    fixture["surfaces"][1]["gateway_surface"] = "location ^~ /api/v1/characters -> RUST_API_UPSTREAM"
     summary = _summary(module, fixture=fixture)
 
     assert summary["checks"]["contract_fixture"][
-        "fixture_keeps_every_surface_python_owned_and_not_ready"
+        "fixture_keeps_surfaces_owner_scoped_and_not_ready"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
@@ -122,7 +122,7 @@ def test_character_conversation_contract_truth_rejects_character_gateway_claim()
 def test_character_conversation_contract_truth_rejects_sse_stop_line_drift():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][1]["stop_line"] = fixture["surfaces"][1]["stop_line"].replace(
+    fixture["surfaces"][2]["stop_line"] = fixture["surfaces"][2]["stop_line"].replace(
         "SSE event ownership", "SSE ownership is migrated", 1
     )
     summary = _summary(module, fixture=fixture)
@@ -146,6 +146,26 @@ def test_character_conversation_contract_truth_rejects_gateway_exception():
 
     assert summary["checks"]["python_gateway_boundary"][
         "gateway_keeps_f_c_traffic_on_default_python_lane"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_full_character_gateway_exception():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    injected = nginx_conf.replace(
+        "        location /api/ {",
+        "        location ^~ /api/v1/characters { proxy_pass http://${RUST_API_UPSTREAM}; }\n"
+        "        location /api/ {",
+        1,
+    )
+    summary = _summary(module, nginx_conf=injected)
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "gateway_keeps_f_c_traffic_on_default_python_lane"
+    ] is False
+    assert summary["checks"]["character_public_handler_prep"][
+        "rust_character_public_handler_sidecar_is_get_toggle_only_and_guarded"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 

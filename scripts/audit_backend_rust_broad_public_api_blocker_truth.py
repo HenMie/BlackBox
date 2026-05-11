@@ -74,6 +74,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
+        "route_family": "/api/v1/characters memory-toggle writes",
+        "gateway_owner": "RUST_API_UPSTREAM regex exception",
+        "owner_truth": "hybrid memory-toggle write path only; Python router remains rollback/list-detail/CRUD owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
         "route_family": "/api/v1/calendar anniversary writes",
         "gateway_owner": "RUST_API_UPSTREAM regex exception",
         "owner_truth": "hybrid anniversary write paths only; Python router remains rollback/month-festival owner",
@@ -88,9 +94,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-C conversations/SSE",
     },
     {
-        "route_family": "/api/v1/characters",
+        "route_family": "/api/v1/characters list/detail + CRUD except memory toggles",
         "python_router": "backend/app/routers/characters.py",
-        "phase_f_batch": "F-C characters",
+        "phase_f_batch": "F-C characters remaining after memory-toggle exception",
     },
     {
         "route_family": "/api/v1/memory",
@@ -264,6 +270,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/user-profiles {",
         "location ^~ /api/v1/auth/ {",
+        "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
         "location /api/ {",
@@ -293,6 +300,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
+            "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
@@ -349,6 +357,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _location_has_proxy(
                     nginx_conf,
                     "location ^~ /api/v1/user-profiles {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
@@ -523,7 +536,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and _has_all(
             user_profiles_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into calendar/stickers/characters/prompt/model route-family cutover",
+            "without widening into calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover",
             "conversations/chat ownership",
         )
         and _has_all(
@@ -590,6 +603,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "narrow backup public-read GET family",
             "token usage public read/manual aggregate prefix",
             "calendar anniversary write regex exception",
+            "character memory-toggle regex exception",
             "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
@@ -619,6 +633,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Rust now serves the public `/api/v1/usage/tokens/*` read/manual aggregate prefix as a rollback-scoped exception",
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
+            "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "route-family-specific confidence only",
         ),
     }
@@ -666,6 +681,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public-backup-read-gateway-verification.md",
             "phase5-decommission-blockers-20260329.md",
             "calendar anniversary write regex exception",
+            "character memory-toggle regex exception",
             "exact export trigger/download",
             "exact backup/restore triggers",
             "remaining public route-family matrix and parity/rollback prep",

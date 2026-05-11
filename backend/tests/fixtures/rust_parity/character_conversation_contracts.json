@@ -1,63 +1,82 @@
 {
-    "surfaces": [
-        {
-            "route_family": "/api/v1/characters",
-            "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
-            "python_routers": [
-                "backend/app/routers/characters.py"
-            ],
-            "rust_internal_helpers": [
-                "/_internal/characters/read-contracts",
-                "/_internal/characters/error/not-found/materialize",
-                "/_internal/character-memory/recall/create-payload",
-                "/_internal/character-memory/recall/update-payload",
-                "/_internal/character-memory/recall/response-payload",
-                "/_internal/character-memory/toggles/apply"
-            ],
-            "rust_public_router": "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python",
-            "job_emitter_owner": "Python where side effects exist",
-            "rollback_target": "Python",
-            "parity_status": "read/error/memory-toggle/memory-recall helper contracts plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration; production route-family owner remains Python",
-            "cutover_ready": false,
-            "stop_line": "Character direct Rust sidecar GET plus memory-toggle PATCH registration and helper contracts do not migrate production gateway traffic, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
-        },
-        {
-            "route_family": "/api/v1/conversations + chat import",
-            "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
-            "python_routers": [
-                "backend/app/routers/conversations.py",
-                "backend/app/routers/chat_import.py"
-            ],
-            "rust_internal_helpers": [
-                "/_internal/conversations/read-contracts",
-                "/_internal/conversations/message-history/read-contracts",
-                "/_internal/conversations/error/not-found/materialize",
-                "/_internal/conversations/error/message-not-found/materialize",
-                "/_internal/candidate-write/message-start",
-                "/_internal/candidate-write/chat-finalize",
-                "/_internal/candidate-write/message-content"
-            ],
-            "rust_public_router": "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
-            "job_emitter_owner": "Python public route",
-            "rollback_target": "Python",
-            "parity_status": "fixture/parity prep plus direct Rust sidecar conversation list/detail/messages/branches GET route registration exists; public SSE/import/write route-family owner remains Python",
-            "cutover_ready": false,
-            "stop_line": "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
-        }
-    ],
-    "non_claims": [
-        "not public /api/v1/characters cutover",
-        "not character CRUD create/update/delete or memory-write ownership transfer",
-        "not public /api/v1/conversations or chat import cutover",
-        "not conversation/message write/regeneration or SSE ownership transfer",
-        "not broad public /api cutover",
-        "not storage/artifact ownership handoff",
-        "not Python retirement"
-    ]
+  "surfaces": [
+    {
+      "route_family": "/api/v1/characters memory-toggle writes",
+      "phase_f_batch": "F-C character memory-toggle exact-path exception",
+      "python_routers": [
+        "backend/app/routers/characters.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/character-memory/toggles/apply"
+      ],
+      "rust_public_router": "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "PATCH path family /api/v1/characters/{character_id}/memory-toggles -> RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)",
+      "db_write_owner": "hybrid (Rust public memory-toggle write handler; Python rollback router remains mounted)",
+      "job_emitter_owner": "n/a",
+      "rollback_target": "Python via removing the character memory-toggle regex exception",
+      "parity_status": "memory-toggle helper contract plus direct Rust public PATCH route registration and gateway regex exception; character list/detail and CRUD beyond memory toggles remain Python",
+      "cutover_ready": false,
+      "stop_line": "Character memory-toggle hybrid does not migrate full production /api/v1/characters route-family traffic, character list/detail ownership, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+    },
+    {
+      "route_family": "/api/v1/characters list/detail + CRUD except memory toggles",
+      "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
+      "python_routers": [
+        "backend/app/routers/characters.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/characters/read-contracts",
+        "/_internal/characters/error/not-found/materialize",
+        "/_internal/character-memory/recall/create-payload",
+        "/_internal/character-memory/recall/update-payload",
+        "/_internal/character-memory/recall/response-payload"
+      ],
+      "rust_public_router": "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "GET /api/v1/characters and GET /api/v1/characters/{character_id} -> broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust read sidecars have no nginx exception",
+      "traffic_owner": "Python",
+      "db_write_owner": "Python except memory-toggle hybrid exception",
+      "job_emitter_owner": "Python where side effects exist",
+      "rollback_target": "Python",
+      "parity_status": "read/error/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration; memory-toggle write is a separate hybrid exception; production list/detail and CRUD beyond memory toggles remain Python",
+      "cutover_ready": false,
+      "stop_line": "Character direct Rust GET sidecar registration and helper contracts do not migrate production list/detail gateway traffic, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+    },
+    {
+      "route_family": "/api/v1/conversations + chat import",
+      "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
+      "python_routers": [
+        "backend/app/routers/conversations.py",
+        "backend/app/routers/chat_import.py"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/conversations/read-contracts",
+        "/_internal/conversations/message-history/read-contracts",
+        "/_internal/conversations/error/not-found/materialize",
+        "/_internal/conversations/error/message-not-found/materialize",
+        "/_internal/candidate-write/message-start",
+        "/_internal/candidate-write/chat-finalize",
+        "/_internal/candidate-write/message-content"
+      ],
+      "rust_public_router": "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
+      "traffic_owner": "Python",
+      "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
+      "job_emitter_owner": "Python public route",
+      "rollback_target": "Python",
+      "parity_status": "fixture/parity prep plus direct Rust sidecar conversation list/detail/messages/branches GET route registration exists; public SSE/import/write route-family owner remains Python",
+      "cutover_ready": false,
+      "stop_line": "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
+    }
+  ],
+  "non_claims": [
+    "not full public /api/v1/characters cutover",
+    "not character list/detail ownership transfer",
+    "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
+    "not public /api/v1/conversations or chat import cutover",
+    "not conversation/message write/regeneration or SSE ownership transfer",
+    "not broad public /api cutover",
+    "not storage/artifact ownership handoff",
+    "not Python retirement"
+  ]
 }
