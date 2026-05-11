@@ -201,7 +201,19 @@ def audit_public_handler_prep(
         and "patch(diary::" not in public_api_mod_rs
         and "delete(diary::" not in public_api_mod_rs
         and '"/api/v1/diary/generate"' not in public_api_mod_rs
-        and "/api/v1/diary" not in nginx_conf,
+        and _has_all(
+            nginx_conf,
+            "location = /api/v1/diary {",
+            "location = /api/v1/diary/list {",
+            "location = /api/v1/diary/dates {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+            "location @default_api_upstream {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and "location = /api/v1/diary/generate" not in nginx_conf,
         "python_moments_router_remains_public_owner": _has_all(
             normalized_moments_router,
             'router = APIRouter(prefix="/api/v1/moments", tags=["moments"])',
@@ -239,7 +251,20 @@ def audit_public_handler_prep(
         and '"/api/v1/moments/generate"' not in public_api_mod_rs
         and '"/api/v1/moments/{moment_id}/like"' not in public_api_mod_rs
         and '"/api/v1/moments/{moment_id}/comments"' not in public_api_mod_rs
-        and "/api/v1/moments" not in nginx_conf,
+        and _has_all(
+            nginx_conf,
+            "location = /api/v1/moments/feed {",
+            "location ~ ^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$ {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+            "location @default_api_upstream {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and "location = /api/v1/moments/generate" not in nginx_conf
+        and "/api/v1/moments/{moment_id}/like" not in nginx_conf
+        and "/api/v1/moments/{moment_id}/comment" not in nginx_conf,
     }
 
 
@@ -248,8 +273,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "route_owner_manifest_keeps_moments_diary_and_cron_python_owned": _has_all(
             normalized,
-            "| `/api/v1/moments` social moments API + tasks | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/diary` diary API + tasks | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/moments` social moments API + tasks | hybrid (gateway exact/regex GET/OPTIONS → Rust for feed/interactions reads) | production read-only moments exception | Python for like/comment/generate writes; Rust read-only feed/interactions responses | Python for manual/cron generation | Python TaskIQ scheduler | n/a | Python |",
+            "| `/api/v1/diary` diary API + tasks | hybrid (gateway exact GET/OPTIONS → Rust for diary reads) | production read-only diary exception | Python for diary generation writes; Rust read-only diary responses | Python for manual/cron generation | Python TaskIQ scheduler | n/a | Python |",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| moments / diary cron domains | cron and auto-post semantics still Python-owned |",
         ),
@@ -297,11 +322,11 @@ def audit_readme(content: str) -> dict[str, bool]:
         and _has_all(
             normalized,
             "`rust/crates/api-shell/src/public_api/diary.rs`",
-            "direct Rust diary read sidecar route registration",
-            "production `/api/v1/diary` gateway traffic, diary generation, moments route ownership, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "diary read-only hybrid",
+            "diary generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
             "`rust/crates/api-shell/src/public_api/moments.rs`",
-            "direct Rust moments feed/interactions read sidecar route registration",
-            "production `/api/v1/moments` gateway traffic, like/comment writes, manual/cron moment generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "moments feed/interactions read-only hybrid",
+            "like/comment writes, manual/cron moment generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "readme_keeps_moments_diary_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -334,10 +359,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
-            "it records direct Rust diary read sidecar route registration; it is not nginx-routed production Rust diary traffic",
-            "it records direct Rust moments feed/interactions read sidecar route registration; it is not nginx-routed production Rust moments traffic",
-            "does **not** prove production `/api/v1/diary` traffic ownership",
-            "does **not** prove production `/api/v1/moments` traffic ownership",
+            "it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership",
+            "it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership",
             "does **not** prove moments cron runtime migration to Rust",
             "does **not** prove diary cron runtime migration to Rust",
             "does **not** prove diary generation handoff",
@@ -402,13 +425,12 @@ def build_summary(
     if stop_line["moments_diary_cron_owner_truth_ready"]:
         conclusion = (
             "Moments/diary cron owner-boundary truth is explicit and executable "
-            "across the Python cron tasks, TaskIQ scheduler wiring, direct Rust "
-            "diary/moments read sidecar registration, route-owner manifest, Phase 3 "
+            "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
+            "diary/moments read-only registration, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
-            "production diary/moments gateway traffic, diary generation, moments like/comment/generate "
-            "writes, cron evaluation, auto-post/auto-generation semantics, and "
-            "scheduler ownership on Python while any Rust cron-runtime handoff "
-            "remains out of scope."
+            "diary/moments generation/write traffic, cron evaluation, "
+            "auto-post/auto-generation semantics, and scheduler ownership on Python "
+            "while any Rust cron-runtime handoff remains out of scope."
         )
     else:
         conclusion = (

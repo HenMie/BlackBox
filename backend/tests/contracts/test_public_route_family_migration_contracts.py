@@ -61,6 +61,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
         "/api/v1/stickers",
+        "/api/v1/moments + /api/v1/diary",
     ]:
         row = _row(route_family)
         assert row["traffic_owner"].startswith("hybrid")
@@ -79,7 +80,6 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/conversations + chat import",
         "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
-        "/api/v1/moments + /api/v1/diary",
         "/api/v1/admin*",
     ]
 
@@ -147,10 +147,14 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "no Rust character create/update/delete route owner" in characters["rust_public_surface"]
     assert characters["traffic_owner"] == "Python"
     assert "character CRUD create/update/delete writes beyond memory toggles" in characters["stop_line"]
-    assert "direct Rust sidecar GET /api/v1/diary" in moments_diary["rust_public_surface"]
-    assert "GET /api/v1/moments/feed" in moments_diary["rust_public_surface"]
-    assert "production /api/v1/diary" in moments_diary["stop_line"]
-    assert "production /api/v1/moments" in moments_diary["stop_line"]
+    assert moments_diary["traffic_owner"].startswith("hybrid")
+    assert "GET/OPTIONS /api/v1/diary" in moments_diary["gateway_surface"]
+    assert "/api/v1/moments/feed" in moments_diary["gateway_surface"]
+    assert "DEFAULT_API_UPSTREAM" in moments_diary["gateway_surface"]
+    assert "gateway-routed Rust GET/OPTIONS /api/v1/diary" in moments_diary["rust_public_surface"]
+    assert "GET/OPTIONS diary read and moments feed/interactions" in moments_diary["parity_status"]
+    assert "diary generation ownership" in moments_diary["stop_line"]
+    assert "moments like/comment/generate ownership" in moments_diary["stop_line"]
     assert "Rust scheduler" in moments_diary["stop_line"]
     calendar_anniversary_writes = _row("/api/v1/calendar anniversary writes")
     assert "anniversary write exception only" in calendar_anniversary_writes["parity_status"]

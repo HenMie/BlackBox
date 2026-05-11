@@ -1296,13 +1296,14 @@ work:
    calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character CRUD,
    provider/model/prompt/settings residual validation/write routes, sticker
-   auto-tag, MediaAsset storage ownership, memory read routes, moments/diary
-   read routes, and admin read routes remain Python-owned outside their current
-   hybrid exceptions or sidecar-only prep; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   auto-tag, MediaAsset storage ownership, memory read routes, and admin read
+   routes remain Python-owned outside their current hybrid exceptions or
+   sidecar-only prep; moments/diary GET/OPTIONS reads are now rollback-scoped
+   read-only hybrid exceptions; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below route-family-complete ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
-   with no nginx exception below route-family ownership, and admin now has direct Rust sidecar read route registration for
+   through matching nginx read-only exceptions below route-family-complete ownership, and admin now has direct Rust sidecar read route registration for
    system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below route-family ownership with no nginx exception. This makes the
    remaining public route-family migration matrix executable as parity/rollback
@@ -1331,19 +1332,14 @@ work:
    Python retirement remain Python-owned or blocked.
 39c2a. `rust/crates/api-shell/src/public_api/diary.rs`,
    `rust/crates/api-shell/src/public_api/mod.rs`, and
-   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make direct Rust diary read sidecar route registration executable beneath the still-Python-owned
-   `/api/v1/diary` production gateway route family. This records get-by-date, date-range list,
-   and month date-list read shapes plus Python-compatible range/month
-   validation while keeping production `/api/v1/diary` gateway traffic, diary generation,
-   moments route ownership, scheduler/cron ownership, broad public `/api`, and
-   Python retirement remain Python-owned or blocked.
+   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make the diary read-only hybrid executable through GET/OPTIONS `/api/v1/diary`, `/api/v1/diary/list`, and `/api/v1/diary/dates` nginx exceptions.
+   This records get-by-date, date-range list, and month date-list read shapes plus Python-compatible range/month
+   validation while keeping diary generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked.
 39c2b. `rust/crates/api-shell/src/public_api/moments.rs`,
    `rust/crates/api-shell/src/public_api/mod.rs`, and
-   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make direct Rust moments feed/interactions read sidecar route registration executable beneath the still-Python-owned
-   `/api/v1/moments` production gateway route family. This records feed pagination, cursor
-   parsing, interaction/media enrichment, like/comment counts, and user-liked
-   response shape while keeping production `/api/v1/moments` gateway traffic, like/comment
-   writes, manual/cron moment generation, scheduler/cron ownership, broad public
+   `audit_backend_rust_moments_diary_cron_owner_truth.py` now make the moments feed/interactions read-only hybrid executable through GET/OPTIONS `/api/v1/moments/feed` and `/api/v1/moments/{moment_id}/interactions` nginx exceptions.
+   This records feed pagination, cursor parsing, interaction/media enrichment, like/comment counts, and user-liked
+   response shape while keeping like/comment writes, manual/cron moment generation, scheduler/cron ownership, broad public
    `/api`, and Python retirement remain Python-owned or blocked.
 39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
    `audit_backend_rust_user_profile_contract_truth.py` now make
@@ -1433,7 +1429,7 @@ work:
    and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
    `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership. Moments/diary now have direct Rust sidecar read route registration in
-   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin now has
+   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` through matching nginx read-only exceptions, and admin now has
    direct Rust sidecar read route registration for system-settings, stats, users
    list/detail, model-preset list/detail, model-task-default list/detail,
    audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`

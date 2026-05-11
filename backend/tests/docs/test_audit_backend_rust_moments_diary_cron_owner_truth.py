@@ -128,11 +128,12 @@ def test_route_owner_manifest_missing_cron_exclusion_fails_audit():
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
-def test_diary_public_sidecar_rejects_nginx_route_exception():
+def test_diary_public_hybrid_rejects_generation_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        nginx_conf=(REPO_ROOT / "nginx.conf").read_text() + "\nlocation ^~ /api/v1/diary { }\n",
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text()
+        + "\nlocation = /api/v1/diary/generate { }\n",
     )
 
     assert summary["checks"]["public_handler_prep"][
@@ -161,11 +162,12 @@ def test_diary_public_handler_prep_missing_query_guard_fails_audit():
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
 
-def test_moments_public_sidecar_rejects_nginx_route_exception():
+def test_moments_public_hybrid_rejects_generation_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        nginx_conf=(REPO_ROOT / "nginx.conf").read_text() + "\nlocation ^~ /api/v1/moments { }\n",
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text()
+        + "\nlocation = /api/v1/moments/generate { }\n",
     )
 
     assert summary["checks"]["public_handler_prep"][

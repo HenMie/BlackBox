@@ -812,7 +812,7 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle
 writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, the narrow backup public-read GET
+the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
@@ -843,12 +843,12 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
-moments/diary direct Rust sidecar read route registration in
-`rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
+moments/diary GET/OPTIONS read-only hybrid exceptions plus direct Rust sidecar read route registration in
+`rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
 and admin now has direct Rust sidecar read route registration for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in
 `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception.
 
@@ -1387,17 +1387,15 @@ to confirm `backend/app/services/moments.py`,
 `rust/crates/api-shell/src/public_api/moments.rs`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
-evaluation, auto-post/auto-generation semantics, and production diary traffic
-plus production moments traffic grounded as Python-owned truth while the Rust diary
-and moments read handlers are direct sidecar registrations rather than nginx-routed
-owner-transfer claims.
+evaluation, auto-post/auto-generation semantics, diary generation, and moments
+like/comment/generate traffic grounded as Python-owned truth while Rust handles
+GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
+exceptions rather than cron/write owner-transfer claims.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
-- it records direct Rust diary read sidecar route registration; it is not nginx-routed production Rust diary traffic
-- it records direct Rust moments feed/interactions read sidecar route registration; it is not nginx-routed production Rust moments traffic
-- it does **not** prove production `/api/v1/diary` traffic ownership
-- it does **not** prove production `/api/v1/moments` traffic ownership
+- it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership
+- it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
 - it does **not** prove moments cron runtime migration to Rust
 - it does **not** prove diary cron runtime migration to Rust
 - it does **not** prove diary generation handoff

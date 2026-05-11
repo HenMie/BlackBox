@@ -94,6 +94,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
         "/api/v1/stickers CRUD/search/match except auto-tag",
+        "/api/v1/moments + /api/v1/diary read-only",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
@@ -116,7 +117,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/media upload/delete/file-serving + generated-image runtime",
         "/api/v1/prompts",
         "/api/admin*",
-        "/api/v1/moments + /api/v1/diary",
+        "/api/v1/moments generation/write/cron + /api/v1/diary generation/cron",
     ]:
         assert route in python_routes
     assert "Phase E storage/artifact handoff is not complete" in readiness["blocked_by"]

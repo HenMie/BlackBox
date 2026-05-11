@@ -121,6 +121,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "owner_truth": "hybrid sticker CRUD/search/match path only; Python router remains auto-tag and rollback owner",
         "phase_f_status": "exception only; not broad cutover",
     },
+    {
+        "route_family": "/api/v1/moments + /api/v1/diary read-only",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
+        "owner_truth": "hybrid diary/moments read paths only; Python router remains generation/write/cron and rollback owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
@@ -170,9 +176,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-G admin",
     },
     {
-        "route_family": "/api/v1/moments + /api/v1/diary",
+        "route_family": "/api/v1/moments generation/write/cron + /api/v1/diary generation/cron",
         "python_router": "backend/app/routers/moments.py; backend/app/routers/diary.py",
-        "phase_f_batch": "additional cron-backed public route families",
+        "phase_f_batch": "residual cron-backed writes after read-only exceptions",
     },
 )
 
@@ -313,6 +319,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location = /api/v1/stickers/search {",
         "location = /api/v1/stickers/match {",
+        "location = /api/v1/diary {",
+        "location = /api/v1/diary/list {",
+        "location = /api/v1/diary/dates {",
+        "location = /api/v1/moments/feed {",
+        "location ~ ^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$ {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -361,6 +372,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/stickers/search {",
             "location = /api/v1/stickers/match {",
+            "location = /api/v1/diary {",
+            "location = /api/v1/diary/list {",
+            "location = /api/v1/diary/dates {",
+            "location = /api/v1/moments/feed {",
+            "location ~ ^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$ {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
@@ -550,6 +566,44 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/diary {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/diary/list {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/diary/dates {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/moments/feed {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
                 _location_has_proxy(
                     nginx_conf,
                     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
@@ -678,6 +732,16 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/stickers` CRUD/search/match except auto-tag" in row["Route prefix / domain"]
     )
+    moments_row = next(
+        row
+        for row in rows
+        if "/api/v1/moments` social moments API + tasks" in row["Route prefix / domain"]
+    )
+    diary_row = next(
+        row
+        for row in rows
+        if "/api/v1/diary` diary API + tasks" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -726,6 +790,10 @@ def audit_manifest(content: str) -> dict[str, bool]:
             == "hybrid (gateway regex GET/OPTIONS → Rust)"
             and stickers_row["Traffic owner"]
             == "hybrid (gateway exact/regex → Rust; auto-tag exact → Python)"
+            and moments_row["Traffic owner"]
+            == "hybrid (gateway exact/regex GET/OPTIONS → Rust for feed/interactions reads)"
+            and diary_row["Traffic owner"]
+            == "hybrid (gateway exact GET/OPTIONS → Rust for diary reads)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -743,6 +811,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and character_read_row["Rollback target"] == "Python"
             and calendar_month_row["Rollback target"] == "Python"
             and stickers_row["Rollback target"] == "Python"
+            and moments_row["Rollback target"] == "Python"
+            and diary_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -759,6 +829,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and character_read_row["Storage / artifact owner"] == "n/a"
             and calendar_month_row["Storage / artifact owner"] == "n/a"
             and stickers_row["Storage / artifact owner"] == "Python"
+            and moments_row["Storage / artifact owner"] == "n/a"
+            and diary_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -847,6 +919,27 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
+            moments_row["Evidence"],
+            "GET/OPTIONS /api/v1/moments/feed",
+            "GET/OPTIONS /api/v1/moments/{moment_id}/interactions",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "`POST /api/v1/moments/{moment_id}/like`",
+            "`POST /api/v1/moments/{moment_id}/comment`",
+            "`POST /api/v1/moments/generate`",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into like/comment/generate ownership, scheduler/cron ownership, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
+            diary_row["Evidence"],
+            "GET/OPTIONS /api/v1/diary",
+            "GET/OPTIONS /api/v1/diary/list",
+            "GET/OPTIONS /api/v1/diary/dates",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "`POST /api/v1/diary/generate`",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into diary generation ownership, scheduler/cron ownership, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
             export_trigger_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into broad `/api` cutover or storage/artifact owner handoff",
@@ -913,6 +1006,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "calendar month/festival GET/OPTIONS regex exception",
             "sticker CRUD/search/match exact/regex exceptions",
             "sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback",
+            "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
@@ -947,6 +1041,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
             "calendar month/festival GET/OPTIONS reads now land on Rust as a rollback-scoped read-only exception",
             "sticker CRUD/search/match routes now land on Rust as rollback-scoped exact/regex exceptions while auto-tag remains Python-owned",
+            "diary/moments GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
@@ -1000,6 +1095,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "calendar month/festival GET/OPTIONS regex exception",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
+            "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "exact export trigger/download",
             "exact backup/restore triggers",
             "remaining public route-family matrix and parity/rollback prep",
@@ -1075,7 +1171,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "diary/moments read-only GET/OPTIONS, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."
