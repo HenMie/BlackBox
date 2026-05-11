@@ -61,7 +61,7 @@ pub fn calendar_contracts() -> CalendarContracts {
             items: vec![
                 CalendarItemContract {
                     item_type: "festival".to_string(),
-                    code: "solar:0214".to_string(),
+                    code: "valentines_day".to_string(),
                     title: "情人节".to_string(),
                     date: NaiveDate::from_ymd_opt(2026, 2, 14).expect("valid fixture date"),
                     note: None,
@@ -96,7 +96,7 @@ pub fn calendar_contracts() -> CalendarContracts {
             target_year: 2025,
             occurrence_date: NaiveDate::from_ymd_opt(2025, 2, 28).expect("valid fixture date"),
         },
-        stop_line: "Calendar contracts now support the narrow anniversary-write hybrid exception: direct Rust sidecar route registration plus nginx regex routing migrates anniversary MemoryEvent create/update/delete writes only, but does not migrate full production /api/v1/calendar route-family traffic, month/festival reads, festival calculation ownership, stickers production route ownership, broad /api cutover, or Python retirement.".to_string(),
+        stop_line: "Calendar contracts now support the calendar month/festival GET/OPTIONS hybrid exception plus the narrow anniversary-write hybrid exception: nginx regex routing migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust with Python rollback still mounted, but does not migrate stickers production route ownership, broad /api cutover, or Python retirement.".to_string(),
     }
 }
 

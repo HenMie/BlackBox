@@ -5,7 +5,7 @@
     "items": [
       {
         "type": "festival",
-        "code": "solar:0214",
+        "code": "valentines_day",
         "title": "情人节",
         "date": "2026-02-14",
         "note": null,
@@ -39,5 +39,5 @@
     "target_year": 2025,
     "occurrence_date": "2025-02-28"
   },
-  "stop_line": "Calendar contracts now support the narrow anniversary-write hybrid exception: direct Rust sidecar route registration plus nginx regex routing migrates anniversary MemoryEvent create/update/delete writes only, but does not migrate full production /api/v1/calendar route-family traffic, month/festival reads, festival calculation ownership, stickers production route ownership, broad /api cutover, or Python retirement."
+  "stop_line": "Calendar contracts now support the calendar month/festival GET/OPTIONS hybrid exception plus the narrow anniversary-write hybrid exception: nginx regex routing migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust with Python rollback still mounted, but does not migrate stickers production route ownership, broad /api cutover, or Python retirement."
 }

@@ -109,6 +109,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "owner_truth": "hybrid anniversary write paths only; Python router remains rollback/month-festival owner",
         "phase_f_status": "exception only; not broad cutover",
     },
+    {
+        "route_family": "/api/v1/calendar month/festival reads",
+        "gateway_owner": "RUST_API_UPSTREAM regex GET/OPTIONS exception",
+        "owner_truth": "hybrid month/festival read path only; Python router remains rollback owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
@@ -151,11 +157,6 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "route_family": "/api/v1/stickers",
         "python_router": "backend/app/routers/stickers.py",
         "phase_f_batch": "F-A simple CRUD",
-    },
-    {
-        "route_family": "/api/v1/calendar month/festival reads",
-        "python_router": "backend/app/routers/calendar.py",
-        "phase_f_batch": "F-A simple CRUD remaining after anniversary-write exception",
     },
     {
         "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
@@ -303,6 +304,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
         "location = /api/v1/characters {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -342,6 +344,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
             "location = /api/v1/characters {",
             "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
@@ -482,6 +485,16 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
                 _location_has_proxy(
                     nginx_conf,
                     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
@@ -600,6 +613,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/characters` list/detail read-only catalog" in row["Route prefix / domain"]
     )
+    calendar_month_row = next(
+        row
+        for row in rows
+        if "/api/v1/calendar` month/festival reads" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -644,6 +662,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and character_read_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            and calendar_month_row["Traffic owner"]
+            == "hybrid (gateway regex GET/OPTIONS → Rust)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -659,6 +679,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and prompt_variables_row["Rollback target"] == "Python"
             and model_settings_row["Rollback target"] == "Python"
             and character_read_row["Rollback target"] == "Python"
+            and calendar_month_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -673,6 +694,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and prompt_variables_row["Storage / artifact owner"] == "n/a"
             and model_settings_row["Storage / artifact owner"] == "n/a"
             and character_read_row["Storage / artifact owner"] == "n/a"
+            and calendar_month_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -742,6 +764,14 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "without widening into character CRUD create/update/delete write ownership, memory-write side effects, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
+            calendar_month_row["Evidence"],
+            "GET/OPTIONS /api/v1/calendar/{character_id}",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "anniversary writes use their own regex exceptions",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into stickers production route ownership, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
             export_trigger_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into broad `/api` cutover or storage/artifact owner handoff",
@@ -805,6 +835,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "narrow backup public-read GET family",
             "token usage public read/manual aggregate prefix",
             "calendar anniversary write regex exception",
+            "calendar month/festival GET/OPTIONS regex exception",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
@@ -837,6 +868,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Rust now serves the public `/api/v1/usage/tokens/*` read/manual aggregate prefix as a rollback-scoped exception",
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
+            "calendar month/festival GET/OPTIONS reads now land on Rust as a rollback-scoped read-only exception",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
@@ -887,6 +919,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public-backup-read-gateway-verification.md",
             "phase5-decommission-blockers-20260329.md",
             "calendar anniversary write regex exception",
+            "calendar month/festival GET/OPTIONS regex exception",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "exact export trigger/download",

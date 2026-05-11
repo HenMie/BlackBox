@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
@@ -96,6 +96,25 @@ struct CalendarCharacterRow {
     festivals_enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FestivalDefinition {
+    code: &'static str,
+    title: &'static str,
+    kind: FestivalDateKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FestivalDateKind {
+    Solar { month: u32, day: u32 },
+    Lunar { month: u32, day: LunarFestivalDay },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LunarFestivalDay {
+    Fixed(u32),
+    LastDayOfMonth,
+}
+
 #[derive(Debug, Clone)]
 struct AnniversaryEventRow {
     id: Uuid,
@@ -106,6 +125,166 @@ struct AnniversaryEventRow {
     description: Option<String>,
     content: Option<Value>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FestivalInfo {
+    code: &'static str,
+    title: &'static str,
+    date: NaiveDate,
+    is_lunar: bool,
+}
+
+const MIN_LUNAR_YEAR: i32 = 1900;
+const MAX_LUNAR_YEAR: i32 = 2100;
+
+const LUNAR_YEAR_INFOS: [u32; 201] = [
+    0x04bd8, 0x04ae0, 0x0a570, 0x054d5, 0x0d260, 0x0d950, 0x16554, 0x056a0, // 1900-1907
+    0x09ad0, 0x055d2, 0x04ae0, 0x0a5b6, 0x0a4d0, 0x0d250, 0x1d255, 0x0b540, // 1908-1915
+    0x0d6a0, 0x0ada2, 0x095b0, 0x14977, 0x04970, 0x0a4b0, 0x0b4b5, 0x06a50, // 1916-1923
+    0x06d40, 0x1ab54, 0x02b60, 0x09570, 0x052f2, 0x04970, 0x06566, 0x0d4a0, // 1924-1931
+    0x0ea50, 0x16a95, 0x05ad0, 0x02b60, 0x186e3, 0x092e0, 0x1c8d7, 0x0c950, // 1932-1939
+    0x0d4a0, 0x1d8a6, 0x0b550, 0x056a0, 0x1a5b4, 0x025d0, 0x092d0, 0x0d2b2, // 1940-1947
+    0x0a950, 0x0b557, 0x06ca0, 0x0b550, 0x15355, 0x04da0, 0x0a5b0, 0x14573, // 1948-1955
+    0x052b0, 0x0a9a8, 0x0e950, 0x06aa0, 0x0aea6, 0x0ab50, 0x04b60, 0x0aae4, // 1956-1963
+    0x0a570, 0x05260, 0x0f263, 0x0d950, 0x05b57, 0x056a0, 0x096d0, 0x04dd5, // 1964-1971
+    0x04ad0, 0x0a4d0, 0x0d4d4, 0x0d250, 0x0d558, 0x0b540, 0x0b6a0, 0x195a6, // 1972-1979
+    0x095b0, 0x049b0, 0x0a974, 0x0a4b0, 0x0b27a, 0x06a50, 0x06d40, 0x0af46, // 1980-1987
+    0x0ab60, 0x09570, 0x04af5, 0x04970, 0x064b0, 0x074a3, 0x0ea50, 0x06b58, // 1988-1995
+    0x05ac0, 0x0ab60, 0x096d5, 0x092e0, 0x0c960, 0x0d954, 0x0d4a0, 0x0da50, // 1996-2003
+    0x07552, 0x056a0, 0x0abb7, 0x025d0, 0x092d0, 0x0cab5, 0x0a950, 0x0b4a0, // 2004-2011
+    0x0baa4, 0x0ad50, 0x055d9, 0x04ba0, 0x0a5b0, 0x15176, 0x052b0, 0x0a930, // 2012-2019
+    0x07954, 0x06aa0, 0x0ad50, 0x05b52, 0x04b60, 0x0a6e6, 0x0a4e0, 0x0d260, // 2020-2027
+    0x0ea65, 0x0d530, 0x05aa0, 0x076a3, 0x096d0, 0x04afb, 0x04ad0, 0x0a4d0, // 2028-2035
+    0x1d0b6, 0x0d250, 0x0d520, 0x0dd45, 0x0b5a0, 0x056d0, 0x055b2, 0x049b0, // 2036-2043
+    0x0a577, 0x0a4b0, 0x0aa50, 0x1b255, 0x06d20, 0x0ada0, 0x14b63, 0x09370, // 2044-2051
+    0x049f8, 0x04970, 0x064b0, 0x168a6, 0x0ea50, 0x06b20, 0x1a6c4, 0x0aae0, // 2052-2059
+    0x092e0, 0x0d2e3, 0x0c960, 0x0d557, 0x0d4a0, 0x0da50, 0x05d55, 0x056a0, // 2060-2067
+    0x0a6d0, 0x055d4, 0x052d0, 0x0a9b8, 0x0a950, 0x0b4a0, 0x0b6a6, 0x0ad50, // 2068-2075
+    0x055a0, 0x0aba4, 0x0a5b0, 0x052b0, 0x0b273, 0x06930, 0x07337, 0x06aa0, // 2076-2083
+    0x0ad50, 0x14b55, 0x04b60, 0x0a570, 0x054e4, 0x0d260, 0x0e968, 0x0d520, // 2084-2091
+    0x0daa0, 0x16aa6, 0x056d0, 0x04ae0, 0x0a9d4, 0x0a4d0, 0x0d150, 0x0f252, // 2092-2099
+    0x0d520, // 2100-2100
+];
+
+const SOLAR_FESTIVALS: &[FestivalDefinition] = &[
+    FestivalDefinition {
+        code: "new_year",
+        title: "元旦",
+        kind: FestivalDateKind::Solar { month: 1, day: 1 },
+    },
+    FestivalDefinition {
+        code: "valentines_day",
+        title: "情人节",
+        kind: FestivalDateKind::Solar { month: 2, day: 14 },
+    },
+    FestivalDefinition {
+        code: "womens_day",
+        title: "妇女节",
+        kind: FestivalDateKind::Solar { month: 3, day: 8 },
+    },
+    FestivalDefinition {
+        code: "labor_day",
+        title: "劳动节",
+        kind: FestivalDateKind::Solar { month: 5, day: 1 },
+    },
+    FestivalDefinition {
+        code: "childrens_day",
+        title: "儿童节",
+        kind: FestivalDateKind::Solar { month: 6, day: 1 },
+    },
+    FestivalDefinition {
+        code: "ccp_anniversary",
+        title: "建党节",
+        kind: FestivalDateKind::Solar { month: 7, day: 1 },
+    },
+    FestivalDefinition {
+        code: "army_day",
+        title: "建军节",
+        kind: FestivalDateKind::Solar { month: 8, day: 1 },
+    },
+    FestivalDefinition {
+        code: "teachers_day",
+        title: "教师节",
+        kind: FestivalDateKind::Solar { month: 9, day: 10 },
+    },
+    FestivalDefinition {
+        code: "national_day",
+        title: "国庆节",
+        kind: FestivalDateKind::Solar { month: 10, day: 1 },
+    },
+    FestivalDefinition {
+        code: "christmas",
+        title: "圣诞节",
+        kind: FestivalDateKind::Solar { month: 12, day: 25 },
+    },
+];
+
+const LUNAR_FESTIVALS: &[FestivalDefinition] = &[
+    FestivalDefinition {
+        code: "spring_festival",
+        title: "春节",
+        kind: FestivalDateKind::Lunar {
+            month: 1,
+            day: LunarFestivalDay::Fixed(1),
+        },
+    },
+    FestivalDefinition {
+        code: "lantern",
+        title: "元宵节",
+        kind: FestivalDateKind::Lunar {
+            month: 1,
+            day: LunarFestivalDay::Fixed(15),
+        },
+    },
+    FestivalDefinition {
+        code: "dragon_boat",
+        title: "端午节",
+        kind: FestivalDateKind::Lunar {
+            month: 5,
+            day: LunarFestivalDay::Fixed(5),
+        },
+    },
+    FestivalDefinition {
+        code: "qixi",
+        title: "七夕",
+        kind: FestivalDateKind::Lunar {
+            month: 7,
+            day: LunarFestivalDay::Fixed(7),
+        },
+    },
+    FestivalDefinition {
+        code: "mid_autumn",
+        title: "中秋节",
+        kind: FestivalDateKind::Lunar {
+            month: 8,
+            day: LunarFestivalDay::Fixed(15),
+        },
+    },
+    FestivalDefinition {
+        code: "double_ninth",
+        title: "重阳节",
+        kind: FestivalDateKind::Lunar {
+            month: 9,
+            day: LunarFestivalDay::Fixed(9),
+        },
+    },
+    FestivalDefinition {
+        code: "laba",
+        title: "腊八节",
+        kind: FestivalDateKind::Lunar {
+            month: 12,
+            day: LunarFestivalDay::Fixed(8),
+        },
+    },
+    FestivalDefinition {
+        code: "new_years_eve",
+        title: "除夕",
+        kind: FestivalDateKind::Lunar {
+            month: 12,
+            day: LunarFestivalDay::LastDayOfMonth,
+        },
+    },
+];
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
@@ -257,11 +436,185 @@ fn calendar_items_from_anniversaries(
     items
 }
 
-fn unsupported_festival_owner_error() -> ApiError {
-    ApiError {
-        status: StatusCode::NOT_IMPLEMENTED,
-        detail: "festival calculation remains Python-owned for /api/v1/calendar".to_string(),
+fn parse_lunar_leap(year_info: u32) -> Option<(u32, u32)> {
+    let leap_month = year_info % 16;
+    let leap_days = match leap_month {
+        0 => 0,
+        1..=12 => ((year_info >> 16) % 2) + 29,
+        _ => return None,
+    };
+    Some((leap_month, leap_days))
+}
+
+fn parse_lunar_year_days(year_info: u32) -> Option<u32> {
+    let (_, leap_days) = parse_lunar_leap(year_info)?;
+    let mut days = leap_days;
+    for month in 1..=12 {
+        days += ((year_info >> (16 - month)) % 2) + 29;
     }
+    Some(days)
+}
+
+fn lunar_year_info(year: i32) -> Option<u32> {
+    if !(MIN_LUNAR_YEAR..=MAX_LUNAR_YEAR).contains(&year) {
+        return None;
+    }
+    LUNAR_YEAR_INFOS
+        .get((year - MIN_LUNAR_YEAR) as usize)
+        .copied()
+}
+
+fn lunar_leap_month(year: i32) -> Option<u32> {
+    let year_info = lunar_year_info(year)?;
+    parse_lunar_leap(year_info).map(|(month, _)| month)
+}
+
+fn iter_lunar_year_month(year: i32) -> Option<Vec<(u32, u32, u32)>> {
+    let year_info = lunar_year_info(year)?;
+    let (leap_month, leap_days) = parse_lunar_leap(year_info)?;
+    let mut months = Vec::with_capacity(if leap_month > 0 { 13 } else { 12 });
+    for month in 1..=12 {
+        let days = ((year_info >> (16 - month)) % 2) + 29;
+        months.push((month, days, 0));
+        if leap_month == month {
+            months.push((month, leap_days, 1));
+        }
+    }
+    Some(months)
+}
+
+fn lunar_month_days(year: i32, month: u32, leap: u32) -> Option<u32> {
+    iter_lunar_year_month(year)?
+        .into_iter()
+        .find_map(|(candidate_month, days, candidate_leap)| {
+            (candidate_month == month && candidate_leap == leap).then_some(days)
+        })
+}
+
+fn lunar_ymd_to_offset(year: i32, month: u32, day: u32, leap: u32) -> Option<i64> {
+    lunar_year_info(year)?;
+    let mut offset: i64 = 0;
+    for candidate_year in MIN_LUNAR_YEAR..year {
+        let year_info = lunar_year_info(candidate_year)?;
+        offset += i64::from(parse_lunar_year_days(year_info)?);
+    }
+    for (candidate_month, days, candidate_leap) in iter_lunar_year_month(year)? {
+        if candidate_month == month && candidate_leap == leap {
+            if (1..=days).contains(&day) {
+                return Some(offset + i64::from(day - 1));
+            }
+            return None;
+        }
+        offset += i64::from(days);
+    }
+    None
+}
+
+fn lunar_to_solar_date(year: i32, month: u32, day: LunarFestivalDay) -> Option<NaiveDate> {
+    let target_day = match day {
+        LunarFestivalDay::Fixed(day) => day,
+        LunarFestivalDay::LastDayOfMonth => lunar_month_days(year, month, 0)?,
+    };
+    let offset = lunar_ymd_to_offset(year, month, target_day, 0)?;
+    NaiveDate::from_ymd_opt(1900, 1, 31)?.checked_add_signed(Duration::days(offset))
+}
+
+fn resolve_lunar_festival_date(
+    festival_year: i32,
+    month: u32,
+    day: LunarFestivalDay,
+) -> Option<NaiveDate> {
+    // Python borax's LunarFestival default leap handling returns two dates for a
+    // leap lunar month and `.at(year=...)` raises; the Python service catches
+    // that and omits the festival for that lunar year. Mirror that current
+    // production behavior instead of synthesizing a single owner-changing value.
+    if lunar_leap_month(festival_year)? == month {
+        return None;
+    }
+    lunar_to_solar_date(festival_year, month, day)
+}
+
+fn get_festivals_for_month(year: i32, month: u32) -> Vec<FestivalInfo> {
+    let mut results = Vec::new();
+
+    for festival in SOLAR_FESTIVALS {
+        let FestivalDateKind::Solar {
+            month: festival_month,
+            day,
+        } = festival.kind
+        else {
+            continue;
+        };
+        if festival_month == month {
+            if let Some(date) = NaiveDate::from_ymd_opt(year, festival_month, day) {
+                results.push(FestivalInfo {
+                    code: festival.code,
+                    title: festival.title,
+                    date,
+                    is_lunar: false,
+                });
+            }
+        }
+    }
+
+    for festival in LUNAR_FESTIVALS {
+        let FestivalDateKind::Lunar {
+            month: festival_month,
+            day,
+        } = festival.kind
+        else {
+            continue;
+        };
+        let mut seen_dates = Vec::new();
+        for festival_year in [year, year - 1] {
+            let Some(date) = resolve_lunar_festival_date(festival_year, festival_month, day) else {
+                continue;
+            };
+            if date.year() == year && date.month() == month && !seen_dates.contains(&date) {
+                seen_dates.push(date);
+                results.push(FestivalInfo {
+                    code: festival.code,
+                    title: festival.title,
+                    date,
+                    is_lunar: true,
+                });
+            }
+        }
+    }
+
+    // The Python service's Qingming branch currently returns no value because
+    // the invoked borax APIs are absent in the pinned version. Keep Rust parity
+    // with the observed production helper and do not add Qingming implicitly.
+
+    results.sort_by(|left, right| {
+        left.date
+            .cmp(&right.date)
+            .then_with(|| left.code.cmp(&right.code))
+    });
+    results
+}
+
+fn calendar_items_from_festivals(year: i32, month: u32) -> Vec<CalendarItemResponse> {
+    get_festivals_for_month(year, month)
+        .into_iter()
+        .map(|festival| CalendarItemResponse {
+            item_type: "festival".to_string(),
+            code: festival.code.to_string(),
+            title: festival.title.to_string(),
+            date: festival.date,
+            note: None,
+            is_lunar: Some(festival.is_lunar),
+        })
+        .collect()
+}
+
+fn sort_calendar_items(items: &mut [CalendarItemResponse]) {
+    items.sort_by(|left, right| {
+        left.date
+            .cmp(&right.date)
+            .then_with(|| left.item_type.cmp(&right.item_type))
+            .then_with(|| left.title.cmp(&right.title))
+    });
 }
 
 async fn get_owned_character_row(
@@ -362,15 +715,17 @@ pub async fn get_calendar_month(
     validate_calendar_month_query(&query)?;
     let pool = db_pool(&state)?;
     let character = get_owned_character_row(pool, character_id, user.id).await?;
-    if character.festivals_enabled {
-        return Err(unsupported_festival_owner_error());
-    }
 
     let anniversaries = load_anniversary_events(pool, user.id, character_id).await?;
+    let mut items = calendar_items_from_anniversaries(&anniversaries, query.year, query.month);
+    if character.festivals_enabled {
+        items.extend(calendar_items_from_festivals(query.year, query.month));
+        sort_calendar_items(&mut items);
+    }
     Ok(Json(CalendarMonthResponse {
         year: query.year,
         month: query.month,
-        items: calendar_items_from_anniversaries(&anniversaries, query.year, query.month),
+        items,
     }))
 }
 
@@ -483,9 +838,9 @@ mod tests {
 
     use super::{
         AnniversaryCreate, AnniversaryEventRow, AnniversaryUpdate, CalendarMonthQuery,
-        NullablePatchField, calendar_items_from_anniversaries, create_anniversary,
-        delete_anniversary, get_calendar_month, next_content_with_update,
-        resolve_anniversary_occurrence_date, update_anniversary,
+        NullablePatchField, calendar_items_from_anniversaries, calendar_items_from_festivals,
+        create_anniversary, delete_anniversary, get_calendar_month, get_festivals_for_month,
+        next_content_with_update, resolve_anniversary_occurrence_date, update_anniversary,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -578,6 +933,81 @@ mod tests {
             "anniversary:00000000-0000-0000-0000-000000000702"
         );
         assert_eq!(items[1].date.to_string(), "2025-02-28");
+    }
+
+    #[test]
+    fn calendar_public_handler_prep_resolves_solar_and_lunar_festivals_like_python_borax() {
+        let festivals = get_festivals_for_month(2026, 2);
+        let snapshot: Vec<_> = festivals
+            .iter()
+            .map(|festival| {
+                (
+                    festival.code,
+                    festival.title,
+                    festival.date.to_string(),
+                    festival.is_lunar,
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            snapshot,
+            vec![
+                ("valentines_day", "情人节", "2026-02-14".to_string(), false),
+                ("new_years_eve", "除夕", "2026-02-16".to_string(), true),
+                ("spring_festival", "春节", "2026-02-17".to_string(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn calendar_public_handler_prep_keeps_lunar_year_boundary_and_qingming_parity() {
+        let january_2027 = get_festivals_for_month(2027, 1);
+        assert!(january_2027.iter().any(|festival| festival.code == "laba"
+            && festival.date.to_string() == "2027-01-15"
+            && festival.is_lunar));
+
+        // The current Python helper catches the pinned borax Qingming API miss
+        // and returns no Qingming item. Rust keeps that observable behavior.
+        let april_2026 = get_festivals_for_month(2026, 4);
+        assert!(
+            !april_2026
+                .iter()
+                .any(|festival| festival.code == "qingming")
+        );
+    }
+
+    #[test]
+    fn calendar_public_handler_prep_builds_festival_items_for_enabled_characters() {
+        let items = calendar_items_from_festivals(2026, 10);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (
+                    item.item_type.as_str(),
+                    item.code.as_str(),
+                    item.title.as_str(),
+                    item.date.to_string(),
+                    item.is_lunar,
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "festival",
+                    "national_day",
+                    "国庆节",
+                    "2026-10-01".to_string(),
+                    Some(false),
+                ),
+                (
+                    "festival",
+                    "double_ninth",
+                    "重阳节",
+                    "2026-10-18".to_string(),
+                    Some(true),
+                ),
+            ]
+        );
     }
 
     #[test]

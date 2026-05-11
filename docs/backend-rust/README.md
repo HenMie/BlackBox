@@ -1223,7 +1223,7 @@ work:
    `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not
    leader-allowed now, and the current Rust public exceptions are auth,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
-   GET/OPTIONS, prompt variables catalog GET/OPTIONS, calendar anniversary writes, backup public-read GETs, exact export
+   GET/OPTIONS, prompt variables catalog GET/OPTIONS, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export
    trigger/download, exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
    work should stay in matrix/parity/rollback prep until Phase E, approval,
    runtime/scheduler, storage/artifact, and rollback gates close.
@@ -1293,9 +1293,9 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
    GET/OPTIONS, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes,
-   backup public-read GETs, exact export trigger/download, exact backup trigger,
+   calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character list/detail,
-   calendar month reads/stickers, provider/model/prompt/settings residual routes, memory read
+   stickers, provider/model/prompt/settings residual routes, memory read
    routes, moments/diary read routes, and admin read routes now have direct Rust
    sidecar route registration while production gateway traffic remains
    Python-owned outside the prompt variables catalog exception; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
@@ -1314,11 +1314,11 @@ work:
    `rust/crates/api-shell/src/public_api/calendar.rs`, `nginx.conf`, and
    `audit_backend_rust_calendar_contract_prep_truth.py` now make the F-A
    calendar month/anniversary Rust contract prep plus direct Rust sidecar
-   calendar route registration and the narrow anniversary-write gateway
-   exception executable; calendar anniversary write routes now land on Rust as
-   a rollback-scoped regex exception while GET month/festival reads, festival
-   calculation ownership, stickers production route ownership, broad public
-   `/api`, and Python retirement remain Python-owned or blocked.
+   calendar route registration, festival parity, and the narrow anniversary-write gateway
+   exception executable; calendar month/festival GET/OPTIONS reads and calendar
+   anniversary write routes now land on Rust as rollback-scoped regex exceptions
+   while stickers production route ownership, broad public `/api`, and Python
+   retirement remain Python-owned or blocked.
 39c2. `sticker_contracts.rs`, `sticker_contracts.json`,
    `rust/crates/api-shell/src/public_api/stickers.rs`, and
    `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
@@ -1429,7 +1429,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, calendar month reads/stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
    production traffic, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
    and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in

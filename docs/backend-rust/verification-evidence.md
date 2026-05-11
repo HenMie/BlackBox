@@ -811,8 +811,8 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `phase5-decommission-blockers-20260329.md` still keep the default public
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle
-writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the narrow backup public-read GET
+writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, the character memory-toggle regex exception,
+the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
@@ -842,8 +842,8 @@ to confirm `public_route_family_contracts.rs`,
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, and narrow `/api/v1/data` exceptions while
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
@@ -869,20 +869,14 @@ to confirm `calendar_contracts.json`,
 `rust/crates/api-shell/src/public_api/calendar.rs`, `nginx.conf`, Rust parity
 payload wiring, `backend/app/routers/calendar.py`,
 `route-owner-manifest-v0.md`, and the public route-family matrix expose the
-narrow calendar anniversary-write hybrid exception and direct Rust sidecar calendar route registration without claiming full
-calendar ownership. Calendar anniversary write routes now land on Rust as a
-rollback-scoped regex exception, but GET month/festival reads, festival
-calculation owner transfer, stickers production route ownership, broad public
-`/api` cutover, and Python retirement remain blocked.
+calendar month/festival GET/OPTIONS and narrow anniversary-write hybrid exceptions plus direct Rust sidecar calendar route registration without claiming broad cutover. Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions, but stickers production route ownership, broad public `/api` cutover, and Python retirement remain blocked.
 
 This verification maps calendar anniversary-write hybrid truth only:
 
-- it records direct Rust sidecar calendar route registration plus nginx regex routing for anniversary writes
+- it records direct Rust sidecar calendar route registration plus nginx regex routing for month/festival reads and anniversary writes
 - it does **not** prove full production `/api/v1/calendar` route-family ownership
-- it does **not** prove GET month/festival ownership transfer
-- it does **not** prove festival calculation owner transfer
-- it does **not** prove stickers production route ownership
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove stickers production route ownership
 - it does **not** prove Python retirement
 
 ## Sticker route-family contract prep truth audit

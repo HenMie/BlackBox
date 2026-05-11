@@ -2654,7 +2654,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.public_route_family_migration_contracts.contracts;
 
-        assert_eq!(contracts.len(), 20);
+        assert_eq!(contracts.len(), 21);
         let auth = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/auth")
@@ -2683,6 +2683,14 @@ mod tests {
                 contract.route_family == "/api/v1/characters CRUD except memory toggles"
             })
             .expect("remaining character CRUD route-family contract should exist");
+        let calendar_month_reads = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/calendar month/festival reads")
+            .expect("calendar month/festival read route-family contract should exist");
+        let stickers = contracts
+            .iter()
+            .find(|contract| contract.route_family == "/api/v1/stickers")
+            .expect("stickers route-family contract should exist");
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/data restore trigger")
@@ -2734,6 +2742,25 @@ mod tests {
             character_remaining
                 .stop_line
                 .contains("character CRUD create/update/delete writes beyond memory toggles")
+        );
+        assert!(calendar_month_reads.traffic_owner.starts_with("hybrid"));
+        assert_eq!(calendar_month_reads.storage_artifact_owner, "n/a");
+        assert!(
+            calendar_month_reads
+                .gateway_surface
+                .contains("RUST_API_UPSTREAM")
+        );
+        assert!(
+            calendar_month_reads
+                .stop_line
+                .contains("not stickers production route ownership")
+        );
+        assert_eq!(stickers.traffic_owner, "Python");
+        assert!(stickers.gateway_surface.contains("DEFAULT_API_UPSTREAM"));
+        assert!(
+            stickers
+                .stop_line
+                .contains("production /api/v1/stickers gateway traffic ownership")
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));

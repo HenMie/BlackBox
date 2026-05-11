@@ -29,11 +29,9 @@ def test_calendar_contracts_lock_month_response_shape_and_leap_day_rule():
 
 def test_calendar_contracts_remain_parity_prep_not_route_ownership():
     stop_line = CALENDAR_CONTRACTS["stop_line"]
+    assert "calendar month/festival GET/OPTIONS hybrid exception" in stop_line
     assert "narrow anniversary-write hybrid exception" in stop_line
-    assert "migrates anniversary MemoryEvent create/update/delete writes only" in stop_line
-    assert "does not migrate full production /api/v1/calendar route-family traffic" in stop_line
-    assert "month/festival reads" in stop_line
-    assert "festival calculation ownership" in stop_line
+    assert "migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust" in stop_line
     assert "stickers production route ownership" in stop_line
     assert "broad /api cutover" in stop_line
     assert "Python retirement" in stop_line

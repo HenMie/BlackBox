@@ -235,26 +235,20 @@ def audit_route_family_matrix(
         (row for row in rows if row["route_family"] == "/api/v1/calendar anniversary writes"),
         None,
     )
-    calendar_month_stickers_row = next(
-        (
-            row
-            for row in rows
-            if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers"
-        ),
+    stickers_row = next(
+        (row for row in rows if row["route_family"] == "/api/v1/stickers"),
         None,
     )
     manifest = _normalize(route_owner_manifest)
     return {
         "matrix_keeps_stickers_python_owned_with_contract_prep_only": (
-            calendar_month_stickers_row is not None
-            and calendar_month_stickers_row["traffic_owner"] == "Python"
-            and calendar_month_stickers_row["rollback_target"] == "Python"
-            and "DEFAULT_API_UPSTREAM" in calendar_month_stickers_row["gateway_surface"]
-            and calendar_month_stickers_row["cutover_ready"] is False
-            and "direct Rust sidecar stickers route registration exists"
-            in calendar_month_stickers_row["parity_status"]
-            and "production /api/v1/stickers gateway traffic ownership"
-            in calendar_month_stickers_row["stop_line"]
+            stickers_row is not None
+            and stickers_row["traffic_owner"] == "Python"
+            and stickers_row["rollback_target"] == "Python"
+            and "DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and stickers_row["cutover_ready"] is False
+            and "direct Rust sidecar stickers route registration exists" in stickers_row["parity_status"]
+            and "production /api/v1/stickers gateway traffic ownership" in stickers_row["stop_line"]
         ),
         "matrix_keeps_calendar_anniversary_exception_separate_from_stickers": (
             calendar_anniversary_row is not None
@@ -265,7 +259,7 @@ def audit_route_family_matrix(
         "route_owner_manifest_keeps_stickers_in_python_row": _has_all(
             manifest,
             "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
-            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production",
             "stickers have direct Rust sidecar pack/sticker/search/match route registration",
             "no `/api/v1/stickers` nginx exception",
         ),

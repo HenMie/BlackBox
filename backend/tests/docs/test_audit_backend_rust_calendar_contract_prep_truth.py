@@ -53,9 +53,9 @@ def test_calendar_contract_prep_truth_audit_is_ready_and_nonclaim():
         "calendar_contract_prep_truth_ready": True,
     }
     assert "not full production /api/v1/calendar route-family ownership" in summary["non_claims"]
-    assert "not GET month/festival ownership transfer" in summary["non_claims"]
-    assert "Rust now owns the narrow anniversary-write gateway exception" in summary["conclusion"]
-    assert "Python still owns GET month/festival" in summary["conclusion"]
+    assert "not broad public /api cutover" in summary["non_claims"]
+    assert "month/festival GET/OPTIONS reads" in summary["conclusion"]
+    assert "Python retirement remain blocked" in summary["conclusion"]
 
 
 def test_calendar_contract_prep_rejects_missing_leap_day_truth():
@@ -70,18 +70,18 @@ def test_calendar_contract_prep_rejects_missing_leap_day_truth():
     assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False
 
 
-def test_calendar_contract_prep_rejects_route_owner_claim_in_matrix():
+def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
-        if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers":
+        if row["route_family"] == "/api/v1/stickers":
             row["traffic_owner"] = "Rust"
             row["cutover_ready"] = True
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_calendar_month_and_stickers_python_owned"
+        "matrix_keeps_stickers_python_owned"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -92,8 +92,8 @@ def test_calendar_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove full production `/api/v1/calendar` route-family ownership",
-            "proves full production `/api/v1/calendar` route-family ownership",
+            "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions",
+            "Calendar routes now prove broad ownership",
             1,
         ),
     )

@@ -38,7 +38,8 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
         "/api/v1/calendar anniversary writes",
-        "/api/v1/calendar month reads + /api/v1/stickers",
+        "/api/v1/calendar month/festival reads",
+        "/api/v1/stickers",
         "/api/v1/admin*",
     ]
 
@@ -58,6 +59,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/characters memory-toggle writes",
         "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
+        "/api/v1/calendar month/festival reads",
     ]:
         row = _row(route_family)
         assert row["traffic_owner"].startswith("hybrid")
@@ -77,7 +79,7 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/moments + /api/v1/diary",
-        "/api/v1/calendar month reads + /api/v1/stickers",
+        "/api/v1/stickers",
         "/api/v1/admin*",
     ]
 
@@ -153,15 +155,19 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     calendar_anniversary_writes = _row("/api/v1/calendar anniversary writes")
     assert "anniversary write exception only" in calendar_anniversary_writes["parity_status"]
     assert "RUST_API_UPSTREAM" in calendar_anniversary_writes["gateway_surface"]
-    assert "GET /api/v1/calendar/{character_id}" in calendar_anniversary_writes["gateway_surface"]
-    assert "full /api/v1/calendar route-family cutover" in calendar_anniversary_writes["stop_line"]
+    assert "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_anniversary_writes["gateway_surface"]
+    assert "calendar month/festival reads are tracked" in calendar_anniversary_writes["stop_line"]
 
-    calendar_stickers = _row("/api/v1/calendar month reads + /api/v1/stickers")
-    assert "calendar month/festival reads remain Python" in calendar_stickers["parity_status"]
-    assert "direct Rust sidecar stickers route registration exists" in calendar_stickers["parity_status"]
-    assert "no nginx exception for GET /api/v1/calendar/{character_id}" in calendar_stickers["rust_public_surface"]
-    assert "production /api/v1/stickers" in calendar_stickers["stop_line"]
-    assert "festival calculation owner transfer" in calendar_stickers["stop_line"]
+    calendar_reads = _row("/api/v1/calendar month/festival reads")
+    assert calendar_reads["traffic_owner"].startswith("hybrid")
+    assert "festival parity" in calendar_reads["parity_status"]
+    assert "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_reads["gateway_surface"]
+    assert "broad /api cutover" in calendar_reads["stop_line"]
+
+    stickers = _row("/api/v1/stickers")
+    assert stickers["traffic_owner"] == "Python"
+    assert "direct Rust sidecar stickers route registration exists" in stickers["parity_status"]
+    assert "production /api/v1/stickers" in stickers["stop_line"]
     assert "provider credential list/detail/create/delete/validate" in provider["rust_public_surface"]
     assert "model-preset validate POST" in provider["rust_public_surface"]
     assert "model-preset validate POST sidecar" in provider["parity_status"]
