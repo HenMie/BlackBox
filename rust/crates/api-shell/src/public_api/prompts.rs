@@ -4,6 +4,13 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
+use blackbox_auth::decrypt_api_key;
+use blackbox_provider_gateway::validation::{
+    custom_validation_candidates, official_validation_candidates, validate_custom_base_url,
+};
+use blackbox_provider_gateway::{
+    unsupported_provider_validation_result, validation_result_from_status,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -103,6 +110,13 @@ struct ModelPresetRow {
     cache_read_input_price_per_million: f64,
     output_price_per_million: f64,
     is_valid: bool,
+}
+
+struct ModelPresetValidationRow {
+    id: Uuid,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +241,13 @@ pub struct ModelPresetResponse {
     pub output_price_per_million: f64,
     pub is_valid: bool,
     pub is_global: bool,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub struct ModelPresetValidateResponse {
+    pub id: Uuid,
+    pub is_valid: bool,
+    pub message: String,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq)]
@@ -531,6 +552,15 @@ fn model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPresetRow {
         cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
         output_price_per_million: row.get("output_price_per_million"),
         is_valid: row.get("is_valid"),
+    }
+}
+
+fn model_preset_validation_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPresetValidationRow {
+    ModelPresetValidationRow {
+        id: row.get("id"),
+        provider: row.get("provider"),
+        base_url: row.get("base_url"),
+        encrypted_key: row.get("encrypted_key"),
     }
 }
 
@@ -844,6 +874,119 @@ async fn load_accessible_model_preset(
     .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
 
     Ok(model_preset_row_from_pg(row))
+}
+
+async fn load_accessible_model_preset_for_validation(
+    pool: &PgPool,
+    user_id: Uuid,
+    preset_id: Uuid,
+) -> Result<ModelPresetValidationRow, ApiError> {
+    let row = sqlx::query(
+        "SELECT id, provider, base_url, encrypted_key \
+         FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
+    )
+    .bind(preset_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load model preset"))?
+    .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+
+    Ok(model_preset_validation_row_from_pg(row))
+}
+
+fn encryption_key_from_env() -> Result<String, ApiError> {
+    std::env::var("ENCRYPTION_KEY")
+        .map_err(|_| ApiError::internal("ENCRYPTION_KEY is not configured"))
+}
+
+async fn probe_provider_validation_candidate(
+    client: &reqwest::Client,
+    url: &str,
+    header: Option<&str>,
+    prefix: &str,
+    extra_headers: &[(String, String)],
+    api_key: &str,
+) -> ModelPresetValidateResponseProbe {
+    let formatted_url = url.replace("{key}", api_key);
+    let mut request = client.get(formatted_url);
+    if let Some(header) = header {
+        request = request.header(header, format!("{prefix}{api_key}"));
+    }
+    for (name, value) in extra_headers {
+        request = request.header(name, value);
+    }
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(err) => {
+            return ModelPresetValidateResponseProbe {
+                is_valid: false,
+                message: format!("Connection error: {err}"),
+            };
+        }
+    };
+    let (is_valid, message) = validation_result_from_status(response.status().as_u16());
+    ModelPresetValidateResponseProbe { is_valid, message }
+}
+
+struct ModelPresetValidateResponseProbe {
+    is_valid: bool,
+    message: String,
+}
+
+async fn validate_model_preset_key(
+    preset: &ModelPresetValidationRow,
+    api_key: &str,
+) -> Result<ModelPresetValidateResponseProbe, ApiError> {
+    let candidates = if let Some(base_url) = preset
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        if let Err(err) = validate_custom_base_url(base_url) {
+            return Ok(ModelPresetValidateResponseProbe {
+                is_valid: false,
+                message: err.to_string(),
+            });
+        }
+        custom_validation_candidates(&preset.provider, base_url)
+    } else if let Some(candidates) = official_validation_candidates(&preset.provider) {
+        candidates
+    } else {
+        let (is_valid, message) = unsupported_provider_validation_result();
+        return Ok(ModelPresetValidateResponseProbe { is_valid, message });
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| ApiError::internal("Failed to build provider validation client"))?;
+    let mut first_error: Option<ModelPresetValidateResponseProbe> = None;
+    for candidate in candidates {
+        let result = probe_provider_validation_candidate(
+            &client,
+            &candidate.url,
+            candidate.header.as_deref(),
+            candidate.prefix,
+            &candidate.extra_headers,
+            api_key,
+        )
+        .await;
+        if result.is_valid {
+            return Ok(result);
+        }
+        if first_error.is_none() {
+            first_error = Some(result);
+        }
+    }
+    Ok(
+        first_error.unwrap_or_else(|| ModelPresetValidateResponseProbe {
+            is_valid: false,
+            message: "Validation failed: no provider probe candidates".to_string(),
+        }),
+    )
 }
 
 fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
@@ -2549,6 +2692,25 @@ pub async fn get_model_preset(
     ))))
 }
 
+pub async fn validate_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ModelPresetValidateResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let preset = load_accessible_model_preset_for_validation(pool, user.id, preset_id).await?;
+    let encryption_key = encryption_key_from_env()?;
+    let api_key = decrypt_api_key(&preset.encrypted_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to decrypt model preset credential"))?;
+    let result = validate_model_preset_key(&preset, &api_key).await?;
+
+    Ok(Json(ModelPresetValidateResponse {
+        id: preset.id,
+        is_valid: result.is_valid,
+        message: result.message,
+    }))
+}
+
 pub async fn list_settings_models(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2687,8 +2849,8 @@ mod tests {
 
     use super::{
         AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
-        ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest, PromptBlockRow,
-        PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
+        ModelPresetValidationRow, ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest,
+        PromptBlockRow, PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
@@ -2701,10 +2863,10 @@ mod tests {
         response_from_model_preset, response_from_scheme, response_from_settings_model,
         response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
         update_scheme, update_settings_model, update_template, validate_default_template_update,
-        validate_prompt_block_create, validate_prompt_block_update, validate_prompt_scheme_create,
-        validate_prompt_scheme_update, validate_prompt_template_create,
-        validate_prompt_template_update, validate_settings_model_assignment,
-        validate_settings_model_preset_matches_task,
+        validate_model_preset, validate_model_preset_key, validate_prompt_block_create,
+        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
+        validate_prompt_template_create, validate_prompt_template_update,
+        validate_settings_model_assignment, validate_settings_model_preset_matches_task,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -2808,6 +2970,18 @@ mod tests {
             cache_read_input_price_per_million: 0.0,
             output_price_per_million: 0.0,
             is_valid: true,
+        }
+    }
+
+    fn model_preset_validation_row(
+        provider: &str,
+        base_url: Option<&str>,
+    ) -> ModelPresetValidationRow {
+        ModelPresetValidationRow {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            provider: provider.to_string(),
+            base_url: base_url.map(str::to_string),
+            encrypted_key: "cipher-text".to_string(),
         }
     }
 
@@ -3078,6 +3252,49 @@ mod tests {
 
         assert_eq!(response.preset_type, "embedding");
         assert!(!response.is_global);
+    }
+
+    #[tokio::test]
+    async fn model_preset_validate_sidecar_preserves_security_plan_semantics() {
+        let private_base_url = validate_model_preset_key(
+            &model_preset_validation_row("openai", Some("https://127.0.0.1:4000/v1")),
+            "sk-test",
+        )
+        .await
+        .expect("private base_url should return a validation response");
+        assert_eq!(
+            private_base_url.message,
+            "Custom base_url validation blocks localhost and private network targets"
+        );
+        assert!(!private_base_url.is_valid);
+
+        let unsupported =
+            validate_model_preset_key(&model_preset_validation_row("custom", None), "sk-test")
+                .await
+                .expect("unsupported provider should not probe network");
+        assert_eq!(
+            unsupported.message,
+            "Validation not supported for this provider"
+        );
+        assert!(unsupported.is_valid);
+    }
+
+    #[tokio::test]
+    async fn model_preset_validate_sidecar_valid_request_reaches_db_pool_boundary() {
+        let err = validate_model_preset(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            ),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid validate request should reach db pool boundary while handler remains unmounted",
+        );
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 
     #[test]

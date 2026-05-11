@@ -140,6 +140,36 @@ pub fn custom_validation_candidates(provider: &str, base_url: &str) -> Vec<Valid
     candidates
 }
 
+pub fn official_validation_candidates(provider: &str) -> Option<Vec<ValidationProbe>> {
+    match provider {
+        "openai" => Some(vec![ValidationProbe {
+            url: "https://api.openai.com/v1/models".to_string(),
+            header: Some("Authorization".to_string()),
+            prefix: "Bearer ",
+            extra_headers: Vec::new(),
+        }]),
+        "claude" => Some(vec![ValidationProbe {
+            url: "https://api.anthropic.com/v1/models".to_string(),
+            header: Some("x-api-key".to_string()),
+            prefix: "",
+            extra_headers: vec![("anthropic-version".to_string(), "2023-06-01".to_string())],
+        }]),
+        "gemini" => Some(vec![ValidationProbe {
+            url: "https://generativelanguage.googleapis.com/v1beta/models?key={key}".to_string(),
+            header: None,
+            prefix: "",
+            extra_headers: Vec::new(),
+        }]),
+        "novelai" => Some(vec![ValidationProbe {
+            url: "https://api.novelai.net/user/information".to_string(),
+            header: Some("Authorization".to_string()),
+            prefix: "Bearer ",
+            extra_headers: Vec::new(),
+        }]),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
@@ -147,8 +177,9 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        ValidationError, custom_validation_candidates, unsupported_provider_validation_result,
-        validate_custom_base_url, validation_result_from_status,
+        ValidationError, custom_validation_candidates, official_validation_candidates,
+        unsupported_provider_validation_result, validate_custom_base_url,
+        validation_result_from_status,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -190,6 +221,22 @@ mod tests {
             "https://generativelanguage.googleapis.com/v1beta",
         );
         assert!(gemini.iter().any(|item| item.url.contains("?key={key}")));
+    }
+
+    #[test]
+    fn builds_official_provider_probe_candidates() {
+        let openai = official_validation_candidates("openai").expect("openai is supported");
+        assert_eq!(openai[0].url, "https://api.openai.com/v1/models");
+        assert_eq!(openai[0].header.as_deref(), Some("Authorization"));
+
+        let claude = official_validation_candidates("claude").expect("claude is supported");
+        assert_eq!(claude[0].header.as_deref(), Some("x-api-key"));
+        assert_eq!(claude[0].extra_headers[0].0, "anthropic-version");
+
+        let gemini = official_validation_candidates("gemini").expect("gemini is supported");
+        assert!(gemini[0].url.contains("?key={key}"));
+
+        assert!(official_validation_candidates("custom").is_none());
     }
 
     #[test]

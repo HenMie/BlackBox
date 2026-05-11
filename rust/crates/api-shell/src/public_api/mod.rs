@@ -145,6 +145,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(prompts::get_model_preset),
         )
         .route(
+            "/api/v1/model-presets/{preset_id}/validate",
+            post(prompts::validate_model_preset),
+        )
+        .route(
             "/api/v1/settings/models",
             get(prompts::list_settings_models),
         )

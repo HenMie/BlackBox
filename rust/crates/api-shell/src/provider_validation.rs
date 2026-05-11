@@ -1,5 +1,5 @@
 use blackbox_provider_gateway::validation::{
-    custom_validation_candidates, validate_custom_base_url,
+    custom_validation_candidates, official_validation_candidates, validate_custom_base_url,
 };
 use blackbox_provider_gateway::{
     unsupported_provider_validation_result, validation_result_from_status,
@@ -140,19 +140,10 @@ pub fn materialize_provider_validation_plan(
                 provider: request.provider.clone(),
                 custom_base_url_allowed: true,
                 validation_error: None,
-                probe_candidates: custom_validation_candidates(&request.provider, base_url)
-                    .into_iter()
-                    .map(|probe| ProviderValidationProbeContract {
-                        url: probe.url,
-                        header: probe.header,
-                        prefix: probe.prefix.to_string(),
-                        extra_headers: probe
-                            .extra_headers
-                            .into_iter()
-                            .map(|(name, value)| ProviderValidationProbeHeader { name, value })
-                            .collect(),
-                    })
-                    .collect(),
+                probe_candidates: validation_probe_contracts(custom_validation_candidates(
+                    &request.provider,
+                    base_url,
+                )),
                 unsupported_provider_result: None,
             },
             Err(err) => ProviderValidationPlanResponseContract {
@@ -164,25 +155,43 @@ pub fn materialize_provider_validation_plan(
             },
         }
     } else {
-        let unsupported_provider_result = if request.provider != "openai"
-            && request.provider != "claude"
-            && request.provider != "gemini"
-            && request.provider != "novelai"
-        {
-            let (ok, message) = unsupported_provider_validation_result();
-            Some(ProviderValidationResultContract { ok, message })
-        } else {
-            None
-        };
+        let (probe_candidates, unsupported_provider_result) =
+            if let Some(candidates) = official_validation_candidates(&request.provider) {
+                (validation_probe_contracts(candidates), None)
+            } else {
+                let (ok, message) = unsupported_provider_validation_result();
+                (
+                    vec![],
+                    Some(ProviderValidationResultContract { ok, message }),
+                )
+            };
 
         ProviderValidationPlanResponseContract {
             provider: request.provider.clone(),
             custom_base_url_allowed: true,
             validation_error: None,
-            probe_candidates: vec![],
+            probe_candidates,
             unsupported_provider_result,
         }
     }
+}
+
+fn validation_probe_contracts(
+    probes: Vec<blackbox_provider_gateway::ValidationProbe>,
+) -> Vec<ProviderValidationProbeContract> {
+    probes
+        .into_iter()
+        .map(|probe| ProviderValidationProbeContract {
+            url: probe.url,
+            header: probe.header,
+            prefix: probe.prefix.to_string(),
+            extra_headers: probe
+                .extra_headers
+                .into_iter()
+                .map(|(name, value)| ProviderValidationProbeHeader { name, value })
+                .collect(),
+        })
+        .collect()
 }
 
 pub fn materialize_provider_validation_result(
@@ -270,6 +279,27 @@ mod tests {
                 message: "Validation not supported for this provider".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn validation_plan_builds_official_provider_probe_without_custom_base_url() {
+        let response = materialize_provider_validation_plan(&ProviderValidationPlanRequest {
+            provider: "openai".to_string(),
+            base_url: None,
+        });
+
+        assert!(response.custom_base_url_allowed);
+        assert!(response.validation_error.is_none());
+        assert_eq!(response.probe_candidates.len(), 1);
+        assert_eq!(
+            response.probe_candidates[0].url,
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            response.probe_candidates[0].header.as_deref(),
+            Some("Authorization")
+        );
+        assert!(response.unsupported_provider_result.is_none());
     }
 
     #[test]

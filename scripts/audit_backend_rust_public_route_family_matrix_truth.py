@@ -365,6 +365,8 @@ def audit_rust_public_routes(
             "get(prompts::list_model_presets)",
             '"/api/v1/model-presets/{preset_id}"',
             "get(prompts::get_model_preset)",
+            '"/api/v1/model-presets/{preset_id}/validate"',
+            "post(prompts::validate_model_preset)",
             '"/api/v1/settings/models"',
             "get(prompts::list_settings_models)",
             '"/api/v1/settings/models/{task_type}"',

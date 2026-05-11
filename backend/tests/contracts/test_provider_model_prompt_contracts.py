@@ -67,12 +67,14 @@ def test_provider_model_prompt_contracts_record_settings_assignment_write_prep()
     model_surface = CONTRACTS["surfaces"][2]
 
     assert model_surface["route_family"] == "/api/v1/model-presets + /api/v1/settings/models"
+    assert "POST /api/v1/model-presets/{preset_id}/validate" in model_surface["rust_public_router"]
     assert "GET/PATCH /api/v1/settings/models/{task_type}" in model_surface["rust_public_router"]
-    assert (
-        "settings assignment PATCH sidecar route registration"
-        in " ".join(model_surface["safety_guards"])
-    )
-    assert "settings assignment PATCH sidecar registration" in model_surface["stop_line"]
+    safety = " ".join(model_surface["safety_guards"])
+    assert "model preset validate POST sidecar" in safety
+    assert "public HTTPS-only custom base_url guards" in safety
+    assert "settings assignment PATCH sidecar route registration" in safety
+    assert "model preset validation POST sidecar registration" in model_surface["stop_line"]
+    assert "provider validation gateway ownership" in model_surface["stop_line"]
     assert "production settings assignment route ownership" in model_surface["stop_line"]
 
 

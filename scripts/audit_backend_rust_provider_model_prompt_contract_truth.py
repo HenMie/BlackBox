@@ -218,9 +218,9 @@ def audit_rust_contract_surface(
             "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth",
             "/_internal/prompts/template-blocks/read-prep",
             "/_internal/prompts/bound-characters/read-prep",
-            "model preset/settings model read sidecar plus settings assignment PATCH sidecar route registration exists with no nginx exception",
+            "model preset/settings model read sidecar plus model preset validate POST sidecar and settings assignment PATCH sidecar route registration exist with no nginx exception",
             "direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration are read/default/error/catalog/preview/write-parity prep only with no nginx exception",
-            "they do not migrate public preset writes, validation side effects, gateway ownership, or production settings assignment route ownership",
+            "they do not migrate public preset writes, provider validation gateway ownership, model preset CRUD gateway ownership, or production settings assignment route ownership",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -312,6 +312,8 @@ def audit_python_gateway_boundary(
             "get(prompts::list_model_presets)",
             '"/api/v1/model-presets/{preset_id}"',
             "get(prompts::get_model_preset)",
+            '"/api/v1/model-presets/{preset_id}/validate"',
+            "post(prompts::validate_model_preset)",
             '"/api/v1/settings/models"',
             "get(prompts::list_settings_models)",
             '"/api/v1/settings/models/{task_type}"',
@@ -456,11 +458,16 @@ def audit_prompt_variables_public_handler_prep(
             "prompt_schemes_valid_request_reaches_db_pool_boundary",
             "pub struct ModelPresetsQuery",
             "pub struct ModelPresetResponse",
+            "pub struct ModelPresetValidateResponse",
             "pub async fn list_model_presets(",
             "pub async fn get_model_preset(",
+            "pub async fn validate_model_preset(",
+            "validate_model_preset_key",
             "response_from_model_preset",
             "model_preset_public_handler_prep_matches_read_contract_shape",
             "model_preset_public_handler_prep_marks_user_owned_rows_non_global",
+            "model_preset_validate_sidecar_preserves_security_plan_semantics",
+            "model_preset_validate_sidecar_valid_request_reaches_db_pool_boundary",
             "model_presets_valid_request_reaches_db_pool_boundary",
             "pub struct SettingsModelsPath",
             "pub struct SettingsModelResponse",
@@ -523,6 +530,8 @@ def audit_prompt_variables_public_handler_prep(
             "get(prompts::list_model_presets)",
             '"/api/v1/model-presets/{preset_id}"',
             "get(prompts::get_model_preset)",
+            '"/api/v1/model-presets/{preset_id}/validate"',
+            "post(prompts::validate_model_preset)",
             '"/api/v1/settings/models"',
             "get(prompts::list_settings_models)",
             '"/api/v1/settings/models/{task_type}"',
@@ -583,6 +592,8 @@ def audit_candidate_helper_and_security_truth(
         "rust_provider_validation_helper_matches_security_semantics": _has_all(
             normalized_rust,
             "pub fn validate_custom_base_url(base_url: &str) -> Result<(), ValidationError>",
+            "pub fn official_validation_candidates(provider: &str) -> Option<Vec<ValidationProbe>>",
+            "https://api.openai.com/v1/models",
             "Custom base_url validation requires an HTTPS URL",
             "Custom base_url validation blocks localhost and private network targets",
             "Custom base_url validation does not allow embedded credentials",
@@ -616,7 +627,7 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar provider credential list/detail/create/delete route registration in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public provider validate or model-preset write route owner, no nginx exception, and no production preview/token truth owner",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar provider credential list/detail/create/delete route registration in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public provider validate or model-preset CRUD route owner, no nginx exception, and no production preview/token truth owner",
             "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
@@ -624,9 +635,9 @@ def audit_route_matrix_and_manifest(
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider credential validate route ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
+            "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider credential validate route ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar provider create/delete and prompt/settings write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar provider create/delete, model-preset validate, and prompt/settings write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -656,7 +667,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/providers.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -677,7 +688,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
-            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "direct sidecar provider credential list/detail/create/delete plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -770,7 +781,7 @@ def build_summary(
             "Rust exposes internal helper/read/error contracts plus direct sidecar "
             "provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registrations plus render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
-            "continues to own public gateway traffic, provider credential validate route ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, prompt-scheme production route ownership, production preview/token truth, and DB writes through the broad "
+            "continues to own public gateway traffic, provider credential validate route ownership, model-preset validation gateway ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, prompt-scheme production route ownership, production preview/token truth, and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
             "embedded credentials, and does not widen trusted success semantics. This "

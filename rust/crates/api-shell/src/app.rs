@@ -3263,6 +3263,12 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/model-presets/{preset_id}/validate"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::GET,
             "/api/v1/settings/models",
             Body::empty(),

@@ -20,6 +20,7 @@ pub use text_runtime::{
     execute_text_runtime, resolve_text_runtime_request,
 };
 pub use validation::{
-    ValidationError, ValidationProbe, unsupported_provider_validation_result,
-    validate_custom_base_url, validation_result_from_status,
+    ValidationError, ValidationProbe, official_validation_candidates,
+    unsupported_provider_validation_result, validate_custom_base_url,
+    validation_result_from_status,
 };
