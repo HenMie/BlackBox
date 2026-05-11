@@ -81,14 +81,6 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
-    return next(
-        row
-        for row in public_route_family_fixture["contracts"]
-        if row["route_family"] == "/api/v1/calendar + /api/v1/stickers"
-    )
-
-
 def audit_python_calendar_router(calendar_router: str) -> dict[str, bool]:
     return {
         "python_calendar_remains_public_owner": _has_all(
@@ -144,13 +136,14 @@ def audit_rust_calendar_contracts(
             "pub fn calendar_contracts() -> CalendarContracts",
             "calendar_contracts_match_shared_truth_source",
             "calendar_contracts_keep_leap_day_python_semantics",
-            "Calendar contracts are F-A parity prep only",
+            "Calendar contracts now support the narrow anniversary-write hybrid exception",
         )
         and _has_all(
             stop_line,
-            "F-A parity prep only",
-            "does not migrate production /api/v1/calendar gateway traffic",
-            "anniversary MemoryEvent production writes",
+            "narrow anniversary-write hybrid exception",
+            "migrates anniversary MemoryEvent create/update/delete writes only",
+            "does not migrate full production /api/v1/calendar route-family traffic",
+            "month/festival reads",
             "festival calculation ownership",
             "stickers production route ownership",
             "broad /api cutover",
@@ -198,7 +191,9 @@ def audit_rust_calendar_contracts(
             '"/api/v1/calendar/{character_id}/anniversaries/{event_id}"',
             "patch(calendar::update_anniversary).delete(calendar::delete_anniversary)",
         )
-        and "/api/v1/calendar" not in nginx_conf,
+        and "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {" in nginx_conf
+        and "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {" in nginx_conf
+        and "location ^~ /api/v1/calendar" not in nginx_conf,
     }
 
 
@@ -207,30 +202,50 @@ def audit_route_family_matrix(
     public_route_family_fixture: dict[str, Any],
     route_owner_manifest: str,
 ) -> dict[str, bool]:
-    row = _route_row(public_route_family_fixture)
+    rows = public_route_family_fixture["contracts"]
+    calendar_anniversary_row = next(
+        (row for row in rows if row["route_family"] == "/api/v1/calendar anniversary writes"),
+        None,
+    )
+    calendar_month_stickers_row = next(
+        (
+            row
+            for row in rows
+            if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers"
+        ),
+        None,
+    )
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_calendar_stickers_python_owned_with_contract_prep_only": row
-        == {
-            "route_family": "/api/v1/calendar + /api/v1/stickers",
-            "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
-            "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-            "rust_public_surface": "calendar month/anniversary contract prep plus direct Rust sidecar calendar month/anniversary route registration in rust/crates/api-shell/src/public_api/calendar.rs and rust/crates/api-shell/src/public_api/mod.rs; sticker pack/search/match contract prep plus direct Rust sidecar sticker pack/sticker/search/match route registration in rust/crates/api-shell/src/public_api/stickers.rs and rust/crates/api-shell/src/public_api/mod.rs; no nginx exception",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python",
-            "job_emitter_owner": "Python where product side effects exist",
-            "scheduler_owner": "n/a",
-            "storage_artifact_owner": "Python",
-            "rollback_target": "Python",
-            "parity_status": "calendar month/anniversary contract prep plus direct Rust sidecar calendar route registration exists; sticker contract prep plus direct Rust sidecar stickers route registration exists; production calendar and stickers route ownership remain Python",
-            "cutover_ready": False,
-            "stop_line": "Calendar/sticker direct Rust sidecar route registration is not production /api/v1/calendar gateway traffic ownership or production /api/v1/stickers gateway traffic ownership, anniversary MemoryEvent production write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement.",
-        },
-        "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
+        "matrix_tracks_calendar_anniversary_writes_as_narrow_hybrid_exception": (
+            calendar_anniversary_row is not None
+            and calendar_anniversary_row["traffic_owner"].startswith("hybrid")
+            and calendar_anniversary_row["rollback_target"].startswith("Python")
+            and calendar_anniversary_row["storage_artifact_owner"] == "n/a"
+            and calendar_anniversary_row["cutover_ready"] is False
+            and "RUST_API_UPSTREAM" in calendar_anniversary_row["gateway_surface"]
+            and "GET /api/v1/calendar/{character_id}" in calendar_anniversary_row["gateway_surface"]
+            and "full /api/v1/calendar route-family cutover" in calendar_anniversary_row["stop_line"]
+            and "festival calculation owner transfer" in calendar_anniversary_row["stop_line"]
+            and "broad /api cutover" in calendar_anniversary_row["stop_line"]
+        ),
+        "matrix_keeps_calendar_month_and_stickers_python_owned": (
+            calendar_month_stickers_row is not None
+            and calendar_month_stickers_row["traffic_owner"] == "Python"
+            and calendar_month_stickers_row["rollback_target"] == "Python"
+            and "DEFAULT_API_UPSTREAM" in calendar_month_stickers_row["gateway_surface"]
+            and calendar_month_stickers_row["cutover_ready"] is False
+            and "calendar month/festival reads remain Python"
+            in calendar_month_stickers_row["parity_status"]
+            and "production /api/v1/stickers gateway traffic ownership"
+            in calendar_month_stickers_row["stop_line"]
+        ),
+        "route_owner_manifest_tracks_calendar_split_boundary": _has_all(
             manifest,
-            "`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
-            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
+            "GET `/api/v1/calendar/{character_id}` still falls through to `DEFAULT_API_UPSTREAM`",
+            "without widening into full `/api/v1/calendar` route-family cutover, festival calculation ownership, stickers production route ownership, broad `/api` cutover, or Python retirement",
+            "`/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
         ),
     }
 
@@ -247,7 +262,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "calendar month/anniversary Rust contract prep",
             "direct Rust sidecar calendar route registration",
-            "production `/api/v1/calendar` gateway traffic, anniversary MemoryEvent production writes, festival calculation ownership, stickers production route ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception while GET month/festival reads, festival calculation ownership, stickers production route ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_calendar_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -256,8 +271,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "rust/crates/api-shell/src/calendar_contracts.rs",
             "rust/crates/api-shell/src/public_api/calendar.rs",
             "direct Rust sidecar calendar route registration",
-            "Calendar sidecar route registration is not production `/api/v1/calendar` gateway traffic ownership",
-            "does **not** prove production `/api/v1/calendar` gateway route ownership",
+            "Calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
+            "does **not** prove full production `/api/v1/calendar` route-family ownership",
             "does **not** prove stickers production route ownership",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
@@ -328,29 +343,26 @@ def build_summary(
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not production /api/v1/calendar gateway route ownership",
-            "not nginx-mounted Rust calendar routing",
-            "not anniversary MemoryEvent production write transfer",
+            "not full production /api/v1/calendar route-family ownership",
+            "not GET month/festival ownership transfer",
             "not festival calculation owner transfer",
             "not stickers production route ownership",
             "not broad public /api cutover",
             "not Python retirement",
         ],
         "conclusion": (
-            "Calendar route-family contract prep is explicit and executable for "
-            "Phase 4 F-A parity prep only. Rust has direct sidecar route "
-            "registration, but Python still owns production calendar gateway "
-            "traffic, anniversary MemoryEvent production writes, festival "
-            "calculation, and stickers production route ownership; no broad "
-            "/api cutover or Python retirement "
-            "is authorized."
+            "Calendar route-family truth is explicit and executable for the "
+            "narrow anniversary-write hybrid exception only. Rust now owns the "
+            "narrow anniversary-write gateway exception, but Python still owns GET month/festival "
+            "traffic, festival calculation, stickers production route ownership, broad /api, and "
+            "Python retirement remains blocked."
         ),
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Audit Rust calendar contract prep without claiming public route ownership."
+        description="Audit Rust calendar anniversary-write hybrid truth without claiming full route-family ownership."
     )
     parser.add_argument("--artifacts-dir", type=Path, default=None)
     args = parser.parse_args()

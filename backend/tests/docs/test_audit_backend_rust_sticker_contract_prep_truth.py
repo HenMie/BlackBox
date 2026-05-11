@@ -102,14 +102,14 @@ def test_sticker_contract_prep_rejects_route_owner_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
-        if row["route_family"] == "/api/v1/calendar + /api/v1/stickers":
+        if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers":
             row["traffic_owner"] = "Rust"
             row["cutover_ready"] = True
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_calendar_stickers_python_owned_with_contract_prep_only"
+        "matrix_keeps_stickers_python_owned_with_contract_prep_only"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 

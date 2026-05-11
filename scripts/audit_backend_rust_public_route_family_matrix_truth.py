@@ -36,6 +36,7 @@ RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
 RUST_PUBLIC_CONVERSATIONS = (
     REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
 )
+RUST_PUBLIC_CALENDAR = REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -62,7 +63,8 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/user-profiles",
     "/api/v1/media",
     "/api/v1/moments + /api/v1/diary",
-    "/api/v1/calendar + /api/v1/stickers",
+    "/api/v1/calendar anniversary writes",
+    "/api/v1/calendar month reads + /api/v1/stickers",
     "/api/v1/admin*",
 ]
 
@@ -157,6 +159,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/data restore trigger",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
+        "/api/v1/calendar anniversary writes",
     }
     hybrid_rows = [
         by_family[family]
@@ -177,6 +180,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
     media = by_family["/api/v1/media"]
     moments_diary = by_family["/api/v1/moments + /api/v1/diary"]
     admin = by_family["/api/v1/admin*"]
+    calendar_anniversary_writes = by_family["/api/v1/calendar anniversary writes"]
+    calendar_month_stickers = by_family["/api/v1/calendar month reads + /api/v1/stickers"]
 
     return {
         "has_expected_route_family_contracts": route_families
@@ -203,7 +208,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "remaining_public_families_stay_python_owned": all(
             row["traffic_owner"] == "Python"
             and row["rollback_target"] == "Python"
-            and row["gateway_surface"].startswith("broad location /api/ -> DEFAULT_API_UPSTREAM")
+            and "DEFAULT_API_UPSTREAM" in row["gateway_surface"]
             and row["cutover_ready"] is False
             for row in remaining_rows
         ),
@@ -216,7 +221,18 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "Restore/import writes are not migrated just because the exact restore trigger can land on Rust.",
         ),
         "blocked_dependency_rows_are_explicit": _has_all(
-            json.dumps([memory, provider, media, moments_diary, admin], sort_keys=True),
+            json.dumps(
+                [
+                    memory,
+                    provider,
+                    media,
+                    moments_diary,
+                    admin,
+                    calendar_anniversary_writes,
+                    calendar_month_stickers,
+                ],
+                sort_keys=True,
+            ),
             "table_fill/all",
             "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
             "production public route-family remain Python",
@@ -235,6 +251,10 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "Direct Rust admin read sidecar route registration",
             "admin writes",
             "cleanup job runtime",
+            "anniversary write exception only",
+            "GET /api/v1/calendar/{character_id}",
+            "festival calculation owner transfer",
+            "production /api/v1/stickers gateway traffic ownership",
         ),
     }
 
@@ -270,12 +290,13 @@ def audit_rust_public_routes(
     moments_rs: str,
     admin_rs: str,
     conversations_rs: str,
+    calendar_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
     rust_public_api_source = (
         f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n"
         f"{token_usage_rs}\n{user_profiles_rs}\n{media_rs}\n{diary_rs}\n"
-        f"{moments_rs}\n{admin_rs}\n{conversations_rs}"
+        f"{moments_rs}\n{admin_rs}\n{conversations_rs}\n{calendar_rs}"
     )
     return {
         "rust_public_api_contains_only_current_public_exceptions": _has_all(
@@ -517,6 +538,9 @@ def audit_rust_public_routes(
             "get_conversation_valid_request_reaches_db_pool_boundary",
             "list_messages_valid_request_reaches_db_pool_boundary",
             "list_branches_valid_request_reaches_db_pool_boundary",
+            "create_anniversary_valid_request_reaches_db_pool_boundary",
+            "update_anniversary_valid_request_reaches_db_pool_boundary",
+            "delete_anniversary_valid_request_reaches_db_pool_boundary",
         )
         and "restore_user_task" not in public_mod,
     }
@@ -569,6 +593,8 @@ def audit_python_gateway_truth(
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
         "entrypoint_keeps_default_public_api_on_python": _has_all(
@@ -604,11 +630,12 @@ def audit_manifest_and_broad_api(
             "/api/v1/usage/tokens` token usage read + manual aggregate API",
             "TOKEN_USAGE_API_UPSTREAM",
             "/api/v1/user-profiles` user profile CRUD/default",
+            "/api/v1/calendar` anniversary write routes",
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
             "/api/v1/admin*` admin surfaces",
-            "/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
+            "/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -646,8 +673,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "characters, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
             "conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
             "memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned",
             "media now has direct Rust sidecar list/lookup metadata read route registration in",
@@ -686,7 +713,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "characters direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
+            "characters direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
             "conversation direct Rust sidecar list/detail/messages/branches GET route registration",
             "production gateway traffic remains Python-owned",
             "production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
@@ -733,6 +760,7 @@ def build_summary(
     rust_public_moments: str,
     rust_public_admin: str,
     rust_public_conversations: str,
+    rust_public_calendar: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -758,6 +786,7 @@ def build_summary(
         rust_public_moments,
         rust_public_admin,
         rust_public_conversations,
+        rust_public_calendar,
     )
     python_gateway_audit = audit_python_gateway_truth(
         python_main,
@@ -802,6 +831,7 @@ def build_summary(
             "rust_public_moments": display_path(RUST_PUBLIC_MOMENTS),
             "rust_public_admin": display_path(RUST_PUBLIC_ADMIN),
             "rust_public_conversations": display_path(RUST_PUBLIC_CONVERSATIONS),
+            "rust_public_calendar": display_path(RUST_PUBLIC_CALENDAR),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -824,7 +854,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining public route families, and "
+            "user profile CRUD/default, calendar anniversary writes, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."
@@ -866,6 +896,7 @@ def main() -> int:
         rust_public_moments=_read(RUST_PUBLIC_MOMENTS),
         rust_public_admin=_read(RUST_PUBLIC_ADMIN),
         rust_public_conversations=_read(RUST_PUBLIC_CONVERSATIONS),
+        rust_public_calendar=_read(RUST_PUBLIC_CALENDAR),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),

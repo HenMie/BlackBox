@@ -73,6 +73,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "owner_truth": "Rust ingress/job emitter only; Python owns restore runtime/closeout",
         "phase_f_status": "exception only; not broad cutover",
     },
+    {
+        "route_family": "/api/v1/calendar anniversary writes",
+        "gateway_owner": "RUST_API_UPSTREAM regex exception",
+        "owner_truth": "hybrid anniversary write paths only; Python router remains rollback/month-festival owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
@@ -117,9 +123,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-A simple CRUD",
     },
     {
-        "route_family": "/api/v1/calendar",
+        "route_family": "/api/v1/calendar month/festival reads",
         "python_router": "backend/app/routers/calendar.py",
-        "phase_f_batch": "F-A simple CRUD",
+        "phase_f_batch": "F-A simple CRUD remaining after anniversary-write exception",
     },
     {
         "route_family": "/api/v1/media",
@@ -258,6 +264,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/user-profiles {",
         "location ^~ /api/v1/auth/ {",
+        "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+        "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
         "location /api/ {",
     }
     return {
@@ -285,6 +293,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ^~ /api/v1/usage/tokens/ {",
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and set(public_locations) == expected_locations
@@ -339,6 +349,16 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _location_has_proxy(
                     nginx_conf,
                     "location ^~ /api/v1/user-profiles {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
@@ -456,6 +476,13 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
             and token_usage_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
             and user_profiles_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
+            and any(
+                "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
+                and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
+                and row["Rollback target"] == "Python"
+                and row["Storage / artifact owner"] == "n/a"
+                for row in rows
+            )
             and auth_row["Rollback target"] == "Python"
             and error_reports_row["Rollback target"] == "Python"
             and token_usage_row["Rollback target"] == "Python"
@@ -562,6 +589,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "gateway default/prefix/exact-match → Rust hybrid exceptions",
             "narrow backup public-read GET family",
             "token usage public read/manual aggregate prefix",
+            "calendar anniversary write regex exception",
             "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
@@ -590,6 +618,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET",
             "Rust now serves the public `/api/v1/usage/tokens/*` read/manual aggregate prefix as a rollback-scoped exception",
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
+            "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
             "route-family-specific confidence only",
         ),
     }
@@ -636,6 +665,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public-auth-gateway-verification.md",
             "public-backup-read-gateway-verification.md",
             "phase5-decommission-blockers-20260329.md",
+            "calendar anniversary write regex exception",
             "exact export trigger/download",
             "exact backup/restore triggers",
             "remaining public route-family matrix and parity/rollback prep",

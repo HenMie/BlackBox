@@ -83,14 +83,6 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
-    return next(
-        row
-        for row in public_route_family_fixture["contracts"]
-        if row["route_family"] == "/api/v1/calendar + /api/v1/stickers"
-    )
-
-
 def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, sticker_service: str) -> dict[str, bool]:
     router = _normalize(stickers_router)
     schema = _normalize(sticker_schema)
@@ -238,30 +230,44 @@ def audit_route_family_matrix(
     public_route_family_fixture: dict[str, Any],
     route_owner_manifest: str,
 ) -> dict[str, bool]:
-    row = _route_row(public_route_family_fixture)
+    rows = public_route_family_fixture["contracts"]
+    calendar_anniversary_row = next(
+        (row for row in rows if row["route_family"] == "/api/v1/calendar anniversary writes"),
+        None,
+    )
+    calendar_month_stickers_row = next(
+        (
+            row
+            for row in rows
+            if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers"
+        ),
+        None,
+    )
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_calendar_stickers_python_owned_with_contract_prep_only": row
-        == {
-            "route_family": "/api/v1/calendar + /api/v1/stickers",
-            "phase_f_batch": "F-A simple/low-risk CRUD after per-route parity inventory",
-            "python_router": "backend/app/routers/calendar.py; backend/app/routers/stickers.py",
-            "rust_public_surface": "calendar month/anniversary contract prep plus direct Rust sidecar calendar month/anniversary route registration in rust/crates/api-shell/src/public_api/calendar.rs and rust/crates/api-shell/src/public_api/mod.rs; sticker pack/search/match contract prep plus direct Rust sidecar sticker pack/sticker/search/match route registration in rust/crates/api-shell/src/public_api/stickers.rs and rust/crates/api-shell/src/public_api/mod.rs; no nginx exception",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python",
-            "job_emitter_owner": "Python where product side effects exist",
-            "scheduler_owner": "n/a",
-            "storage_artifact_owner": "Python",
-            "rollback_target": "Python",
-            "parity_status": "calendar month/anniversary contract prep plus direct Rust sidecar calendar route registration exists; sticker contract prep plus direct Rust sidecar stickers route registration exists; production calendar and stickers route ownership remain Python",
-            "cutover_ready": False,
-            "stop_line": "Calendar/sticker direct Rust sidecar route registration is not production /api/v1/calendar gateway traffic ownership or production /api/v1/stickers gateway traffic ownership, anniversary MemoryEvent production write transfer, festival calculation owner transfer, MediaAsset ownership, Vision auto-tag runtime ownership, broad /api cutover, or Python retirement.",
-        },
-        "route_owner_manifest_keeps_calendar_stickers_in_python_row": _has_all(
+        "matrix_keeps_stickers_python_owned_with_contract_prep_only": (
+            calendar_month_stickers_row is not None
+            and calendar_month_stickers_row["traffic_owner"] == "Python"
+            and calendar_month_stickers_row["rollback_target"] == "Python"
+            and "DEFAULT_API_UPSTREAM" in calendar_month_stickers_row["gateway_surface"]
+            and calendar_month_stickers_row["cutover_ready"] is False
+            and "direct Rust sidecar stickers route registration exists"
+            in calendar_month_stickers_row["parity_status"]
+            and "production /api/v1/stickers gateway traffic ownership"
+            in calendar_month_stickers_row["stop_line"]
+        ),
+        "matrix_keeps_calendar_anniversary_exception_separate_from_stickers": (
+            calendar_anniversary_row is not None
+            and calendar_anniversary_row["traffic_owner"].startswith("hybrid")
+            and "anniversary write exception only" in calendar_anniversary_row["parity_status"]
+            and "stickers production route ownership" in calendar_anniversary_row["stop_line"]
+        ),
+        "route_owner_manifest_keeps_stickers_in_python_row": _has_all(
             manifest,
-            "`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`",
-            "| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
+            "`/api/v1/characters`, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production",
+            "stickers have direct Rust sidecar pack/sticker/search/match route registration",
+            "no `/api/v1/stickers` nginx exception",
         ),
     }
 

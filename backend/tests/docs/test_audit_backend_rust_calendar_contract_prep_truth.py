@@ -52,10 +52,10 @@ def test_calendar_contract_prep_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "calendar_contract_prep_truth_ready": True,
     }
-    assert "not production /api/v1/calendar gateway route ownership" in summary["non_claims"]
-    assert "not nginx-mounted Rust calendar routing" in summary["non_claims"]
-    assert "Rust has direct sidecar route registration" in summary["conclusion"]
-    assert "Python still owns production calendar gateway traffic" in summary["conclusion"]
+    assert "not full production /api/v1/calendar route-family ownership" in summary["non_claims"]
+    assert "not GET month/festival ownership transfer" in summary["non_claims"]
+    assert "Rust now owns the narrow anniversary-write gateway exception" in summary["conclusion"]
+    assert "Python still owns GET month/festival" in summary["conclusion"]
 
 
 def test_calendar_contract_prep_rejects_missing_leap_day_truth():
@@ -74,14 +74,14 @@ def test_calendar_contract_prep_rejects_route_owner_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
-        if row["route_family"] == "/api/v1/calendar + /api/v1/stickers":
+        if row["route_family"] == "/api/v1/calendar month reads + /api/v1/stickers":
             row["traffic_owner"] = "Rust"
             row["cutover_ready"] = True
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_calendar_stickers_python_owned_with_contract_prep_only"
+        "matrix_keeps_calendar_month_and_stickers_python_owned"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -92,8 +92,8 @@ def test_calendar_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove production `/api/v1/calendar` gateway route ownership",
-            "proves production `/api/v1/calendar` gateway route ownership",
+            "does **not** prove full production `/api/v1/calendar` route-family ownership",
+            "proves full production `/api/v1/calendar` route-family ownership",
             1,
         ),
     )
