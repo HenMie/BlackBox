@@ -663,7 +663,7 @@ mod tests {
             sample_user(),
         )
         .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -679,7 +679,7 @@ mod tests {
             sample_user(),
         )
         .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -696,7 +696,7 @@ mod tests {
             sample_user(),
         )
         .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -713,7 +713,9 @@ mod tests {
             sample_user(),
         )
         .await
-        .expect_err("valid branch list request should reach db pool boundary while handler remains unmounted");
+        .expect_err(
+            "valid branch list request should reach db pool boundary while sidecar has no db pool",
+        );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

@@ -1292,9 +1292,9 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
-   trigger as hybrid exceptions while conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and
-   admin route families remain Python-owned; characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic
-   remains Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
+   trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, admin read routes, and conversation read routes now have direct Rust sidecar route registration while production gateway traffic
+   remains Python-owned; production `/api/v1/conversations` traffic, chat import, SSE, message write/regeneration, memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and
+   admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    with no nginx exception below route-family ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
@@ -1386,14 +1386,15 @@ work:
    F-C character/conversation/message-history contract truth executable before
    any owner-transfer claim. This records the existing Rust internal
    character read/error/memory-toggle/memory-recall helper contracts plus
-   direct Rust sidecar GET list/detail route registration plus unmounted
-   conversation list/detail/messages/branches read handler prep plus conversation
-   read/error/message-history contracts and narrow chat
+   direct Rust sidecar GET list/detail route registration plus direct Rust
+   sidecar conversation list/detail/messages/branches GET route registration,
+   conversation read/error/message-history contracts, and narrow chat
    `candidate_write` helper contracts, while public `/api/v1/characters`
    production gateway traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
    on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
    characters now have direct Rust sidecar GET list/detail route registration
+   and conversation read routes now have direct Rust sidecar route registration
    while production gateway traffic remains Python-owned.
 39c7. `memory_route_family_contracts.rs`,
    `memory_route_family_contracts.json`,
@@ -1431,10 +1432,14 @@ work:
    owner-transfer claim. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup
    public-read GETs, exact export trigger/download, exact backup trigger, and
-   exact restore trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, memory read routes, and moments/diary read routes now
+   exact restore trigger as hybrid exceptions while characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now
    have direct Rust sidecar route registration while production gateway traffic
-   remains Python-owned, and conversations/SSE, memory production traffic, media, moments/diary,
-   remaining simple CRUD, and admin route families remain Python-owned. Memory read sidecars are registered in
+   remains Python-owned, conversation read routes now have direct Rust sidecar
+   route registration while production /api/v1/conversations traffic, chat
+   import, SSE, and message write/regeneration remain Python-owned, and memory
+   production traffic, media storage/artifact ownership, moments/diary
+   scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup
+   route families remain Python-owned. Memory read sidecars are registered in
    `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has direct Rust sidecar list/lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception, and admin now has

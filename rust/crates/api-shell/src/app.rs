@@ -3301,6 +3301,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_conversation_read_sidecar_routes() {
+        let conversation_id = "00000000-0000-0000-0000-000000000d01";
+        for path in [
+            "/api/v1/conversations?status_filter=active",
+            &format!("/api/v1/conversations/{conversation_id}"),
+            &format!("/api/v1/conversations/{conversation_id}/messages?limit=20"),
+            &format!("/api/v1/conversations/{conversation_id}/branches"),
+        ] {
+            assert_public_sidecar_route_requires_db(Method::GET, path, Body::empty()).await;
+        }
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";
@@ -5190,7 +5203,10 @@ mod tests {
             json["surfaces"][0]["rust_public_router"],
             "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
         );
-        assert_eq!(json["surfaces"][1]["rust_public_router"], Value::Null);
+        assert_eq!(
+            json["surfaces"][1]["rust_public_router"],
+            "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+        );
         assert_eq!(json["surfaces"][1]["cutover_ready"], false);
         assert!(
             json["non_claims"]

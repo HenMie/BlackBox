@@ -66,6 +66,9 @@ def _summary(module, **overrides):
         "rust_public_admin": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
         ).read_text(),
+        "rust_public_conversations": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+        ).read_text(),
         "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
@@ -302,7 +305,47 @@ def test_admin_public_handler_prep_missing_read_only_guard_fails_audit():
             "rust_public_route_sources_keep_restore_and_storage_nonclaims"
         ] is False
         assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_conversation_public_handler_prep_missing_db_boundary_guard_fails_audit():
+    module = _load_module()
+    conversations_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+    ).read_text()
+    for sentinel in (
+        "list_conversations_valid_request_reaches_db_pool_boundary",
+        "get_conversation_valid_request_reaches_db_pool_boundary",
+        "list_messages_valid_request_reaches_db_pool_boundary",
+        "list_branches_valid_request_reaches_db_pool_boundary",
+    ):
+        summary = _summary(
+            module,
+            rust_public_conversations=conversations_rs.replace(
+                sentinel,
+                "conversation_db_boundary_guard_removed",
+                1,
+            ),
+        )
+
+        assert summary["details"]["rust_public_routes"][
+            "rust_public_route_sources_keep_restore_and_storage_nonclaims"
+        ] is False
+        assert summary["stop_line"]["rust_public_routes_ready"] is False
         assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_adding_rust_public_conversation_write_route_fails_audit():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/conversations/{conversation_id}/messages", post(conversations::list_messages))\n',
+    )
+
+    assert summary["stop_line"]["rust_public_routes_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
 def test_error_log_public_handler_prep_missing_read_only_guard_fails_audit():

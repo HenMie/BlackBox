@@ -72,10 +72,11 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/candidate-write/message-start".to_string(),
                     "/_internal/candidate-write/chat-finalize".to_string(),
                     "/_internal/candidate-write/message-content".to_string(),
-                    "unmounted /api/v1/conversations list/detail/messages/branches read handler prep in rust/crates/api-shell/src/public_api/conversations.rs".to_string(),
                 ],
-                rust_public_router: None,
-                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM".to_string(),
+                rust_public_router: Some(
+                    "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
+                ),
+                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
                 traffic_owner: "Python".to_string(),
                 db_write_owner:
                     "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
@@ -83,11 +84,11 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 job_emitter_owner: "Python public route".to_string(),
                 rollback_target: "Python".to_string(),
                 parity_status:
-                    "read/error/message-history contracts plus unmounted conversation list/detail/messages/branches read prep and candidate_write internals only; public SSE/import owner remains Python"
+                    "fixture/parity prep plus direct Rust sidecar conversation list/detail/messages/branches GET route registration exists; public SSE/import/write route-family owner remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Conversation Rust helpers, unmounted read handler prep, and chat candidate_write internals do not migrate public conversations, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
+                    "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
                         .to_string(),
             },
         ],
@@ -162,10 +163,15 @@ mod tests {
             .iter()
             .find(|surface| surface.route_family == "/api/v1/conversations + chat import")
             .expect("conversation surface");
-        assert!(conversation.rust_public_router.is_none());
+        assert_eq!(
+            conversation.rust_public_router.as_deref(),
+            Some(
+                "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+            )
+        );
         assert_eq!(
             conversation.gateway_surface,
-            "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
         );
         assert!(
             contracts

@@ -67,6 +67,22 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(characters::get_character),
         )
         .route(
+            "/api/v1/conversations",
+            get(conversations::list_conversations),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}",
+            get(conversations::get_conversation),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/messages",
+            get(conversations::list_messages),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/branches",
+            get(conversations::list_branches),
+        )
+        .route(
             "/api/v1/providers/credentials",
             get(providers::list_credentials),
         )

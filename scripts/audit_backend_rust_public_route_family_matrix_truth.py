@@ -33,6 +33,9 @@ RUST_PUBLIC_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
 RUST_PUBLIC_DIARY = REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
 RUST_PUBLIC_MOMENTS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
 RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
+RUST_PUBLIC_CONVERSATIONS = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+)
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -259,16 +262,14 @@ def audit_rust_public_routes(
     diary_rs: str,
     moments_rs: str,
     admin_rs: str,
+    conversations_rs: str,
 ) -> dict[str, bool]:
     normalized = _normalize(public_mod)
     rust_public_api_source = (
         f"{public_mod}\n{auth_rs}\n{backup_rs}\n{error_reports_rs}\n"
         f"{token_usage_rs}\n{user_profiles_rs}\n{media_rs}\n{diary_rs}\n"
-        f"{moments_rs}\n{admin_rs}"
+        f"{moments_rs}\n{admin_rs}\n{conversations_rs}"
     )
-    remaining_public_prefixes = [
-        "/api/v1/conversations",
-    ]
     return {
         "rust_public_api_contains_only_current_public_exceptions": _has_all(
             normalized,
@@ -291,6 +292,14 @@ def audit_rust_public_routes(
             '.route("/api/v1/characters", get(characters::list_characters))',
             '"/api/v1/characters/{character_id}"',
             "get(characters::get_character)",
+            '"/api/v1/conversations"',
+            "get(conversations::list_conversations)",
+            '"/api/v1/conversations/{conversation_id}"',
+            "get(conversations::get_conversation)",
+            '"/api/v1/conversations/{conversation_id}/messages"',
+            "get(conversations::list_messages)",
+            '"/api/v1/conversations/{conversation_id}/branches"',
+            "get(conversations::list_branches)",
             '"/api/v1/calendar/{character_id}"',
             "get(calendar::get_calendar_month)",
             '"/api/v1/calendar/{character_id}/anniversaries"',
@@ -411,7 +420,10 @@ def audit_rust_public_routes(
         and "patch(admin::" not in public_mod
         and "delete(admin::" not in public_mod
         and '"/api/v1/admin/error-logs/cleanup"' not in public_mod
-        and not any(prefix in public_mod for prefix in remaining_public_prefixes),
+        and "post(conversations::" not in public_mod
+        and "patch(conversations::" not in public_mod
+        and "delete(conversations::" not in public_mod
+        and '"/api/v1/conversations/{conversation_id}/import"' not in public_mod,
         "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
             rust_public_api_source,
             "trigger_restore",
@@ -472,6 +484,16 @@ def audit_rust_public_routes(
             "error_log_list_query",
             "error_log_list_public_handler_prep_is_read_only_query_shape",
             "read_error_logs_valid_request_reaches_db_pool_boundary",
+            "pub async fn list_conversations(",
+            "pub async fn get_conversation(",
+            "pub async fn list_messages(",
+            "pub async fn list_branches(",
+            "conversation_public_handler_prep_names_read_only_query_shape",
+            "message_branches_public_handler_prep_matches_python_parent_filter",
+            "list_conversations_valid_request_reaches_db_pool_boundary",
+            "get_conversation_valid_request_reaches_db_pool_boundary",
+            "list_messages_valid_request_reaches_db_pool_boundary",
+            "list_branches_valid_request_reaches_db_pool_boundary",
         )
         and "restore_user_task" not in public_mod,
     }
@@ -603,7 +625,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
             "characters, calendar/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned",
-            "conversations/SSE, memory production traffic, media, moments/diary, remaining simple CRUD, and admin route families remain Python-owned",
+            "conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
+            "memory production traffic, media storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned",
             "media now has direct Rust sidecar list/lookup metadata read route registration in",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -641,7 +664,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
             "characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
+            "conversation direct Rust sidecar list/detail/messages/branches GET route registration",
             "production gateway traffic remains Python-owned",
+            "production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
             "media direct Rust sidecar list/lookup metadata read route registration",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -684,6 +709,7 @@ def build_summary(
     rust_public_diary: str,
     rust_public_moments: str,
     rust_public_admin: str,
+    rust_public_conversations: str,
     python_main: str,
     nginx_conf: str,
     entrypoint: str,
@@ -708,6 +734,7 @@ def build_summary(
         rust_public_diary,
         rust_public_moments,
         rust_public_admin,
+        rust_public_conversations,
     )
     python_gateway_audit = audit_python_gateway_truth(
         python_main,
@@ -751,6 +778,7 @@ def build_summary(
             "rust_public_diary": display_path(RUST_PUBLIC_DIARY),
             "rust_public_moments": display_path(RUST_PUBLIC_MOMENTS),
             "rust_public_admin": display_path(RUST_PUBLIC_ADMIN),
+            "rust_public_conversations": display_path(RUST_PUBLIC_CONVERSATIONS),
             "python_main": display_path(PYTHON_MAIN),
             "nginx_conf": display_path(NGINX_CONF),
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -814,6 +842,7 @@ def main() -> int:
         rust_public_diary=_read(RUST_PUBLIC_DIARY),
         rust_public_moments=_read(RUST_PUBLIC_MOMENTS),
         rust_public_admin=_read(RUST_PUBLIC_ADMIN),
+        rust_public_conversations=_read(RUST_PUBLIC_CONVERSATIONS),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),
         entrypoint=_read(DOCKER_ENTRYPOINT),

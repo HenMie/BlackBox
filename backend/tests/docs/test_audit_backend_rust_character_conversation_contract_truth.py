@@ -87,7 +87,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "rust_character_public_handler_sidecar_is_get_only_and_guarded"
     ] is True
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+        "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
     ] is True
 
 
@@ -150,33 +150,32 @@ def test_character_conversation_contract_truth_rejects_gateway_exception():
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
 
-def test_character_conversation_contract_truth_rejects_conversation_rust_public_route():
-    module = _load_module()
-    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
-    injected = public_mod.replace(
-        ".route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
-        ".route(\"/api/v1/conversations\", get(conversations::list_conversations))\n"
-        "        .route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
-        1,
-    )
-    summary = _summary(module, rust_public_api_mod=injected)
-
-    assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_limits_f_c_sidecar_to_character_gets"
-    ] is False
-    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
-
-def test_character_conversation_contract_truth_rejects_conversation_public_route_mount():
+def test_character_conversation_contract_truth_rejects_conversation_write_route():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
         rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/conversations", get(conversations::list_conversations))\n',
+        + '\n.route("/api/v1/conversations/{conversation_id}/messages", post(conversations::list_messages))\n',
+    )
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "rust_public_api_limits_f_c_sidecars_to_gets"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_import_route_mount():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/conversations/{conversation_id}/import", post(conversations::list_conversations))\n',
     )
 
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+        "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
     ] is False
     assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
@@ -191,7 +190,7 @@ def test_character_conversation_contract_truth_rejects_character_write_route_mou
     )
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_limits_f_c_sidecar_to_character_gets"
+        "rust_public_api_limits_f_c_sidecars_to_gets"
     ] is False
     assert summary["checks"]["character_public_handler_prep"][
         "rust_character_public_handler_sidecar_is_get_only_and_guarded"
@@ -263,7 +262,7 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_db_b
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+            "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
@@ -287,7 +286,7 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_prep
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_conversation_public_handler_prep_is_unmounted_and_guarded"
+            "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 

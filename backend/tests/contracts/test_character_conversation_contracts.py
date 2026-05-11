@@ -30,8 +30,16 @@ def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
     )
 
     conversation_surface = CONTRACTS["surfaces"][1]
-    assert conversation_surface["rust_public_router"] is None
-    assert conversation_surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+    assert conversation_surface["rust_public_router"] == (
+        "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, "
+        "GET /api/v1/conversations/{conversation_id}/messages, and "
+        "GET /api/v1/conversations/{conversation_id}/branches "
+        "in rust/crates/api-shell/src/public_api/mod.rs"
+    )
+    assert conversation_surface["gateway_surface"] == (
+        "broad location /api/ -> DEFAULT_API_UPSTREAM; "
+        "direct Rust sidecar has no nginx exception"
+    )
 
 
 def test_character_conversation_contracts_preserve_character_stop_lines():
@@ -61,10 +69,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
-    assert (
-        "unmounted /api/v1/conversations list/detail/messages/branches read handler prep "
-        "in rust/crates/api-shell/src/public_api/conversations.rs"
-    ) in conversation_surface["rust_internal_helpers"]
+    assert "direct Rust sidecar conversation list/detail/messages/branches GET route registration" in conversation_surface[
+        "parity_status"
+    ]
     assert conversation_surface["db_write_owner"] == (
         "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
     )
