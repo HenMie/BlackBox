@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, Query, State},
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
@@ -261,6 +261,66 @@ pub struct PromptTemplateDetailResponse {
     pub blocks: Vec<PromptBlockResponse>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PromptTemplateCreateRequest {
+    pub name: String,
+    #[serde(default = "default_prompt_scope")]
+    pub scope: String,
+    pub character_id: Option<Uuid>,
+    pub model_preset_id: Option<Uuid>,
+    #[serde(default = "default_prompt_temperature")]
+    pub temperature: f64,
+    #[serde(default = "default_prompt_top_p")]
+    pub top_p: f64,
+    #[serde(default = "default_prompt_max_tokens")]
+    pub max_tokens: i32,
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub enable_thinking: bool,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct PromptTemplateUpdateRequest {
+    pub name: Option<String>,
+    pub scope: Option<String>,
+    #[serde(default)]
+    character_id: NullablePatchField<Uuid>,
+    #[serde(default)]
+    model_preset_id: NullablePatchField<Uuid>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub max_tokens: Option<i32>,
+    #[serde(default)]
+    reasoning_effort: NullablePatchField<String>,
+    pub enable_thinking: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PromptBlockCreateRequest {
+    #[serde(default = "default_prompt_block_role")]
+    pub role: String,
+    pub title: String,
+    pub content: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub order_no: i32,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct PromptBlockUpdateRequest {
+    pub role: Option<String>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub enabled: Option<bool>,
+    pub order_no: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PromptBlockReorderRequest {
+    pub block_ids: Vec<Uuid>,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct RenderPreviewSegment {
     pub text: String,
@@ -314,6 +374,58 @@ struct UserProfileContextRow {
     persona: Option<String>,
     signature: Option<String>,
     birthday: Option<NaiveDate>,
+}
+
+fn default_prompt_scope() -> String {
+    "chat".to_string()
+}
+
+fn default_prompt_temperature() -> f64 {
+    0.7
+}
+
+fn default_prompt_top_p() -> f64 {
+    1.0
+}
+
+fn default_prompt_max_tokens() -> i32 {
+    65_535
+}
+
+fn default_prompt_block_role() -> String {
+    "system".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum NullablePatchField<T> {
+    Missing,
+    Null,
+    Value(T),
+}
+
+impl<T> Default for NullablePatchField<T> {
+    fn default() -> Self {
+        Self::Missing
+    }
+}
+
+impl<'de, T> Deserialize<'de> for NullablePatchField<T>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Option::<T>::deserialize(deserializer).map(|value| match value {
+            Some(value) => Self::Value(value),
+            None => Self::Null,
+        })
+    }
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -620,6 +732,247 @@ fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
         enabled: row.enabled,
         order_no: row.order_no,
     }
+}
+
+fn validate_prompt_template_create(body: &PromptTemplateCreateRequest) -> Result<(), ApiError> {
+    validate_template_name(&body.name)?;
+    validate_template_scope(&body.scope)?;
+    validate_template_temperature(body.temperature)?;
+    validate_template_top_p(body.top_p)?;
+    validate_template_max_tokens(body.max_tokens)?;
+    validate_reasoning_effort(body.reasoning_effort.as_deref())?;
+    Ok(())
+}
+
+fn validate_prompt_template_update(body: &PromptTemplateUpdateRequest) -> Result<(), ApiError> {
+    if let Some(name) = body.name.as_deref() {
+        validate_template_name(name)?;
+    }
+    if let Some(scope) = body.scope.as_deref() {
+        validate_template_scope(scope)?;
+    }
+    if let Some(temperature) = body.temperature {
+        validate_template_temperature(temperature)?;
+    }
+    if let Some(top_p) = body.top_p {
+        validate_template_top_p(top_p)?;
+    }
+    if let Some(max_tokens) = body.max_tokens {
+        validate_template_max_tokens(max_tokens)?;
+    }
+    if let NullablePatchField::Value(reasoning_effort) = &body.reasoning_effort {
+        validate_reasoning_effort(Some(reasoning_effort))?;
+    }
+    Ok(())
+}
+
+fn validate_prompt_block_create(body: &PromptBlockCreateRequest) -> Result<(), ApiError> {
+    validate_block_role(&body.role)?;
+    validate_block_title(&body.title)?;
+    validate_block_content(&body.content)?;
+    if body.order_no < 0 {
+        return Err(ApiError::unprocessable(
+            "order_no must be greater than or equal to 0",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_prompt_block_update(body: &PromptBlockUpdateRequest) -> Result<(), ApiError> {
+    if let Some(role) = body.role.as_deref() {
+        validate_block_role(role)?;
+    }
+    if let Some(title) = body.title.as_deref() {
+        validate_block_title(title)?;
+    }
+    if let Some(order_no) = body.order_no
+        && order_no < 0
+    {
+        return Err(ApiError::unprocessable(
+            "order_no must be greater than or equal to 0",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_template_name(name: &str) -> Result<(), ApiError> {
+    let len = name.chars().count();
+    if len == 0 || len > 100 {
+        return Err(ApiError::unprocessable(
+            "name must be between 1 and 100 characters",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_template_scope(scope: &str) -> Result<(), ApiError> {
+    match scope {
+        "chat" | "diary" | "moment" => Ok(()),
+        _ => Err(ApiError::unprocessable(
+            "scope must match pattern ^(chat|diary|moment)$",
+        )),
+    }
+}
+
+fn validate_template_temperature(temperature: f64) -> Result<(), ApiError> {
+    if !(0.0..=2.0).contains(&temperature) {
+        return Err(ApiError::unprocessable(
+            "temperature must be between 0 and 2",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_template_top_p(top_p: f64) -> Result<(), ApiError> {
+    if !(0.0..=1.0).contains(&top_p) {
+        return Err(ApiError::unprocessable("top_p must be between 0 and 1"));
+    }
+    Ok(())
+}
+
+fn validate_template_max_tokens(max_tokens: i32) -> Result<(), ApiError> {
+    if !(1..=65_536).contains(&max_tokens) {
+        return Err(ApiError::unprocessable(
+            "max_tokens must be between 1 and 65536",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_reasoning_effort(reasoning_effort: Option<&str>) -> Result<(), ApiError> {
+    match reasoning_effort {
+        None | Some("low" | "medium" | "high") => Ok(()),
+        Some(_) => Err(ApiError::unprocessable(
+            "reasoning_effort must match pattern ^(low|medium|high)$",
+        )),
+    }
+}
+
+fn validate_block_role(role: &str) -> Result<(), ApiError> {
+    match role {
+        "system" | "user" | "assistant" => Ok(()),
+        _ => Err(ApiError::unprocessable(
+            "role must match pattern ^(system|user|assistant)$",
+        )),
+    }
+}
+
+fn validate_block_title(title: &str) -> Result<(), ApiError> {
+    let len = title.chars().count();
+    if len == 0 || len > 100 {
+        return Err(ApiError::unprocessable(
+            "title must be between 1 and 100 characters",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_block_content(content: &str) -> Result<(), ApiError> {
+    if content.is_empty() {
+        return Err(ApiError::unprocessable("content must be non-empty"));
+    }
+    Ok(())
+}
+
+fn check_template_not_default(row: &PromptTemplateRow) -> Result<(), ApiError> {
+    if row.is_default {
+        return Err(ApiError::forbidden("Cannot modify default template"));
+    }
+    Ok(())
+}
+
+fn check_template_delete_allowed(row: &PromptTemplateRow) -> Result<(), ApiError> {
+    if row.is_default {
+        return Err(ApiError::forbidden("Cannot delete default template"));
+    }
+    Ok(())
+}
+
+fn validate_default_template_update(
+    existing: &PromptTemplateRow,
+    body: &PromptTemplateUpdateRequest,
+) -> Result<(), ApiError> {
+    if !existing.is_default {
+        return Ok(());
+    }
+    let mut blocked = Vec::new();
+    if body.name.is_some() {
+        blocked.push("name");
+    }
+    if body.scope.is_some() {
+        blocked.push("scope");
+    }
+    if !matches!(&body.character_id, NullablePatchField::Missing) {
+        blocked.push("character_id");
+    }
+    if !blocked.is_empty() {
+        blocked.sort_unstable();
+        return Err(ApiError::forbidden(format!(
+            "Cannot modify default template fields: {}",
+            blocked.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+fn next_optional_uuid(existing: Option<Uuid>, patch: NullablePatchField<Uuid>) -> Option<Uuid> {
+    match patch {
+        NullablePatchField::Missing => existing,
+        NullablePatchField::Null => None,
+        NullablePatchField::Value(value) => Some(value),
+    }
+}
+
+fn next_optional_string(
+    existing: Option<String>,
+    patch: NullablePatchField<String>,
+) -> Option<String> {
+    match patch {
+        NullablePatchField::Missing => existing,
+        NullablePatchField::Null => None,
+        NullablePatchField::Value(value) => Some(value),
+    }
+}
+
+async fn load_owned_template_row(
+    pool: &PgPool,
+    template_id: Uuid,
+    user_id: Uuid,
+) -> Result<PromptTemplateRow, ApiError> {
+    let row = sqlx::query(
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+         FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(template_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt template"))?
+    .ok_or_else(|| ApiError::not_found("Prompt Template not found"))?;
+    Ok(template_row_from_pg(row))
+}
+
+async fn load_owned_block_row_with_default(
+    pool: &PgPool,
+    block_id: Uuid,
+    user_id: Uuid,
+) -> Result<(PromptBlockRow, bool), ApiError> {
+    let row = sqlx::query(
+        "SELECT prompt_blocks.id, prompt_blocks.created_at, prompt_blocks.updated_at, \
+         prompt_blocks.template_id, prompt_blocks.role, prompt_blocks.title, prompt_blocks.content, \
+         prompt_blocks.enabled, prompt_blocks.order_no, prompt_templates.is_default AS template_is_default \
+         FROM prompt_blocks JOIN prompt_templates ON prompt_blocks.template_id = prompt_templates.id \
+         WHERE prompt_blocks.id = $1 AND prompt_templates.user_id = $2 LIMIT 1",
+    )
+    .bind(block_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt block"))?
+    .ok_or_else(|| ApiError::not_found("Block not found"))?;
+    let is_default = row.get("template_is_default");
+    Ok((block_row_from_pg(row), is_default))
 }
 
 fn user_profile_context_row_from_pg(row: sqlx::postgres::PgRow) -> UserProfileContextRow {
@@ -1212,6 +1565,44 @@ pub async fn list_variables(
     Json(prompt_variable_catalog_contracts())
 }
 
+pub async fn create_template(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptTemplateCreateRequest>,
+) -> Result<(axum::http::StatusCode, Json<PromptTemplateResponse>), ApiError> {
+    validate_prompt_template_create(&body)?;
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(
+        "INSERT INTO prompt_templates \
+         (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user.id)
+    .bind(body.character_id)
+    .bind(body.name)
+    .bind(body.scope)
+    .bind(body.model_preset_id)
+    .bind(body.temperature)
+    .bind(body.top_p)
+    .bind(body.max_tokens)
+    .bind(body.reasoning_effort)
+    .bind(body.enable_thinking)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create prompt template"))?;
+
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(response_from_template(
+            template_row_from_pg(row),
+            &HashMap::new(),
+        )),
+    ))
+}
+
 pub async fn list_templates(
     State(state): State<AppState>,
     user: AuthUser,
@@ -1283,6 +1674,152 @@ pub async fn get_template(
     }))
 }
 
+pub async fn update_template(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptTemplateUpdateRequest>,
+) -> Result<Json<PromptTemplateResponse>, ApiError> {
+    validate_prompt_template_update(&body)?;
+    let pool = db_pool(&state)?;
+    let existing = load_owned_template_row(pool, template_id, user.id).await?;
+    validate_default_template_update(&existing, &body)?;
+
+    let next_name = body.name.clone().unwrap_or_else(|| existing.name.clone());
+    let next_scope = body.scope.clone().unwrap_or_else(|| existing.scope.clone());
+    let next_character_id = next_optional_uuid(existing.character_id, body.character_id.clone());
+    let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
+    let next_temperature = body.temperature.unwrap_or(existing.temperature);
+    let next_top_p = body.top_p.unwrap_or(existing.top_p);
+    let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
+    let next_reasoning_effort =
+        next_optional_string(existing.reasoning_effort, body.reasoning_effort);
+    let next_enable_thinking = body.enable_thinking.unwrap_or(existing.enable_thinking);
+
+    let row = sqlx::query(
+        "UPDATE prompt_templates SET \
+         name = $1, scope = $2, character_id = $3, model_preset_id = $4, temperature = $5, \
+         top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
+         WHERE id = $10 AND user_id = $11 \
+         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
+    )
+    .bind(next_name)
+    .bind(next_scope)
+    .bind(next_character_id)
+    .bind(next_model_preset_id)
+    .bind(next_temperature)
+    .bind(next_top_p)
+    .bind(next_max_tokens)
+    .bind(next_reasoning_effort)
+    .bind(next_enable_thinking)
+    .bind(template_id)
+    .bind(user.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to update prompt template"))?;
+
+    Ok(Json(response_from_template(
+        template_row_from_pg(row),
+        &HashMap::new(),
+    )))
+}
+
+pub async fn delete_template(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<axum::http::StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let existing = load_owned_template_row(pool, template_id, user.id).await?;
+    check_template_delete_allowed(&existing)?;
+    sqlx::query("DELETE FROM prompt_templates WHERE id = $1 AND user_id = $2")
+        .bind(template_id)
+        .bind(user.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete prompt template"))?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+pub async fn duplicate_template(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<(axum::http::StatusCode, Json<PromptTemplateDetailResponse>), ApiError> {
+    let pool = db_pool(&state)?;
+    let src = load_owned_template_row(pool, template_id, user.id).await?;
+    let src_block_rows = sqlx::query(
+        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+    let src_blocks: Vec<_> = src_block_rows.into_iter().map(block_row_from_pg).collect();
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to duplicate prompt template"))?;
+    let new_template_id = Uuid::new_v4();
+    let new_template_row = sqlx::query(
+        "INSERT INTO prompt_templates \
+         (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
+    )
+    .bind(new_template_id)
+    .bind(user.id)
+    .bind(format!("{} (副本)", src.name))
+    .bind(src.scope)
+    .bind(src.model_preset_id)
+    .bind(src.temperature)
+    .bind(src.top_p)
+    .bind(src.max_tokens)
+    .bind(src.reasoning_effort)
+    .bind(src.enable_thinking)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to duplicate prompt template"))?;
+
+    let mut new_blocks = Vec::new();
+    for block in src_blocks {
+        let row = sqlx::query(
+            "INSERT INTO prompt_blocks (id, template_id, role, title, content, enabled, order_no, priority) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 0) \
+             RETURNING id, created_at, updated_at, template_id, role, title, content, enabled, order_no",
+        )
+        .bind(Uuid::new_v4())
+        .bind(new_template_id)
+        .bind(block.role)
+        .bind(block.title)
+        .bind(block.content)
+        .bind(block.enabled)
+        .bind(block.order_no)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to duplicate prompt template"))?;
+        new_blocks.push(response_from_block(block_row_from_pg(row)));
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to duplicate prompt template"))?;
+
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(PromptTemplateDetailResponse {
+            template: response_from_template(
+                template_row_from_pg(new_template_row),
+                &HashMap::new(),
+            ),
+            blocks: new_blocks,
+        }),
+    ))
+}
+
 pub async fn list_template_blocks(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1305,6 +1842,139 @@ pub async fn list_template_blocks(
     .fetch_all(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(block_row_from_pg)
+            .map(response_from_block)
+            .collect(),
+    ))
+}
+
+pub async fn create_block(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptBlockCreateRequest>,
+) -> Result<(axum::http::StatusCode, Json<PromptBlockResponse>), ApiError> {
+    validate_prompt_block_create(&body)?;
+    let pool = db_pool(&state)?;
+    let template = load_owned_template_row(pool, template_id, user.id).await?;
+    check_template_not_default(&template)?;
+    let row = sqlx::query(
+        "INSERT INTO prompt_blocks (id, template_id, role, title, content, enabled, order_no, priority) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 0) \
+         RETURNING id, created_at, updated_at, template_id, role, title, content, enabled, order_no",
+    )
+    .bind(Uuid::new_v4())
+    .bind(template_id)
+    .bind(body.role)
+    .bind(body.title)
+    .bind(body.content)
+    .bind(body.enabled)
+    .bind(body.order_no)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create block"))?;
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(response_from_block(block_row_from_pg(row))),
+    ))
+}
+
+pub async fn update_block(
+    Path(block_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptBlockUpdateRequest>,
+) -> Result<Json<PromptBlockResponse>, ApiError> {
+    validate_prompt_block_update(&body)?;
+    let pool = db_pool(&state)?;
+    let (existing, is_default) = load_owned_block_row_with_default(pool, block_id, user.id).await?;
+    if is_default {
+        return Err(ApiError::forbidden("Cannot modify default template"));
+    }
+    let row = sqlx::query(
+        "UPDATE prompt_blocks SET role = $1, title = $2, content = $3, enabled = $4, order_no = $5, updated_at = NOW() \
+         WHERE id = $6 \
+         RETURNING id, created_at, updated_at, template_id, role, title, content, enabled, order_no",
+    )
+    .bind(body.role.unwrap_or(existing.role))
+    .bind(body.title.unwrap_or(existing.title))
+    .bind(body.content.unwrap_or(existing.content))
+    .bind(body.enabled.unwrap_or(existing.enabled))
+    .bind(body.order_no.unwrap_or(existing.order_no))
+    .bind(block_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to update prompt block"))?;
+    Ok(Json(response_from_block(block_row_from_pg(row))))
+}
+
+pub async fn delete_block(
+    Path(block_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<axum::http::StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let (_existing, is_default) =
+        load_owned_block_row_with_default(pool, block_id, user.id).await?;
+    if is_default {
+        return Err(ApiError::forbidden("Cannot modify default template"));
+    }
+    sqlx::query("DELETE FROM prompt_blocks WHERE id = $1")
+        .bind(block_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete prompt block"))?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+pub async fn reorder_blocks(
+    Path(template_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PromptBlockReorderRequest>,
+) -> Result<Json<Vec<PromptBlockResponse>>, ApiError> {
+    if body.block_ids.is_empty() {
+        return Err(ApiError::unprocessable(
+            "block_ids must contain at least 1 item",
+        ));
+    }
+    let pool = db_pool(&state)?;
+    let template = load_owned_template_row(pool, template_id, user.id).await?;
+    check_template_not_default(&template)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reorder prompt blocks"))?;
+    for (order, block_id) in body.block_ids.iter().enumerate() {
+        let result = sqlx::query(
+            "UPDATE prompt_blocks SET order_no = $1, updated_at = NOW() WHERE id = $2 AND template_id = $3",
+        )
+        .bind(order as i32)
+        .bind(block_id)
+        .bind(template_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to reorder prompt blocks"))?;
+        if result.rows_affected() == 0 {
+            return Err(ApiError::bad_request(format!(
+                "Block {block_id} does not belong to this template"
+            )));
+        }
+    }
+    let rows = sqlx::query(
+        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reorder prompt blocks"))?;
 
     Ok(Json(
         rows.into_iter()
@@ -1583,15 +2253,20 @@ mod tests {
 
     use super::{
         AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
-        ModelPresetsQuery, PromptBlockRow, PromptSchemeRow, PromptSchemesQuery, PromptTemplateRow,
-        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock, RenderPreviewRequest,
-        SettingsModelProfileRow, count_scheme_bindings_from_rows,
-        count_template_bindings_from_rows, get_scheme_bound_characters,
+        ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest, PromptBlockRow,
+        PromptBlockUpdateRequest, PromptSchemeRow, PromptSchemesQuery, PromptTemplateCreateRequest,
+        PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
+        RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
+        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
+        create_template, delete_block, delete_template, get_scheme_bound_characters,
         get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
         list_template_blocks, list_templates, list_variables, render_preview,
         render_preview_prep_response, response_from_block, response_from_bound_character,
         response_from_model_preset, response_from_scheme, response_from_settings_model,
-        response_from_template, scheme_scope_field, select_bound_character_columns,
+        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
+        update_template, validate_default_template_update, validate_prompt_block_create,
+        validate_prompt_block_update, validate_prompt_template_create,
+        validate_prompt_template_update,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -2153,6 +2828,242 @@ mod tests {
                 .and_then(|segment| segment.full_key.as_deref()),
             Some("custom.名字")
         );
+    }
+
+    #[test]
+    fn prompt_template_write_sidecar_validators_match_python_schema_bounds() {
+        validate_prompt_template_create(&PromptTemplateCreateRequest {
+            name: "Chat Template".to_string(),
+            scope: "chat".to_string(),
+            character_id: None,
+            model_preset_id: None,
+            temperature: 0.7,
+            top_p: 1.0,
+            max_tokens: 65_535,
+            reasoning_effort: Some("medium".to_string()),
+            enable_thinking: false,
+        })
+        .expect("valid template create request should pass");
+
+        assert_eq!(
+            validate_prompt_template_create(&PromptTemplateCreateRequest {
+                name: "".to_string(),
+                scope: "chat".to_string(),
+                character_id: None,
+                model_preset_id: None,
+                temperature: 0.7,
+                top_p: 1.0,
+                max_tokens: 65_535,
+                reasoning_effort: None,
+                enable_thinking: false,
+            })
+            .expect_err("empty name should fail")
+            .detail,
+            "name must be between 1 and 100 characters"
+        );
+        assert_eq!(
+            validate_prompt_template_update(&PromptTemplateUpdateRequest {
+                scope: Some("invalid".to_string()),
+                ..PromptTemplateUpdateRequest::default()
+            })
+            .expect_err("invalid scope should fail")
+            .detail,
+            "scope must match pattern ^(chat|diary|moment)$"
+        );
+        assert_eq!(
+            validate_prompt_template_update(&PromptTemplateUpdateRequest {
+                reasoning_effort: NullablePatchField::Value("maximum".to_string()),
+                ..PromptTemplateUpdateRequest::default()
+            })
+            .expect_err("invalid reasoning effort should fail")
+            .detail,
+            "reasoning_effort must match pattern ^(low|medium|high)$"
+        );
+    }
+
+    #[test]
+    fn prompt_default_template_write_sidecar_blocks_identity_fields_only() {
+        let default_template = PromptTemplateRow {
+            is_default: true,
+            ..template_row()
+        };
+
+        validate_default_template_update(
+            &default_template,
+            &PromptTemplateUpdateRequest {
+                model_preset_id: NullablePatchField::Null,
+                temperature: Some(0.9),
+                top_p: Some(0.8),
+                max_tokens: Some(2048),
+                reasoning_effort: NullablePatchField::Value("high".to_string()),
+                enable_thinking: Some(true),
+                ..PromptTemplateUpdateRequest::default()
+            },
+        )
+        .expect("default templates may update model config fields like Python");
+
+        let err = validate_default_template_update(
+            &default_template,
+            &PromptTemplateUpdateRequest {
+                name: Some("Renamed".to_string()),
+                scope: Some("diary".to_string()),
+                character_id: NullablePatchField::Null,
+                ..PromptTemplateUpdateRequest::default()
+            },
+        )
+        .expect_err("default template identity fields should be blocked");
+
+        assert_eq!(err.status, axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(
+            err.detail,
+            "Cannot modify default template fields: character_id, name, scope"
+        );
+    }
+
+    #[test]
+    fn prompt_block_write_sidecar_validators_match_python_schema_bounds() {
+        validate_prompt_block_create(&PromptBlockCreateRequest {
+            role: "system".to_string(),
+            title: "Persona".to_string(),
+            content: "You are helpful.".to_string(),
+            enabled: true,
+            order_no: 0,
+        })
+        .expect("valid block create request should pass");
+
+        assert_eq!(
+            validate_prompt_block_create(&PromptBlockCreateRequest {
+                role: "tool".to_string(),
+                title: "Persona".to_string(),
+                content: "You are helpful.".to_string(),
+                enabled: true,
+                order_no: 0,
+            })
+            .expect_err("invalid role should fail")
+            .detail,
+            "role must match pattern ^(system|user|assistant)$"
+        );
+        assert_eq!(
+            validate_prompt_block_create(&PromptBlockCreateRequest {
+                role: "system".to_string(),
+                title: "".to_string(),
+                content: "You are helpful.".to_string(),
+                enabled: true,
+                order_no: 0,
+            })
+            .expect_err("empty title should fail")
+            .detail,
+            "title must be between 1 and 100 characters"
+        );
+        assert_eq!(
+            validate_prompt_block_update(&PromptBlockUpdateRequest {
+                role: Some("tool".to_string()),
+                ..PromptBlockUpdateRequest::default()
+            })
+            .expect_err("invalid update role should fail")
+            .detail,
+            "role must match pattern ^(system|user|assistant)$"
+        );
+        assert_eq!(
+            validate_prompt_block_update(&PromptBlockUpdateRequest {
+                order_no: Some(-1),
+                ..PromptBlockUpdateRequest::default()
+            })
+            .expect_err("negative order should fail")
+            .detail,
+            "order_no must be greater than or equal to 0"
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_template_write_sidecar_valid_requests_reach_db_pool_boundary() {
+        let template_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
+        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+
+        let err = create_template(
+            state.clone(),
+            sample_user(),
+            Json(PromptTemplateCreateRequest {
+                name: "Sidecar Template".to_string(),
+                scope: "chat".to_string(),
+                character_id: None,
+                model_preset_id: None,
+                temperature: 0.7,
+                top_p: 1.0,
+                max_tokens: 65_535,
+                reasoning_effort: None,
+                enable_thinking: false,
+            }),
+        )
+        .await
+        .expect_err("valid create should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = update_template(
+            axum::extract::Path(template_id),
+            state.clone(),
+            sample_user(),
+            Json(PromptTemplateUpdateRequest {
+                name: Some("Renamed".to_string()),
+                ..PromptTemplateUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("valid update should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = delete_template(
+            axum::extract::Path(template_id),
+            state.clone(),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid delete should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn prompt_block_write_sidecar_valid_requests_reach_db_pool_boundary() {
+        let template_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
+        let block_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000021").expect("uuid should parse");
+        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+
+        let err = create_block(
+            axum::extract::Path(template_id),
+            state.clone(),
+            sample_user(),
+            Json(PromptBlockCreateRequest {
+                role: "system".to_string(),
+                title: "Persona".to_string(),
+                content: "You are helpful.".to_string(),
+                enabled: true,
+                order_no: 0,
+            }),
+        )
+        .await
+        .expect_err("valid block create should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = update_block(
+            axum::extract::Path(block_id),
+            state.clone(),
+            sample_user(),
+            Json(PromptBlockUpdateRequest {
+                title: Some("Renamed".to_string()),
+                ..PromptBlockUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("valid block update should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
+
+        let err = delete_block(axum::extract::Path(block_id), state.clone(), sample_user())
+            .await
+            .expect_err("valid block delete should reach db pool boundary");
+        assert_eq!(err.detail, "database pool not configured");
     }
 
     #[tokio::test]

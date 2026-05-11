@@ -840,7 +840,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership,
+characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media direct Rust sidecar list/lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
@@ -2289,7 +2289,7 @@ to confirm `provider_model_prompt_contracts.json`,
 `backend/app/services/provider_validation.py`,
 `rust/crates/provider-gateway/src/validation.rs`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still keep
-F-B provider/model/prompt/settings direct read sidecars as contract truth only beneath the broad
+F-B provider/model/prompt/settings direct read/write-prep sidecars as contract truth only beneath the broad
 Python-owned `/api` lane. Provider custom base_url validation remains
 public HTTPS-only, blocks localhost/private-network targets, rejects embedded
 credentials, and keeps trusted success semantics narrow. In exact audit terms:
@@ -2299,7 +2299,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and render-preview POST sidecar registration; it is not gateway-mounted Rust prompt routing and does not transfer production preview/token truth
+- it records direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus render-preview POST sidecar and prompt template/block write sidecar registration; it is not gateway-mounted Rust prompt routing and does not transfer production preview/token truth
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover

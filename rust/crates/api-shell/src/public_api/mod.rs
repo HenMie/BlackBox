@@ -95,14 +95,31 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/prompts/render-preview",
             post(prompts::render_preview),
         )
-        .route("/api/v1/prompts/templates", get(prompts::list_templates))
+        .route(
+            "/api/v1/prompts/templates",
+            get(prompts::list_templates).post(prompts::create_template),
+        )
         .route(
             "/api/v1/prompts/templates/{template_id}",
-            get(prompts::get_template),
+            get(prompts::get_template)
+                .patch(prompts::update_template)
+                .delete(prompts::delete_template),
+        )
+        .route(
+            "/api/v1/prompts/templates/{template_id}/duplicate",
+            post(prompts::duplicate_template),
         )
         .route(
             "/api/v1/prompts/templates/{template_id}/blocks",
-            get(prompts::list_template_blocks),
+            get(prompts::list_template_blocks).post(prompts::create_block),
+        )
+        .route(
+            "/api/v1/prompts/blocks/{block_id}",
+            patch(prompts::update_block).delete(prompts::delete_block),
+        )
+        .route(
+            "/api/v1/prompts/templates/{template_id}/blocks/reorder",
+            post(prompts::reorder_blocks),
         )
         .route(
             "/api/v1/prompts/templates/{template_id}/bound-characters",

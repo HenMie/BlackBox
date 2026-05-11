@@ -52,10 +52,10 @@
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar registration exists; token metrics remain Python production truth"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block write sidecar registration exists; token metrics remain Python production truth"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar registration are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, production preview ownership, production token-estimate truth, or gateway ownership."
+      "stop_line": "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar and prompt template/block write sidecar registration are read/default/error/catalog/preview/write-parity prep only with no nginx exception; they do not migrate prompt-scheme/model/provider/settings public writes, production preview ownership, production token-estimate truth, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",

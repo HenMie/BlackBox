@@ -3103,8 +3103,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_prompt_read_sidecar_routes() {
+    async fn router_registers_public_prompt_sidecar_routes() {
         let template_id = "00000000-0000-0000-0000-000000000601";
+        let block_id = "00000000-0000-0000-0000-000000000602";
         assert_public_sidecar_route_requires_db(
             Method::GET,
             "/api/v1/prompts/variables",
@@ -3133,6 +3134,54 @@ mod tests {
             Method::GET,
             &format!("/api/v1/prompts/templates/{template_id}/bound-characters"),
             Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/prompts/templates",
+            Body::from(r#"{"name":"My Template","scope":"chat"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/prompts/templates/{template_id}"),
+            Body::from(r#"{"name":"Renamed"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/prompts/templates/{template_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/prompts/templates/{template_id}/duplicate"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/prompts/templates/{template_id}/blocks"),
+            Body::from(r#"{"title":"Persona","content":"You are helpful.","role":"system"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/prompts/blocks/{block_id}"),
+            Body::from(r#"{"title":"Renamed"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/prompts/blocks/{block_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/prompts/templates/{template_id}/blocks/reorder"),
+            Body::from(format!(r#"{{"block_ids":["{block_id}"]}}"#)),
         )
         .await;
         assert_public_sidecar_route_requires_db(

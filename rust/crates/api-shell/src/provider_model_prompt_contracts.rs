@@ -77,10 +77,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 safety_guards: vec![
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar registration exists; token metrics remain Python production truth".to_string(),
+                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block write sidecar registration exists; token metrics remain Python production truth".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar registration are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, production preview ownership, production token-estimate truth, or gateway ownership.".to_string(),
+                stop_line: "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar and prompt template/block write sidecar registration are read/default/error/catalog/preview/write-parity prep only with no nginx exception; they do not migrate prompt-scheme/model/provider/settings public writes, production preview ownership, production token-estimate truth, or gateway ownership.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),

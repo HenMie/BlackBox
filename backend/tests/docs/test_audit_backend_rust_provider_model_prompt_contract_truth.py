@@ -235,19 +235,14 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_
     assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
-def test_provider_model_prompt_contract_truth_rejects_prompt_write_route_mount():
+def test_provider_model_prompt_contract_truth_allows_prompt_template_block_write_sidecars():
     module = _load_module()
-    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
-    summary = _summary(
-        module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/prompts/templates", post(prompts::create_template))\n',
-    )
+    summary = _summary(module)
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
         "rust_prompt_model_public_sidecars_are_registered_and_guarded"
-    ] is False
-    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
+    ] is True
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is True
 
 
 @pytest.mark.parametrize(
