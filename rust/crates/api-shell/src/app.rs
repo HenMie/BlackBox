@@ -3406,6 +3406,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_character_sidecar_routes() {
+        let character_id = "00000000-0000-0000-0000-000000000c11";
+        assert_public_sidecar_route_requires_db(Method::GET, "/api/v1/characters", Body::empty())
+            .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/characters/{character_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/characters/{character_id}/memory-toggles"),
+            Body::from(r#"{"memory_recall_enabled":false}"#),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn router_registers_public_conversation_read_sidecar_routes() {
         let conversation_id = "00000000-0000-0000-0000-000000000d01";
         for path in [
@@ -3969,7 +3988,7 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert!(
@@ -4441,7 +4460,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
@@ -5306,7 +5325,7 @@ mod tests {
         assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],

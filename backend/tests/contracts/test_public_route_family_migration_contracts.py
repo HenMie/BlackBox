@@ -90,6 +90,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     provider = _row(
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
     )
+    characters = _row("/api/v1/characters")
 
     assert "table_fill/all" in memory["stop_line"]
     assert "production public /api/v1/memory traffic" in memory["stop_line"]
@@ -112,6 +113,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "production /api/v1/admin traffic" in admin["stop_line"]
     assert "admin authz/audit write transfer" in admin["stop_line"]
     assert "cleanup job runtime" in admin["stop_line"]
+    assert "memory-toggle PATCH route registration" in characters["rust_public_surface"]
+    assert "no Rust character CRUD route owner" in characters["rust_public_surface"]
+    assert "production gateway traffic ownership transfer" in characters["stop_line"]
+    assert "character CRUD create/update/delete write transfer beyond memory toggles" in characters["stop_line"]
     assert "direct Rust sidecar GET /api/v1/diary" in moments_diary["rust_public_surface"]
     assert "GET /api/v1/moments/feed" in moments_diary["rust_public_surface"]
     assert "production /api/v1/diary" in moments_diary["stop_line"]

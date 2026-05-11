@@ -40,7 +40,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/character-memory/toggles/apply".to_string(),
                 ],
                 rust_public_router: Some(
-                    "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
+                    "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
                 ),
                 gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
                 traffic_owner: "Python".to_string(),
@@ -48,11 +48,11 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 job_emitter_owner: "Python where side effects exist".to_string(),
                 rollback_target: "Python".to_string(),
                 parity_status:
-                    "read/error/memory-toggle/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration; production route-family owner remains Python"
+                    "read/error/memory-toggle/memory-recall helper contracts plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration; production route-family owner remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Character direct Rust sidecar GET registration and helper contracts do not migrate production gateway traffic, character CRUD writes, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+                    "Character direct Rust sidecar GET plus memory-toggle PATCH registration and helper contracts do not migrate production gateway traffic, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
                         .to_string(),
             },
             CharacterConversationSurfaceContract {
@@ -94,7 +94,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
         ],
         non_claims: vec![
             "not public /api/v1/characters cutover".to_string(),
-            "not character CRUD or memory-write ownership transfer".to_string(),
+            "not character CRUD create/update/delete or memory-write ownership transfer".to_string(),
             "not public /api/v1/conversations or chat import cutover".to_string(),
             "not conversation/message write/regeneration or SSE ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(
             character.rust_public_router.as_deref(),
             Some(
-                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert_eq!(

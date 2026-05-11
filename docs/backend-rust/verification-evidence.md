@@ -840,7 +840,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership,
+characters direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration, calendar/stickers direct Rust sidecar route registration, provider/model/prompt/settings direct Rust read/write-prep sidecar route registration, memory direct Rust read sidecar route registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media direct Rust sidecar list/lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family ownership with no nginx exception,
@@ -2324,17 +2324,17 @@ parity payload wiring, `backend/app/main.py`,
 `backend/app/services/rust_candidate_write.py`, `route-owner-manifest-v0.md`,
 `phase-c-read-internalization-20260411.md`, and the public route-family matrix
 still keep F-C character/conversation/message-history as contract truth only
-beneath the broad Python-owned `/api` lane. The audit records that the direct Rust sidecar GET list/detail route registration exists for
+beneath the broad Python-owned `/api` lane. The audit records that the direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration exists for
 `/api/v1/characters`, public `/api/v1/characters` production gateway traffic remains Python-owned, and public
 `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned while
 conversation list/detail/messages/branches read sidecars are registered.
 
 This verification maps character/conversation F-C contract truth only:
 
-- it records direct Rust sidecar GET list/detail route registration plus direct Rust sidecar conversation list/detail/messages/branches GET route registration; it is not production gateway-mounted Rust character or conversation routing
+- it records direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration and direct Rust sidecar conversation list/detail/messages/branches GET route registration; it is not production gateway-mounted Rust character or conversation routing
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove public `/api/v1/conversations` or chat-import cutover
-- it does **not** prove character CRUD or memory-write ownership transfer
+- it does **not** prove character CRUD create/update/delete or memory-write ownership transfer
 - it does **not** prove conversation/message write/regeneration or SSE ownership transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff

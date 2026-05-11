@@ -132,7 +132,7 @@
       "route_family": "/api/v1/characters",
       "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
       "python_router": "backend/app/routers/characters.py",
-      "rust_public_surface": "character read/toggle contract helpers plus direct Rust sidecar GET list/detail route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; no Rust character write router or gateway exception",
+      "rust_public_surface": "character read/toggle contract helpers plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; no Rust character CRUD route owner or gateway exception",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -140,9 +140,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "read/toggle helper contracts plus direct Rust sidecar GET list/detail route registration exist; production route-family owner remains Python",
+      "parity_status": "read/toggle helper contracts plus direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration exist; production route-family owner remains Python",
       "cutover_ready": false,
-      "stop_line": "Character direct Rust sidecar GET registration is not public production gateway traffic ownership transfer, character CRUD write transfer, memory-write side effects, broad /api cutover, or Python retirement."
+      "stop_line": "Character direct Rust sidecar GET plus memory-toggle PATCH registration is not public production gateway traffic ownership transfer, character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/memory",

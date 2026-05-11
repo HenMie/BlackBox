@@ -1386,14 +1386,14 @@ work:
    F-C character/conversation/message-history contract truth executable before
    any owner-transfer claim. This records the existing Rust internal
    character read/error/memory-toggle/memory-recall helper contracts plus
-   direct Rust sidecar GET list/detail route registration plus direct Rust
+   direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration and direct Rust
    sidecar conversation list/detail/messages/branches GET route registration,
    conversation read/error/message-history contracts, and narrow chat
    `candidate_write` helper contracts, while public `/api/v1/characters`
    production gateway traffic and public `/api/v1/conversations`/chat-import/SSE traffic remain
    on Python through `DEFAULT_API_UPSTREAM`. Broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
-   characters now have direct Rust sidecar GET list/detail route registration
+   characters now have direct Rust sidecar GET list/detail plus memory-toggle PATCH route registration
    and conversation read routes now have direct Rust sidecar route registration
    while production gateway traffic remains Python-owned.
 39c7. `memory_route_family_contracts.rs`,

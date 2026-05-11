@@ -21,7 +21,8 @@ def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
 
     character_surface = CONTRACTS["surfaces"][0]
     assert character_surface["rust_public_router"] == (
-        "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
+        "GET /api/v1/characters, GET /api/v1/characters/{character_id}, and "
+        "PATCH /api/v1/characters/{character_id}/memory-toggles "
         "in rust/crates/api-shell/src/public_api/mod.rs"
     )
     assert character_surface["gateway_surface"] == (
@@ -49,9 +50,9 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
     assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
     assert "/_internal/characters/read-contracts" in character_surface["rust_internal_helpers"]
     assert "/_internal/character-memory/toggles/apply" in character_surface["rust_internal_helpers"]
-    assert "direct Rust sidecar GET registration" in character_surface["stop_line"]
+    assert "direct Rust sidecar GET plus memory-toggle PATCH registration" in character_surface["stop_line"]
     assert "production gateway traffic" in character_surface["stop_line"]
-    assert "character CRUD writes" in character_surface["stop_line"]
+    assert "character CRUD create/update/delete writes beyond memory toggles" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
 
@@ -82,7 +83,7 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not public /api/v1/characters cutover",
-        "not character CRUD or memory-write ownership transfer",
+        "not character CRUD create/update/delete or memory-write ownership transfer",
         "not public /api/v1/conversations or chat import cutover",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",
