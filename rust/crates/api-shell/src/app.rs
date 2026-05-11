@@ -2731,8 +2731,32 @@ mod tests {
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
         assert_eq!(memory.traffic_owner, "Python");
         assert!(memory.stop_line.contains("table_fill/all"));
-        assert_eq!(media.traffic_owner, "Python");
+        assert!(media.traffic_owner.starts_with("hybrid"));
         assert!(media.stop_line.contains("storage/artifact handoff"));
+        let provider = contracts
+            .iter()
+            .find(|contract| {
+                contract.route_family
+                    == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+            })
+            .expect("provider/model/prompt route-family contract should exist");
+        assert!(provider.traffic_owner.starts_with("hybrid"));
+        assert!(
+            provider
+                .gateway_surface
+                .contains("/api/v1/prompts/variables")
+        );
+        assert!(provider.gateway_surface.contains("DEFAULT_API_UPSTREAM"));
+        assert!(
+            provider
+                .stop_line
+                .contains("not gateway cutover for residual F-B routes")
+        );
+        assert!(
+            provider
+                .stop_line
+                .contains("public HTTPS-only custom base_url validation")
+        );
     }
 
     #[test]

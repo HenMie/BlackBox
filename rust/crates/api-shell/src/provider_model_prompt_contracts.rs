@@ -69,18 +69,19 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/prompts/error/template-not-found/materialize".to_string(),
                     "/_internal/prompts/error/scheme-not-found/materialize".to_string(),
                 ],
-                rust_public_router: Some("GET /api/v1/prompts/variables, POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
-                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
-                traffic_owner: "Python".to_string(),
+                rust_public_router: Some("GET/OPTIONS /api/v1/prompts/variables is gateway-routed to Rust; POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions".to_string()),
+                gateway_surface: "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)".to_string(),
                 db_write_owner: "Python".to_string(),
                 rollback_target: "Python".to_string(),
                 safety_guards: vec![
+                    "prompt variables catalog is a read-only Rust gateway exception that ignores legacy scope like Python".to_string(),
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth".to_string(),
+                    "prompt template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration are read/default/error/catalog/preview/write-parity prep only with no nginx exception; they do not migrate model/provider/settings public writes, prompt-scheme production route ownership, production preview ownership, production token-estimate truth, or gateway ownership.".to_string(),
+                stop_line: "Prompt variables catalog GET/OPTIONS is a narrow gateway-routed Rust exception; prompt template/block/scheme/bound-character sidecars, render-preview POST sidecar, and prompt template/block/scheme write sidecar registration remain read/default/error/catalog/preview/write-parity prep only for the residual prompt/prompt-scheme family; this does not migrate prompt template CRUD ownership, prompt-scheme production route ownership, production preview ownership, production token-estimate truth, model/provider/settings public writes, broad /api cutover, or Python retirement.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
@@ -113,7 +114,8 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
         ],
         non_claims: vec![
             "not public /api/v1/providers/credentials cutover".to_string(),
-            "not public /api/v1/prompts or /api/v1/prompt-schemes cutover".to_string(),
+            "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS".to_string(),
+            "not public /api/v1/prompt-schemes cutover".to_string(),
             "not public /api/v1/model-presets or /api/v1/settings/models cutover".to_string(),
             "not admin/settings route ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
@@ -157,10 +159,14 @@ mod tests {
                 && surface
                     .rust_public_router
                     .as_deref()
-                    .is_some_and(|route| route.contains("GET /api/v1"))
-                && surface.gateway_surface
+                    .is_some_and(|route| route.contains("GET /api/v1") || route.contains("GET/OPTIONS /api/v1"))
+                && (surface.gateway_surface
                     == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
-                && surface.traffic_owner == "Python"
+                    || surface.gateway_surface
+                        == "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM")
+                && (surface.traffic_owner == "Python"
+                    || surface.traffic_owner
+                        == "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)")
                 && surface.db_write_owner == "Python"
                 && surface.rollback_target == "Python"
                 && !surface.cutover_ready

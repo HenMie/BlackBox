@@ -87,6 +87,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
         "/api/v1/media metadata list",
+        "/api/v1/prompts variables catalog",
         "/api/v1/characters memory-toggle writes",
         "/api/v1/calendar anniversary writes",
         "/api/v1/data backup public-read GET family",
@@ -110,6 +111,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/providers/credentials",
         "/api/v1/calendar month/festival reads",
         "/api/v1/media upload/delete/file-serving + generated-image runtime",
+        "/api/v1/prompts",
         "/api/admin*",
         "/api/v1/moments + /api/v1/diary",
     ]:

@@ -84,7 +84,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "provider_model_prompt_contract_truth_ready": True,
     }
     assert "not broad public /api cutover" in summary["non_claims"]
-    assert "F-B prep only" in summary["conclusion"]
+    assert "F-B variable-catalog hybrid plus residual prep only" in summary["conclusion"]
     assert "public HTTPS-only" in summary["conclusion"]
     assert summary["checks"]["provider_credentials_public_handler_prep"][
         "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
@@ -131,6 +131,24 @@ def test_provider_model_prompt_contract_truth_rejects_gateway_exception():
         1,
     )
     summary = _summary(module, nginx_conf=injected)
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "gateway_keeps_f_b_traffic_on_default_python_lane"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_requires_prompt_variables_exact_exception():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "        location = /api/v1/prompts/variables {",
+            "        location = /api/v1/prompts/variables-missing {",
+            1,
+        ),
+    )
 
     assert summary["checks"]["python_gateway_boundary"][
         "gateway_keeps_f_b_traffic_on_default_python_lane"

@@ -1223,7 +1223,7 @@ work:
    `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not
    leader-allowed now, and the current Rust public exceptions are auth,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
-   GET/OPTIONS, calendar anniversary writes, backup public-read GETs, exact export
+   GET/OPTIONS, prompt variables catalog GET/OPTIONS, calendar anniversary writes, backup public-read GETs, exact export
    trigger/download, exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
    work should stay in matrix/parity/rollback prep until Phase E, approval,
    runtime/scheduler, storage/artifact, and rollback gates close.
@@ -1295,10 +1295,10 @@ work:
    GET/OPTIONS, character memory-toggle writes, calendar anniversary writes,
    backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character list/detail,
-   calendar month reads/stickers, provider/model/prompt/settings, memory read
+   calendar month reads/stickers, provider/model/prompt/settings residual routes, memory read
    routes, moments/diary read routes, and admin read routes now have direct Rust
    sidecar route registration while production gateway traffic remains
-   Python-owned; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   Python-owned outside the prompt variables catalog exception; conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below route-family-complete ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
@@ -1371,9 +1371,9 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus direct sidecar provider credential list/detail/create/delete/validate plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
+   plus direct sidecar provider credential list/detail/create/delete/validate, a prompt variables catalog GET/OPTIONS gateway exception, and prompt template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
    providers/prompts/prompt-schemes/model-presets/settings-models while keeping
-   provider credential validation gateway ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
+   provider credential validation gateway ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond these sidecars, prompt template CRUD ownership, prompt-scheme production route ownership, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
    embedded credentials, and does not widen trusted success semantics. Broad
@@ -1433,7 +1433,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings residual routes, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned outside the prompt variables catalog exception, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
    production traffic, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
    and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
@@ -1840,7 +1840,7 @@ work:
   public `/api` cutover, **not** storage/artifact ownership handoff, and
   **not** Python retirement.
 - The provider/model/prompt F-B contract truth audit is **not** public
-  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` route-family cutover beyond variables catalog GET/OPTIONS, **not** public
   `/api/v1/prompt-schemes` cutover, **not** public `/api/v1/model-presets` or
   `/api/v1/settings/models` cutover, **not** admin/settings route ownership
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
