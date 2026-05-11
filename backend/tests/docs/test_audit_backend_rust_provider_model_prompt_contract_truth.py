@@ -249,7 +249,7 @@ def test_provider_model_prompt_contract_truth_allows_prompt_template_block_schem
     ("route_path", "method_expr", "handler_expr"),
     [
         ("/api/v1/model-presets", "post", "prompts::create_model_preset"),
-        ("/api/v1/settings/models", "patch", "prompts::update_settings_model"),
+        ("/api/v1/model-presets/{preset_id}", "patch", "prompts::update_model_preset"),
     ],
 )
 def test_provider_model_prompt_contract_truth_rejects_public_write_route_mount(
@@ -282,6 +282,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
         "prompt_scheme_write_sidecar_valid_requests_reach_db_pool_boundary",
         "model_presets_valid_request_reaches_db_pool_boundary",
         "settings_models_valid_request_reaches_db_pool_boundary",
+        "settings_model_write_sidecar_valid_request_reaches_db_pool_boundary",
         "prompt_render_preview_valid_request_reaches_db_pool_boundary",
     ):
         summary = _summary(
@@ -310,6 +311,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contr
         "model_preset_public_handler_prep_matches_read_contract_shape",
         "settings_model_public_handler_prep_matches_follow_admin_shape",
         "settings_model_public_handler_prep_matches_custom_preset_shape",
+        "settings_model_write_sidecar_validators_match_python_schema_bounds",
     ):
         summary = _summary(
             module,
@@ -337,6 +339,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_seman
         "prompt_scheme_public_handler_prep_counts_scheme_bindings_by_scope_columns",
         "prompt_bound_character_public_handler_prep_uses_scope_specific_scheme_columns",
         "model_preset_public_handler_prep_marks_user_owned_rows_non_global",
+        "settings_model_write_sidecar_validates_task_preset_compatibility",
         "prompt_render_preview_public_handler_prep_supports_parameterized_variables",
         "prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text",
     ):

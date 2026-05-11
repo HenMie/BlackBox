@@ -3236,7 +3236,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_model_and_settings_read_sidecar_routes() {
+    async fn router_registers_public_model_and_settings_sidecar_routes() {
         let preset_id = "00000000-0000-0000-0000-000000000801";
         assert_public_sidecar_route_requires_db(
             Method::GET,
@@ -3260,6 +3260,12 @@ mod tests {
             Method::GET,
             "/api/v1/settings/models/embedding",
             Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            "/api/v1/settings/models/embedding",
+            Body::from(r#"{"assignment_mode":"follow_admin","model_preset_id":null}"#),
         )
         .await;
     }

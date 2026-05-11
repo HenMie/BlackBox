@@ -125,7 +125,9 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "production /api/v1/stickers" in calendar_stickers["stop_line"]
     assert "render-preview POST sidecar" in provider["rust_public_surface"]
     assert "prompt template/block/scheme write sidecars" in provider["rust_public_surface"]
+    assert "settings assignment PATCH sidecar" in provider["rust_public_surface"]
     assert "production preview/token owner" in provider["parity_status"]
+    assert "production settings assignment route ownership" in provider["parity_status"]
     assert "prompt-scheme production route ownership remain Python" in provider[
         "parity_status"
     ]

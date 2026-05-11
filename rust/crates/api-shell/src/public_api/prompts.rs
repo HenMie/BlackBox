@@ -14,7 +14,8 @@ use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser
 use crate::{
     PromptVariableCatalogContracts, app::AppState, canonicalize_model_preset_type,
     character_memory_recall::build_character_response_memory_recall_payload,
-    prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
+    expected_preset_type_for_task, prompt_variable_catalog_contracts,
+    resolve_model_preset_request_filter,
 };
 
 #[derive(Debug, Deserialize, Default)]
@@ -41,6 +42,12 @@ pub struct ModelPresetsQuery {
 #[derive(Debug, Deserialize, Default)]
 pub struct SettingsModelsPath {
     pub task_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SettingsModelUpdateRequest {
+    pub assignment_mode: String,
+    pub model_preset_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -752,6 +759,91 @@ fn invalid_task_type_error() -> ApiError {
         "Invalid task_type. Must be one of: {}",
         SETTINGS_MODEL_TASK_TYPES.join(", ")
     ))
+}
+
+fn validate_settings_model_assignment(body: &SettingsModelUpdateRequest) -> Result<(), ApiError> {
+    match body.assignment_mode.as_str() {
+        "custom" if body.model_preset_id.is_some() => Ok(()),
+        "custom" => Err(ApiError::unprocessable(
+            "model_preset_id is required when assignment_mode=custom",
+        )),
+        "follow_admin" if body.model_preset_id.is_none() => Ok(()),
+        "follow_admin" => Err(ApiError::unprocessable(
+            "model_preset_id must be null when assignment_mode=follow_admin",
+        )),
+        _ => Err(ApiError::unprocessable(
+            "assignment_mode must be custom or follow_admin",
+        )),
+    }
+}
+
+fn validate_settings_model_preset_matches_task(
+    task_type: &str,
+    preset: &ModelPresetRow,
+) -> Result<(), ApiError> {
+    let required = expected_preset_type_for_task(task_type).map_err(ApiError::bad_request)?;
+    let actual = canonicalize_model_preset_type(
+        Some(preset.preset_type.as_str()),
+        &preset.provider,
+        &preset.model_name,
+    );
+    if actual != required {
+        return Err(ApiError::bad_request(format!(
+            "Task {task_type} requires a {required} preset, got {actual}"
+        )));
+    }
+    Ok(())
+}
+
+async fn attach_embedding_warning(
+    pool: &PgPool,
+    user_id: Uuid,
+    task_type: &str,
+    response: &mut SettingsModelResponse,
+) {
+    if task_type != "embedding" || response.provider.is_none() || response.model.is_none() {
+        return;
+    }
+
+    let Ok(locked_count) = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)::BIGINT FROM ai_characters \
+         WHERE user_id = $1 AND embedding_model IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    else {
+        return;
+    };
+
+    if locked_count > 0 {
+        response.warning = Some(format!(
+            "{locked_count} character(s) have existing vectors with a locked embedding model. \
+             If the new model produces different dimensions, you may need to clear old vectors \
+             via DELETE /api/v1/memory/vectors/{{character_id}} before they can generate new embeddings."
+        ));
+    }
+}
+
+async fn load_accessible_model_preset(
+    pool: &PgPool,
+    user_id: Uuid,
+    preset_id: Uuid,
+) -> Result<ModelPresetRow, ApiError> {
+    let row = sqlx::query(
+        "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+         model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+         cache_read_input_price_per_million, output_price_per_million, is_valid \
+         FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
+    )
+    .bind(preset_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load model preset"))?
+    .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+
+    Ok(model_preset_row_from_pg(row))
 }
 
 fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
@@ -2501,6 +2593,90 @@ pub async fn get_settings_model(
     )))
 }
 
+pub async fn update_settings_model(
+    Path(path): Path<SettingsModelsPath>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SettingsModelUpdateRequest>,
+) -> Result<Json<SettingsModelResponse>, ApiError> {
+    if !SETTINGS_MODEL_TASK_TYPES.contains(&path.task_type.as_str()) {
+        return Err(invalid_task_type_error());
+    }
+    validate_settings_model_assignment(&body)?;
+
+    let pool = db_pool(&state)?;
+    match body.assignment_mode.as_str() {
+        "custom" => {
+            let preset_id = body
+                .model_preset_id
+                .expect("validated custom assignment includes preset id");
+            let preset = load_accessible_model_preset(pool, user.id, preset_id).await?;
+            validate_settings_model_preset_matches_task(&path.task_type, &preset)?;
+
+            let result = sqlx::query(
+                "UPDATE user_model_profiles SET provider = $1, model = $2, config = $3, updated_at = NOW() \
+                 WHERE user_id = $4 AND task_type = $5",
+            )
+            .bind(&preset.provider)
+            .bind(&preset.model_name)
+            .bind(serde_json::json!({"model_preset_id": preset.id.to_string()}))
+            .bind(user.id)
+            .bind(&path.task_type)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to update settings model profile"))?;
+            if result.rows_affected() == 0 {
+                sqlx::query(
+                    "INSERT INTO user_model_profiles (id, user_id, task_type, provider, model, config) \
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(user.id)
+                .bind(&path.task_type)
+                .bind(&preset.provider)
+                .bind(&preset.model_name)
+                .bind(serde_json::json!({"model_preset_id": preset.id.to_string()}))
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to create settings model profile"))?;
+            }
+        }
+        "follow_admin" => {
+            let admin_default_exists: Option<Uuid> = sqlx::query_scalar(
+                "SELECT model_preset_id FROM admin_model_task_defaults WHERE task_type = $1 LIMIT 1",
+            )
+            .bind(&path.task_type)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load admin model default"))?;
+            if admin_default_exists.is_none() {
+                return Err(ApiError::bad_request(
+                    "Admin default is not configured for this task",
+                ));
+            }
+            sqlx::query("DELETE FROM user_model_profiles WHERE user_id = $1 AND task_type = $2")
+                .bind(user.id)
+                .bind(&path.task_type)
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to clear settings model profile"))?;
+        }
+        _ => unreachable!("assignment_mode is validated before db access"),
+    }
+
+    let (profiles_by_task, defaults_by_task, presets_by_id) =
+        load_settings_model_context(pool, user.id).await?;
+    let mut response = response_from_settings_model(
+        &path.task_type,
+        profiles_by_task.get(&path.task_type),
+        defaults_by_task.get(&path.task_type),
+        &presets_by_id,
+    );
+    attach_embedding_warning(pool, user.id, &path.task_type, &mut response).await;
+
+    Ok(Json(response))
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -2516,17 +2692,19 @@ mod tests {
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
-        create_scheme, create_template, delete_block, delete_scheme, delete_template,
-        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
-        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
-        render_preview, render_preview_prep_response, response_from_block,
-        response_from_bound_character, response_from_model_preset, response_from_scheme,
-        response_from_settings_model, response_from_template, scheme_scope_field,
-        select_bound_character_columns, update_block, update_scheme, update_template,
-        validate_default_template_update, validate_prompt_block_create,
-        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
-        validate_prompt_template_create, validate_prompt_template_update,
+        SettingsModelUpdateRequest, SettingsModelsPath, count_scheme_bindings_from_rows,
+        count_template_bindings_from_rows, create_block, create_scheme, create_template,
+        delete_block, delete_scheme, delete_template, get_scheme_bound_characters,
+        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
+        list_template_blocks, list_templates, list_variables, render_preview,
+        render_preview_prep_response, response_from_block, response_from_bound_character,
+        response_from_model_preset, response_from_scheme, response_from_settings_model,
+        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
+        update_scheme, update_settings_model, update_template, validate_default_template_update,
+        validate_prompt_block_create, validate_prompt_block_update, validate_prompt_scheme_create,
+        validate_prompt_scheme_update, validate_prompt_template_create,
+        validate_prompt_template_update, validate_settings_model_assignment,
+        validate_settings_model_preset_matches_task,
     };
     use crate::{
         app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
@@ -2939,6 +3117,72 @@ mod tests {
         assert_eq!(response.model.as_deref(), Some("nai-diffusion-4-5-full"));
         assert_eq!(response.effective_preset_name.as_deref(), Some("My Preset"));
         assert!(!response.is_legacy_custom_config);
+    }
+
+    #[test]
+    fn settings_model_write_sidecar_validators_match_python_schema_bounds() {
+        validate_settings_model_assignment(&SettingsModelUpdateRequest {
+            assignment_mode: "custom".to_string(),
+            model_preset_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            ),
+        })
+        .expect("custom assignment with preset id is valid");
+        validate_settings_model_assignment(&SettingsModelUpdateRequest {
+            assignment_mode: "follow_admin".to_string(),
+            model_preset_id: None,
+        })
+        .expect("follow-admin assignment without preset id is valid");
+
+        assert_eq!(
+            validate_settings_model_assignment(&SettingsModelUpdateRequest {
+                assignment_mode: "custom".to_string(),
+                model_preset_id: None,
+            })
+            .expect_err("custom assignment requires preset id")
+            .detail,
+            "model_preset_id is required when assignment_mode=custom"
+        );
+        assert_eq!(
+            validate_settings_model_assignment(&SettingsModelUpdateRequest {
+                assignment_mode: "follow_admin".to_string(),
+                model_preset_id: Some(
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000081")
+                        .expect("uuid should parse"),
+                ),
+            })
+            .expect_err("follow-admin assignment rejects preset id")
+            .detail,
+            "model_preset_id must be null when assignment_mode=follow_admin"
+        );
+        assert_eq!(
+            validate_settings_model_assignment(&SettingsModelUpdateRequest {
+                assignment_mode: "manual".to_string(),
+                model_preset_id: None,
+            })
+            .expect_err("unknown assignment mode should fail")
+            .detail,
+            "assignment_mode must be custom or follow_admin"
+        );
+    }
+
+    #[test]
+    fn settings_model_write_sidecar_validates_task_preset_compatibility() {
+        validate_settings_model_preset_matches_task(
+            "embedding",
+            &model_preset_row(None, "embedding"),
+        )
+        .expect("embedding task accepts embedding preset");
+
+        let mut text_preset = model_preset_row(None, "text");
+        text_preset.provider = "openai".to_string();
+        text_preset.model_name = "gpt-4o-mini".to_string();
+        let err = validate_settings_model_preset_matches_task("image_generation", &text_preset)
+            .expect_err("image_generation task rejects text preset");
+        assert_eq!(
+            err.detail,
+            "Task image_generation requires a image_generation preset, got text"
+        );
     }
 
     #[test]
@@ -3548,6 +3792,26 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn settings_model_write_sidecar_valid_request_reaches_db_pool_boundary() {
+        let err = update_settings_model(
+            axum::extract::Path(SettingsModelsPath {
+                task_type: "embedding".to_string(),
+            }),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(SettingsModelUpdateRequest {
+                assignment_mode: "follow_admin".to_string(),
+                model_preset_id: None,
+            }),
+        )
+        .await
+        .expect_err("valid update should reach db pool boundary while handler remains unmounted");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

@@ -71,19 +71,19 @@
         "/_internal/model-presets/error/not-found/materialize",
         "/_internal/settings-models/validate-preset"
       ],
-      "rust_public_router": "GET /api/v1/model-presets, GET /api/v1/model-presets/{preset_id}, GET /api/v1/settings/models, and GET /api/v1/settings/models/{task_type} in rust/crates/api-shell/src/public_api/mod.rs",
+      "rust_public_router": "GET /api/v1/model-presets, GET /api/v1/model-presets/{preset_id}, GET /api/v1/settings/models, and GET/PATCH /api/v1/settings/models/{task_type} in rust/crates/api-shell/src/public_api/mod.rs",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
       "rollback_target": "Python",
       "safety_guards": [
         "model preset type canonicalization stays fixture-backed",
-        "model preset/settings model read sidecar route registration exists with no nginx exception",
-        "settings model task/preset compatibility stays fixture-backed",
+        "model preset/settings model read sidecar plus settings assignment PATCH sidecar route registration exists with no nginx exception",
+        "settings model task/preset compatibility and assignment validation stay fixture-backed",
         "provider validation still runs through the public HTTPS-only guard"
       ],
       "cutover_ready": false,
-      "stop_line": "Model preset/settings Rust helpers plus direct sidecar model preset/settings-model GET route registration are policy/read/error prep only with no nginx exception; they do not migrate public preset writes, validation side effects, gateway ownership, or settings assignment writes."
+      "stop_line": "Model preset/settings Rust helpers plus direct sidecar model preset/settings-model GET route registration and settings assignment PATCH sidecar registration are policy/read/error/write-prep only with no nginx exception; they do not migrate public preset writes, validation side effects, gateway ownership, or production settings assignment route ownership."
     }
   ],
   "non_claims": [

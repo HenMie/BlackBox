@@ -150,7 +150,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/settings/models/{task_type}",
-            get(prompts::get_settings_model),
+            get(prompts::get_settings_model).patch(prompts::update_settings_model),
         )
         .route(
             "/api/v1/memory/vectors/{character_id}",
