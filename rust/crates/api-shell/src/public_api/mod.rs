@@ -84,11 +84,11 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/providers/credentials",
-            get(providers::list_credentials),
+            get(providers::list_credentials).post(providers::create_credential),
         )
         .route(
             "/api/v1/providers/credentials/{credential_id}",
-            get(providers::get_credential),
+            get(providers::get_credential).delete(providers::delete_credential),
         )
         .route("/api/v1/prompts/variables", get(prompts::list_variables))
         .route(

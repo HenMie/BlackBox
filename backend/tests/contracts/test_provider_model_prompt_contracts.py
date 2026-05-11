@@ -35,7 +35,13 @@ def test_provider_model_prompt_contracts_preserve_provider_validation_security_s
         "custom base_url validation rejects embedded credentials",
         "validation success remains limited to explicit trusted HTTP success codes",
     ]
-    assert "public credential writes/delete/validate routes" in provider_surface["stop_line"]
+    assert "GET /api/v1/providers/credentials" in provider_surface["rust_public_router"]
+    assert "POST /api/v1/providers/credentials" in provider_surface["rust_public_router"]
+    assert "GET /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
+    assert "DELETE /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
+    assert "create/delete write-prep sidecars" in provider_surface["stop_line"]
+    assert "public credential validate routes" in provider_surface["stop_line"]
+    assert "gateway ownership" in provider_surface["stop_line"]
     assert "public HTTPS targets" in provider_surface["stop_line"]
 
 

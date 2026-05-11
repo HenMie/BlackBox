@@ -156,13 +156,13 @@ def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_han
 
 
 
-def test_provider_model_prompt_contract_truth_rejects_provider_write_route_mount():
+def test_provider_model_prompt_contract_truth_rejects_provider_validate_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
         rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/providers/credentials", post(providers::create_credential))\n',
+        + '\n.route("/api/v1/providers/credentials/{credential_id}/validate", post(providers::validate_credential))\n',
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
@@ -179,6 +179,7 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_bounda
     for sentinel in (
         "provider_credential_detail_valid_request_reaches_db_pool_boundary",
         "provider_credentials_valid_request_reaches_db_pool_boundary",
+        "provider_credential_write_sidecar_valid_requests_reach_db_pool_boundary",
     ):
         summary = _summary(
             module,
@@ -220,19 +221,24 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_
     providers_rs = (
         REPO_ROOT / "rust/crates/api-shell/src/public_api/providers.rs"
     ).read_text()
-    summary = _summary(
-        module,
-        providers_public_api_rs=providers_rs.replace(
-            "provider_credentials_public_handler_prep_matches_read_contract_shape",
-            "provider_credentials_public_handler_prep_contract_shape_guard_removed",
-            1,
-        ),
-    )
+    for sentinel in (
+        "provider_credentials_public_handler_prep_matches_read_contract_shape",
+        "provider_credential_write_sidecar_validators_match_python_schema_bounds",
+        "provider_credential_write_sidecar_preserves_secret_write_shape",
+    ):
+        summary = _summary(
+            module,
+            providers_public_api_rs=providers_rs.replace(
+                sentinel,
+                "provider_credentials_contract_shape_guard_removed",
+                1,
+            ),
+        )
 
-    assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
-    ] is False
-    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
+        assert summary["checks"]["provider_credentials_public_handler_prep"][
+            "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+        ] is False
+        assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_allows_prompt_template_block_scheme_write_sidecars():

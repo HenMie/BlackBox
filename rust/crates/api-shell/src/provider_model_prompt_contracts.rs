@@ -36,7 +36,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/providers/credentials/read-contracts".to_string(),
                     "/_internal/providers/credentials/error/not-found/materialize".to_string(),
                 ],
-                rust_public_router: Some("GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
+                rust_public_router: Some("GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
                 gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
                 traffic_owner: "Python".to_string(),
                 db_write_owner: "Python".to_string(),
@@ -50,7 +50,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                         .to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration are validation/read/error prep only with no nginx exception; they do not migrate public credential writes/delete/validate routes or widen custom base_url probing beyond public HTTPS targets.".to_string(),
+                stop_line: "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration and credential create/delete write-prep sidecars are validation/read/error/write-prep only with no nginx exception; they do not migrate public credential validate routes, gateway ownership, or widen custom base_url probing beyond public HTTPS targets.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/prompts + /api/v1/prompt-schemes".to_string(),

@@ -164,7 +164,7 @@
       "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
       "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
       "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar GET route registration for provider credential list/detail in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public provider/model-preset write route owner, no nginx exception, and no production preview/token truth owner",
+      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar provider credential list/detail/create/delete route registration in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public provider validate or model-preset write route owner, no nginx exception, and no production preview/token truth owner",
       "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
@@ -172,9 +172,9 @@
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider/model-preset production writes, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
+      "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail/create/delete and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration plus render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; public gateway traffic, provider credential validate route ownership, provider/model-preset production writes beyond these sidecars, production settings assignment route ownership, production preview/token owner, and prompt-scheme production route ownership remain Python",
       "cutover_ready": false,
-      "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar GET/render-preview/template-block/settings-assignment write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer."
+      "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar provider create/delete and prompt/settings write-prep route registration are not production provider/prompt/model/settings route ownership transfer, not gateway cutover, and must preserve public HTTPS-only custom base_url validation before gateway route transfer."
     },
     {
       "route_family": "/api/v1/usage/tokens",

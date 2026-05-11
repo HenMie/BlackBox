@@ -3086,7 +3086,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_provider_credential_read_sidecar_routes() {
+    async fn router_registers_public_provider_credential_sidecar_routes() {
         let credential_id = "00000000-0000-0000-0000-000000000501";
         assert_public_sidecar_route_requires_db(
             Method::GET,
@@ -3095,7 +3095,19 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/providers/credentials",
+            Body::from(r#"{"provider":"openai","api_key":"sk-test-123456"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::GET,
+            &format!("/api/v1/providers/credentials/{credential_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
             &format!("/api/v1/providers/credentials/{credential_id}"),
             Body::empty(),
         )
@@ -3916,7 +3928,7 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert!(
@@ -4394,7 +4406,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][1]["route_family"],
@@ -5115,7 +5127,7 @@ mod tests {
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, and DELETE /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert!(
             json["surfaces"][0]["safety_guards"]
