@@ -2750,7 +2750,7 @@ mod tests {
         assert!(
             provider
                 .stop_line
-                .contains("not gateway cutover for residual F-B routes")
+                .contains("not provider/prompt/model/settings write ownership transfer")
         );
         assert!(
             provider
@@ -5254,7 +5254,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|claim| claim
-                    == "not public /api/v1/model-presets or /api/v1/settings/models cutover")
+                    == "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads")
         );
     }
 

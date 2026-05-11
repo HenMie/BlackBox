@@ -842,8 +842,8 @@ to confirm `public_route_family_contracts.rs`,
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog gateway exception, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
+character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
@@ -1042,7 +1042,7 @@ Python and Rust, while public route ownership remains on Python.
 This verification maps full Phase C read/internalization truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove public `/api/v1/conversations` cutover
 - it does **not** prove conversation/message write or SSE ownership transfer
 - it does **not** prove storage/artifact ownership handoff
@@ -2274,7 +2274,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -2293,7 +2293,7 @@ to confirm `provider_model_prompt_contracts.json`,
 `backend/app/services/provider_validation.py`,
 `rust/crates/provider-gateway/src/validation.rs`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still keep
-F-B provider/model/prompt/settings direct read/write-prep sidecars plus the prompt variables catalog GET/OPTIONS gateway exception as contract truth only beneath the broad
+F-B provider/model/prompt/settings direct read/write-prep sidecars plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions as contract truth only beneath the broad
 Python-owned `/api` lane. Provider custom base_url validation remains
 public HTTPS-only, blocks localhost/private-network targets, rejects embedded
 credentials, and keeps trusted success semantics narrow. In exact audit terms:
@@ -2303,11 +2303,11 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records direct sidecar provider credential list/detail/create/delete/validate, a prompt variables catalog GET/OPTIONS gateway exception, and prompt template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration; it does not transfer provider credential validation gateway ownership, prompt template CRUD ownership, prompt-scheme production route ownership, model-preset validation gateway ownership, production settings assignment route ownership, or production preview/token truth
+- it records direct sidecar provider credential list/detail/create/delete/validate, a prompt variables catalog GET/OPTIONS gateway exception, model-preset/settings-model GET/OPTIONS gateway exceptions, prompt template/block/scheme/bound-character read route registration, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration; it does not transfer provider credential validation gateway ownership, prompt template CRUD ownership, prompt-scheme production route ownership, model-preset validation/write gateway ownership, production settings assignment route ownership, or production preview/token truth
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` route-family cutover beyond variables catalog GET/OPTIONS
 - it does **not** prove public `/api/v1/prompt-schemes` cutover
-- it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff

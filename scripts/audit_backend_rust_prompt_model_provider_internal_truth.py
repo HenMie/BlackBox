@@ -97,6 +97,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         row
         for row in rows
         if "/api/v1/prompts" in row["Route prefix / domain"]
+        and "residual except variables catalog" in row["Route prefix / domain"]
     )
     return {
         "keeps_provider_surface_python_owned": _has_all(
@@ -117,7 +118,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "does_not_recast_internal_helpers_as_route_transfer": _has_all(
             normalized,
             "`/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python",
-            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models` | Python | production | Python | Python",
+            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }
@@ -176,7 +177,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -196,7 +197,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_stop_line_truthful": _has_all(
             section,
             "does **not** prove public `/api/v1/providers/credentials` cutover",
-            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover",
+            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads",
             "does **not** prove admin/settings route ownership transfer",
             "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",

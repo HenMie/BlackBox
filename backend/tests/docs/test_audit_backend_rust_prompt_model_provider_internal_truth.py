@@ -109,11 +109,11 @@ def test_readme_missing_internal_helper_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
-  `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** route-owner / storage sign-off row closure, **not** broad
-  public `/api` cutover, **not** storage/artifact ownership handoff, and
-  **not** Python retirement."""
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`,
+  `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
+  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  **not** route-owner / storage sign-off row closure, **not** broad public `/api`
+  cutover, **not** storage/artifact ownership handoff, and **not** Python retirement."""
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
@@ -131,19 +131,20 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
-  `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** route-owner / storage sign-off row closure, **not** broad
-  public `/api` cutover, **not** storage/artifact ownership handoff, and
-  **not** Python retirement."""
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`,
+  `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
+  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  **not** route-owner / storage sign-off row closure, **not** broad public `/api`
+  cutover, **not** storage/artifact ownership handoff, and **not** Python retirement."""
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
             target,
             """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
-  `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** broad public `/api` cutover, and **not** Python retirement.""",
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`,
+  `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
+  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  **not** broad public `/api` cutover, and **not** Python retirement.""",
             1,
         ),
     )
@@ -201,7 +202,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -238,7 +239,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -275,7 +276,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -312,7 +313,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -349,7 +350,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover

@@ -58,7 +58,13 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/prompts variables catalog",
         "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid variable-catalog read only; Python owns prompt templates/render-preview, prompt schemes, model presets, settings models, and provider credential runtime",
+        "owner_truth": "hybrid variable-catalog read only; Python owns prompt templates/render-preview, prompt schemes, provider credential runtime, model-preset validation/writes, and settings assignment PATCH",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/model-presets + /api/v1/settings/models read-only",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
+        "owner_truth": "hybrid model-preset/settings-model reads only; Python owns validation, writes, provider credential runtime, and settings assignment PATCH",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -131,9 +137,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-B model/prompt/provider CRUD",
     },
     {
-        "route_family": "/api/v1/model-presets + /api/v1/settings/models",
+        "route_family": "/api/v1/model-presets validation/writes + settings assignment PATCH",
         "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-        "phase_f_batch": "F-B model/prompt/provider CRUD",
+        "phase_f_batch": "F-B residual model/settings writes after read-only exceptions",
     },
     {
         "route_family": "/api/v1/stickers",
@@ -285,6 +291,10 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ^~ /api/v1/user-profiles {",
         "location = /api/v1/media {",
         "location = /api/v1/prompts/variables {",
+        "location = /api/v1/model-presets {",
+        "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location = /api/v1/settings/models {",
+        "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -318,6 +328,10 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ^~ /api/v1/user-profiles {",
             "location = /api/v1/media {",
             "location = /api/v1/prompts/variables {",
+            "location = /api/v1/model-presets {",
+            "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/settings/models {",
+            "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
@@ -401,6 +415,40 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(
                         nginx_conf, "location = /api/v1/prompts/variables {"
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/model-presets {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/settings/models {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
                     ),
                     "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
@@ -513,6 +561,13 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/prompts/variables" in row["Route prefix / domain"]
     )
+    model_settings_row = next(
+        row
+        for row in rows
+        if "/api/v1/model-presets" in row["Route prefix / domain"]
+        and "/api/v1/settings/models" in row["Route prefix / domain"]
+        and "read-only" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -553,6 +608,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
             and prompt_variables_row["Traffic owner"]
             == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
+            and model_settings_row["Traffic owner"]
+            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -566,6 +623,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and user_profiles_row["Rollback target"] == "Python"
             and media_row["Rollback target"] == "Python"
             and prompt_variables_row["Rollback target"] == "Python"
+            and model_settings_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -578,6 +636,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and user_profiles_row["Storage / artifact owner"] == "n/a"
             and media_row["Storage / artifact owner"].startswith("Python")
             and prompt_variables_row["Storage / artifact owner"] == "n/a"
+            and model_settings_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -622,7 +681,20 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "`/api/v1/prompts/templates`",
             "`/api/v1/prompts/render-preview`",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into prompt template CRUD, render-preview/token truth, prompt-scheme ownership, model-preset/provider/settings ownership, broad `/api` cutover, or Python retirement",
+            "without widening into prompt template CRUD, render-preview/token truth, prompt-scheme ownership, model-preset validation/write ownership, provider credential validation, settings assignment ownership, broad `/api` cutover, or Python retirement",
+        )
+
+        and _has_all(
+            model_settings_row["Evidence"],
+            "GET/OPTIONS /api/v1/model-presets",
+            "GET/OPTIONS /api/v1/model-presets/{preset_id}",
+            "GET/OPTIONS /api/v1/settings/models",
+            "GET/OPTIONS /api/v1/settings/models/{task_type}",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "POST /api/v1/model-presets/{preset_id}/validate",
+            "PATCH /api/v1/settings/models/{task_type}",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into model-preset validation/write gateway ownership, production settings assignment route ownership, provider credential validation, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -689,6 +761,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "token usage public read/manual aggregate prefix",
             "calendar anniversary write regex exception",
             "character memory-toggle regex exception",
+            "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
             "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
@@ -719,6 +792,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
+            "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",
         ),
     }

@@ -84,7 +84,9 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "provider_model_prompt_contract_truth_ready": True,
     }
     assert "not broad public /api cutover" in summary["non_claims"]
-    assert "F-B variable-catalog hybrid plus residual prep only" in summary["conclusion"]
+    assert "F-B read-only hybrid plus residual validation/write prep only" in summary[
+        "conclusion"
+    ]
     assert "public HTTPS-only" in summary["conclusion"]
     assert summary["checks"]["provider_credentials_public_handler_prep"][
         "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"

@@ -1371,9 +1371,9 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus direct sidecar provider credential list/detail/create/delete/validate, a prompt variables catalog GET/OPTIONS gateway exception, and prompt template/block/scheme/bound-character/model-preset/settings-model read route registration plus model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
+   plus direct sidecar provider credential list/detail/create/delete/validate, a prompt variables catalog GET/OPTIONS gateway exception, model-preset/settings-model GET/OPTIONS gateway exceptions, prompt template/block/scheme/bound-character read route registration, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
    providers/prompts/prompt-schemes/model-presets/settings-models while keeping
-   provider credential validation gateway ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond these sidecars, prompt template CRUD ownership, prompt-scheme production route ownership, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
+   provider credential validation gateway ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond GET/OPTIONS reads, prompt template CRUD ownership, prompt-scheme production route ownership, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
    embedded credentials, and does not widen trusted success semantics. Broad
@@ -1433,7 +1433,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings residual routes, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned outside the prompt variables catalog exception, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned outside the prompt variables catalog and model-preset/settings-model read exceptions, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
    production traffic, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
    and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
@@ -1834,15 +1834,15 @@ work:
   **not** Python stop-writing proof, **not** rollback discoverability after a
   real handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
-  `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** route-owner / storage sign-off row closure, **not** broad
-  public `/api` cutover, **not** storage/artifact ownership handoff, and
-  **not** Python retirement.
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`,
+  `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
+  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  **not** route-owner / storage sign-off row closure, **not** broad public `/api`
+  cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.
 - The provider/model/prompt F-B contract truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` route-family cutover beyond variables catalog GET/OPTIONS, **not** public
   `/api/v1/prompt-schemes` cutover, **not** public `/api/v1/model-presets` or
-  `/api/v1/settings/models` cutover, **not** admin/settings route ownership
+  `/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.
 - The character/conversation F-C contract truth audit is **not** public
