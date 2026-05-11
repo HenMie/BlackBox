@@ -1292,10 +1292,10 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup public-read
    GETs, exact export trigger/download, exact backup trigger, and exact restore
-   trigger as hybrid exceptions while conversations/SSE, memory, provider/model/prompt/settings, media, moments/diary,
-   remaining simple CRUD, and admin route families remain Python-owned; characters
-   and calendar/stickers now have direct Rust sidecar route registration while
-   production gateway traffic remains Python-owned; media additionally has unmounted
+   trigger as hybrid exceptions while conversations/SSE, memory, media, moments/diary, remaining simple CRUD, and
+   admin route families remain Python-owned; characters, calendar/stickers, and provider/model/prompt/settings now have
+   direct Rust sidecar route registration while production gateway traffic
+   remains Python-owned; media additionally has unmounted
    list/lookup metadata read prep in `rust/crates/api-shell/src/public_api/media.rs`
    below route-family ownership, and admin additionally has unmounted
    system-settings, admin stats, admin user-list/detail, admin model-preset list/detail, admin model-task-default list/detail, admin audit-log, admin error-log stats, admin error-log detail, and admin error-log list read prep in `rust/crates/api-shell/src/public_api/admin.rs`
@@ -1369,9 +1369,9 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep for public
-   providers/prompts/prompt-schemes/model-presets/settings-models
-   while keeping public CRUD traffic and DB writes on Python through
+   plus direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and unmounted render-preview segment prep for public
+   providers/prompts/prompt-schemes/model-presets/settings-models while keeping
+   public CRUD/preview/write traffic and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
    embedded credentials, and does not widen trusted success semantics. Broad
@@ -1429,11 +1429,10 @@ work:
    owner-transfer claim. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, backup
    public-read GETs, exact export trigger/download, exact backup trigger, and
-   exact restore trigger as hybrid exceptions while characters now have
-   direct Rust sidecar GET list/detail route registration while production
-   gateway traffic remains Python-owned, and conversations/SSE, memory,
-   provider/model/prompt/settings, media, moments/diary, remaining simple CRUD,
-   and admin route families remain Python-owned. Media additionally has
+   exact restore trigger as hybrid exceptions while characters, calendar/stickers, and provider/model/prompt/settings now
+   have direct Rust sidecar route registration while production gateway traffic
+   remains Python-owned, and conversations/SSE, memory, media, moments/diary,
+   remaining simple CRUD, and admin route families remain Python-owned. Media additionally has
    unmounted list/lookup metadata read prep in
    `rust/crates/api-shell/src/public_api/media.rs`, and admin additionally has
    unmounted system-settings, admin stats, admin user-list/detail, admin

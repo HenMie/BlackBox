@@ -840,7 +840,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, and narrow `/api/v1/data` exceptions while
-characters direct Rust sidecar GET list/detail route registration and calendar/stickers direct Rust sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory, provider/model/prompt/settings, media,
+characters direct Rust sidecar GET list/detail route registration, calendar/stickers direct Rust sidecar route registration, and provider/model/prompt/settings direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned, and conversations/SSE, memory, media,
 moments/diary, remaining simple CRUD, and admin route families remain Python-owned;
 media additionally has unmounted list/lookup metadata read prep in
 `rust/crates/api-shell/src/public_api/media.rs` below route-family ownership,
@@ -2287,7 +2287,7 @@ to confirm `provider_model_prompt_contracts.json`,
 `backend/app/services/provider_validation.py`,
 `rust/crates/provider-gateway/src/validation.rs`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still keep
-F-B provider/model/prompt/settings as contract truth only beneath the broad
+F-B provider/model/prompt/settings direct read sidecars as contract truth only beneath the broad
 Python-owned `/api` lane. Provider custom base_url validation remains
 public HTTPS-only, blocks localhost/private-network targets, rejects embedded
 credentials, and keeps trusted success semantics narrow. In exact audit terms:
@@ -2297,7 +2297,7 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep; it is not gateway-mounted Rust prompt routing
+- it records direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and unmounted render-preview segment prep; it is not gateway-mounted Rust prompt routing
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts` or `/api/v1/prompt-schemes` cutover
 - it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover

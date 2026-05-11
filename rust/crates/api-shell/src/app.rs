@@ -3086,6 +3086,110 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_provider_credential_read_sidecar_routes() {
+        let credential_id = "00000000-0000-0000-0000-000000000501";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/providers/credentials",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/providers/credentials/{credential_id}"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_prompt_read_sidecar_routes() {
+        let template_id = "00000000-0000-0000-0000-000000000601";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/prompts/variables",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/prompts/templates?scope=chat",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/prompts/templates/{template_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/prompts/templates/{template_id}/blocks"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/prompts/templates/{template_id}/bound-characters"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_prompt_scheme_read_sidecar_routes() {
+        let scheme_id = "00000000-0000-0000-0000-000000000701";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/prompt-schemes?scope=chat",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/prompt-schemes/{scheme_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/prompt-schemes/{scheme_id}/bound-characters"),
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_model_and_settings_read_sidecar_routes() {
+        let preset_id = "00000000-0000-0000-0000-000000000801";
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/model-presets?preset_type=image",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/model-presets/{preset_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/settings/models",
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            "/api/v1/settings/models/embedding",
+            Body::empty(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn router_registers_public_calendar_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000301";
         let event_id = "00000000-0000-0000-0000-000000000302";
@@ -3602,10 +3706,13 @@ mod tests {
             payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
             "Python"
         );
-        assert!(
+        assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0]
                 .rust_public_router
-                .is_none()
+                .as_deref(),
+            Some(
+                "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            )
         );
         assert!(
             payload.provider_model_prompt_contracts.surfaces[0]
@@ -4082,7 +4189,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
-            Value::Null
+            "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][1]["route_family"],
@@ -4801,7 +4908,10 @@ mod tests {
         );
         assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
-        assert_eq!(json["surfaces"][0]["rust_public_router"], Value::Null);
+        assert_eq!(
+            json["surfaces"][0]["rust_public_router"],
+            "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs"
+        );
         assert!(
             json["surfaces"][0]["safety_guards"]
                 .as_array()

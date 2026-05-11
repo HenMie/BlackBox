@@ -37,6 +37,15 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/model-presets + /api/v1/settings/models",
 ]
 
+EXPECTED_PUBLIC_SIDECARS = [
+    "GET /api/v1/providers/credentials",
+    "GET /api/v1/prompts/variables",
+    "GET /api/v1/prompts/templates",
+    "GET /api/v1/prompt-schemes",
+    "GET /api/v1/model-presets",
+    "GET /api/v1/settings/models",
+]
+
 EXPECTED_NON_CLAIMS = [
     "not public /api/v1/providers/credentials cutover",
     "not public /api/v1/prompts or /api/v1/prompt-schemes cutover",
@@ -148,9 +157,9 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         == EXPECTED_ROUTE_FAMILIES,
         "fixture_keeps_every_surface_python_owned_and_not_ready": all(
             surface.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
-            and surface.get("rust_public_router") is None
+            and surface.get("rust_public_router")
             and surface.get("gateway_surface")
-            == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+            == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
             and surface.get("traffic_owner") == "Python"
             and surface.get("db_write_owner") == "Python"
             and surface.get("rollback_target") == "Python"
@@ -169,8 +178,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         ]
         and _has_all(
             provider.get("stop_line", ""),
-            "do not migrate public credential CRUD",
-            "route registration",
+            "do not migrate public credential writes/delete/validate routes",
+            "no nginx exception",
             "public HTTPS targets",
         ),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
@@ -188,16 +197,16 @@ def audit_rust_contract_surface(
             "pub struct ProviderModelPromptContracts",
             "pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts",
             "provider_model_prompt_contracts_match_shared_truth_source",
-            "provider_model_prompt_contracts_keep_f_b_prep_below_public_cutover",
+            "provider_model_prompt_contracts_keep_f_b_sidecars_below_public_cutover",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "not public /api/v1/model-presets or /api/v1/settings/models cutover",
-            "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep remains unmounted",
+            "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration exists while render-preview segment prep remains unmounted",
             "/_internal/prompts/template-blocks/read-prep",
             "/_internal/prompts/bound-characters/read-prep",
-            "model preset/settings model read handler prep remains unmounted",
-            "read plus render-preview segment prep are read/default/error/catalog/preview prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership",
-            "they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes",
+            "model preset/settings model read sidecar route registration exists with no nginx exception",
+            "direct sidecar variables/template/block/scheme/bound-character GET route registration and unmounted render-preview segment prep are read/default/error/catalog/preview prep only with no nginx exception",
+            "they do not migrate public preset writes, validation side effects, gateway ownership, or settings assignment writes",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -252,9 +261,43 @@ def audit_python_gateway_boundary(
                 "SETTINGS_MODELS_API_UPSTREAM",
             ]
         ),
-        "rust_public_api_has_no_f_b_public_crud_router": not any(
-            prefix in rust_public_api_mod for prefix in REMAINING_PUBLIC_PREFIXES
-        ),
+        "rust_public_api_registers_f_b_read_sidecar_only": _has_all(
+            rust_public_api_mod,
+            '"/api/v1/providers/credentials"',
+            "get(providers::list_credentials)",
+            '"/api/v1/providers/credentials/{credential_id}"',
+            "get(providers::get_credential)",
+            '"/api/v1/prompts/variables"',
+            "get(prompts::list_variables)",
+            '"/api/v1/prompts/templates"',
+            "get(prompts::list_templates)",
+            '"/api/v1/prompts/templates/{template_id}"',
+            "get(prompts::get_template)",
+            '"/api/v1/prompts/templates/{template_id}/blocks"',
+            "get(prompts::list_template_blocks)",
+            '"/api/v1/prompts/templates/{template_id}/bound-characters"',
+            "get(prompts::get_template_bound_characters)",
+            '"/api/v1/prompt-schemes"',
+            "get(prompts::list_schemes)",
+            '"/api/v1/prompt-schemes/{scheme_id}"',
+            "get(prompts::get_scheme)",
+            '"/api/v1/prompt-schemes/{scheme_id}/bound-characters"',
+            "get(prompts::get_scheme_bound_characters)",
+            '"/api/v1/model-presets"',
+            "get(prompts::list_model_presets)",
+            '"/api/v1/model-presets/{preset_id}"',
+            "get(prompts::get_model_preset)",
+            '"/api/v1/settings/models"',
+            "get(prompts::list_settings_models)",
+            '"/api/v1/settings/models/{task_type}"',
+            "get(prompts::get_settings_model)",
+        )
+        and "post(providers::" not in rust_public_api_mod
+        and "patch(providers::" not in rust_public_api_mod
+        and "delete(providers::" not in rust_public_api_mod
+        and "patch(prompts::" not in rust_public_api_mod
+        and "post(prompts::" not in rust_public_api_mod
+        and "delete(prompts::" not in rust_public_api_mod,
     }
 
 
@@ -266,7 +309,7 @@ def audit_provider_credentials_public_handler_prep(
     nginx_conf: str,
 ) -> dict[str, bool]:
     return {
-        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded": _has_all(
+        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded": _has_all(
             providers_public_api_rs,
             "pub struct ProviderCredentialResponse",
             "pub async fn list_credentials(",
@@ -283,8 +326,16 @@ def audit_provider_credentials_public_handler_prep(
         and "SELECT id, created_at, updated_at, provider, key_hint, is_valid" in providers_public_api_rs
         and "SELECT id, created_at, updated_at, provider, key_hint, is_valid, encrypted_key" not in providers_public_api_rs
         and "SELECT *" not in providers_public_api_rs
-        and "pub mod providers;" in rust_public_api_mod
-        and '"/api/v1/providers/credentials' not in rust_public_api_mod
+        and _has_all(
+            rust_public_api_mod,
+            '"/api/v1/providers/credentials"',
+            "get(providers::list_credentials)",
+            '"/api/v1/providers/credentials/{credential_id}"',
+            "get(providers::get_credential)",
+        )
+        and "post(providers::" not in rust_public_api_mod
+        and "patch(providers::" not in rust_public_api_mod
+        and "delete(providers::" not in rust_public_api_mod
         and "/api/v1/providers/credentials" not in providers_public_api_rs
         and "/api/v1/providers/credentials" not in nginx_conf,
     }
@@ -296,7 +347,7 @@ def audit_prompt_variables_public_handler_prep(
     nginx_conf: str,
 ) -> dict[str, bool]:
     return {
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded": _has_all(
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded": _has_all(
             prompts_public_api_rs,
             "pub struct PromptVariablesQuery",
             "pub async fn list_variables(",
@@ -356,11 +407,33 @@ def audit_prompt_variables_public_handler_prep(
             "prompt_render_preview_public_handler_prep_supports_parameterized_variables",
             "prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text",
         )
-        and "pub mod prompts;" in rust_public_api_mod
-        and '"/api/v1/prompts' not in rust_public_api_mod
-        and '"/api/v1/prompt-schemes' not in rust_public_api_mod
-        and '"/api/v1/model-presets' not in rust_public_api_mod
-        and '"/api/v1/settings/models' not in rust_public_api_mod
+        and _has_all(
+            rust_public_api_mod,
+            '"/api/v1/prompts/variables"',
+            "get(prompts::list_variables)",
+            '"/api/v1/prompts/templates"',
+            "get(prompts::list_templates)",
+            '"/api/v1/prompts/templates/{template_id}"',
+            "get(prompts::get_template)",
+            '"/api/v1/prompts/templates/{template_id}/blocks"',
+            "get(prompts::list_template_blocks)",
+            '"/api/v1/prompts/templates/{template_id}/bound-characters"',
+            "get(prompts::get_template_bound_characters)",
+            '"/api/v1/prompt-schemes"',
+            "get(prompts::list_schemes)",
+            '"/api/v1/prompt-schemes/{scheme_id}"',
+            "get(prompts::get_scheme)",
+            '"/api/v1/prompt-schemes/{scheme_id}/bound-characters"',
+            "get(prompts::get_scheme_bound_characters)",
+            '"/api/v1/model-presets"',
+            "get(prompts::list_model_presets)",
+            '"/api/v1/model-presets/{preset_id}"',
+            "get(prompts::get_model_preset)",
+            '"/api/v1/settings/models"',
+            "get(prompts::list_settings_models)",
+            '"/api/v1/settings/models/{task_type}"',
+            "get(prompts::get_settings_model)",
+        )
         and "/api/v1/prompts" not in prompts_public_api_rs
         and "/api/v1/prompt-schemes" not in prompts_public_api_rs
         and "/api/v1/model-presets" not in prompts_public_api_rs
@@ -368,7 +441,10 @@ def audit_prompt_variables_public_handler_prep(
         and "/api/v1/prompts" not in nginx_conf
         and "/api/v1/prompt-schemes" not in nginx_conf
         and "/api/v1/model-presets" not in nginx_conf
-        and "/api/v1/settings/models" not in nginx_conf,
+        and "/api/v1/settings/models" not in nginx_conf
+        and "post(prompts::" not in rust_public_api_mod
+        and "patch(prompts::" not in rust_public_api_mod
+        and "delete(prompts::" not in rust_public_api_mod,
     }
 
 
@@ -444,17 +520,17 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
             "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
             "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+            "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar GET route registration for provider credential list/detail in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads in rust/crates/api-shell/src/public_api/prompts.rs, with render-preview segment prep still unmounted; no Rust public writes/preview route owner",
+            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
             "job_emitter_owner": "n/a",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model plus render-preview segment handler prep exists; public CRUD owner remains Python",
+            "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration exists; public CRUD/preview/write owner remains Python",
             "cutover_ready": False,
-            "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model plus render-preview segment handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer.",
+            "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar GET route registration are not production provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before gateway route transfer.",
         },
         "manifest_keeps_provider_and_prompt_model_rows_python_owned": provider_manifest[
             "Traffic owner"
@@ -484,7 +560,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`rust/crates/api-shell/src/public_api/providers.rs`",
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
-            "unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep",
+            "direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and unmounted render-preview segment prep",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -505,7 +581,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider_model_prompt_contracts.rs",
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
-            "unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep",
+            "direct sidecar provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read route registration and unmounted render-preview segment prep",
             "custom base_url validation requires HTTPS",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
@@ -579,8 +655,8 @@ def build_summary(
         "contract_fixture_ready": all(contract_checks.values()),
         "rust_contract_surface_ready": all(rust_checks.values()),
         "python_gateway_boundary_ready": all(python_gateway_checks.values()),
-        "provider_credentials_public_handler_prep_ready": all(provider_credentials_handler_checks.values()),
-        "prompt_variables_public_handler_prep_ready": all(prompt_variables_handler_checks.values()),
+        "provider_credentials_public_read_sidecar_ready": all(provider_credentials_handler_checks.values()),
+        "prompt_model_public_read_sidecars_ready": all(prompt_variables_handler_checks.values()),
         "helper_security_truth_ready": all(helper_security_checks.values()),
         "route_matrix_manifest_ready": all(route_matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -595,8 +671,8 @@ def build_summary(
     if stop_line["provider_model_prompt_contract_truth_ready"]:
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
-            "Rust exposes internal helper/read/error contracts plus unmounted "
-            "provider credential list/detail read prep plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep for providers, prompts, prompt schemes, "
+            "Rust exposes internal helper/read/error contracts plus direct sidecar "
+            "provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registrations plus unmounted render-preview segment prep for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
             "continues to own public CRUD traffic and DB writes through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider custom base_url validation remains "

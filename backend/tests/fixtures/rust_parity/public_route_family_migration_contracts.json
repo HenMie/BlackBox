@@ -164,17 +164,17 @@
       "route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
       "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",
       "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus direct Rust sidecar GET route registration for provider credential list/detail in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model reads in rust/crates/api-shell/src/public_api/prompts.rs, with render-preview segment prep still unmounted; no Rust public writes/preview route owner",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
       "job_emitter_owner": "n/a",
       "scheduler_owner": "n/a",
       "storage_artifact_owner": "Python",
       "rollback_target": "Python",
-      "parity_status": "internal policy/validation/read contract prep plus unmounted provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model plus render-preview segment handler prep exists; public CRUD owner remains Python",
+      "parity_status": "internal policy/validation/read contract prep plus direct sidecar provider credential list/detail and prompt variables/template/block/scheme/bound-character/model-preset/settings-model GET route registration exists; public CRUD/preview/write owner remains Python",
       "cutover_ready": false,
-      "stop_line": "Provider/model/prompt Rust anchors and unmounted provider credential list/detail plus prompt variables/template/block/scheme/bound-character/model-preset/settings-model plus render-preview segment handler prep are not public provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before route transfer."
+      "stop_line": "Provider/model/prompt Rust anchors plus direct sidecar GET route registration are not production provider/prompt/model route ownership transfer and must preserve public HTTPS-only custom base_url validation before gateway route transfer."
     },
     {
       "route_family": "/api/v1/usage/tokens",

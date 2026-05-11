@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import importlib.util
 import sys
 from pathlib import Path
@@ -134,18 +135,41 @@ def test_fixture_missing_restore_runtime_stop_line_fails_audit():
 
 def test_fixture_claiming_provider_model_prompt_public_cutover_fails_audit():
     module = _load_module()
-    fixture = (
-        REPO_ROOT
-        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
-    ).read_text()
-    summary = _summary(
-        module,
-        public_route_family_fixture=fixture.replace(
-            '"route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",\n      "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",\n      "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",\n      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Python"',
-            '"route_family": "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",\n      "phase_f_batch": "F-B model/prompt/provider CRUD with provider-validation security parity",\n      "python_router": "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py",\n      "rust_public_surface": "provider/model/prompt/settings contract and policy helpers plus unmounted provider credential list/detail read prep in rust/crates/api-shell/src/public_api/providers.rs and prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep in rust/crates/api-shell/src/public_api/prompts.rs; no Rust public CRUD router",\n      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",\n      "traffic_owner": "Rust"',
-            1,
-        ),
+    fixture = json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
     )
+    provider = next(
+        row
+        for row in fixture["contracts"]
+        if row["route_family"]
+        == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+    )
+    provider["traffic_owner"] = "Rust"
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
+
+    assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
+    assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
+
+
+def test_fixture_claiming_provider_model_prompt_gateway_exception_fails_audit():
+    module = _load_module()
+    fixture = json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
+    )
+    provider = next(
+        row
+        for row in fixture["contracts"]
+        if row["route_family"]
+        == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+    )
+    provider["gateway_surface"] = "location ^~ /api/v1/prompts -> RUST_API_UPSTREAM"
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
 
     assert summary["stop_line"]["public_route_family_contract_catalog_ready"] is False
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False

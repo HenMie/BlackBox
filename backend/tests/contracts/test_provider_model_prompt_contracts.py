@@ -15,8 +15,9 @@ def test_provider_model_prompt_contracts_keep_f_b_surfaces_python_owned():
 
     for surface in CONTRACTS["surfaces"]:
         assert surface["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
-        assert surface["rust_public_router"] is None
-        assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM"
+        assert surface["rust_public_router"] is not None
+        assert "GET /api/v1" in surface["rust_public_router"]
+        assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
         assert surface["traffic_owner"] == "Python"
         assert surface["db_write_owner"] == "Python"
         assert surface["rollback_target"] == "Python"
@@ -34,7 +35,7 @@ def test_provider_model_prompt_contracts_preserve_provider_validation_security_s
         "custom base_url validation rejects embedded credentials",
         "validation success remains limited to explicit trusted HTTP success codes",
     ]
-    assert "public credential CRUD" in provider_surface["stop_line"]
+    assert "public credential writes/delete/validate routes" in provider_surface["stop_line"]
     assert "public HTTPS targets" in provider_surface["stop_line"]
 
 
@@ -49,10 +50,10 @@ def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep
         "rust_internal_helpers"
     ]
     assert (
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration exists while render-preview segment prep remains unmounted"
         in prompt_surface["safety_guards"]
     )
-    assert "template/block" in prompt_surface["stop_line"]
+    assert "template/block/scheme" in prompt_surface["stop_line"]
     assert "bound-character" in prompt_surface["stop_line"]
 
 

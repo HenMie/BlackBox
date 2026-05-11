@@ -13,8 +13,8 @@
         "/_internal/providers/credentials/read-contracts",
         "/_internal/providers/credentials/error/not-found/materialize"
       ],
-      "rust_public_router": null,
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "rust_public_router": "GET /api/v1/providers/credentials and GET /api/v1/providers/credentials/{credential_id} in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
       "rollback_target": "Python",
@@ -25,7 +25,7 @@
         "validation success remains limited to explicit trusted HTTP success codes"
       ],
       "cutover_ready": false,
-      "stop_line": "Provider credential Rust helpers plus unmounted credential list/detail read handler prep are internal validation/read/error prep only; they do not migrate public credential CRUD, route registration, or widen custom base_url probing beyond public HTTPS targets."
+      "stop_line": "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration are validation/read/error prep only with no nginx exception; they do not migrate public credential writes/delete/validate routes or widen custom base_url probing beyond public HTTPS targets."
     },
     {
       "route_family": "/api/v1/prompts + /api/v1/prompt-schemes",
@@ -44,18 +44,18 @@
         "/_internal/prompts/error/template-not-found/materialize",
         "/_internal/prompts/error/scheme-not-found/materialize"
       ],
-      "rust_public_router": null,
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "rust_public_router": "GET /api/v1/prompts/variables, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
       "rollback_target": "Python",
       "safety_guards": [
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep remains unmounted"
+        "prompt variables/template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration exists while render-preview segment prep remains unmounted"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt Rust helpers and unmounted variables/template/block/scheme/bound-character/model-preset/settings-model read plus render-preview segment prep are read/default/error/catalog/preview prep only; they do not migrate prompt template/block/scheme public CRUD, preview ownership, route registration, or gateway ownership."
+      "stop_line": "Prompt Rust helpers plus direct sidecar variables/template/block/scheme/bound-character GET route registration and unmounted render-preview segment prep are read/default/error/catalog/preview prep only with no nginx exception; they do not migrate prompt template/block/scheme public writes, preview ownership, or gateway ownership."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",
@@ -71,19 +71,19 @@
         "/_internal/model-presets/error/not-found/materialize",
         "/_internal/settings-models/validate-preset"
       ],
-      "rust_public_router": null,
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM",
+      "rust_public_router": "GET /api/v1/model-presets, GET /api/v1/model-presets/{preset_id}, GET /api/v1/settings/models, and GET /api/v1/settings/models/{task_type} in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
       "traffic_owner": "Python",
       "db_write_owner": "Python",
       "rollback_target": "Python",
       "safety_guards": [
         "model preset type canonicalization stays fixture-backed",
-        "model preset/settings model read handler prep remains unmounted",
+        "model preset/settings model read sidecar route registration exists with no nginx exception",
         "settings model task/preset compatibility stays fixture-backed",
         "provider validation still runs through the public HTTPS-only guard"
       ],
       "cutover_ready": false,
-      "stop_line": "Model preset/settings Rust helpers plus unmounted model preset/settings model read handler prep are internal policy/read/error prep only; they do not migrate public preset CRUD, validation side effects, route registration, or settings assignment writes."
+      "stop_line": "Model preset/settings Rust helpers plus direct sidecar model preset/settings-model GET route registration are policy/read/error prep only with no nginx exception; they do not migrate public preset writes, validation side effects, gateway ownership, or settings assignment writes."
     }
   ],
   "non_claims": [

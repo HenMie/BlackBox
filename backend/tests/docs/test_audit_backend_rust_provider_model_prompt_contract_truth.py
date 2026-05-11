@@ -76,8 +76,8 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
-        "provider_credentials_public_handler_prep_ready": True,
-        "prompt_variables_public_handler_prep_ready": True,
+        "provider_credentials_public_read_sidecar_ready": True,
+        "prompt_model_public_read_sidecars_ready": True,
         "helper_security_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -87,19 +87,17 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
     assert "F-B prep only" in summary["conclusion"]
     assert "public HTTPS-only" in summary["conclusion"]
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
     ] is True
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
     ] is True
 
 
 def test_provider_model_prompt_contract_truth_rejects_public_router_claim():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][0]["rust_public_router"] = (
-        "rust/crates/api-shell/src/public_api/providers.rs"
-    )
+    fixture["surfaces"][0]["rust_public_router"] = None
     fixture["surfaces"][0]["traffic_owner"] = "Rust"
     summary = _summary(module, fixture=fixture)
 
@@ -140,38 +138,37 @@ def test_provider_model_prompt_contract_truth_rejects_gateway_exception():
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
 
-def test_provider_model_prompt_contract_truth_rejects_rust_public_crud_route():
+def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_handler():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     injected = public_mod.replace(
-        ".route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
-        ".route(\"/api/v1/providers/credentials\", get(backup::get_backup_list))\n"
-        "        .route(\"/api/v1/data/backup\", post(backup::trigger_backup))",
+        "get(providers::list_credentials)",
+        "get(backup::get_backup_list)",
         1,
     )
     summary = _summary(module, rust_public_api_mod=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_has_no_f_b_public_crud_router"
+        "rust_public_api_registers_f_b_read_sidecar_only"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
 
 
 
-def test_provider_model_prompt_contract_truth_rejects_provider_credentials_public_route_mount():
+def test_provider_model_prompt_contract_truth_rejects_provider_write_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
         rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/providers/credentials", get(providers::list_credentials))\n',
+        + '\n.route("/api/v1/providers/credentials", post(providers::create_credential))\n',
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_boundary_guard():
@@ -193,9 +190,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_bounda
         )
 
         assert summary["checks"]["provider_credentials_public_handler_prep"][
-            "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+            "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+        assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_read_only_guard():
@@ -213,9 +210,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_read_only
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_shape_guard():
@@ -233,49 +230,50 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_handler_prep_is_unmounted_and_guarded"
+        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["provider_credentials_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
 
 
-def test_provider_model_prompt_contract_truth_rejects_prompt_variables_public_route_mount():
+def test_provider_model_prompt_contract_truth_rejects_prompt_write_route_mount():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
         rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/prompts/variables", get(prompts::list_variables))\n',
+        + '\n.route("/api/v1/prompts/templates", post(prompts::create_template))\n',
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 @pytest.mark.parametrize(
-    ("route_path", "handler_expr"),
+    ("route_path", "method_expr", "handler_expr"),
     [
-        ("/api/v1/prompt-schemes", "prompts::list_schemes"),
-        ("/api/v1/model-presets", "prompts::list_model_presets"),
-        ("/api/v1/settings/models", "prompts::list_settings_models"),
+        ("/api/v1/prompt-schemes", "post", "prompts::create_scheme"),
+        ("/api/v1/model-presets", "post", "prompts::create_model_preset"),
+        ("/api/v1/settings/models", "patch", "prompts::update_settings_model"),
     ],
 )
-def test_provider_model_prompt_contract_truth_rejects_public_route_mount(
+def test_provider_model_prompt_contract_truth_rejects_public_write_route_mount(
     route_path: str,
+    method_expr: str,
     handler_expr: str,
 ):
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod + f'\n.route("{route_path}", get({handler_expr}))\n',
+        rust_public_api_mod=public_mod + f'\n.route("{route_path}", {method_expr}({handler_expr}))\n',
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary_guard():
@@ -300,9 +298,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contract_shape_guard():
@@ -326,9 +324,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_contr
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_semantic_guard():
@@ -355,9 +353,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_seman
         )
 
         assert summary["checks"]["prompt_variables_public_handler_prep"][
-            "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+            "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+        assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cutover_drift():
@@ -368,7 +366,7 @@ def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cuto
     summary = _summary(
         module,
         contracts_rs=contracts_rs.replace(
-            "provider_model_prompt_contracts_keep_f_b_prep_below_public_cutover",
+            "provider_model_prompt_contracts_keep_f_b_sidecars_below_public_cutover",
             "provider_model_prompt_contracts_claim_f_b_public_cutover",
             1,
         ),
@@ -393,9 +391,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_pre
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_prep_response():
@@ -411,9 +409,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_render_preview_pre
     )
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
-        "rust_prompt_variables_public_handler_prep_is_unmounted_and_guarded"
+        "rust_prompt_model_public_read_sidecars_are_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["prompt_variables_public_handler_prep_ready"] is False
+    assert summary["stop_line"]["prompt_model_public_read_sidecars_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():

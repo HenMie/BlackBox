@@ -67,6 +67,50 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(characters::get_character),
         )
         .route(
+            "/api/v1/providers/credentials",
+            get(providers::list_credentials),
+        )
+        .route(
+            "/api/v1/providers/credentials/{credential_id}",
+            get(providers::get_credential),
+        )
+        .route("/api/v1/prompts/variables", get(prompts::list_variables))
+        .route("/api/v1/prompts/templates", get(prompts::list_templates))
+        .route(
+            "/api/v1/prompts/templates/{template_id}",
+            get(prompts::get_template),
+        )
+        .route(
+            "/api/v1/prompts/templates/{template_id}/blocks",
+            get(prompts::list_template_blocks),
+        )
+        .route(
+            "/api/v1/prompts/templates/{template_id}/bound-characters",
+            get(prompts::get_template_bound_characters),
+        )
+        .route("/api/v1/prompt-schemes", get(prompts::list_schemes))
+        .route(
+            "/api/v1/prompt-schemes/{scheme_id}",
+            get(prompts::get_scheme),
+        )
+        .route(
+            "/api/v1/prompt-schemes/{scheme_id}/bound-characters",
+            get(prompts::get_scheme_bound_characters),
+        )
+        .route("/api/v1/model-presets", get(prompts::list_model_presets))
+        .route(
+            "/api/v1/model-presets/{preset_id}",
+            get(prompts::get_model_preset),
+        )
+        .route(
+            "/api/v1/settings/models",
+            get(prompts::list_settings_models),
+        )
+        .route(
+            "/api/v1/settings/models/{task_type}",
+            get(prompts::get_settings_model),
+        )
+        .route(
             "/api/v1/calendar/{character_id}",
             get(calendar::get_calendar_month),
         )
