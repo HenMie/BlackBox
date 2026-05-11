@@ -2755,12 +2755,13 @@ mod tests {
                 .stop_line
                 .contains("not stickers production route ownership")
         );
-        assert_eq!(stickers.traffic_owner, "Python");
+        assert!(stickers.traffic_owner.starts_with("hybrid"));
+        assert!(stickers.gateway_surface.contains("RUST_API_UPSTREAM"));
         assert!(stickers.gateway_surface.contains("DEFAULT_API_UPSTREAM"));
         assert!(
             stickers
                 .stop_line
-                .contains("production /api/v1/stickers gateway traffic ownership")
+                .contains("/api/v1/stickers/auto-tag remains Python-owned")
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
@@ -5318,7 +5319,7 @@ mod tests {
             json["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("F-A parity prep only")
+                .contains("rollback-scoped /api/v1/stickers CRUD/search/match hybrid")
         );
     }
 

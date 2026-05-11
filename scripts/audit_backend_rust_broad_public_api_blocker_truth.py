@@ -115,6 +115,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "owner_truth": "hybrid month/festival read path only; Python router remains rollback owner",
         "phase_f_status": "exception only; not broad cutover",
     },
+    {
+        "route_family": "/api/v1/stickers CRUD/search/match except auto-tag",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex exceptions; auto-tag remains DEFAULT_API_UPSTREAM",
+        "owner_truth": "hybrid sticker CRUD/search/match path only; Python router remains auto-tag and rollback owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
@@ -152,11 +158,6 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "route_family": "/api/v1/model-presets validation/writes + settings assignment PATCH",
         "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
         "phase_f_batch": "F-B residual model/settings writes after read-only exceptions",
-    },
-    {
-        "route_family": "/api/v1/stickers",
-        "python_router": "backend/app/routers/stickers.py",
-        "phase_f_batch": "F-A simple CRUD",
     },
     {
         "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
@@ -305,6 +306,13 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/characters {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location = /api/v1/stickers/auto-tag {",
+        "location = /api/v1/stickers/packs {",
+        "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$ {",
+        "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location = /api/v1/stickers/search {",
+        "location = /api/v1/stickers/match {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -345,6 +353,14 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/characters {",
             "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/stickers/auto-tag {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "location = /api/v1/stickers/packs {",
+            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$ {",
+            "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/stickers/search {",
+            "location = /api/v1/stickers/match {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
@@ -497,6 +513,45 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location = /api/v1/stickers/auto-tag {",
+                    "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location = /api/v1/stickers/packs {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$ {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/stickers/search {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/stickers/match {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -618,6 +673,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/calendar` month/festival reads" in row["Route prefix / domain"]
     )
+    stickers_row = next(
+        row
+        for row in rows
+        if "/api/v1/stickers` CRUD/search/match except auto-tag" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -664,6 +724,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and calendar_month_row["Traffic owner"]
             == "hybrid (gateway regex GET/OPTIONS → Rust)"
+            and stickers_row["Traffic owner"]
+            == "hybrid (gateway exact/regex → Rust; auto-tag exact → Python)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -680,6 +742,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and model_settings_row["Rollback target"] == "Python"
             and character_read_row["Rollback target"] == "Python"
             and calendar_month_row["Rollback target"] == "Python"
+            and stickers_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -695,6 +758,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and model_settings_row["Storage / artifact owner"] == "n/a"
             and character_read_row["Storage / artifact owner"] == "n/a"
             and calendar_month_row["Storage / artifact owner"] == "n/a"
+            and stickers_row["Storage / artifact owner"] == "Python"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -721,7 +785,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and _has_all(
             user_profiles_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
+            "without widening into calendar/remaining sticker auto-tag and storage/character CRUD beyond memory toggles/prompt/model route-family cutover",
             "conversations/chat ownership",
         )
         and _has_all(
@@ -770,6 +834,17 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "anniversary writes use their own regex exceptions",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
             "without widening into stickers production route ownership, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
+            stickers_row["Evidence"],
+            "/api/v1/stickers/packs",
+            "/api/v1/stickers/packs/{pack_id}/stickers",
+            "/api/v1/stickers/stickers/{sticker_id}",
+            "GET/OPTIONS `/api/v1/stickers/search`",
+            "GET/OPTIONS `/api/v1/stickers/match`",
+            "exact `/api/v1/stickers/auto-tag` stays on `DEFAULT_API_UPSTREAM`",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -836,6 +911,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "token usage public read/manual aggregate prefix",
             "calendar anniversary write regex exception",
             "calendar month/festival GET/OPTIONS regex exception",
+            "sticker CRUD/search/match exact/regex exceptions",
+            "sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
@@ -869,6 +946,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
             "calendar month/festival GET/OPTIONS reads now land on Rust as a rollback-scoped read-only exception",
+            "sticker CRUD/search/match routes now land on Rust as rollback-scoped exact/regex exceptions while auto-tag remains Python-owned",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",

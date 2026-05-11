@@ -168,6 +168,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
+        "/api/v1/stickers",
     }
     hybrid_rows = [
         by_family[family]
@@ -279,7 +280,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "anniversary write exception only",
             "calendar month/festival GET/OPTIONS -> Rust",
             "festival parity and anniversary merge read helper",
-            "production /api/v1/stickers gateway traffic ownership",
+            "sticker CRUD/search/match exact/regex exceptions -> Rust",
+            "/api/v1/stickers/auto-tag remains Python-owned",
+            "MediaAsset storage/artifact ownership transfer",
         ),
     }
 
@@ -673,7 +676,8 @@ def audit_manifest_and_broad_api(
             "/api/v1/diary` diary API + tasks",
             "/api/v1/admin*` admin surfaces",
             "/api/v1/calendar` month/festival reads",
-            "/api/v1/characters` CRUD except memory toggles, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH",
+            "/api/v1/stickers` CRUD/search/match except auto-tag",
+            "/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -712,7 +716,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
             "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "character CRUD, stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
+            "character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
             "conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
             "memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned",
             "media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in",
@@ -751,7 +755,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
+            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration",
             "conversation direct Rust sidecar list/detail/messages/branches GET route registration",
             "production gateway traffic remains Python-owned",
             "production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned",
@@ -892,7 +896,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
+            "user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, sticker CRUD/search/match except auto-tag, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."

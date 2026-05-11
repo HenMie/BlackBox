@@ -158,15 +158,14 @@ def audit_rust_sticker_contracts(
             "pub fn sticker_contracts() -> StickerContracts",
             "sticker_contracts_match_shared_truth_source",
             "sticker_contracts_lock_python_size_and_locale_semantics",
-            "Sticker contracts are F-A parity prep only",
+            "Sticker contracts now support the rollback-scoped /api/v1/stickers CRUD/search/match hybrid",
         )
         and _has_all(
             stop_line,
-            "F-A parity prep only",
-            "does not migrate production /api/v1/stickers gateway traffic",
-            "MediaAsset production ownership",
-            "Vision auto-tag generation",
-            "search/match production runtime ownership",
+            "rollback-scoped /api/v1/stickers CRUD/search/match hybrid",
+            "gateway exact/regex routing migrates pack/sticker/search/match handlers to Rust",
+            "auto-tag Vision generation",
+            "MediaAsset storage ownership",
             "broad /api cutover",
             "Python retirement",
         ),
@@ -221,7 +220,18 @@ def audit_rust_sticker_contracts(
             '"/api/v1/stickers/match"',
             "get(stickers::match_sticker)",
         )
-        and "/api/v1/stickers" not in nginx_conf,
+        and _has_all(
+            nginx_conf,
+            "location = /api/v1/stickers/packs {",
+            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$ {",
+            "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/stickers/search {",
+            "location = /api/v1/stickers/match {",
+            "location = /api/v1/stickers/auto-tag {",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        ),
     }
 
 
@@ -241,14 +251,15 @@ def audit_route_family_matrix(
     )
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_stickers_python_owned_with_contract_prep_only": (
+        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary": (
             stickers_row is not None
-            and stickers_row["traffic_owner"] == "Python"
-            and stickers_row["rollback_target"] == "Python"
-            and "DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and stickers_row["traffic_owner"].startswith("hybrid")
+            and stickers_row["rollback_target"].startswith("Python")
+            and "RUST_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
             and stickers_row["cutover_ready"] is False
-            and "direct Rust sidecar stickers route registration exists" in stickers_row["parity_status"]
-            and "production /api/v1/stickers gateway traffic ownership" in stickers_row["stop_line"]
+            and "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers_row["parity_status"]
+            and "/api/v1/stickers/auto-tag remains Python-owned" in stickers_row["stop_line"]
         ),
         "matrix_keeps_calendar_anniversary_exception_separate_from_stickers": (
             calendar_anniversary_row is not None
@@ -256,12 +267,13 @@ def audit_route_family_matrix(
             and "anniversary write exception only" in calendar_anniversary_row["parity_status"]
             and "stickers production route ownership" in calendar_anniversary_row["stop_line"]
         ),
-        "route_owner_manifest_keeps_stickers_in_python_row": _has_all(
+        "route_owner_manifest_tracks_sticker_hybrid_and_autotag_boundary": _has_all(
             manifest,
-            "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production",
-            "stickers have direct Rust sidecar pack/sticker/search/match route registration",
-            "no `/api/v1/stickers` nginx exception",
+            "`/api/v1/stickers` CRUD/search/match except auto-tag | hybrid (gateway exact/regex → Rust; auto-tag exact → Python)",
+            "exact `/api/v1/stickers/auto-tag` stays on `DEFAULT_API_UPSTREAM`",
+            "remove the sticker exact/regex exceptions",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production",
         ),
     }
 
@@ -277,8 +289,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             command,
             "sticker pack/response/search/match Rust contract prep",
-            "direct Rust sidecar sticker route registration",
-            "production `/api/v1/stickers` gateway traffic, MediaAsset production ownership, Vision auto-tag generation, search/match production runtime ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
+            "auto-tag Vision generation, MediaAsset storage ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -286,11 +298,10 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "sticker_contracts.json",
             "rust/crates/api-shell/src/sticker_contracts.rs",
             "rust/crates/api-shell/src/public_api/stickers.rs",
-            "direct Rust sidecar sticker route registration",
-            "Sticker sidecar route registration is not production `/api/v1/stickers` gateway traffic ownership",
-            "does **not** prove production `/api/v1/stickers` gateway route ownership",
-            "does **not** prove MediaAsset production ownership transfer",
+            "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
+            "exact `/api/v1/stickers/auto-tag` stays on Python",
             "does **not** prove Vision auto-tag runtime transfer",
+            "does **not** prove MediaAsset storage/artifact ownership transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -368,21 +379,17 @@ def build_summary(
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not production /api/v1/stickers gateway route ownership",
-            "not nginx-mounted Rust stickers routing",
-            "not MediaAsset production ownership transfer",
             "not Vision auto-tag runtime transfer",
-            "not sticker search/match production runtime transfer",
+            "not MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
             "not Python retirement",
         ],
         "conclusion": (
-            "Sticker route-family contract prep is explicit and executable for "
-            "Phase 4 F-A parity prep only. Rust has direct sidecar route "
-            "registration, but Python still owns production stickers gateway "
-            "traffic, MediaAsset production ownership, Vision auto-tag "
-            "generation, and search/match production runtime behavior; no broad /api cutover or Python "
-            "retirement is authorized."
+            "Sticker route-family truth is explicit and executable for the "
+            "rollback-scoped /api/v1/stickers CRUD/search/match hybrid. Rust now "
+            "owns the gateway-routed pack/sticker/search/match exceptions, while "
+            "Python still owns /api/v1/stickers/auto-tag, MediaAsset storage/artifact "
+            "ownership, broad /api, and Python retirement remains blocked."
         ),
     }
 

@@ -54,10 +54,10 @@ def test_sticker_contract_prep_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "sticker_contract_prep_truth_ready": True,
     }
-    assert "not production /api/v1/stickers gateway route ownership" in summary["non_claims"]
-    assert "not nginx-mounted Rust stickers routing" in summary["non_claims"]
-    assert "Rust has direct sidecar route registration" in summary["conclusion"]
-    assert "Python still owns production stickers gateway traffic" in summary["conclusion"]
+    assert "not Vision auto-tag runtime transfer" in summary["non_claims"]
+    assert "not MediaAsset storage/artifact ownership transfer" in summary["non_claims"]
+    assert "Rust now owns the gateway-routed pack/sticker/search/match exceptions" in summary["conclusion"]
+    assert "Python still owns /api/v1/stickers/auto-tag" in summary["conclusion"]
 
 
 def test_sticker_contract_prep_rejects_missing_size_limit_truth():
@@ -98,18 +98,20 @@ def test_sticker_contract_prep_rejects_missing_db_boundary_guard():
         assert summary["stop_line"]["rust_sticker_contract_prep_ready"] is False
 
 
-def test_sticker_contract_prep_rejects_route_owner_claim_in_matrix():
+def test_sticker_contract_prep_rejects_missing_autotag_boundary_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
         if row["route_family"] == "/api/v1/stickers":
-            row["traffic_owner"] = "Rust"
-            row["cutover_ready"] = True
+            row["gateway_surface"] = row["gateway_surface"].replace(
+                "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM",
+                "/api/v1/stickers/auto-tag -> RUST_API_UPSTREAM",
+            )
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_stickers_python_owned_with_contract_prep_only"
+        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -120,8 +122,8 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove production `/api/v1/stickers` gateway route ownership",
-            "proves production `/api/v1/stickers` gateway route ownership",
+            "does **not** prove Vision auto-tag runtime transfer",
+            "proves Vision auto-tag runtime transfer",
             1,
         ),
     )

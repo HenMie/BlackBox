@@ -93,6 +93,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
+        "/api/v1/stickers CRUD/search/match except auto-tag",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",

@@ -812,7 +812,7 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle
 writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, the narrow backup public-read GET
+the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
@@ -843,7 +843,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
@@ -888,20 +888,17 @@ to confirm `sticker_contracts.json`,
 `rust/crates/api-shell/src/public_api/stickers.rs`, Rust parity payload wiring,
 `backend/app/routers/stickers.py`, `backend/app/schemas/sticker.py`,
 `backend/app/services/sticker.py`, `route-owner-manifest-v0.md`, and the public
-route-family matrix still expose sticker pack/search/match contract prep plus
-direct Rust sidecar sticker route registration as F-A parity prep only. Sticker
-sidecar route registration is not production `/api/v1/stickers` gateway traffic
-ownership, MediaAsset production ownership transfer, Vision auto-tag runtime
-transfer, search/match production runtime transfer, broad public `/api` cutover,
-or Python retirement.
+route-family matrix expose a rollback-scoped `/api/v1/stickers`
+CRUD/search/match hybrid for pack/sticker/search/match handlers, while exact
+`/api/v1/stickers/auto-tag` stays on Python. Sticker CRUD/search/match gateway
+exceptions do not transfer MediaAsset storage/artifact ownership, Vision
+auto-tag runtime, broad public `/api`, or Python retirement.
 
 This verification maps sticker contract prep truth only:
 
-- it records direct Rust sidecar sticker route registration; it is not nginx-mounted Rust stickers routing
-- it does **not** prove production `/api/v1/stickers` gateway route ownership
-- it does **not** prove MediaAsset production ownership transfer
+- it records rollback-scoped Rust gateway routing for sticker CRUD/search/match and exact `/api/v1/stickers/auto-tag` stays on Python
+- it does **not** prove MediaAsset storage/artifact ownership transfer
 - it does **not** prove Vision auto-tag runtime transfer
-- it does **not** prove sticker search/match production runtime transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 

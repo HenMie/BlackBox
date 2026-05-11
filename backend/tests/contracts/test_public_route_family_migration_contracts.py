@@ -60,6 +60,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
+        "/api/v1/stickers",
     ]:
         row = _row(route_family)
         assert row["traffic_owner"].startswith("hybrid")
@@ -79,7 +80,6 @@ def test_public_route_family_matrix_keeps_remaining_families_python_owned():
         "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/moments + /api/v1/diary",
-        "/api/v1/stickers",
         "/api/v1/admin*",
     ]
 
@@ -165,9 +165,11 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "broad /api cutover" in calendar_reads["stop_line"]
 
     stickers = _row("/api/v1/stickers")
-    assert stickers["traffic_owner"] == "Python"
-    assert "direct Rust sidecar stickers route registration exists" in stickers["parity_status"]
-    assert "production /api/v1/stickers" in stickers["stop_line"]
+    assert stickers["traffic_owner"].startswith("hybrid")
+    assert "RUST_API_UPSTREAM" in stickers["gateway_surface"]
+    assert "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers["gateway_surface"]
+    assert "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers["parity_status"]
+    assert "/api/v1/stickers/auto-tag remains Python-owned" in stickers["stop_line"]
     assert "provider credential list/detail/create/delete/validate" in provider["rust_public_surface"]
     assert "model-preset validate POST" in provider["rust_public_surface"]
     assert "model-preset validate POST sidecar" in provider["parity_status"]
