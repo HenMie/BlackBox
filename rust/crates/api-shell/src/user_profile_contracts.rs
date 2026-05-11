@@ -107,7 +107,7 @@ pub fn user_profile_contracts() -> UserProfileContracts {
             bound_conversation: "Cannot delete a profile bound to conversations".to_string(),
             not_found: "User profile not found".to_string(),
         },
-        stop_line: "User-profile contracts document the existing narrow hybrid CRUD/default exception only: they do not migrate calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model families, conversations/chat ownership, broad /api cutover, storage/artifact handoff, or Python retirement.".to_string(),
+        stop_line: "User-profile contracts document the existing narrow hybrid CRUD/default exception only: they do not migrate calendar/stickers/character CRUD beyond memory toggles/prompt/model families, conversations/chat ownership, broad /api cutover, storage/artifact handoff, or Python retirement.".to_string(),
     }
 }
 

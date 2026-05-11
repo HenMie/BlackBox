@@ -2654,7 +2654,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.public_route_family_migration_contracts.contracts;
 
-        assert_eq!(contracts.len(), 19);
+        assert_eq!(contracts.len(), 20);
         let auth = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/auth")
@@ -2671,13 +2671,18 @@ mod tests {
             .iter()
             .find(|contract| contract.route_family == "/api/v1/characters memory-toggle writes")
             .expect("character memory-toggle route-family contract should exist");
+        let character_read = contracts
+            .iter()
+            .find(|contract| {
+                contract.route_family == "/api/v1/characters list/detail read-only catalog"
+            })
+            .expect("character read-only route-family contract should exist");
         let character_remaining = contracts
             .iter()
             .find(|contract| {
-                contract.route_family
-                    == "/api/v1/characters list/detail + CRUD except memory toggles"
+                contract.route_family == "/api/v1/characters CRUD except memory toggles"
             })
-            .expect("remaining character route-family contract should exist");
+            .expect("remaining character CRUD route-family contract should exist");
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/data restore trigger")
@@ -2719,13 +2724,16 @@ mod tests {
         assert!(
             character_memory_toggle
                 .stop_line
-                .contains("not full public /api/v1/characters route-family cutover")
+                .contains("character list/detail reads are tracked")
         );
+        assert!(character_read.traffic_owner.starts_with("hybrid"));
+        assert_eq!(character_read.storage_artifact_owner, "n/a");
+        assert!(character_read.gateway_surface.contains("RUST_API_UPSTREAM"));
         assert_eq!(character_remaining.traffic_owner, "Python");
         assert!(
             character_remaining
                 .stop_line
-                .contains("list/detail ownership transfer")
+                .contains("character CRUD create/update/delete writes beyond memory toggles")
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));

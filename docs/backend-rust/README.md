@@ -1292,7 +1292,7 @@ work:
    4 remaining public route-family migration matrix executable before any
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
-   GET/OPTIONS, character memory-toggle writes, calendar anniversary writes,
+   GET/OPTIONS, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes,
    backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character list/detail,
    calendar month reads/stickers, provider/model/prompt/settings residual routes, memory read
@@ -1352,7 +1352,7 @@ work:
    user-profile CRUD/default Rust contract truth executable for the existing
    narrow hybrid `/api/v1/user-profiles` exception. This records response
    shape, clear-optional-field update shape, default/delete guard messages,
-   and username/signature constraints while keeping calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model
+   and username/signature constraints while keeping calendar/stickers/character CRUD beyond memory toggles/prompt/model
    route-family cutover, conversations/chat ownership, broad public `/api`,
    storage/artifact handoff, and Python retirement remain outside this slice.
 39c4. `error_report_contracts.rs`, `error_report_contracts.json`, and
@@ -1387,19 +1387,15 @@ work:
    F-C character/conversation/message-history contract truth executable before
    any owner-transfer claim. This records the existing Rust internal
    character read/error/memory-toggle/memory-recall helper contracts, the
-   character memory-toggle write hybrid exception plus direct Rust sidecar GET
-   list/detail route registration, and direct Rust sidecar conversation
+   character memory-toggle write hybrid exception plus gateway-routed Rust GET/OPTIONS list/detail exceptions, and direct Rust sidecar conversation
    list/detail/messages/branches GET route registration, conversation
    read/error/message-history contracts, and narrow chat `candidate_write`
-   helper contracts, while public `/api/v1/characters` list/detail and CRUD
-   beyond memory toggles and public `/api/v1/conversations`/chat-import/SSE
+   helper contracts, while public `/api/v1/characters` CRUD beyond memory toggles and public `/api/v1/conversations`/chat-import/SSE
    traffic remain on Python through `DEFAULT_API_UPSTREAM`. Broad public
    `/api`, storage/artifact handoff, and Python retirement remain outside this
    slice.
    Character memory-toggle writes now land on Rust as a rollback-scoped regex
-   exception; character list/detail, character CRUD beyond memory toggles, and
-   conversation read routes remain below route-family ownership boundaries
-   unless an explicit later owner-transfer row changes them.
+   exception; character CRUD beyond memory toggles and conversation read routes remain below route-family ownership boundaries; character list/detail GET/OPTIONS reads are tracked as their own rollback-scoped read-only hybrid exception.
 39c7. `memory_route_family_contracts.rs`,
    `memory_route_family_contracts.json`,
    `backend/tests/contracts/test_memory_route_family_contracts.py`, and
@@ -1433,7 +1429,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character list/detail, calendar month reads/stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes now have direct Rust sidecar route registration while production gateway traffic remains Python-owned outside the prompt variables catalog and model-preset/settings-model read exceptions, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, calendar month reads/stickers, provider/model/prompt/settings residual validation/write routes, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes now have direct Rust sidecar route registration while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned, and memory
    production traffic, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
    and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
@@ -1846,8 +1842,7 @@ work:
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.
 - The character/conversation F-C contract truth audit is **not** public
-  `/api/v1/characters` cutover, **not** character list/detail ownership
-  transfer, **not** public `/api/v1/conversations` or chat-import cutover,
+  `/api/v1/characters` cutover, **not** character CRUD/write ownership transfer beyond memory toggles, **not** public `/api/v1/conversations` or chat-import cutover,
   **not** conversation/message write/regeneration or SSE ownership transfer,
   **not** broad public `/api` cutover, **not** storage/artifact ownership
   handoff, and **not** Python retirement.

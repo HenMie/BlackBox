@@ -94,7 +94,13 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/characters memory-toggle writes",
         "gateway_owner": "RUST_API_UPSTREAM regex exception",
-        "owner_truth": "hybrid memory-toggle write path only; Python router remains rollback/list-detail/CRUD owner",
+        "owner_truth": "hybrid memory-toggle write path only; Python router remains rollback/CRUD owner",
+        "phase_f_status": "exception only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/characters list/detail read-only catalog",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
+        "owner_truth": "hybrid character list/detail reads only; Python router remains rollback/create-update-delete owner",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -112,9 +118,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-C conversations/SSE",
     },
     {
-        "route_family": "/api/v1/characters list/detail + CRUD except memory toggles",
+        "route_family": "/api/v1/characters CRUD except memory toggles",
         "python_router": "backend/app/routers/characters.py",
-        "phase_f_batch": "F-C characters remaining after memory-toggle exception",
+        "phase_f_batch": "F-C character writes remaining after read-only/list-detail and memory-toggle exceptions",
     },
     {
         "route_family": "/api/v1/memory",
@@ -295,6 +301,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location = /api/v1/settings/models {",
         "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+        "location = /api/v1/characters {",
+        "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -332,6 +340,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/settings/models {",
             "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+            "location = /api/v1/characters {",
+            "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
@@ -455,6 +465,23 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/characters {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
                 _location_has_proxy(
                     nginx_conf,
                     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
@@ -568,6 +595,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and "/api/v1/settings/models" in row["Route prefix / domain"]
         and "read-only" in row["Route prefix / domain"]
     )
+    character_read_row = next(
+        row
+        for row in rows
+        if "/api/v1/characters` list/detail read-only catalog" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -610,6 +642,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
             and model_settings_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            and character_read_row["Traffic owner"]
+            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -624,6 +658,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and media_row["Rollback target"] == "Python"
             and prompt_variables_row["Rollback target"] == "Python"
             and model_settings_row["Rollback target"] == "Python"
+            and character_read_row["Rollback target"] == "Python"
             and backup_read_row["Rollback target"] == "Python"
             and export_trigger_row["Rollback target"] == "Python"
             and backup_trigger_row["Rollback target"] == "Python"
@@ -637,6 +672,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and media_row["Storage / artifact owner"].startswith("Python")
             and prompt_variables_row["Storage / artifact owner"] == "n/a"
             and model_settings_row["Storage / artifact owner"] == "n/a"
+            and character_read_row["Storage / artifact owner"] == "n/a"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -663,7 +699,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and _has_all(
             user_profiles_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover",
+            "without widening into calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
             "conversations/chat ownership",
         )
         and _has_all(
@@ -695,6 +731,15 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "PATCH /api/v1/settings/models/{task_type}",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
             "without widening into model-preset validation/write gateway ownership, production settings assignment route ownership, provider credential validation, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
+            character_read_row["Evidence"],
+            "GET/OPTIONS /api/v1/characters",
+            "GET/OPTIONS /api/v1/characters/{character_id}",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "character create/update/delete",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into character CRUD create/update/delete write ownership, memory-write side effects, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -761,6 +806,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "token usage public read/manual aggregate prefix",
             "calendar anniversary write regex exception",
             "character memory-toggle regex exception",
+            "character list/detail exact/regex GET/OPTIONS exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
             "exact backup/export/restore trigger exceptions",
         )
@@ -792,6 +838,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
             "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
+            "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",
         ),
@@ -841,6 +888,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "calendar anniversary write regex exception",
             "character memory-toggle regex exception",
+            "character list/detail exact/regex GET/OPTIONS exceptions",
             "exact export trigger/download",
             "exact backup/restore triggers",
             "remaining public route-family matrix and parity/rollback prep",

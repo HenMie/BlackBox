@@ -6,7 +6,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 CONTRACTS = json.loads((FIXTURES_DIR / "character_conversation_contracts.json").read_text())
 
 
-def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
+def test_character_conversation_contracts_keep_f_c_surfaces_owner_scoped():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
         "/api/v1/characters memory-toggle writes",
         "/api/v1/characters list/detail + CRUD except memory toggles",
@@ -35,16 +35,21 @@ def test_character_conversation_contracts_keep_f_c_surfaces_python_owned():
     )
 
     character_surface = CONTRACTS["surfaces"][1]
-    assert character_surface["traffic_owner"] == "Python"
-    assert character_surface["rollback_target"] == "Python"
+    assert character_surface["traffic_owner"] == (
+        "hybrid (character list/detail GET/OPTIONS -> Rust; "
+        "Python router remains rollback/create-update-delete owner)"
+    )
+    assert character_surface["rollback_target"] == (
+        "Python via removing the character list/detail GET/OPTIONS exceptions"
+    )
     assert character_surface["rust_public_router"] == (
         "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
         "in rust/crates/api-shell/src/public_api/mod.rs"
     )
     assert character_surface["gateway_surface"] == (
-        "GET /api/v1/characters and GET /api/v1/characters/{character_id} -> "
-        "broad location /api/ -> DEFAULT_API_UPSTREAM; "
-        "direct Rust read sidecars have no nginx exception"
+        "GET/OPTIONS /api/v1/characters and GET/OPTIONS "
+        "/api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex "
+        "exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM"
     )
 
     conversation_surface = CONTRACTS["surfaces"][2]
@@ -75,10 +80,10 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
         "parity_status"
     ]
     assert "gateway regex exception" in memory_toggle_surface["parity_status"]
-    assert "full production /api/v1/characters route-family traffic" in memory_toggle_surface[
+    assert "character CRUD create/update/delete writes beyond memory toggles" in memory_toggle_surface[
         "stop_line"
     ]
-    assert "character list/detail ownership" in memory_toggle_surface["stop_line"]
+    assert "character list/detail reads are tracked" in memory_toggle_surface["stop_line"]
 
     assert character_surface["route_family"] == "/api/v1/characters list/detail + CRUD except memory toggles"
     assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
@@ -86,8 +91,7 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
     assert "/_internal/character-memory/toggles/apply" not in character_surface[
         "rust_internal_helpers"
     ]
-    assert "direct Rust GET sidecar registration" in character_surface["stop_line"]
-    assert "production list/detail gateway traffic" in character_surface["stop_line"]
+    assert "Character GET/OPTIONS hybrid" in character_surface["stop_line"]
     assert "character CRUD create/update/delete writes beyond memory toggles" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
@@ -119,7 +123,6 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not full public /api/v1/characters cutover",
-        "not character list/detail ownership transfer",
         "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
         "not public /api/v1/conversations or chat import cutover",
         "not conversation/message write/regeneration or SSE ownership transfer",

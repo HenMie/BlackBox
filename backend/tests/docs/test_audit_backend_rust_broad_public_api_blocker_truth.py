@@ -90,6 +90,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/prompts variables catalog",
         "/api/v1/model-presets + /api/v1/settings/models read-only",
         "/api/v1/characters memory-toggle writes",
+        "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
@@ -107,7 +108,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
     }
     for route in [
         "/api/v1/conversations + chat import",
-        "/api/v1/characters list/detail + CRUD except memory toggles",
+        "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials",
         "/api/v1/calendar month/festival reads",

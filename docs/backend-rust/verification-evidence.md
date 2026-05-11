@@ -810,8 +810,8 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `public-backup-read-gateway-verification.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the default public
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, character memory-toggle
-writes, calendar anniversary writes, the character memory-toggle regex exception,
+user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle
+writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, the character memory-toggle regex exception,
 the calendar anniversary write regex exception, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
@@ -842,8 +842,8 @@ to confirm `public_route_family_contracts.rs`,
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character direct Rust sidecar GET list/detail route registration, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, and narrow `/api/v1/data` exceptions while
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/stickers direct Rust sidecar route registration, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the prompt variables catalog and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary direct Rust sidecar read route registration, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside those exceptions; conversation direct Rust sidecar list/detail/messages/branches GET route registration exists while production /api/v1/conversations traffic, chat import, SSE, and message write/regeneration remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
@@ -946,13 +946,13 @@ wiring, `rust/crates/api-shell/src/public_api/user_profiles.rs`,
 public route-family matrix still expose the existing narrow hybrid
 `/api/v1/user-profiles` CRUD/default exception without widening it into other
 route-family ownership. User-profile contract truth is not calendar/stickers/
-character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership
+character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership
 transfer, broad public `/api` cutover, storage/artifact handoff, or Python
 retirement.
 
 This verification maps user-profile contract truth only:
 
-- it does **not** prove calendar/stickers/character list/detail and CRUD beyond memory toggles/prompt/model route-family cutover
+- it does **not** prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover
 - it does **not** prove conversations/chat ownership transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact handoff
@@ -2329,16 +2329,16 @@ parity payload wiring, `backend/app/main.py`,
 `backend/app/services/rust_candidate_write.py`, `route-owner-manifest-v0.md`,
 `phase-c-read-internalization-20260411.md`, and the public route-family matrix
 still keep F-C character/conversation/message-history as contract truth only
-beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, direct Rust sidecar GET list/detail route registration exists for
-`/api/v1/characters`, public `/api/v1/characters` list/detail and CRUD beyond memory toggles remain Python-owned, and public
+beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, gateway-routed Rust GET/OPTIONS list/detail exceptions exists for
+`/api/v1/characters`, public `/api/v1/characters` CRUD beyond memory toggles remains Python-owned, and public
 `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned while
 conversation list/detail/messages/branches read sidecars are registered.
 
 This verification maps character/conversation F-C contract truth only:
 
-- it records character memory-toggle write hybrid exception, direct Rust sidecar GET list/detail route registration, and direct Rust sidecar conversation list/detail/messages/branches GET route registration; it is not full production gateway-mounted Rust character or conversation routing
+- it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, and direct Rust sidecar conversation list/detail/messages/branches GET route registration; it is not full production gateway-mounted Rust character or conversation routing
 - it does **not** prove public `/api/v1/characters` cutover
-- it does **not** prove character list/detail ownership transfer
+- it does **not** prove character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles
 - it does **not** prove public `/api/v1/conversations` or chat-import cutover
 - it does **not** prove character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles
 - it does **not** prove conversation/message write/regeneration or SSE ownership transfer

@@ -40,11 +40,11 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 job_emitter_owner: "n/a".to_string(),
                 rollback_target: "Python via removing the character memory-toggle regex exception".to_string(),
                 parity_status:
-                    "memory-toggle helper contract plus direct Rust public PATCH route registration and gateway regex exception; character list/detail and CRUD beyond memory toggles remain Python"
+                    "memory-toggle helper contract plus direct Rust public PATCH route registration and gateway regex exception; character list/detail reads are tracked as a separate GET/OPTIONS hybrid exception; character CRUD beyond memory toggles remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Character memory-toggle hybrid does not migrate full production /api/v1/characters route-family traffic, character list/detail ownership, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+                    "Character memory-toggle hybrid does not migrate character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement; character list/detail reads are tracked as their own GET/OPTIONS hybrid exception."
                         .to_string(),
             },
             CharacterConversationSurfaceContract {
@@ -62,17 +62,17 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 rust_public_router: Some(
                     "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
                 ),
-                gateway_surface: "GET /api/v1/characters and GET /api/v1/characters/{character_id} -> broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust read sidecars have no nginx exception".to_string(),
-                traffic_owner: "Python".to_string(),
-                db_write_owner: "Python except memory-toggle hybrid exception".to_string(),
-                job_emitter_owner: "Python where side effects exist".to_string(),
-                rollback_target: "Python".to_string(),
+                gateway_surface: "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)".to_string(),
+                db_write_owner: "Python except character read-only and memory-toggle hybrid exceptions".to_string(),
+                job_emitter_owner: "Python where write side effects exist".to_string(),
+                rollback_target: "Python via removing the character list/detail GET/OPTIONS exceptions".to_string(),
                 parity_status:
-                    "read/error/memory-recall helper contracts plus direct Rust sidecar GET list/detail route registration; memory-toggle write is a separate hybrid exception; production list/detail and CRUD beyond memory toggles remain Python"
+                    "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions; memory-toggle write is a separate hybrid exception; production CRUD beyond memory toggles remains Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Character direct Rust GET sidecar registration and helper contracts do not migrate production list/detail gateway traffic, character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+                    "Character GET/OPTIONS hybrid and helper contracts do not migrate character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
                         .to_string(),
             },
             CharacterConversationSurfaceContract {
@@ -114,7 +114,6 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
         ],
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
-            "not character list/detail ownership transfer".to_string(),
             "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles".to_string(),
             "not public /api/v1/conversations or chat import cutover".to_string(),
             "not conversation/message write/regeneration or SSE ownership transfer".to_string(),
@@ -181,7 +180,7 @@ mod tests {
         assert!(
             character_memory_toggle
                 .stop_line
-                .contains("character list/detail ownership")
+                .contains("character list/detail reads are tracked")
         );
         let character = contracts
             .surfaces
@@ -199,9 +198,12 @@ mod tests {
         );
         assert_eq!(
             character.gateway_surface,
-            "GET /api/v1/characters and GET /api/v1/characters/{character_id} -> broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust read sidecars have no nginx exception"
+            "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM"
         );
-        assert_eq!(character.traffic_owner, "Python");
+        assert_eq!(
+            character.traffic_owner,
+            "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
+        );
         let conversation = contracts
             .surfaces
             .iter()
@@ -231,12 +233,6 @@ mod tests {
                 .non_claims
                 .iter()
                 .any(|claim| claim == "not broad public /api cutover")
-        );
-        assert!(
-            contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not character list/detail ownership transfer")
         );
         assert!(
             contracts

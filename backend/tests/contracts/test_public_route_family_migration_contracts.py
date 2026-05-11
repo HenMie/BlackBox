@@ -29,7 +29,8 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/data restore/import writes except trigger",
         "/api/v1/conversations + chat import",
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + CRUD except memory toggles",
+        "/api/v1/characters list/detail read-only catalog",
+        "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/usage/tokens",
@@ -55,6 +56,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/user-profiles",
         "/api/v1/media",
         "/api/v1/characters memory-toggle writes",
+        "/api/v1/characters list/detail read-only catalog",
         "/api/v1/calendar anniversary writes",
     ]:
         row = _row(route_family)
@@ -72,7 +74,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
 def test_public_route_family_matrix_keeps_remaining_families_python_owned():
     remaining = [
         "/api/v1/conversations + chat import",
-        "/api/v1/characters list/detail + CRUD except memory toggles",
+        "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory",
         "/api/v1/moments + /api/v1/diary",
         "/api/v1/calendar month reads + /api/v1/stickers",
@@ -95,7 +97,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
     )
     character_memory_toggle = _row("/api/v1/characters memory-toggle writes")
-    characters = _row("/api/v1/characters list/detail + CRUD except memory toggles")
+    character_read = _row("/api/v1/characters list/detail read-only catalog")
+    characters = _row("/api/v1/characters CRUD except memory toggles")
 
     assert "table_fill/all" in memory["stop_line"]
     assert "production public /api/v1/memory traffic" in memory["stop_line"]
@@ -126,18 +129,22 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "cleanup job runtime" in admin["stop_line"]
     assert "memory-toggle write exception only" in character_memory_toggle["parity_status"]
     assert "RUST_API_UPSTREAM" in character_memory_toggle["gateway_surface"]
-    assert "full public /api/v1/characters route-family cutover" in character_memory_toggle["stop_line"]
-    assert "direct Rust sidecar GET list/detail route registration" in characters["rust_public_surface"]
+    assert "character list/detail reads are tracked" in character_memory_toggle["stop_line"]
+    assert "gateway-routed Rust GET/OPTIONS list/detail route registration" in character_read["rust_public_surface"]
+    assert character_read["traffic_owner"].startswith("hybrid")
+    assert "RUST_API_UPSTREAM" in character_read["gateway_surface"]
     assert provider["traffic_owner"].startswith("hybrid")
-    assert "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM" in provider["gateway_surface"]
+    assert "GET/OPTIONS /api/v1/prompts/variables" in provider["gateway_surface"]
+    assert "RUST_API_UPSTREAM" in provider["gateway_surface"]
     assert "provider credentials" in provider["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in provider["gateway_surface"]
-    assert "Prompt variables catalog hybrid" in provider["stop_line"]
+    assert "Prompt variables catalog" in provider["stop_line"]
+    assert "GET/OPTIONS hybrids" in provider["stop_line"]
     assert "prompt template CRUD ownership" in provider["stop_line"]
     assert "prompt-scheme production route ownership" in provider["stop_line"]
-    assert "no Rust character CRUD create/update/delete route owner" in characters["rust_public_surface"]
-    assert "list/detail ownership transfer" in characters["stop_line"]
-    assert "character CRUD create/update/delete write transfer beyond memory toggles" in characters["stop_line"]
+    assert "no Rust character create/update/delete route owner" in characters["rust_public_surface"]
+    assert characters["traffic_owner"] == "Python"
+    assert "character CRUD create/update/delete writes beyond memory toggles" in characters["stop_line"]
     assert "direct Rust sidecar GET /api/v1/diary" in moments_diary["rust_public_surface"]
     assert "GET /api/v1/moments/feed" in moments_diary["rust_public_surface"]
     assert "production /api/v1/diary" in moments_diary["stop_line"]
@@ -156,11 +163,13 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "production /api/v1/stickers" in calendar_stickers["stop_line"]
     assert "festival calculation owner transfer" in calendar_stickers["stop_line"]
     assert "provider credential list/detail/create/delete/validate" in provider["rust_public_surface"]
-    assert "model-preset validate POST sidecar" in provider["rust_public_surface"]
+    assert "model-preset validate POST" in provider["rust_public_surface"]
+    assert "model-preset validate POST sidecar" in provider["parity_status"]
     assert "no provider credential validation" in provider["rust_public_surface"]
     assert "render-preview POST sidecar" in provider["rust_public_surface"]
     assert "prompt template/block/scheme write sidecars" in provider["rust_public_surface"]
-    assert "settings assignment PATCH sidecar" in provider["rust_public_surface"]
+    assert "settings assignment PATCH" in provider["rust_public_surface"]
+    assert "settings assignment PATCH sidecar" in provider["parity_status"]
     assert "provider credential validation gateway ownership" in provider["parity_status"]
     assert "model-preset validation gateway ownership" in provider["parity_status"]
     assert "production preview/token owner" in provider["parity_status"]
@@ -169,5 +178,6 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         "parity_status"
     ]
     assert "direct sidecar provider create/delete/validate, model-preset validate" in provider["stop_line"]
-    assert "not gateway cutover" in provider["stop_line"]
+    assert "not provider/prompt/model/settings write ownership transfer" in provider["stop_line"]
+    assert "not broad /api cutover" in provider["stop_line"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]
