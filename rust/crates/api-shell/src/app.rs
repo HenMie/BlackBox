@@ -4105,7 +4105,7 @@ mod tests {
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[1].traffic_owner,
-            "Python"
+            "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
         );
         assert!(
             payload
@@ -4581,14 +4581,14 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
-            "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not public /api/v1/conversations or chat import cutover")
+                .any(|claim| claim == "not full public /api/v1/conversations or chat import cutover")
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -5460,7 +5460,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][2]["rust_public_router"],
-            "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
         );
         assert_eq!(json["surfaces"][2]["cutover_ready"], false);
         assert!(

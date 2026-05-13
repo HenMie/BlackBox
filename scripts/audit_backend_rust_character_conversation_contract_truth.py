@@ -42,7 +42,7 @@ EXPECTED_ROUTE_FAMILIES = [
 EXPECTED_NON_CLAIMS = [
     "not full public /api/v1/characters cutover",
     "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
-    "not public /api/v1/conversations or chat import cutover",
+    "not full public /api/v1/conversations or chat import cutover",
     "not conversation/message write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",
     "not storage/artifact ownership handoff",
@@ -72,15 +72,28 @@ CHARACTER_REMAINING_GATEWAY_SURFACE = (
 CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {"
 )
-CONVERSATION_SIDECAR_ROUTER = (
-    "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, "
-    "GET /api/v1/conversations/{conversation_id}/messages, and "
-    "GET /api/v1/conversations/{conversation_id}/branches "
+CONVERSATION_READ_ROUTER = (
+    "GET/OPTIONS /api/v1/conversations, "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}, "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches "
     "in rust/crates/api-shell/src/public_api/mod.rs"
 )
-CONVERSATION_SIDECAR_GATEWAY_SURFACE = (
-    "broad location /api/ -> DEFAULT_API_UPSTREAM; "
-    "direct Rust sidecar has no nginx exception"
+CONVERSATION_READ_GATEWAY_SURFACE = (
+    "GET/OPTIONS /api/v1/conversations, "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}, "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and "
+    "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> "
+    "RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback "
+    "to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, "
+    "SSE/message writes, regeneration, branch switching, and broad location /api/ "
+    "remain DEFAULT_API_UPSTREAM"
+)
+CONVERSATION_READ_NGINX_LOCATIONS = (
+    "location = /api/v1/conversations {",
+    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$ {",
+    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$ {",
 )
 
 
@@ -173,9 +186,11 @@ def _location_block(nginx_conf: str, location_line: str) -> str:
         if line.strip() != location_line:
             continue
         block_lines = [line]
+        depth = line.count("{") - line.count("}")
         for block_line in lines[idx + 1 :]:
             block_lines.append(block_line)
-            if block_line.strip() == "}":
+            depth += block_line.count("{") - block_line.count("}")
+            if depth == 0:
                 break
         return "\n".join(block_lines)
     return ""
@@ -231,10 +246,10 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         == "Python via removing the character list/detail GET/OPTIONS exceptions"
         and character_remaining.get("rust_public_router") == CHARACTER_REMAINING_ROUTER
         and character_remaining.get("gateway_surface") == CHARACTER_REMAINING_GATEWAY_SURFACE
-        and conversation.get("traffic_owner") == "Python"
-        and conversation.get("rollback_target") == "Python"
-        and conversation.get("rust_public_router") == CONVERSATION_SIDECAR_ROUTER
-        and conversation.get("gateway_surface") == CONVERSATION_SIDECAR_GATEWAY_SURFACE,
+        and conversation.get("traffic_owner") == "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)"
+        and conversation.get("rollback_target") == "Python via removing the conversation read nginx exceptions"
+        and conversation.get("rust_public_router") == CONVERSATION_READ_ROUTER
+        and conversation.get("gateway_surface") == CONVERSATION_READ_GATEWAY_SURFACE,
         "fixture_preserves_character_memory_toggle_hybrid_stop_line": _has_all(
             "\n".join(character_memory_toggle.get("rust_internal_helpers", [])),
             "/_internal/character-memory/toggles/apply",
@@ -277,21 +292,20 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "/_internal/candidate-write/chat-finalize",
             "/_internal/candidate-write/message-content",
         )
-        and conversation.get("rust_public_router") == CONVERSATION_SIDECAR_ROUTER
+        and conversation.get("rust_public_router") == CONVERSATION_READ_ROUTER
         and _has_all(
             conversation.get("parity_status", ""),
-            "direct Rust sidecar conversation list/detail/messages/branches GET route registration exists",
-            "public SSE/import/write route-family owner remains Python",
+            "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist",
+            "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
         )
         and conversation.get("db_write_owner")
-        == "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
+        == "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers"
         and _has_all(
             conversation.get("stop_line", ""),
-            "production /api/v1/conversations traffic",
-            "direct Rust read sidecar registration",
+            "Conversation read-only hybrid",
             "chat import",
             "SSE event ownership",
-            "message write/regeneration route ownership",
+            "message write/regeneration ownership",
             "broad /api",
             "Python retirement",
         ),
@@ -315,7 +329,7 @@ def audit_rust_contract_surface(
             "character_conversation_contracts_anchor_existing_helper_truth",
             "/api/v1/characters memory-toggle writes",
             "not conversation/message write/regeneration or SSE ownership transfer",
-            "direct Rust sidecar conversation list/detail/messages/branches GET route registration",
+            "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -373,7 +387,17 @@ def audit_python_gateway_boundary(
             "location /api/ {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
         )
-        and all(prefix not in nginx_conf for prefix in PUBLIC_PREFIXES)
+        and "location ^~ /api/v1/conversations" not in nginx_conf
+        and all(
+            _has_all(
+                _location_block(nginx_conf, location),
+                "error_page 418 = @default_api_upstream;",
+                "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                "return 418;",
+                "proxy_pass http://${RUST_API_UPSTREAM};",
+            )
+            for location in CONVERSATION_READ_NGINX_LOCATIONS
+        )
         and CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION in nginx_conf
         and _location_has_proxy(
             nginx_conf,
@@ -495,7 +519,17 @@ def audit_character_conversation_public_handler_prep(
         and 'post(conversations::' not in rust_public_api_mod
         and 'patch(conversations::' not in rust_public_api_mod
         and 'delete(conversations::' not in rust_public_api_mod
-        and "/api/v1/conversations" not in nginx_conf,
+        and "location ^~ /api/v1/conversations" not in nginx_conf
+        and all(
+            _has_all(
+                _location_block(nginx_conf, location),
+                "error_page 418 = @default_api_upstream;",
+                "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                "return 418;",
+                "proxy_pass http://${RUST_API_UPSTREAM};",
+            )
+            for location in CONVERSATION_READ_NGINX_LOCATIONS
+        ),
     }
 
 
@@ -551,8 +585,7 @@ def audit_route_matrix_and_manifest(
     long_tail_manifest = next(
         row
         for row in rows
-        if "/api/v1/characters" in row["Route prefix / domain"]
-        and "/api/v1/calendar" in row["Route prefix / domain"]
+        if "/api/v1/characters` CRUD except memory toggles" in row["Route prefix / domain"]
     )
     return {
         "public_route_family_matrix_keeps_f_c_rows_owner_scoped": character_memory_toggle_row
@@ -611,22 +644,22 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/conversations + chat import",
             "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
             "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-            "rust_public_surface": "chat/conversation contract fixtures plus direct Rust sidecar GET /api/v1/conversations list/detail/messages/branches route registration in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs and candidate_write internals only; no Rust conversation writes, chat import, or SSE route owner",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python public route with narrow Rust candidate_write internals for approved chat write primitives",
-            "job_emitter_owner": "Python public route",
+            "rust_public_surface": "chat/conversation contract fixtures plus gateway-routed Rust GET/OPTIONS /api/v1/conversations list/detail/messages/branches read handlers in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs and candidate_write internals only; no Rust conversation writes, chat import, or SSE route owner",
+            "gateway_surface": "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "traffic_owner": "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)",
+            "db_write_owner": "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers",
+            "job_emitter_owner": "Python public route for SSE/chat generation",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
-            "rollback_target": "Python",
-            "parity_status": "fixture/parity prep plus direct Rust sidecar conversation list/detail/messages/branches GET route registration exists; public SSE/import/write route-family owner remains Python",
+            "rollback_target": "Python via removing the conversation read nginx exceptions",
+            "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist; chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
             "cutover_ready": False,
-            "stop_line": "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement.",
+            "stop_line": "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement.",
         },
-        "manifest_keeps_character_and_conversations_python_owned": conversations_manifest[
+        "manifest_keeps_character_and_conversations_scoped": conversations_manifest[
             "Traffic owner"
         ]
-        == "Python"
+        == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
         and conversations_manifest["DB write owner"] == "Python"
         and conversations_manifest["Rollback target"] == "Python"
         and long_tail_manifest["Traffic owner"] == "Python"
@@ -666,15 +699,15 @@ def audit_phase_c_and_docs(
             f"`{command}`",
             "F-C character/conversation/message-history contract truth executable",
             "character memory-toggle write hybrid exception plus gateway-routed Rust GET/OPTIONS list/detail exceptions",
-            "direct Rust sidecar conversation list/detail/messages/branches GET route registration",
-            "public `/api/v1/characters` CRUD beyond memory toggles and public `/api/v1/conversations`/chat-import/SSE traffic remain on Python through `DEFAULT_API_UPSTREAM`",
+            "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
+            "public `/api/v1/characters` CRUD beyond memory toggles and public `/api/v1/conversations` chat-import/SSE/message writes remain on Python through `DEFAULT_API_UPSTREAM`",
             "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
         and _has_all(
             readme_all,
             "The character/conversation F-C contract truth audit is **not** public",
             "`/api/v1/characters` cutover",
-            "`/api/v1/conversations` or chat-import cutover",
+            "full `/api/v1/conversations` or chat-import cutover",
             "conversation/message write/regeneration or SSE ownership transfer",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
@@ -693,10 +726,10 @@ def audit_phase_c_and_docs(
             "character memory-toggle write hybrid exception",
             "gateway-routed Rust GET/OPTIONS list/detail exceptions",
             "public `/api/v1/characters` CRUD beyond memory toggles remains Python-owned",
-            "public `/api/v1/conversations`/chat-import/SSE traffic remains Python-owned",
-            "conversation list/detail/messages/branches read sidecars are registered",
+            "public `/api/v1/conversations` chat-import/SSE/message writes remain Python-owned",
+            "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "does **not** prove public `/api/v1/characters` cutover",
-            "does **not** prove public `/api/v1/conversations` or chat-import cutover",
+            "does **not** prove full public `/api/v1/conversations` or chat-import cutover",
             "does **not** prove conversation/message write/regeneration or SSE ownership transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
@@ -785,10 +818,10 @@ def build_summary(
             "Rust exposes internal read/error/memory-toggle/memory-recall contracts, "
             "the production character memory-toggle write regex exception, gateway-routed "
             "GET/OPTIONS list/detail read exceptions for characters, and "
-            "read/error/message-history plus direct Rust conversation list/detail/messages/branches "
-            "read sidecars and narrow candidate_write internals for conversations. Python continues "
-            "to own character CRUD beyond memory toggles, conversations, chat import, SSE, "
-            "and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
+            "read/error/message-history plus gateway-routed Rust conversation list/detail/messages/branches "
+            "GET/OPTIONS read exceptions and narrow candidate_write internals for conversations. Python continues "
+            "to own character CRUD beyond memory toggles, conversation writes, chat import, SSE, "
+            "branch switching, and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
             "This is F-C prep only with a read/write split, not full /api/v1/characters CRUD cutover, "
             "broad /api cutover, storage/artifact handoff, or Python retirement."
         )
@@ -840,7 +873,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Audit whether character/conversation F-C contract truth stays "
-            "executable, Python-owned, and non-overclaiming."
+            "executable, rollback-scoped, and non-overclaiming."
         )
     )
     parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")

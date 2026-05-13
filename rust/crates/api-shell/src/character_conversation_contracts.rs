@@ -94,28 +94,28 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/candidate-write/message-content".to_string(),
                 ],
                 rust_public_router: Some(
-                    "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
+                    "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
                 ),
-                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
-                traffic_owner: "Python".to_string(),
+                gateway_surface: "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)".to_string(),
                 db_write_owner:
-                    "Python public route with narrow Rust candidate_write internals for approved chat write primitives"
+                    "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers"
                         .to_string(),
-                job_emitter_owner: "Python public route".to_string(),
-                rollback_target: "Python".to_string(),
+                job_emitter_owner: "Python public route for SSE/chat generation".to_string(),
+                rollback_target: "Python via removing the conversation read nginx exceptions".to_string(),
                 parity_status:
-                    "fixture/parity prep plus direct Rust sidecar conversation list/detail/messages/branches GET route registration exists; public SSE/import/write route-family owner remains Python"
+                    "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist; chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Conversation direct Rust read sidecar registration, Rust helpers, and chat candidate_write internals do not migrate production /api/v1/conversations traffic, chat import, SSE event ownership, message write/regeneration route ownership, broad /api, or Python retirement."
+                    "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement."
                         .to_string(),
             },
         ],
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
             "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles".to_string(),
-            "not public /api/v1/conversations or chat import cutover".to_string(),
+            "not full public /api/v1/conversations or chat import cutover".to_string(),
             "not conversation/message write/regeneration or SSE ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
             "not storage/artifact ownership handoff".to_string(),
@@ -212,12 +212,12 @@ mod tests {
         assert_eq!(
             conversation.rust_public_router.as_deref(),
             Some(
-                "GET /api/v1/conversations, GET /api/v1/conversations/{conversation_id}, GET /api/v1/conversations/{conversation_id}/messages, and GET /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert_eq!(
             conversation.gateway_surface,
-            "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+            "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM"
         );
         assert!(
             contracts
