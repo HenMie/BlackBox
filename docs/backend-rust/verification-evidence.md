@@ -2438,3 +2438,31 @@ This verification maps shadow review truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
+
+## Rust runtime state public operational endpoint evidence
+
+Fresh verification on 2026-05-14:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_state --quiet`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+
+Result:
+
+- PASS: Rust `GET /runtime/state` and the retained
+  `GET /_internal/runtime-state` return the same runtime owner-state payload.
+- PASS: the runtime-state payload reports global mode, current write owner,
+  production-write allowance, candidate domains, per-domain ownership surfaces,
+  and public route-family readiness flags (`disabled`, `shadow`,
+  `candidate_write`, or `rust_owner`) derived from the existing route-family
+  migration contracts.
+- PASS: non-GET access to `/runtime/state` remains rejected with
+  `405 Method Not Allowed`.
+
+This verification maps Phase 1 observability/foundation only:
+
+- it does **not** change `DEFAULT_API_UPSTREAM`
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove any new route-family owner flip
+- it does **not** prove Python retirement

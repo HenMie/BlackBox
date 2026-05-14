@@ -113,6 +113,10 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   - `rust/crates/api-shell/src/app.rs`
   - `rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs`
   - `rust/crates/api-shell/src/memory_route_family_contracts.rs`
+- Rust `api-shell` now exposes `GET /runtime/state` as a public operational
+  endpoint alongside the retained `GET /_internal/runtime-state`; both return
+  the current runtime mode, write owner, candidate domains, owner surfaces, and
+  route-family readiness flags without changing broad `/api` ownership.
 - Fresh verification on this worktree confirms the truth-source binding is live:
   - `cargo test --manifest-path rust/Cargo.toml` passes
   - `cargo check --manifest-path rust/Cargo.toml --all-targets` passes

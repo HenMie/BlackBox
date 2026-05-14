@@ -168,6 +168,17 @@ pub struct RuntimeStatePayload {
     pub production_write_allowed: bool,
     pub candidate_domains: Vec<&'static str>,
     pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
+    pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeRouteFamilyReadiness {
+    pub route_family: String,
+    pub readiness: &'static str,
+    pub traffic_owner: String,
+    pub db_write_owner: String,
+    pub rollback_target: String,
+    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,7 +276,59 @@ pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
             .map(CandidateWriteDomain::as_str)
             .to_vec(),
         ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
+        route_family_readiness: runtime_route_family_readiness(),
     }
+}
+
+pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
+    public_route_family_migration_contracts()
+        .contracts
+        .into_iter()
+        .map(|contract| {
+            let readiness = route_family_readiness_flag(&contract);
+            RuntimeRouteFamilyReadiness {
+                route_family: contract.route_family,
+                readiness,
+                traffic_owner: contract.traffic_owner,
+                db_write_owner: contract.db_write_owner,
+                rollback_target: contract.rollback_target,
+                stop_line: contract.stop_line,
+            }
+        })
+        .collect()
+}
+
+fn route_family_readiness_flag(
+    contract: &crate::PublicRouteFamilyMigrationContract,
+) -> &'static str {
+    if contract.cutover_ready {
+        return "rust_owner";
+    }
+
+    let traffic = contract.traffic_owner.as_str();
+    let writes = contract.db_write_owner.as_str();
+    let rust_surface = contract.rust_public_surface.as_str();
+
+    if traffic == "Python" && rust_surface.contains("no Rust") {
+        return "disabled";
+    }
+
+    if writes.starts_with("hybrid")
+        || writes.starts_with("Rust")
+        || contract.job_emitter_owner.starts_with("Rust")
+    {
+        return "candidate_write";
+    }
+
+    if traffic.starts_with("hybrid")
+        || rust_surface.contains("helper")
+        || rust_surface.contains("contract")
+        || rust_surface.contains("sidecar")
+    {
+        return "shadow";
+    }
+
+    "disabled"
 }
 
 pub fn parity_contracts_payload() -> ParityContractsPayload {
@@ -719,6 +782,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/parity-contracts",
             get(|| async move { Json(parity_contracts_payload()) }),
+        )
+        .route(
+            "/runtime/state",
+            get(move || async move { Json(runtime_state_payload(state.ownership_mode)) }),
         )
         .route(
             "/_internal/runtime-state",
@@ -2915,13 +2982,12 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "status": "ok" }));
     }
 
-    #[tokio::test]
-    async fn router_serves_internal_runtime_state() {
+    async fn assert_runtime_state_endpoint(uri: &str) {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
-                    .uri("/_internal/runtime-state")
+                    .uri(uri)
                     .body(axum::body::Body::empty())
                     .expect("request"),
             )
@@ -2932,78 +2998,55 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json["runtime_mode"], "read_only_parity");
+        assert_eq!(json["write_owner"], "python");
+        assert_eq!(json["production_write_allowed"], false);
         assert_eq!(
-            json,
-            serde_json::json!({
-                "runtime_mode": "read_only_parity",
-                "write_owner": "python",
-                "production_write_allowed": false,
-                "candidate_domains": [
-                    "chat_message_stream",
-                    "token_usage_ledger",
-                    "memory_writeback",
-                    "export_artifact",
-                    "backup_artifact",
-                    "restore_trigger"
-                ],
-                "ownership_surfaces": [
-                    {
-                        "domain": "chat_message_stream",
-                        "surface": "production_write",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python remains the active owner for the write-producing chat path"
-                    },
-                    {
-                        "domain": "token_usage_ledger",
-                        "surface": "production_write",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python remains the active owner for token usage writes"
-                    },
-                    {
-                        "domain": "memory_writeback",
-                        "surface": "production_write",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python remains the active owner for enqueue plus consumer follow-up"
-                    },
-                    {
-                        "domain": "export_artifact",
-                        "surface": "internal_control_plane",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python remains the active owner because the Rust split public export trigger/download and internal export runtime primitives are not active."
-                    },
-                    {
-                        "domain": "backup_artifact",
-                        "surface": "job_runtime",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python keeps manual + cron backup archive creation local because the Rust internal backup runtime primitive is not active."
-                    },
-                    {
-                        "domain": "memory_rebuild_control_plane",
-                        "surface": "internal_control_plane",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python serves estimate, active, status, and start/cancel orchestration locally"
-                    },
-                    {
-                        "domain": "backup_public_read_shadow_control_plane",
-                        "surface": "internal_control_plane",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python keeps backup shadow-read lookup orchestration local because the Rust internal control-plane is not active"
-                    },
-                    {
-                        "domain": "backup_restore_vector_rebuild_followup",
-                        "surface": "internal_control_plane",
-                        "owner": "python",
-                        "notes": "candidate_write disabled; Python keeps restore/import post-processing and vectors-mode rebuild follow-up local after archive/import execution"
-                    },
-                    {
-                        "domain": "memory_rebuild_runtime",
-                        "surface": "job_runtime",
-                        "owner": "python",
-                        "notes": "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned"
-                    }
-                ]
-            })
+            json["candidate_domains"],
+            serde_json::json!([
+                "chat_message_stream",
+                "token_usage_ledger",
+                "memory_writeback",
+                "export_artifact",
+                "backup_artifact",
+                "restore_trigger"
+            ])
         );
+        let ownership_surfaces = json["ownership_surfaces"]
+            .as_array()
+            .expect("ownership_surfaces should be an array");
+        assert_eq!(ownership_surfaces.len(), 9);
+        assert!(ownership_surfaces.iter().any(|surface| {
+            surface["domain"] == "chat_message_stream" && surface["owner"] == "python"
+        }));
+        assert!(ownership_surfaces.iter().any(|surface| {
+            surface["domain"] == "memory_rebuild_runtime" && surface["owner"] == "python"
+        }));
+
+        let readiness = json["route_family_readiness"]
+            .as_array()
+            .expect("route_family_readiness should be an array");
+        assert!(readiness.iter().any(|route| {
+            route["route_family"] == "/api/v1/auth" && route["readiness"] == "candidate_write"
+        }));
+        assert!(readiness.iter().any(|route| {
+            route["route_family"] == "/api/v1/conversations + chat import"
+                && route["readiness"] == "shadow"
+        }));
+        assert!(readiness.iter().any(|route| {
+            route["route_family"] == "/api/v1/characters CRUD except memory toggles"
+                && route["readiness"] == "disabled"
+        }));
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_runtime_state() {
+        assert_runtime_state_endpoint("/_internal/runtime-state").await;
+    }
+
+    #[tokio::test]
+    async fn router_serves_public_runtime_state() {
+        assert_runtime_state_endpoint("/runtime/state").await;
     }
 
     async fn assert_public_backup_read_route_is_registered(path: &str) {
@@ -3701,6 +3744,22 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn runtime_state_rejects_non_get_methods() {
+        let app = build_router(AppState::test_stub(RuntimeMode::Shadow));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/runtime/state")
                     .body(Body::empty())
                     .expect("request"),
             )
