@@ -545,11 +545,13 @@ work:
    `backend/app/services/moments.py`,
    `backend/app/services/diary.py`,
    `backend/app/taskiq_scheduler.py`,
+   `rust/crates/api-shell/src/moments_diary_cron_schedule.rs`,
    `route-owner-manifest-v0.md`, and
    `phase3-prereq-execution-plan.md` so moments/diary cron stays grounded as
    Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
-   truth rather than drifting into cron-runtime handoff, scheduler owner
-   transfer, or Phase 5 decommission claims.
+   truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep
+   only rather than cron-runtime handoff, scheduler owner transfer,
+   auto-post/auto-generation handoff, or Phase 5 decommission claims.
 28b1. Phase D cron-domain prep remains prep-only in shared integration docs:
    `job-semantics-adr-template.md` already freezes the minute-scheduled
    duplicate-avoidance semantics for backup/moments/diary cron and requires

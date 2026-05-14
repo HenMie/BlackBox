@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "moments_public_api_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
         ).read_text(),
+        "moments_diary_cron_schedule_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+        ).read_text(),
         "public_api_mod_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
@@ -62,6 +65,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "moments_service_ready": True,
         "diary_service_ready": True,
         "taskiq_scheduler_ready": True,
+        "moments_diary_cron_schedule_ready": True,
         "public_handler_prep_ready": True,
         "route_owner_manifest_ready": True,
         "phase3_execution_plan_ready": True,
@@ -78,6 +82,61 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["checks"]["public_handler_prep"][
         "rust_moments_read_sidecar_is_registered_and_guarded"
     ] is True
+    assert summary["files"]["moments_diary_cron_schedule_rs"] == (
+        "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    )
+
+
+def test_moments_diary_cron_schedule_missing_stop_line_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs.replace(
+            "Phase 2 prep only",
+            "production cron handoff",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_cron_schedule_missing_key_symbol_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs.replace(
+            "pub fn build_moments_cron_schedule_plan(",
+            "pub fn removed_moments_cron_schedule_plan(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_cron_schedule_runtime_side_effect_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs + "\nuse sqlx::PgPool;\n",
+    )
+
+    assert summary["checks"]["moments_diary_cron_schedule_rs"][
+        "moments_diary_cron_schedule_has_no_runtime_or_storage_side_effects"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
 
 
 def test_moments_service_missing_cron_schedule_fails_audit():

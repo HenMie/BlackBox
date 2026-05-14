@@ -15,6 +15,9 @@ DIARY_ROUTER = REPO_ROOT / "backend/app/routers/diary.py"
 DIARY_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
 MOMENTS_ROUTER = REPO_ROOT / "backend/app/routers/moments.py"
 MOMENTS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moments.rs"
+MOMENTS_DIARY_CRON_SCHEDULE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+)
 PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -149,6 +152,64 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
             "scheduler = TaskiqScheduler(",
             "broker=broker",
             "sources=[LabelScheduleSource(broker)]",
+        ),
+    }
+
+
+def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "moments_diary_cron_schedule_declares_prep_plan_symbols": _has_all(
+            normalized,
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "pub const MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE: &str =",
+            "pub struct MomentsCronCandidate",
+            "pub struct DiaryCronCandidate",
+            "pub struct MomentsDiaryCronSchedulePlan",
+            "pub struct MomentsDiaryCronStartPlan",
+            "pub enum MomentsDiaryCronStartRequest",
+            "pub enum MomentsDiaryCronSchedulePlanError",
+            "pub fn build_moments_cron_schedule_plan(",
+            "pub fn build_diary_cron_schedule_plan(",
+            "pub fn moments_cron_schedule_key(target_minute: &str) -> String",
+            "pub fn diary_cron_schedule_key(target_minute: &str) -> String",
+        ),
+        "moments_diary_cron_schedule_materializes_candidate_dispatch_and_lease_inputs": _has_all(
+            normalized,
+            "use crate::scheduler_lock::{ SchedulerLeaseBuildError, SchedulerLeaseRequest, build_scheduler_lease_request, };",
+            "lease_request: SchedulerLeaseRequest",
+            "starts: Vec<MomentsDiaryCronStartPlan>",
+            "build_scheduler_lease_request(",
+            "MOMENTS_CRON_SCHEDULER_DOMAIN",
+            "DIARY_CRON_SCHEDULER_DOMAIN",
+            "MomentsDiaryCronStartRequest::MomentPublish",
+            "MomentsDiaryCronStartRequest::DiaryGenerate",
+            "idempotency_key: format!( \"moments_cron:{target_minute}:{}:{}\", candidate.user_id, candidate.character_id )",
+            "idempotency_key: format!( \"diary_cron:{}:{}:{}\", candidate.target_date, candidate.user_id, candidate.character_id )",
+        ),
+        "moments_diary_cron_schedule_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 prep only",
+            "Rust-side moments/diary cron candidate dispatch inputs plus scheduler lease input",
+            "does not query active users or characters",
+            "evaluate Python auto-rule semantics in production",
+            "call LLMs",
+            "write AIMoment or AIDiaryEntry rows",
+            "enqueue or execute publish/generation workers",
+            "replace Python TaskIQ scheduler",
+            "prove live duplicate suppression",
+            "transfer auto-post or auto-generation ownership",
+            "retire Python",
+        ),
+        "moments_diary_cron_schedule_has_no_runtime_or_storage_side_effects": (
+            "redis::" not in content
+            and "sqlx" not in content
+            and "TaskiqScheduler" not in content
+            and "publish_moment(" not in content
+            and "generate_diary_for_user_character(" not in content
+            and "AIMoment {" not in content
+            and "AIDiaryEntry {" not in content
         ),
     }
 
@@ -315,9 +376,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/moments.py`",
             "`backend/app/services/diary.py`",
             "`backend/app/taskiq_scheduler.py`",
+            "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth rather than drifting into cron-runtime handoff, scheduler owner transfer, or Phase 5 decommission claims.",
+            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims.",
         )
         and _has_all(
             normalized,
@@ -354,8 +416,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rust/crates/api-shell/src/public_api/diary.rs",
             "backend/app/routers/moments.py",
             "rust/crates/api-shell/src/public_api/moments.rs",
+            "rust/crates/api-shell/src/moments_diary_cron_schedule.rs",
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
+            "Rust moments/diary cron schedule plan is Phase 2 prep only",
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
@@ -382,6 +446,7 @@ def build_summary(
     diary_public_api_rs: str,
     moments_router: str,
     moments_public_api_rs: str,
+    moments_diary_cron_schedule_rs: str,
     public_api_mod_rs: str,
     nginx_conf: str,
     route_owner_manifest: str,
@@ -392,6 +457,9 @@ def build_summary(
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
+    moments_diary_cron_schedule_checks = audit_moments_diary_cron_schedule_rs(
+        moments_diary_cron_schedule_rs
+    )
     public_handler_checks = audit_public_handler_prep(
         diary_router=diary_router,
         diary_public_api_rs=diary_public_api_rs,
@@ -409,6 +477,9 @@ def build_summary(
         "moments_service_ready": all(moments_checks.values()),
         "diary_service_ready": all(diary_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
+        "moments_diary_cron_schedule_ready": all(
+            moments_diary_cron_schedule_checks.values()
+        ),
         "public_handler_prep_ready": all(public_handler_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -426,11 +497,14 @@ def build_summary(
         conclusion = (
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
-            "diary/moments read-only registration, route-owner manifest, Phase 3 "
+            "diary/moments read-only registration, Rust moments/diary cron schedule "
+            "prep plan, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
-            "while any Rust cron-runtime handoff remains out of scope."
+            "while moments_diary_cron_schedule.rs can only materialize candidate "
+            "dispatch inputs plus scheduler lease input and any Rust cron-runtime "
+            "handoff remains out of scope."
         )
     else:
         conclusion = (
@@ -447,6 +521,9 @@ def build_summary(
             "diary_public_api_rs": display_path(DIARY_PUBLIC_API_RS),
             "moments_router": display_path(MOMENTS_ROUTER),
             "moments_public_api_rs": display_path(MOMENTS_PUBLIC_API_RS),
+            "moments_diary_cron_schedule_rs": display_path(
+                MOMENTS_DIARY_CRON_SCHEDULE_RS
+            ),
             "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
             "nginx_conf": display_path(NGINX_CONF),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -458,6 +535,7 @@ def build_summary(
             "moments_service": moments_checks,
             "diary_service": diary_checks,
             "taskiq_scheduler": scheduler_checks,
+            "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
             "public_handler_prep": public_handler_checks,
             "route_owner_manifest": manifest_checks,
             "phase3_execution_plan": phase3_checks,
@@ -488,6 +566,7 @@ def main() -> int:
         diary_public_api_rs=_read(DIARY_PUBLIC_API_RS),
         moments_router=_read(MOMENTS_ROUTER),
         moments_public_api_rs=_read(MOMENTS_PUBLIC_API_RS),
+        moments_diary_cron_schedule_rs=_read(MOMENTS_DIARY_CRON_SCHEDULE_RS),
         public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
         nginx_conf=_read(NGINX_CONF),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
