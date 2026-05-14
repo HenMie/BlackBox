@@ -70,7 +70,7 @@ CHARACTER_REMAINING_GATEWAY_SURFACE = (
     "to DEFAULT_API_UPSTREAM"
 )
 CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION = (
-    "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {"
+    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {"
 )
 CONVERSATION_READ_ROUTER = (
     "GET/OPTIONS /api/v1/conversations, "

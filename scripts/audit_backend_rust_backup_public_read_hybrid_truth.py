@@ -104,7 +104,7 @@ def audit_gateway(content: str) -> dict[str, bool]:
             normalized,
             "location = /api/v1/data/backups {",
             "location = /api/v1/data/exports {",
-            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
         ),
         "broader_public_api_default_stays_on_python": _has_all(

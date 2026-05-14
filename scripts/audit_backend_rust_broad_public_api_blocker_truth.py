@@ -369,8 +369,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/data/export {",
         "location = /api/v1/data/backup {",
         "location = /api/v1/data/restore {",
-        "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
-        "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+        "location ~ ^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$ {",
+        "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location = /api/v1/error-reports {",
         "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/user-profiles {",
@@ -417,9 +417,9 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         *ADMIN_READ_ONLY_LOCATION_LINES,
         "location ^~ /api/v1/auth/ {",
-        "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
-        "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
-        "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
+        "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {",
+        "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {",
+        "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location /api/ {",
     }
     return {
@@ -438,9 +438,9 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/data/export {",
             "location = /api/v1/data/backup {",
             "location = /api/v1/data/restore {",
-            "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
+            "location ~ ^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
-            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
             "location = /api/v1/error-reports {",
             "proxy_pass http://${ERROR_REPORTS_API_UPSTREAM};",
@@ -499,9 +499,9 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "if ($request_method !~ ^(GET|OPTIONS)$) { return 418; }",
             "location @default_api_upstream {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
-            "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
+            "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {",
+            "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and set(public_locations) == expected_locations
@@ -535,12 +535,12 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
-                    "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
+                    "location ~ ^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
-                    "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+                    "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
                     "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
@@ -846,17 +846,17 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
-                    "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
+                    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
-                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
-                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
+                    "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
