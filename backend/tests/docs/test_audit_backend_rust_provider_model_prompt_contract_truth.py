@@ -158,6 +158,24 @@ def test_provider_model_prompt_contract_truth_requires_prompt_variables_exact_ex
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
 
+def test_provider_model_prompt_contract_truth_requires_model_preset_validate_regex():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
+            "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["python_gateway_boundary"][
+        "gateway_keeps_f_b_traffic_on_default_python_lane"
+    ] is False
+    assert summary["stop_line"]["python_gateway_boundary_ready"] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_handler():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
