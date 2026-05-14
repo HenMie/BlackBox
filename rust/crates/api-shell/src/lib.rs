@@ -48,6 +48,7 @@ pub mod message_media;
 pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod model_preset_read_contracts;
+pub mod observability;
 pub mod prompt_default_scaffolding;
 pub mod prompt_http_errors;
 pub mod prompt_read_contracts;
@@ -308,6 +309,11 @@ pub use model_preset_http_errors::{
 };
 pub use model_preset_read_contracts::{
     ModelPresetReadContracts, ModelPresetReadResponseContract, model_preset_read_contracts,
+};
+pub use observability::{
+    RuntimeMetricsPayload, RuntimeOwnershipSurfaceCounts, RuntimeRouteFamilyReadiness,
+    RuntimeRouteFamilyReadinessCounts, RuntimeStatePayload, runtime_metrics_payload,
+    runtime_route_family_readiness, runtime_state_payload,
 };
 pub use prompt_default_scaffolding::{
     PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract, PromptDefaultTemplateContract,

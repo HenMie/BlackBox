@@ -2501,3 +2501,32 @@ This verification maps Phase 1 config parity only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove Python retirement
+
+## Rust runtime metrics observability evidence
+
+Fresh verification on 2026-05-14:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_metrics --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_state --quiet`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell --quiet`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+- `git diff --check`
+
+Result:
+
+- PASS: runtime owner-state payload construction moved into a dedicated Rust
+  `observability` module instead of remaining embedded in `app.rs`.
+- PASS: Rust `GET /runtime/metrics` reports global runtime mode, write owner,
+  production-write allowance, route-family readiness counts, and ownership
+  surface owner counts from the same source as `GET /runtime/state`.
+- PASS: non-GET access to `/runtime/metrics` remains rejected with
+  `405 Method Not Allowed`.
+
+This verification maps Phase 1 observability/foundation only:
+
+- it does **not** change `DEFAULT_API_UPSTREAM`
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove any new route-family owner flip
+- it does **not** prove Python retirement

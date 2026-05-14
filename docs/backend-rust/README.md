@@ -117,6 +117,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   endpoint alongside the retained `GET /_internal/runtime-state`; both return
   the current runtime mode, write owner, candidate domains, owner surfaces, and
   route-family readiness flags without changing broad `/api` ownership.
+  The adjacent `GET /runtime/metrics` endpoint reports owner-mode and
+  route-family readiness counts from the same `observability` module.
 - Rust `api-shell` config now maps Python-compatible auth, provider, storage,
   Redis, and database env inputs through one tested config object, including
   `postgresql+asyncpg://` normalization for `sqlx`, HS256 auth TTLs,

@@ -82,21 +82,21 @@ use crate::{
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
     RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, RuntimeJobQueueContracts,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, StickerContracts,
-    StorageArtifactHandoffContracts, UserProfileContracts, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
-    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
-    error_report_contracts, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, calendar_contracts, character_conversation_contracts,
+    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
+    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
+    delete_media_file, delete_media_upload, error_report_contracts,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -130,7 +130,7 @@ use crate::{
     provider_model_policy_contracts, provider_model_prompt_contracts,
     provider_validation_contracts, public_route_family_migration_contracts,
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_state_ownership_surfaces, runtime_state_write_owner,
+    runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload,
     settings_model_preset_validation_contracts, sticker_contracts,
     storage_artifact_handoff_contracts, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
@@ -160,26 +160,6 @@ pub struct AppState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HealthPayload {
     pub status: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RuntimeStatePayload {
-    pub runtime_mode: &'static str,
-    pub write_owner: &'static str,
-    pub production_write_allowed: bool,
-    pub candidate_domains: Vec<&'static str>,
-    pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
-    pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RuntimeRouteFamilyReadiness {
-    pub route_family: String,
-    pub readiness: &'static str,
-    pub traffic_owner: String,
-    pub db_write_owner: String,
-    pub rollback_target: String,
-    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,71 +245,6 @@ pub struct ParityContractsPayload {
 
 pub fn health_payload() -> HealthPayload {
     HealthPayload { status: "ok" }
-}
-
-pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
-    let production_write_allowed = matches!(mode, RuntimeMode::CandidateWrite);
-    RuntimeStatePayload {
-        runtime_mode: mode.as_str(),
-        write_owner: runtime_state_write_owner(production_write_allowed),
-        production_write_allowed,
-        candidate_domains: CandidateWriteDomain::ALL
-            .map(CandidateWriteDomain::as_str)
-            .to_vec(),
-        ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
-        route_family_readiness: runtime_route_family_readiness(),
-    }
-}
-
-pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
-    public_route_family_migration_contracts()
-        .contracts
-        .into_iter()
-        .map(|contract| {
-            let readiness = route_family_readiness_flag(&contract);
-            RuntimeRouteFamilyReadiness {
-                route_family: contract.route_family,
-                readiness,
-                traffic_owner: contract.traffic_owner,
-                db_write_owner: contract.db_write_owner,
-                rollback_target: contract.rollback_target,
-                stop_line: contract.stop_line,
-            }
-        })
-        .collect()
-}
-
-fn route_family_readiness_flag(
-    contract: &crate::PublicRouteFamilyMigrationContract,
-) -> &'static str {
-    if contract.cutover_ready {
-        return "rust_owner";
-    }
-
-    let traffic = contract.traffic_owner.as_str();
-    let writes = contract.db_write_owner.as_str();
-    let rust_surface = contract.rust_public_surface.as_str();
-
-    if traffic == "Python" && rust_surface.contains("no Rust") {
-        return "disabled";
-    }
-
-    if writes.starts_with("hybrid")
-        || writes.starts_with("Rust")
-        || contract.job_emitter_owner.starts_with("Rust")
-    {
-        return "candidate_write";
-    }
-
-    if traffic.starts_with("hybrid")
-        || rust_surface.contains("helper")
-        || rust_surface.contains("contract")
-        || rust_surface.contains("sidecar")
-    {
-        return "shadow";
-    }
-
-    "disabled"
 }
 
 pub fn parity_contracts_payload() -> ParityContractsPayload {
@@ -787,6 +702,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/runtime/state",
             get(move || async move { Json(runtime_state_payload(state.ownership_mode)) }),
+        )
+        .route(
+            "/runtime/metrics",
+            get(move || async move { Json(runtime_metrics_payload(state.ownership_mode)) }),
         )
         .route(
             "/_internal/runtime-state",
@@ -3045,6 +2964,43 @@ mod tests {
         assert_runtime_state_endpoint("/runtime/state").await;
     }
 
+    #[tokio::test]
+    async fn router_serves_public_runtime_metrics() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/runtime/metrics")
+                    .body(axum::body::Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json["runtime_mode"], "read_only_parity");
+        assert_eq!(json["write_owner"], "python");
+        assert_eq!(json["production_write_allowed"], false);
+        assert!(
+            json["route_family_counts"]["candidate_write"]
+                .as_u64()
+                .unwrap_or(0)
+                > 0
+        );
+        assert!(json["route_family_counts"]["shadow"].as_u64().unwrap_or(0) > 0);
+        assert!(
+            json["route_family_counts"]["disabled"]
+                .as_u64()
+                .unwrap_or(0)
+                > 0
+        );
+        assert_eq!(json["ownership_surface_counts"]["python"], 9);
+        assert_eq!(json["ownership_surface_counts"]["rust"], 0);
+    }
+
     async fn assert_public_backup_read_route_is_registered(path: &str) {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -3756,6 +3712,22 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/runtime/state")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn runtime_metrics_rejects_non_get_methods() {
+        let app = build_router(AppState::test_stub(RuntimeMode::Shadow));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/runtime/metrics")
                     .body(Body::empty())
                     .expect("request"),
             )
