@@ -23,6 +23,7 @@ pub mod async_job_memory_rebuild_status;
 pub mod async_job_required_model_fields;
 pub mod async_job_restore_error;
 pub mod async_job_restore_start;
+pub mod backup_cron_schedule;
 pub mod backup_list;
 pub mod backup_list_lookup;
 pub mod calendar_contracts;
@@ -180,6 +181,11 @@ pub use async_job_restore_error::{
 pub use async_job_restore_start::{
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreStartResponseContract,
     materialize_restore_start_response, restore_start_contracts,
+};
+pub use backup_cron_schedule::{
+    BACKUP_CRON_SCHEDULE_STOP_LINE, BACKUP_CRON_SCHEDULER_DOMAIN, BackupCronSchedulePlan,
+    BackupCronSchedulePlanError, BackupCronUserStartPlan, backup_cron_schedule_key,
+    build_backup_cron_schedule_plan,
 };
 pub use backup_list::{
     BackupInfoContract, BackupListContracts, BackupListFileContract, BackupListMaterializeRequest,

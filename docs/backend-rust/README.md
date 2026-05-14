@@ -529,14 +529,16 @@ work:
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,
    `backend/app/taskiq_scheduler.py`,
+   `rust/crates/api-shell/src/backup_cron_schedule.rs`,
    `route-owner-manifest-v0.md`,
    `phase5-decommission-blockers-20260329.md`, and
    `phase3-prereq-execution-plan.md` so backup creation / cron stays grounded
    as a split producer/runtime boundary: exact-match public backup trigger plus
    candidate_write cron producer delegation can land on Rust, with the cron
    branch now validating the Rust start response identity before reporting
-   success; backup artifact creation/cleanup/storage owner chain and scheduler
-   wiring remain
+   success, and the Rust backup cron schedule plan is Phase 2 prep only rather
+   than scheduler integration, artifact handoff, or Python retirement; backup
+   artifact creation/cleanup/storage owner chain and scheduler wiring remain
    Python-owned / Python-gated rather than drifting into backup artifact
    handoff, scheduler ownership transfer, or Phase 5 decommission claims.
 28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits

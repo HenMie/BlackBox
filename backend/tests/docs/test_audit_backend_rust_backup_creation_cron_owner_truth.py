@@ -27,6 +27,9 @@ def _summary(module, **overrides):
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_catalog": (REPO_ROOT / "backend/app/services/backup_catalog.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
+        "backup_cron_schedule": (
+            REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+        ).read_text(),
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -53,6 +56,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
         "backup_service_ready": True,
         "backup_catalog_ready": True,
         "taskiq_scheduler_ready": True,
+        "backup_cron_schedule_ready": True,
         "route_owner_manifest_ready": True,
         "phase5_blockers_ready": True,
         "phase3_execution_plan_ready": True,
@@ -63,6 +67,9 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
     assert "backup creation / cron owner-boundary truth is explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["files"]["backup_cron_schedule"] == (
+        "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    )
 
 
 def test_backup_service_missing_cleanup_call_fails_audit():
@@ -127,6 +134,42 @@ def test_scheduler_missing_python_broker_binding_fails_audit():
     )
 
     assert summary["stop_line"]["taskiq_scheduler_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_schedule_missing_stop_line_fails_audit():
+    module = _load_module()
+    backup_cron_schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=backup_cron_schedule.replace(
+            "Phase 2 prep only",
+            "production scheduler integration",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_schedule_missing_key_symbol_fails_audit():
+    module = _load_module()
+    backup_cron_schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=backup_cron_schedule.replace(
+            "pub fn build_backup_cron_schedule_plan(",
+            "pub fn removed_backup_cron_schedule_plan(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_schedule_ready"] is False
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 

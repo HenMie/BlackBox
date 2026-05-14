@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
+BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -128,6 +129,45 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
     }
 
 
+def audit_backup_cron_schedule(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "backup_cron_schedule_declares_prep_plan_symbols": _has_all(
+            normalized,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub const BACKUP_CRON_SCHEDULE_STOP_LINE: &str =",
+            "pub struct BackupCronSchedulePlan",
+            "pub struct BackupCronUserStartPlan",
+            "pub enum BackupCronSchedulePlanError",
+            "pub fn build_backup_cron_schedule_plan(",
+            "pub fn backup_cron_schedule_key(target_date: &str) -> String",
+            "fn build_backup_cron_user_start_plan(",
+        ),
+        "backup_cron_schedule_materializes_candidate_start_and_scheduler_lease_inputs": _has_all(
+            normalized,
+            "use crate::candidate_write::CandidateBackupStartRequest;",
+            "use crate::scheduler_lock::{ SchedulerLeaseBuildError, SchedulerLeaseRequest, build_scheduler_lease_request, };",
+            "lease_request: SchedulerLeaseRequest",
+            "starts: Vec<BackupCronUserStartPlan>",
+            "build_scheduler_lease_request(",
+            "CandidateBackupStartRequest { user_id, target_date: target_date.to_string(), }",
+            "idempotency_key: format!(\"backup_cron:{target_date}:{user_id}\")",
+        ),
+        "backup_cron_schedule_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 prep only",
+            "Rust-side candidate backup-start requests plus scheduler lease input",
+            "does not query active users",
+            "write AsyncJob rows",
+            "enqueue backup workers",
+            "replace Python TaskIQ scheduler",
+            "prove live duplicate suppression",
+            "transfer backup artifact ownership",
+            "retire Python",
+        ),
+    }
+
+
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -195,10 +235,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
             "`backend/app/taskiq_scheduler.py`",
+            "`rust/crates/api-shell/src/backup_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success; backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
+            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -244,6 +285,7 @@ def build_summary(
     backup_service: str,
     backup_catalog: str,
     taskiq_scheduler: str,
+    backup_cron_schedule: str,
     route_owner_manifest: str,
     phase5_blockers: str,
     phase3_execution_plan: str,
@@ -253,6 +295,7 @@ def build_summary(
     backup_service_checks = audit_backup_service(backup_service)
     backup_catalog_checks = audit_backup_catalog(backup_catalog)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
+    backup_cron_schedule_checks = audit_backup_cron_schedule(backup_cron_schedule)
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
     phase5_checks = audit_phase5_blockers(phase5_blockers)
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
@@ -263,6 +306,7 @@ def build_summary(
         "backup_service_ready": all(backup_service_checks.values()),
         "backup_catalog_ready": all(backup_catalog_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
+        "backup_cron_schedule_ready": all(backup_cron_schedule_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase5_blockers_ready": all(phase5_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -280,13 +324,16 @@ def build_summary(
         conclusion = (
             "Backup creation / cron owner-boundary truth is explicit and executable "
             "across the Python backup tasks, backup artifact helpers, TaskIQ scheduler "
-            "wiring, route-owner manifest, Phase 5 blocker matrix, Phase 3 execution "
-            "plan stop-line, README index, and verification map. The repo now keeps "
-            "the split boundary explicit: exact-match public backup trigger plus "
-            "candidate_write cron producer delegation can land on Rust, the cron "
-            "branch validates Rust start response identity before reporting success, "
-            "and backup artifact creation/cleanup/storage ownership and scheduler wiring remain "
-            "Python-owned / Python-gated until a later handoff."
+            "wiring, Rust backup cron schedule prep plan, route-owner manifest, Phase "
+            "5 blocker matrix, Phase 3 execution plan stop-line, README index, and "
+            "verification map. The repo now keeps the split boundary explicit: "
+            "exact-match public backup trigger plus candidate_write cron producer "
+            "delegation can land on Rust, backup_cron_schedule.rs can materialize "
+            "Rust-side candidate backup-start requests and scheduler lease input, "
+            "the cron branch validates Rust start response identity before reporting "
+            "success, and backup artifact creation/cleanup/storage ownership, "
+            "production scheduler integration, and Python retirement remain out of "
+            "scope until a later handoff."
         )
     else:
         conclusion = (
@@ -299,6 +346,7 @@ def build_summary(
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_catalog": display_path(BACKUP_CATALOG),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
+            "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
@@ -309,6 +357,7 @@ def build_summary(
             "backup_service": backup_service_checks,
             "backup_catalog": backup_catalog_checks,
             "taskiq_scheduler": scheduler_checks,
+            "backup_cron_schedule": backup_cron_schedule_checks,
             "route_owner_manifest": manifest_checks,
             "phase5_blockers": phase5_checks,
             "phase3_execution_plan": phase3_checks,
@@ -335,6 +384,7 @@ def main() -> int:
         backup_service=_read(BACKUP_SERVICE),
         backup_catalog=_read(BACKUP_CATALOG),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
+        backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
