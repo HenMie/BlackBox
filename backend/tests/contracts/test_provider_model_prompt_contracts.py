@@ -31,7 +31,9 @@ def test_provider_model_prompt_contracts_keep_f_b_surfaces_bounded():
         "hybrid (Rust public provider credential create/delete/is_valid status writes; Python rollback router remains mounted)"
     )
     assert CONTRACTS["surfaces"][1]["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
-    assert CONTRACTS["surfaces"][1]["db_write_owner"] == "Python"
+    assert CONTRACTS["surfaces"][1]["db_write_owner"] == (
+        "hybrid (Rust for default prompt template/scheme scaffolding auto-create/self-heal on GET read paths; Python for residual prompt writes/preview)"
+    )
     assert CONTRACTS["surfaces"][2]["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
     assert CONTRACTS["surfaces"][2]["db_write_owner"] == (
         "hybrid (Rust public model-preset validation without DB writeback plus settings assignment PATCH profile writes; Python for model-preset CRUD writes and rollback router remains mounted)"
@@ -47,7 +49,7 @@ def test_provider_model_prompt_contracts_keep_f_b_surfaces_bounded():
         "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset CRUD writes, and broad location /api/ remain DEFAULT_API_UPSTREAM; public model-preset validation and settings assignment PATCH have their own Rust gateway exceptions"
     )
     assert CONTRACTS["surfaces"][1]["traffic_owner"] == (
-        "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)"
+        "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust with default scaffolding auto-create/self-heal side effects; render-preview and prompt template/block/scheme writes stay Python)"
     )
     assert CONTRACTS["surfaces"][2]["gateway_surface"] == (
         "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, POST/OPTIONS /api/v1/model-presets/{preset_id}/validate, GET/OPTIONS /api/v1/settings/models, and GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; model-preset CRUD writes, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
@@ -88,11 +90,11 @@ def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep
         "rust_internal_helpers"
     ]
     assert (
-        "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are read-only Rust gateway exceptions"
+        "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are Rust gateway exceptions with default scaffolding auto-create/self-heal side effects"
         in prompt_surface["safety_guards"]
     )
     assert (
-        "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics remain Python production truth"
+        "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust, including default scaffolding auto-create/self-heal on the Rust read path; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics and residual writes remain Python production truth"
         in prompt_surface["safety_guards"]
     )
     assert "template/block/scheme" in prompt_surface["stop_line"]
@@ -119,8 +121,8 @@ def test_provider_model_prompt_contracts_record_settings_assignment_write_prep()
 def test_provider_model_prompt_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
-        "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads",
-        "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads",
+        "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
+        "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
         "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
         "not admin/settings route ownership transfer",
         "not broad public /api cutover",

@@ -16,8 +16,8 @@ use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser
 use crate::{
     PromptVariableCatalogContracts, app::AppState, canonicalize_model_preset_type,
     character_memory_recall::build_character_response_memory_recall_payload,
-    expected_preset_type_for_task, prompt_variable_catalog_contracts,
-    resolve_model_preset_request_filter,
+    expected_preset_type_for_task, prompt_default_scaffolding_contracts,
+    prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
 };
 
 #[derive(Debug, Deserialize, Default)]
@@ -113,6 +113,49 @@ struct ModelPresetValidationRow {
     base_url: Option<String>,
     encrypted_key: String,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+struct DefaultPromptTemplateConfig {
+    templates: Vec<DefaultPromptTemplateDefinition>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+struct DefaultPromptBlockDefinition {
+    role: String,
+    title: String,
+    content: String,
+    enabled: bool,
+    order_no: i32,
+    #[serde(default)]
+    priority: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DefaultPromptTemplateDefinition {
+    scope: String,
+    name: String,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    max_tokens: Option<i32>,
+    blocks: Vec<DefaultPromptBlockDefinition>,
+}
+
+impl DefaultPromptTemplateDefinition {
+    fn temperature(&self) -> f64 {
+        self.temperature.unwrap_or(0.7)
+    }
+
+    fn top_p(&self) -> f64 {
+        self.top_p.unwrap_or(1.0)
+    }
+
+    fn max_tokens(&self) -> i32 {
+        self.max_tokens.unwrap_or(65_535)
+    }
+}
+
+const DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON: &str =
+    include_str!("../../../../../backend/app/services/prompt_template_defaults.json");
 
 #[derive(Debug, Clone)]
 struct SettingsModelProfileRow {
@@ -490,6 +533,101 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
         .db_pool
         .as_ref()
         .ok_or_else(|| ApiError::internal("database pool not configured"))
+}
+
+fn format_default_decimal(value: f64) -> String {
+    format!("{value}")
+}
+
+fn default_scheme_name(definition: &DefaultPromptTemplateDefinition) -> String {
+    definition.name.replace("模板", "方案")
+}
+
+fn default_prompt_template_definitions() -> Result<Vec<DefaultPromptTemplateDefinition>, ApiError> {
+    let config: DefaultPromptTemplateConfig =
+        serde_json::from_str(DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON)
+            .map_err(|_| ApiError::internal("Failed to load prompt default scaffolding"))?;
+    validate_default_prompt_template_config(&config)?;
+    Ok(config.templates)
+}
+
+fn validate_default_prompt_template_config(
+    config: &DefaultPromptTemplateConfig,
+) -> Result<(), ApiError> {
+    let contracts = prompt_default_scaffolding_contracts();
+    if config.templates.len() != contracts.templates.len()
+        || config.templates.len() != contracts.schemes.len()
+    {
+        return Err(ApiError::internal(
+            "Prompt default scaffolding contracts are out of sync",
+        ));
+    }
+
+    for contract in &contracts.templates {
+        let Some(definition) = config
+            .templates
+            .iter()
+            .find(|definition| definition.scope == contract.scope)
+        else {
+            return Err(ApiError::internal(
+                "Prompt default scaffolding contracts are out of sync",
+            ));
+        };
+
+        let block_titles: Vec<String> = definition
+            .blocks
+            .iter()
+            .map(|block| block.title.clone())
+            .collect();
+        if definition.name != contract.name
+            || format_default_decimal(definition.temperature()) != contract.temperature
+            || format_default_decimal(definition.top_p()) != contract.top_p
+            || definition.max_tokens() != contract.max_tokens
+            || definition.blocks.len() as i32 != contract.block_count
+            || block_titles != contract.block_titles
+        {
+            return Err(ApiError::internal(
+                "Prompt default scaffolding contracts are out of sync",
+            ));
+        }
+    }
+
+    for contract in &contracts.schemes {
+        let Some(definition) = config
+            .templates
+            .iter()
+            .find(|definition| definition.scope == contract.scope)
+        else {
+            return Err(ApiError::internal(
+                "Prompt default scaffolding contracts are out of sync",
+            ));
+        };
+        if default_scheme_name(definition) != contract.name
+            || definition.scope != contract.template_scope
+            || definition.name != contract.template_name
+        {
+            return Err(ApiError::internal(
+                "Prompt default scaffolding contracts are out of sync",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn is_unique_violation(err: &sqlx::Error) -> bool {
+    matches!(err, sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505"))
+}
+
+fn default_prompt_block_from_pg(row: sqlx::postgres::PgRow) -> DefaultPromptBlockDefinition {
+    DefaultPromptBlockDefinition {
+        role: row.get("role"),
+        title: row.get("title"),
+        content: row.get("content"),
+        enabled: row.get("enabled"),
+        order_no: row.get("order_no"),
+        priority: row.get("priority"),
+    }
 }
 
 fn template_row_from_pg(row: sqlx::postgres::PgRow) -> PromptTemplateRow {
@@ -1802,6 +1940,237 @@ async fn count_scheme_bindings(
     Ok(count_scheme_bindings_from_rows(&bindings))
 }
 
+async fn ensure_default_prompt_templates(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+    let default_templates = default_prompt_template_definitions()?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to ensure default prompt templates"))?;
+
+    let existing_scope_rows =
+        sqlx::query("SELECT scope FROM prompt_templates WHERE user_id = $1 AND is_default = TRUE")
+            .bind(user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to ensure default prompt templates"))?;
+    let existing_scopes: HashSet<String> = existing_scope_rows
+        .into_iter()
+        .map(|row| row.get("scope"))
+        .collect();
+
+    for template in default_templates {
+        if existing_scopes.contains(&template.scope) {
+            continue;
+        }
+
+        let maybe_inserted = sqlx::query(
+            "INSERT INTO prompt_templates \
+             (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+             VALUES ($1, $2, NULL, $3, $4, NULL, $5, $6, $7, NULL, FALSE, TRUE) \
+             ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(&template.name)
+        .bind(&template.scope)
+        .bind(template.temperature())
+        .bind(template.top_p())
+        .bind(template.max_tokens())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to ensure default prompt templates"))?;
+
+        let Some(inserted) = maybe_inserted else {
+            continue;
+        };
+        let template_id: Uuid = inserted.get("id");
+
+        for block in &template.blocks {
+            sqlx::query(
+                "INSERT INTO prompt_blocks (id, template_id, role, title, content, enabled, order_no, priority) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(template_id)
+            .bind(&block.role)
+            .bind(&block.title)
+            .bind(&block.content)
+            .bind(block.enabled)
+            .bind(block.order_no)
+            .bind(block.priority)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to ensure default prompt templates"))?;
+        }
+    }
+
+    if let Err(err) = tx.commit().await {
+        if is_unique_violation(&err) {
+            return Ok(());
+        }
+        return Err(ApiError::internal(
+            "Failed to ensure default prompt templates",
+        ));
+    }
+
+    Ok(())
+}
+
+async fn ensure_default_prompt_schemes(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+    ensure_default_prompt_templates(pool, user_id).await?;
+
+    let default_templates = default_prompt_template_definitions()?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to ensure default prompt schemes"))?;
+
+    let existing_scope_rows =
+        sqlx::query("SELECT scope FROM prompt_schemes WHERE user_id = $1 AND is_default = TRUE")
+            .bind(user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to ensure default prompt schemes"))?;
+    let existing_scopes: HashSet<String> = existing_scope_rows
+        .into_iter()
+        .map(|row| row.get("scope"))
+        .collect();
+
+    let template_rows = sqlx::query(
+        "SELECT id, scope FROM prompt_templates WHERE user_id = $1 AND is_default = TRUE",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to ensure default prompt schemes"))?;
+    let default_template_ids: HashMap<String, Uuid> = template_rows
+        .into_iter()
+        .map(|row| (row.get("scope"), row.get("id")))
+        .collect();
+
+    for template in default_templates {
+        if existing_scopes.contains(&template.scope) {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO prompt_schemes \
+             (id, user_id, name, scope, template_id, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+             VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, NULL, FALSE, TRUE) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(default_scheme_name(&template))
+        .bind(&template.scope)
+        .bind(default_template_ids.get(&template.scope).copied())
+        .bind(template.temperature())
+        .bind(template.top_p())
+        .bind(template.max_tokens())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to ensure default prompt schemes"))?;
+    }
+
+    if let Err(err) = tx.commit().await {
+        if is_unique_violation(&err) {
+            return Ok(());
+        }
+        return Err(ApiError::internal(
+            "Failed to ensure default prompt schemes",
+        ));
+    }
+
+    Ok(())
+}
+
+async fn self_heal_default_prompt_template_blocks(
+    pool: &PgPool,
+    template_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
+    let default_templates = default_prompt_template_definitions()?;
+    let row = sqlx::query(
+        "SELECT id, user_id, name, scope, is_default \
+         FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(template_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt template"))?
+    .ok_or_else(|| ApiError::not_found("Template not found"))?;
+    let is_default: bool = row.get("is_default");
+    if !is_default {
+        return Ok(());
+    }
+    let scope: String = row.get("scope");
+    let Some(definition) = default_templates
+        .into_iter()
+        .find(|definition| definition.scope == scope)
+    else {
+        return Ok(());
+    };
+
+    let block_rows = sqlx::query(
+        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no, priority \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load prompt blocks"))?;
+    let current_blocks: Vec<DefaultPromptBlockDefinition> = block_rows
+        .into_iter()
+        .map(default_prompt_block_from_pg)
+        .collect();
+
+    if current_blocks == definition.blocks {
+        return Ok(());
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to self-heal prompt template"))?;
+    sqlx::query("DELETE FROM prompt_blocks WHERE template_id = $1")
+        .bind(template_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to self-heal prompt template"))?;
+
+    for block in &definition.blocks {
+        sqlx::query(
+            "INSERT INTO prompt_blocks (id, template_id, role, title, content, enabled, order_no, priority) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(template_id)
+        .bind(&block.role)
+        .bind(&block.title)
+        .bind(&block.content)
+        .bind(block.enabled)
+        .bind(block.order_no)
+        .bind(block.priority)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to self-heal prompt template"))?;
+    }
+    sqlx::query(
+        "UPDATE prompt_templates SET name = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3",
+    )
+    .bind(&definition.name)
+    .bind(template_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to self-heal prompt template"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to self-heal prompt template"))?;
+    Ok(())
+}
+
 async fn load_settings_model_context(
     pool: &PgPool,
     user_id: Uuid,
@@ -1912,6 +2281,7 @@ pub async fn list_templates(
     Query(query): Query<PromptTemplatesQuery>,
 ) -> Result<Json<Vec<PromptTemplateResponse>>, ApiError> {
     let pool = db_pool(&state)?;
+    ensure_default_prompt_templates(pool, user.id).await?;
     let binding_counts = count_template_bindings(pool, user.id).await?;
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
@@ -1946,6 +2316,7 @@ pub async fn get_template(
     user: AuthUser,
 ) -> Result<Json<PromptTemplateDetailResponse>, ApiError> {
     let pool = db_pool(&state)?;
+    self_heal_default_prompt_template_blocks(pool, template_id, user.id).await?;
     let row = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
          model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
@@ -1958,7 +2329,7 @@ pub async fn get_template(
     .map_err(|_| ApiError::internal("Failed to load prompt template"))?
     .ok_or_else(|| ApiError::not_found("Template not found"))?;
     let block_rows = sqlx::query(
-        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
+        "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no, priority \
          FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
     )
     .bind(template_id)
@@ -2385,6 +2756,7 @@ pub async fn list_schemes(
     Query(query): Query<PromptSchemesQuery>,
 ) -> Result<Json<Vec<PromptSchemeResponse>>, ApiError> {
     let pool = db_pool(&state)?;
+    ensure_default_prompt_schemes(pool, user.id).await?;
     let binding_counts = count_scheme_bindings(pool, user.id).await?;
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "SELECT id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
@@ -2776,20 +3148,22 @@ mod tests {
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
         SettingsModelUpdateRequest, SettingsModelsPath, count_scheme_bindings_from_rows,
         count_template_bindings_from_rows, create_block, create_scheme, create_template,
-        delete_block, delete_scheme, delete_template, get_scheme_bound_characters,
-        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
-        list_template_blocks, list_templates, list_variables, render_preview,
-        render_preview_prep_response, response_from_block, response_from_bound_character,
-        response_from_model_preset, response_from_scheme, response_from_settings_model,
-        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
-        update_scheme, update_settings_model, update_template, validate_default_template_update,
+        default_prompt_template_definitions, default_scheme_name, delete_block, delete_scheme,
+        delete_template, get_scheme_bound_characters, get_template_bound_characters,
+        list_model_presets, list_schemes, list_settings_models, list_template_blocks,
+        list_templates, list_variables, render_preview, render_preview_prep_response,
+        response_from_block, response_from_bound_character, response_from_model_preset,
+        response_from_scheme, response_from_settings_model, response_from_template,
+        scheme_scope_field, select_bound_character_columns, update_block, update_scheme,
+        update_settings_model, update_template, validate_default_template_update,
         validate_model_preset, validate_model_preset_key, validate_prompt_block_create,
         validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
         validate_prompt_template_create, validate_prompt_template_update,
         validate_settings_model_assignment, validate_settings_model_preset_matches_task,
     };
     use crate::{
-        app::AppState, prompt_variable_catalog_contracts, public_api::middleware::AuthUser,
+        app::AppState, prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
+        public_api::middleware::AuthUser,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -2870,6 +3244,52 @@ mod tests {
             reasoning_effort: Some("medium".to_string()),
             enable_thinking: true,
             is_default: false,
+        }
+    }
+
+    #[test]
+    fn prompt_default_definitions_match_candidate_scaffolding_contracts() {
+        let definitions =
+            default_prompt_template_definitions().expect("default prompt config should parse");
+        let contracts = prompt_default_scaffolding_contracts();
+
+        assert_eq!(definitions.len(), contracts.templates.len());
+        assert_eq!(definitions.len(), contracts.schemes.len());
+
+        for contract in &contracts.templates {
+            let definition = definitions
+                .iter()
+                .find(|definition| definition.scope == contract.scope)
+                .expect("definition should exist for contract scope");
+            assert_eq!(definition.name, contract.name);
+            assert_eq!(
+                super::format_default_decimal(definition.temperature()),
+                contract.temperature
+            );
+            assert_eq!(
+                super::format_default_decimal(definition.top_p()),
+                contract.top_p
+            );
+            assert_eq!(definition.max_tokens(), contract.max_tokens);
+            assert_eq!(definition.blocks.len() as i32, contract.block_count);
+            assert_eq!(
+                definition
+                    .blocks
+                    .iter()
+                    .map(|block| block.title.clone())
+                    .collect::<Vec<_>>(),
+                contract.block_titles
+            );
+        }
+
+        for contract in &contracts.schemes {
+            let definition = definitions
+                .iter()
+                .find(|definition| definition.scope == contract.scope)
+                .expect("definition should exist for scheme contract scope");
+            assert_eq!(default_scheme_name(definition), contract.name);
+            assert_eq!(definition.scope, contract.template_scope);
+            assert_eq!(definition.name, contract.template_name);
         }
     }
 

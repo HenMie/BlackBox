@@ -1369,13 +1369,15 @@ work:
    read, policy, default-scaffolding, and error-materialization helper surface
    plus gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration for public
    providers/prompts/prompt-schemes/model-presets/settings-models while keeping
-   model-preset CRUD write gateway ownership, public provider/model-preset production writes beyond validation/read-only GET/OPTIONS exceptions, prompt template CRUD write ownership, prompt-scheme write ownership, settings assignment full settings ownership, production preview/token truth, and DB writes on Python through
-   `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
+   model-preset CRUD write gateway ownership, public provider/model-preset production writes beyond validation/read-only GET/OPTIONS exceptions, prompt template CRUD write ownership, prompt-scheme write ownership, settings assignment full settings ownership, production preview/token truth, and residual prompt/model writes on Python through
+   `DEFAULT_API_UPSTREAM` while Rust owns default prompt scaffolding side effects on GET reads. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
    embedded credentials, and does not widen trusted success semantics. Broad
    public `/api`, storage/artifact handoff, and Python retirement remain
    outside this slice. This includes a prompt variables catalog GET/OPTIONS
-   gateway exception, not prompt write or preview/token ownership transfer.
+   gateway exception plus Rust default prompt scaffolding auto-create/self-heal
+   on template/scheme GET reads, not prompt CRUD write or preview/token
+   ownership transfer.
 39c6. `character_conversation_contracts.rs`,
    `character_conversation_contracts.json`,
    `rust/crates/api-shell/src/public_api/characters.rs`,
@@ -1829,8 +1831,8 @@ work:
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
   cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.
 - The provider/model/prompt F-B contract truth audit is **not** public
-  provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads, **not** public
-  `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads, **not** public `/api/v1/model-presets` or
+  provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects, **not** public
+  `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects, **not** public `/api/v1/model-presets` or
   `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception, **not** admin/settings route ownership
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.

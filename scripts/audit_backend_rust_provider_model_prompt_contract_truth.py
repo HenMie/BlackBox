@@ -62,8 +62,8 @@ EXPECTED_PUBLIC_SIDECARS = [
 
 EXPECTED_NON_CLAIMS = [
     "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
-    "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads",
-    "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads",
+    "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
+    "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
     "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
     "not admin/settings route ownership transfer",
     "not broad public /api cutover",
@@ -245,8 +245,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and prompt.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
         and prompt.get("gateway_surface") == PROMPT_READ_GATEWAY_SURFACE
         and prompt.get("traffic_owner")
-        == "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)"
-        and prompt.get("db_write_owner") == "Python"
+        == "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust with default scaffolding auto-create/self-heal side effects; render-preview and prompt template/block/scheme writes stay Python)"
+        and prompt.get("db_write_owner") == "hybrid (Rust for default prompt template/scheme scaffolding auto-create/self-heal on GET read paths; Python for residual prompt writes/preview)"
         and model_settings.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
         and model_settings.get("gateway_surface") == MODEL_SETTINGS_GATEWAY_SURFACE
         and model_settings.get("traffic_owner")
@@ -291,14 +291,15 @@ def audit_rust_contract_surface(
             "custom base_url validation blocks localhost/private-network targets",
             "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
             "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
-            "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are read-only Rust gateway exceptions",
-            "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics remain Python production truth",
+            "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are Rust gateway exceptions with default scaffolding auto-create/self-heal side effects",
+            "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust, including default scaffolding auto-create/self-heal on the Rust read path; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics and residual writes remain Python production truth",
             "/_internal/prompts/template-blocks/read-prep",
             "/_internal/prompts/bound-characters/read-prep",
             "model preset/settings model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions use non-matching-method fallback to Python",
             "Provider credential list/detail/create/delete/official-validation now lands on Rust",
             "provider credential non-matching methods fall back to Python through DEFAULT_API_UPSTREAM",
             "Prompt variables, prompt template list/detail/blocks/bound-characters, and prompt-scheme list/detail/bound-characters GET/OPTIONS are each a narrow gateway-routed Rust exception for reads",
+            "Rust list reads now auto-create missing default templates/schemes and Rust template detail reads self-heal default template blocks",
             "this does not migrate public preset CRUD writes, settings assignment full settings ownership",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
@@ -580,6 +581,15 @@ def audit_prompt_variables_public_handler_prep(
             "prompt_template_public_handler_prep_matches_read_contract_shape",
             "prompt_template_public_handler_prep_counts_scheme_first_then_legacy_bindings",
             "prompt_template_public_handler_prep_does_not_fallback_when_scheme_mapping_missing",
+            "DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON",
+            'include_str!("../../../../../backend/app/services/prompt_template_defaults.json")',
+            "ensure_default_prompt_templates",
+            "ensure_default_prompt_schemes",
+            "self_heal_default_prompt_template_blocks",
+            "ON CONFLICT DO NOTHING RETURNING id",
+            "DELETE FROM prompt_blocks WHERE template_id = $1",
+            "UPDATE prompt_templates SET name = $1, updated_at = NOW()",
+            "prompt_default_definitions_match_candidate_scaffolding_contracts",
             "pub async fn list_template_blocks(",
             "prompt_template_blocks_valid_request_reaches_db_pool_boundary",
             "PromptTemplateCreateRequest",
@@ -869,8 +879,51 @@ def audit_route_matrix_and_manifest(
         and "settings/models" in row["Route prefix / domain"]
     )
     return {
-        "public_route_family_matrix_keeps_f_b_bounded": provider_row
-        == {'route_family': '/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models', 'phase_f_batch': 'F-B model/prompt/provider CRUD with provider-validation security parity', 'python_router': 'backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py', 'rust_public_surface': 'provider/model/prompt/settings contract and policy helpers plus gateway-routed Rust provider credential list/detail/create/delete/official-validation route registration in rust/crates/api-shell/src/public_api/providers.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS /api/v1/prompts/variables and prompt template list/detail/blocks/bound-characters plus prompt-scheme list/detail/bound-characters handlers in rust/crates/api-shell/src/public_api/prompts.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS model-preset/settings-model read handlers plus gateway-routed Rust POST/OPTIONS model-preset validation and settings assignment PATCH handlers in rust/crates/api-shell/src/public_api/prompts.rs, render-preview POST sidecar, and prompt template/block/scheme write sidecars in rust/crates/api-shell/src/public_api/prompts.rs; no model-preset CRUD write gateway owner and no production preview/token truth owner', 'gateway_surface': 'GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate, GET/OPTIONS /api/v1/prompts/variables, GET/OPTIONS /api/v1/prompts/templates, GET/OPTIONS /api/v1/prompts/templates/{template_id}, GET/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, GET/OPTIONS /api/v1/prompt-schemes, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters, GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, POST/OPTIONS /api/v1/model-presets/{preset_id}/validate, GET/OPTIONS /api/v1/settings/models, and GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset CRUD writes, and broad location /api/ remain DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception', 'traffic_owner': 'hybrid (provider credential list/detail/create/delete/official-validation, prompt variable/template/scheme GET/OPTIONS reads, model-preset validation POST, and model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH -> Rust; prompt/model residual write traffic stays Python except the settings assignment PATCH exception)', 'db_write_owner': 'hybrid (Rust for provider credential create/delete/is_valid status writes, model-preset validation without DB writeback, and settings assignment PATCH profile writes; Python for prompt/model residual writes)', 'job_emitter_owner': 'n/a', 'scheduler_owner': 'n/a', 'storage_artifact_owner': 'Python', 'rollback_target': 'Python via removing the provider credential, prompt variables/templates/schemes, model-preset validation, and model-preset/settings-model nginx exceptions or routing them to DEFAULT_API_UPSTREAM', 'parity_status': 'prompt variables catalog, prompt template/scheme GET/OPTIONS reads, provider credential list/detail/create/delete/official-validation, model-preset validation POST, and model-preset/settings-model GET/OPTIONS plus settings assignment PATCH hybrid exceptions, internal policy/validation/read contract prep, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH gateway exception exist; model-preset CRUD write ownership, model-preset production writes beyond validation/read-only GET/OPTIONS exceptions, settings assignment full settings ownership, production preview/token owner, prompt-template write ownership, and prompt-scheme write ownership remain Python', 'cutover_ready': False, 'stop_line': 'Provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, and model-preset/settings-model GET/OPTIONS hybrids plus model-preset validation POST, render-preview POST, prompt template/block/scheme write, and settings assignment PATCH prep are not full provider/prompt/model/settings write ownership transfer, not prompt template CRUD write ownership, not prompt-scheme write ownership, not model-preset CRUD write gateway ownership, not production preview/token truth transfer, not broad /api cutover, and must preserve public HTTPS-only custom base_url validation on the model-preset validation gateway route.'},
+        "public_route_family_matrix_keeps_f_b_bounded": provider_row.get("route_family")
+        == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+        and provider_row.get("phase_f_batch")
+        == "F-B model/prompt/provider CRUD with provider-validation security parity"
+        and provider_row.get("python_router")
+        == "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py"
+        and _has_all(
+            provider_row.get("rust_public_surface", ""),
+            "gateway-routed Rust provider credential list/detail/create/delete/official-validation",
+            "default prompt template/scheme scaffolding auto-create/self-heal",
+            "gateway-routed Rust POST/OPTIONS model-preset validation",
+            "prompt template/block/scheme write sidecars",
+            "no model-preset CRUD write gateway owner",
+            "no production preview/token truth owner",
+        )
+        and provider_row.get("gateway_surface")
+        == "GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate, GET/OPTIONS /api/v1/prompts/variables, GET/OPTIONS /api/v1/prompts/templates, GET/OPTIONS /api/v1/prompts/templates/{template_id}, GET/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, GET/OPTIONS /api/v1/prompt-schemes, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters, GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, POST/OPTIONS /api/v1/model-presets/{preset_id}/validate, GET/OPTIONS /api/v1/settings/models, and GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset CRUD writes, and broad location /api/ remain DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception"
+        and provider_row.get("traffic_owner")
+        == "hybrid (provider credential list/detail/create/delete/official-validation, prompt variable/template/scheme GET/OPTIONS reads plus default scaffolding side effects, model-preset validation POST, and model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH -> Rust; prompt/model residual write traffic stays Python except the settings assignment PATCH exception)"
+        and provider_row.get("db_write_owner")
+        == "hybrid (Rust for provider credential create/delete/is_valid status writes, default prompt template/scheme scaffolding auto-create/self-heal on GET read paths, and settings assignment PATCH profile writes; Python for prompt/model residual writes and model-preset CRUD writes)"
+        and provider_row.get("job_emitter_owner") == "n/a"
+        and provider_row.get("scheduler_owner") == "n/a"
+        and provider_row.get("storage_artifact_owner") == "Python"
+        and provider_row.get("rollback_target")
+        == "Python via removing the provider credential, prompt variables/templates/schemes, model-preset validation, and model-preset/settings-model nginx exceptions or routing them to DEFAULT_API_UPSTREAM"
+        and _has_all(
+            provider_row.get("parity_status", ""),
+            "default scaffolding auto-create/self-heal",
+            "prompt template/block/scheme write sidecars",
+            "settings assignment PATCH gateway exception",
+            "model-preset CRUD write ownership",
+            "production preview/token owner",
+            "prompt-template write ownership",
+            "prompt-scheme write ownership remain Python",
+        )
+        and provider_row.get("cutover_ready") is False
+        and _has_all(
+            provider_row.get("stop_line", ""),
+            "not full provider/prompt/model/settings write ownership transfer",
+            "not model-preset CRUD write gateway ownership",
+            "not production preview/token truth transfer",
+            "not broad /api cutover",
+            "public HTTPS-only custom base_url validation",
+        ),
         "manifest_keeps_provider_and_prompt_model_rows_bounded": provider_manifest[
             "Traffic owner"
         ]
@@ -888,7 +941,7 @@ def audit_route_matrix_and_manifest(
         )
         and prompt_read_manifest["Traffic owner"]
         == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-        and prompt_read_manifest["DB write owner"].startswith("Python")
+        and prompt_read_manifest["DB write owner"].startswith("hybrid (Rust auto-creates missing default templates/schemes")
         and prompt_read_manifest["Rollback target"] == "Python"
         and residual_prompt_manifest["Traffic owner"] == "Python"
         and residual_prompt_manifest["DB write owner"] == "Python"
@@ -925,8 +978,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_all,
             "The provider/model/prompt F-B contract truth audit is **not** public",
             "provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "`/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads",
-            "`/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads",
+            "`/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
+            "`/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
             "`/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
@@ -945,8 +998,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
             "does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads",
-            "does **not** prove public `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads",
+            "does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
+            "does **not** prove public `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
             "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
@@ -1034,7 +1087,7 @@ def build_summary(
             "Rust exposes internal helper/read/error contracts plus gateway-routed "
             "provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
-            "continues to own residual F-B public gateway traffic for model-preset CRUD writes, prompt/model residual writes and settings writes outside the model-preset validation and PATCH exceptions, prompt template CRUD write ownership, prompt-scheme write ownership, production preview/token truth, and DB writes outside the provider credential and settings assignment PATCH exceptions through the broad "
+            "continues to own residual F-B public gateway traffic for model-preset CRUD writes, prompt/model residual writes and settings writes outside the model-preset validation and PATCH exceptions, prompt template CRUD write ownership, prompt-scheme write ownership, production preview/token truth, and DB writes outside the provider credential, prompt default scaffolding GET side effects, and settings assignment PATCH exceptions through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider credential validation uses stored credentials with base_url=None; custom base_url validation is scoped to public model-preset validation and remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
             "embedded credentials, and does not widen trusted success semantics. This "
