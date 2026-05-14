@@ -3175,7 +3175,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn model_preset_validate_sidecar_preserves_security_plan_semantics() {
+    async fn model_preset_validate_gateway_preserves_security_plan_semantics() {
         let private_base_url = validate_model_preset_key(
             &model_preset_validation_row("openai", Some("https://127.0.0.1:4000/v1")),
             "sk-test",
@@ -3200,7 +3200,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn model_preset_validate_sidecar_valid_request_reaches_db_pool_boundary() {
+    async fn model_preset_validate_gateway_valid_request_reaches_db_pool_boundary() {
         let err = validate_model_preset(
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
@@ -3210,7 +3210,7 @@ mod tests {
         )
         .await
         .expect_err(
-            "valid validate request should reach db pool boundary while handler remains unmounted",
+            "valid validate request should reach db pool boundary through the gateway-routed handler",
         );
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);

@@ -136,7 +136,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "POST/OPTIONS error-log cleanup trigger" in admin[
         "rust_public_surface"
     ]
-    assert "no broad Rust admin write, model-preset validation, delete, or cleanup worker/runtime owner" in admin[
+    assert "no broad Rust admin write, admin model-preset validation, delete, or cleanup worker/runtime owner" in admin[
         "rust_public_surface"
     ]
     assert "GET/PATCH/OPTIONS /api/v1/admin/system-settings" in admin["gateway_surface"]
@@ -202,14 +202,14 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers["parity_status"]
     assert "/api/v1/stickers/auto-tag remains Python-owned" in stickers["stop_line"]
     assert "gateway-routed Rust provider credential list/detail/create/delete/official-validation" in provider["rust_public_surface"]
-    assert "model-preset validate POST" in provider["rust_public_surface"]
-    assert "model-preset validate POST sidecar" in provider["parity_status"]
-    assert "no model-preset custom base_url validation gateway owner" in provider["rust_public_surface"]
+    assert "POST/OPTIONS model-preset validation" in provider["rust_public_surface"]
+    assert "model-preset validation POST" in provider["parity_status"]
+    assert "no model-preset CRUD write gateway owner" in provider["rust_public_surface"]
     assert "render-preview POST sidecar" in provider["rust_public_surface"]
     assert "prompt template/block/scheme write sidecars" in provider["rust_public_surface"]
     assert "settings assignment PATCH" in provider["rust_public_surface"]
     assert "settings assignment PATCH gateway exception" in provider["parity_status"]
-    assert "model-preset custom base_url validation gateway ownership" in provider["parity_status"]
+    assert "model-preset CRUD write ownership" in provider["parity_status"]
     assert "production preview/token owner" in provider["parity_status"]
     assert "settings assignment full settings ownership" in provider["parity_status"]
     assert "prompt-scheme write ownership remain Python" in provider[

@@ -117,7 +117,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/conversations chat import/SSE/writes",
         "/api/v1/characters CRUD except memory toggles",
         "/api/v1/memory writes/rebuild/status/runtime",
-        "/api/v1/model-presets custom base_url validation/probing",
+        "/api/v1/model-presets CRUD writes",
         "/api/v1/media upload/delete/file-serving + generated-image runtime",
         "/api/v1/prompts",
         "/api/v1/admin write/cleanup residual",

@@ -189,9 +189,9 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
             "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset custom `base_url` validation/probing",
+            "model-preset CRUD writes",
             "`backend/app/main.py:76`, `backend/app/routers/providers.py`, `backend/app/services/provider_validation.py`",
-            "without widening into model-preset custom `base_url` probing ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
+            "without widening into model-preset CRUD write ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
         ),
     }
 

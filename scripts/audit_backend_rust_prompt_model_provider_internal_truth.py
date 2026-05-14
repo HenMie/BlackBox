@@ -111,8 +111,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
             "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset custom `base_url` validation/probing",
-            "without widening into model-preset custom `base_url` probing ownership",
+            "model-preset CRUD writes",
+            "without widening into model-preset CRUD write ownership",
             "prompt/model/settings writes",
         ),
         "keeps_provider_rollback_and_python_owners_explicit": _has_all(
@@ -138,9 +138,9 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             normalized,
             "`/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python",
             "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset custom `base_url` validation/probing",
-            "without widening into model-preset custom `base_url` probing ownership",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception | Python | production | Python | Python",
+            "model-preset CRUD writes",
+            "without widening into model-preset CRUD write ownership",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }

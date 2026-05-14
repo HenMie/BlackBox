@@ -58,19 +58,19 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/providers/credentials CRUD + official validation",
         "gateway_owner": "RUST_API_UPSTREAM exact/regex provider credential CRUD/official-validation exceptions",
-        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; model-preset custom base_url probing and prompt/model residual traffic remain Python-owned; settings assignment PATCH is tracked on the model/settings Rust exception",
+        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; prompt/model residual writes remain Python-owned; public model-preset validation and settings assignment PATCH are tracked on the model/settings Rust exception",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
         "route_family": "/api/v1/prompts variables catalog",
         "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, and model-preset custom base_url validation/writes; settings assignment PATCH is tracked on the model/settings Rust exception",
+        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, and model-preset CRUD writes; public model-preset validation and settings assignment PATCH are tracked on the model/settings Rust exception",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
         "route_family": "/api/v1/model-presets + /api/v1/settings/models read/assignment",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus settings assignment PATCH exceptions",
-        "owner_truth": "hybrid model-preset/settings-model reads and settings assignment PATCH only; Python owns model-preset custom base_url validation and model-preset writes",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus model-preset validation POST and settings assignment PATCH exceptions",
+        "owner_truth": "hybrid model-preset/settings-model reads, model-preset validation POST, and settings assignment PATCH only; Python owns model-preset CRUD writes",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -148,7 +148,7 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/admin read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment",
         "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger exceptions",
-        "owner_truth": "hybrid admin reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH; Python owns residual admin writes, model-preset validation, broad audit-write side effects, error-log cleanup worker/runtime, maintenance tasks, and rollback",
+        "owner_truth": "hybrid admin reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH; Python owns residual admin writes, admin model-preset validation, broad audit-write side effects, error-log cleanup worker/runtime, maintenance tasks, and rollback",
         "phase_f_status": "exception only; not broad cutover",
     },
 )
@@ -170,9 +170,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-D memory residual after read-only exception",
     },
     {
-        "route_family": "/api/v1/model-presets custom base_url validation/probing",
-        "python_router": "backend/app/routers/model_presets.py; backend/app/services/provider_validation.py",
-        "phase_f_batch": "F-B model-preset custom base_url residual after provider credential exception",
+        "route_family": "/api/v1/model-presets CRUD writes",
+        "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
+        "phase_f_batch": "F-B model-preset CRUD residual after validation/settings assignment exceptions",
     },
     {
         "route_family": "/api/v1/prompts",
@@ -183,11 +183,6 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "route_family": "/api/v1/prompt-schemes",
         "python_router": "backend/app/routers/prompt_schemes.py",
         "phase_f_batch": "F-B model/prompt/provider CRUD",
-    },
-    {
-        "route_family": "/api/v1/model-presets validation/writes",
-        "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-        "phase_f_batch": "F-B residual model-preset validation/writes after settings assignment PATCH exception",
     },
     {
         "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
@@ -393,6 +388,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$ {",
         "location = /api/v1/model-presets {",
         "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
         "location = /api/v1/settings/models {",
         "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
         "location = /api/v1/characters {",
@@ -471,6 +467,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/prompts/variables {",
             "location = /api/v1/model-presets {",
             "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
             "location = /api/v1/settings/models {",
             "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
             "location = /api/v1/characters {",
@@ -632,6 +629,16 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     ),
                     "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -1035,7 +1042,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and prompt_variables_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and model_settings_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            == "hybrid (gateway exact/regex GET/OPTIONS plus validation POST → Rust)"
             and character_read_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and calendar_month_row["Traffic owner"]
@@ -1142,9 +1149,9 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
             "non-matching methods falling back to `DEFAULT_API_UPSTREAM`",
             "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset custom `base_url` validation/probing",
+            "model-preset CRUD writes",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset custom `base_url` probing ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
+            "without widening into model-preset CRUD write ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
         )
             and _has_all(
                 prompt_variables_row["Evidence"],
@@ -1156,7 +1163,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
                 "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
                 "`/api/v1/prompts/render-preview`",
                 "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset validation/write ownership, model-preset custom base_url validation ownership, settings assignment ownership, broad `/api` cutover, or Python retirement",
+                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset CRUD write ownership, settings assignment full ownership, broad `/api` cutover, or Python retirement",
         )
 
         and _has_all(
@@ -1165,11 +1172,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "GET/OPTIONS /api/v1/model-presets/{preset_id}",
             "GET/OPTIONS /api/v1/settings/models",
             "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "POST /api/v1/model-presets/{preset_id}/validate",
+            "non-matching methods falling back to `DEFAULT_API_UPSTREAM`",
+            "POST/OPTIONS /api/v1/model-presets/{preset_id}/validate",
             "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset validation/write gateway ownership, settings assignment full settings ownership, model-preset custom base_url validation ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
+            "without widening into model-preset CRUD write gateway ownership, settings assignment full settings ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             character_read_row["Evidence"],

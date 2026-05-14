@@ -274,7 +274,7 @@ def audit_route_family_matrix(
             "exact `/api/v1/stickers/auto-tag` stays on `DEFAULT_API_UPSTREAM`",
             "remove the sticker exact/regex exceptions",
             "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception | Python | production",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production",
         ),
     }
 

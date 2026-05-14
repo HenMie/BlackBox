@@ -255,7 +255,7 @@ def audit_route_family_matrix(
             "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
             "`/api/v1/calendar` month/festival reads | hybrid (gateway regex GET/OPTIONS → Rust)",
             "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception | Python | production",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production",
         ),
     }
 

@@ -4081,7 +4081,7 @@ mod tests {
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0]
@@ -4581,7 +4581,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
@@ -5317,7 +5317,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
         );
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
@@ -5329,7 +5329,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|guard| guard == "custom base_url validation remains limited to model-preset validation and keeps HTTPS-only guards")
+                .any(|guard| guard == "custom base_url validation is scoped to public model-preset validation and keeps HTTPS-only guards")
         );
         assert!(
             json["non_claims"]
@@ -5337,7 +5337,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|claim| claim
-                    == "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception")
+                    == "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception")
         );
     }
 
