@@ -182,15 +182,16 @@ def audit_rust_validation_helper(content: str) -> dict[str, bool]:
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "manifest_keeps_provider_credentials_python_owned": _has_all(
+        "manifest_keeps_provider_credentials_rust_exception_bounded": _has_all(
             normalized,
-            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only provider-credential exception | Python for create/delete/validation writes; Rust read-only list/detail responses | Python | n/a | Python | Python |",
-            "GET/OPTIONS /api/v1/providers/credentials",
-            "POST /api/v1/providers/credentials/{credential_id}/validate",
-            "provider validation probing",
-            "custom `base_url` production semantics",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python |",
+            "GET/POST/OPTIONS /api/v1/providers/credentials",
+            "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
+            "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
+            "provider credential validation uses stored credentials with `base_url=None`",
+            "model-preset custom `base_url` validation/probing",
             "`backend/app/main.py:76`, `backend/app/routers/providers.py`, `backend/app/services/provider_validation.py`",
-            "without widening into provider credential write ownership, provider credential validation gateway ownership, custom `base_url` probing ownership",
+            "without widening into model-preset custom `base_url` probing ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
         ),
     }
 
@@ -208,7 +209,6 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "Rust currently has matching public read-only",
             "write/validation route ownership transfer",
             "route ownership transfer",
-            "no Rust provider-credentials write/validation route cutover",
             "no Rust provider runtime migration",
             "no provider/auth boundary merge",
         ),
@@ -234,7 +234,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "readme_keeps_provider_credentials_nonclaims_explicit": _has_all(
             normalized,
-            "The provider credentials / validation owner-boundary truth audit is **not** Rust provider-credentials write/validation route cutover",
+            "The provider credentials / validation owner-boundary truth audit is **not** provider credential CRUD/official-validation exception into full provider runtime migration",
             "**not** Rust provider runtime migration",
             "**not** provider/auth boundary merge",
             "**not** broader remaining-domain migration claim",
@@ -266,7 +266,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_provider_credentials_stop_line": _has_all(
             section,
-            "does **not** prove Rust provider-credentials write/validation route cutover",
+            "does **not** prove provider credential CRUD/official-validation exception into full provider runtime migration",
             "does **not** prove Rust provider runtime migration",
             "does **not** prove provider/auth boundary merge",
             "does **not** prove broader remaining-domain migration claim",
@@ -329,9 +329,10 @@ def build_summary(
             "validation service, the current API/contract tests, the shared "
             "validation fixture, the Rust parity helper, the route-owner "
             "manifest, the Phase 3 stop-line, the README index, and the "
-            "verification map. The repo keeps credential CRUD, validation "
-            "safety semantics, and public create/delete/validation ownership on Python while Rust "
-            "also serves only read-only credential list/detail GET/OPTIONS gateway exceptions and shared helper/parity coverage."
+            "verification map. The repo keeps provider credential CRUD and official "
+            "stored-credential validation as a narrow Rust gateway exception while "
+            "custom base_url probing, provider runtime migration, prompt/model/settings "
+            "residual writes, broad /api cutover, and Python retirement remain out of scope."
         )
     else:
         conclusion = (

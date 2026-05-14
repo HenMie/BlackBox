@@ -56,21 +56,21 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/providers/credentials read-only",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid provider credential list/detail reads only; Python owns create/delete/validation, custom base_url probing, and rollback",
+        "route_family": "/api/v1/providers/credentials CRUD + official validation",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex provider credential CRUD/official-validation exceptions",
+        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; model-preset custom base_url probing and prompt/model/settings residual traffic remain Python-owned",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
         "route_family": "/api/v1/prompts variables catalog",
         "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid variable-catalog read only; Python owns prompt templates/render-preview, prompt schemes, provider credential writes/validation, model-preset validation/writes, and settings assignment PATCH",
+        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, model-preset custom base_url validation/writes, and settings assignment PATCH",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
         "route_family": "/api/v1/model-presets + /api/v1/settings/models read-only",
         "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid model-preset/settings-model reads only; Python owns validation, writes, provider credential writes/validation, and settings assignment PATCH",
+        "owner_truth": "hybrid model-preset/settings-model reads only; Python owns custom base_url validation, writes, and settings assignment PATCH",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -170,9 +170,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-D memory residual after read-only exception",
     },
     {
-        "route_family": "/api/v1/providers/credentials create/delete/validate + custom base_url probing",
-        "python_router": "backend/app/routers/providers.py; backend/app/services/provider_validation.py",
-        "phase_f_batch": "F-B provider credential residual writes/validation after read-only exception",
+        "route_family": "/api/v1/model-presets custom base_url validation/probing",
+        "python_router": "backend/app/routers/model_presets.py; backend/app/services/provider_validation.py",
+        "phase_f_batch": "F-B model-preset custom base_url residual after provider credential exception",
     },
     {
         "route_family": "/api/v1/prompts",
@@ -356,6 +356,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/media {",
         "location = /api/v1/providers/credentials {",
         "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
         "location = /api/v1/prompts/variables {",
         "location = /api/v1/prompts/templates {",
         "location ~ ^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
@@ -439,6 +440,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ ^/api/v1/admin/error-logs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/providers/credentials {",
             "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
             "location = /api/v1/prompts/variables {",
             "location = /api/v1/model-presets {",
             "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
@@ -556,7 +558,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/providers/credentials {"),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -566,7 +568,17 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$ {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -992,7 +1004,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and user_profiles_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
             and media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
             and provider_credentials_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            == "hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation)"
             and prompt_variables_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and model_settings_row["Traffic owner"]
@@ -1042,7 +1054,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and user_profiles_row["Storage / artifact owner"] == "n/a"
             and media_row["Storage / artifact owner"].startswith("Python")
             and provider_credentials_row["Storage / artifact owner"] == "Python"
-            and provider_credentials_row["DB write owner"].startswith("Python")
+            and provider_credentials_row["DB write owner"].startswith("hybrid (Rust for provider credential")
             and prompt_variables_row["Storage / artifact owner"] == "n/a"
             and model_settings_row["Storage / artifact owner"] == "n/a"
             and character_read_row["Storage / artifact owner"] == "n/a"
@@ -1096,14 +1108,14 @@ def audit_manifest(content: str) -> dict[str, bool]:
         )
         and _has_all(
             provider_credentials_row["Evidence"],
-            "GET/OPTIONS /api/v1/providers/credentials",
-            "GET/OPTIONS /api/v1/providers/credentials/{credential_id}",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "POST /api/v1/providers/credentials/{credential_id}/validate",
-            "provider validation probing",
-            "custom `base_url` production semantics",
+            "GET/POST/OPTIONS /api/v1/providers/credentials",
+            "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
+            "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
+            "non-matching methods falling back to `DEFAULT_API_UPSTREAM`",
+            "provider credential validation uses stored credentials with `base_url=None`",
+            "model-preset custom `base_url` validation/probing",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into provider credential write ownership, provider credential validation gateway ownership, custom `base_url` probing ownership, broad `/api` cutover, or Python retirement",
+            "without widening into model-preset custom `base_url` probing ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
         )
             and _has_all(
                 prompt_variables_row["Evidence"],
@@ -1115,7 +1127,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
                 "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
                 "`/api/v1/prompts/render-preview`",
                 "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset validation/write ownership, provider credential write/validation ownership, settings assignment ownership, broad `/api` cutover, or Python retirement",
+                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset validation/write ownership, model-preset custom base_url validation ownership, settings assignment ownership, broad `/api` cutover, or Python retirement",
         )
 
         and _has_all(
@@ -1128,7 +1140,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "POST /api/v1/model-presets/{preset_id}/validate",
             "PATCH /api/v1/settings/models/{task_type}",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset validation/write gateway ownership, production settings assignment route ownership, provider credential write/validation ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
+            "without widening into model-preset validation/write gateway ownership, production settings assignment route ownership, model-preset custom base_url validation ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             character_read_row["Evidence"],
@@ -1271,7 +1283,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "conversation read-only exact/regex GET/OPTIONS exceptions",
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
-            "provider credential list/detail exact/regex GET/OPTIONS exceptions",
+            "provider credential list/detail/create/delete/official-validation exact/regex exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
             "admin GET/OPTIONS exact/regex exceptions",
             "exact backup/export/restore trigger exceptions",
@@ -1310,7 +1322,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "provider credential list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
+            "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "admin GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
@@ -1444,7 +1456,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read-only, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read-only, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

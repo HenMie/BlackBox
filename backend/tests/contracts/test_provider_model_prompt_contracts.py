@@ -6,7 +6,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 CONTRACTS = json.loads((FIXTURES_DIR / "provider_model_prompt_contracts.json").read_text())
 
 
-def test_provider_model_prompt_contracts_keep_f_b_surfaces_python_owned():
+def test_provider_model_prompt_contracts_keep_f_b_surfaces_bounded():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
         "/api/v1/providers/credentials",
         "/api/v1/prompts + /api/v1/prompt-schemes",
@@ -14,31 +14,44 @@ def test_provider_model_prompt_contracts_keep_f_b_surfaces_python_owned():
     ]
 
     for surface in CONTRACTS["surfaces"]:
-        assert surface["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
         assert surface["rust_public_router"] is not None
-        assert "GET /api/v1" in surface["rust_public_router"] or "GET/OPTIONS /api/v1" in surface["rust_public_router"]
-        assert surface["db_write_owner"] == "Python"
+        assert (
+            "GET /api/v1" in surface["rust_public_router"]
+            or "GET/OPTIONS /api/v1" in surface["rust_public_router"]
+            or "GET/POST/OPTIONS /api/v1/providers/credentials" in surface["rust_public_router"]
+        )
         assert surface["rollback_target"].startswith("Python")
         assert surface["cutover_ready"] is False
         assert surface["rust_internal_helpers"]
 
+    assert CONTRACTS["surfaces"][0]["phase_f_batch"] == (
+        "F-B provider credential CRUD/official-validation exception with provider/model/prompt/settings residual prep"
+    )
+    assert CONTRACTS["surfaces"][0]["db_write_owner"] == (
+        "hybrid (Rust public provider credential create/delete/is_valid status writes; Python rollback router remains mounted)"
+    )
+    assert CONTRACTS["surfaces"][1]["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
+    assert CONTRACTS["surfaces"][1]["db_write_owner"] == "Python"
+    assert CONTRACTS["surfaces"][2]["phase_f_batch"] == "F-B provider/model/prompt/settings prep"
+    assert CONTRACTS["surfaces"][2]["db_write_owner"] == "Python"
+
     assert CONTRACTS["surfaces"][0]["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+        "GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, and POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; provider credential validation uses stored credentials with base_url=None, while model-preset custom base_url validation/probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
     assert CONTRACTS["surfaces"][0]["traffic_owner"] == (
-        "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
+        "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model/settings residual traffic stay Python)"
     )
     assert CONTRACTS["surfaces"][1]["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset validation/writes, settings assignment PATCH, provider credential writes/validation, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+        "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset custom base_url validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
     assert CONTRACTS["surfaces"][1]["traffic_owner"] == (
         "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)"
     )
     assert CONTRACTS["surfaces"][2]["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credential writes/validation, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+        "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset custom base_url validation, model-preset writes, settings assignment PATCH, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
     assert CONTRACTS["surfaces"][2]["traffic_owner"] == (
-        "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)"
+        "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; model-preset custom base_url validation, writes, and prompt/settings residual traffic stay Python)"
     )
 
 
@@ -47,20 +60,19 @@ def test_provider_model_prompt_contracts_preserve_provider_validation_security_s
 
     assert provider_surface["route_family"] == "/api/v1/providers/credentials"
     assert provider_surface["safety_guards"] == [
-        "custom base_url validation requires HTTPS",
+        "provider credential validation gateway exception uses stored credentials with base_url=None",
+        "custom base_url validation remains limited to model-preset validation and keeps HTTPS-only guards",
         "custom base_url validation blocks localhost/private-network targets",
         "custom base_url validation rejects embedded credentials",
         "validation success remains limited to explicit trusted HTTP success codes",
-        "provider credential GET/OPTIONS gateway exceptions use non-GET/OPTIONS fallback to Python and exclude validation probing",
+        "provider credential non-matching methods fall back to Python through DEFAULT_API_UPSTREAM",
     ]
-    assert "GET/OPTIONS /api/v1/providers/credentials" in provider_surface["rust_public_router"]
-    assert "POST /api/v1/providers/credentials" in provider_surface["rust_public_router"]
-    assert "GET/OPTIONS /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
-    assert "DELETE /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
-    assert "gateway-routed credential list/detail GET/OPTIONS reads" in provider_surface["stop_line"]
-    assert "direct credential create/delete/validate write-prep sidecars" in provider_surface["stop_line"]
-    assert "provider credential validation gateway ownership" in provider_surface["stop_line"]
-    assert "public HTTPS targets" in provider_surface["stop_line"]
+    assert "GET/POST/OPTIONS /api/v1/providers/credentials" in provider_surface["rust_public_router"]
+    assert "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
+    assert "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate" in provider_surface["rust_public_router"]
+    assert "Provider credential list/detail/create/delete/official-validation now lands on Rust" in provider_surface["stop_line"]
+    assert "does not migrate model-preset custom base_url validation" in provider_surface["stop_line"]
+    assert "broad /api cutover" in provider_surface["stop_line"]
 
 
 def test_provider_model_prompt_contracts_record_prompt_bound_character_read_prep():
@@ -98,13 +110,13 @@ def test_provider_model_prompt_contracts_record_settings_assignment_write_prep()
     assert "public HTTPS-only custom base_url guards" in safety
     assert "settings model task/preset compatibility" in safety
     assert "model preset validation POST sidecar registration" in model_surface["stop_line"]
-    assert "provider credential validation gateway ownership" in model_surface["stop_line"]
+    assert "model-preset custom base_url validation gateway ownership" in model_surface["stop_line"]
     assert "production settings assignment route ownership" in model_surface["stop_line"]
 
 
 def test_provider_model_prompt_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
-        "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads",
+        "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation and GET/OPTIONS read exceptions",
         "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads",
         "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads",
         "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",

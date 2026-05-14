@@ -61,8 +61,8 @@ def test_route_owner_manifest_missing_python_owned_provider_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only provider-credential exception | Python for create/delete/validation writes; Rust read-only list/detail responses | Python | n/a | Python | Python |",
-            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | Rust | production | Rust | Rust | n/a | Rust | Python |",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python |",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | Rust | production | Rust | Rust | n/a | Rust | Python |",
         ),
     )
 
@@ -109,7 +109,7 @@ def test_readme_missing_internal_helper_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts`,
+  provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
   cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
@@ -131,7 +131,7 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts`,
+  provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
   cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
@@ -141,7 +141,7 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
         backend_rust_readme=readme.replace(
             target,
             """- The prompt/model/provider internal-helper truth audit is **not** public
-  `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts`,
+  provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
   cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
   **not** broad public `/api` cutover, and **not** Python retirement.""",
@@ -201,7 +201,7 @@ repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
-- it does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads
+- it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
@@ -238,7 +238,7 @@ repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
-- it does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads
+- it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
@@ -275,7 +275,7 @@ repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
-- it does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads
+- it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
@@ -312,7 +312,7 @@ repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
-- it does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads
+- it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
@@ -349,7 +349,7 @@ repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
-- it does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads
+- it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure

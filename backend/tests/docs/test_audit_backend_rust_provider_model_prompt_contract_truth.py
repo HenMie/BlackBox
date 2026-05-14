@@ -76,7 +76,7 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
-        "provider_credentials_public_read_sidecar_ready": True,
+        "provider_credentials_public_gateway_slice_ready": True,
         "prompt_model_public_sidecars_ready": True,
         "helper_security_truth_ready": True,
         "route_matrix_manifest_ready": True,
@@ -84,27 +84,27 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
         "provider_model_prompt_contract_truth_ready": True,
     }
     assert "not broad public /api cutover" in summary["non_claims"]
-    assert "F-B read-only hybrid plus residual validation/write prep only" in summary[
+    assert "F-B provider credential CRUD/official-validation exception plus residual model/prompt/settings prep only" in summary[
         "conclusion"
     ]
     assert "public HTTPS-only" in summary["conclusion"]
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+        "rust_provider_credentials_public_gateway_slice_is_registered_and_guarded"
     ] is True
     assert summary["checks"]["prompt_variables_public_handler_prep"][
         "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is True
 
 
-def test_provider_model_prompt_contract_truth_rejects_public_router_claim():
+def test_provider_model_prompt_contract_truth_rejects_full_cutover_claim():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][0]["rust_public_router"] = None
     fixture["surfaces"][0]["traffic_owner"] = "Rust"
+    fixture["surfaces"][0]["db_write_owner"] = "Rust"
     summary = _summary(module, fixture=fixture)
 
     assert summary["checks"]["contract_fixture"][
-        "fixture_keeps_every_surface_python_owned_and_not_ready"
+        "fixture_keeps_f_b_hybrid_surfaces_not_ready"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
@@ -113,7 +113,7 @@ def test_provider_model_prompt_contract_truth_rejects_widened_base_url_security(
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
     fixture["surfaces"][0]["safety_guards"][0] = (
-        "custom base_url validation accepts http and https"
+        "provider credential validation accepts caller-supplied custom base_url"
     )
     summary = _summary(module, fixture=fixture)
 
@@ -169,7 +169,7 @@ def test_provider_model_prompt_contract_truth_rejects_wrong_rust_public_read_han
     summary = _summary(module, rust_public_api_mod=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_registers_f_b_sidecars_without_write_cutover"
+        "rust_public_api_registers_f_b_residual_sidecars"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -189,9 +189,9 @@ def test_provider_model_prompt_contract_truth_rejects_provider_validate_route_wr
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+        "rust_provider_credentials_public_gateway_slice_is_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
+    assert summary["stop_line"]["provider_credentials_public_gateway_slice_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_boundary_guard():
@@ -214,9 +214,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_db_bounda
         )
 
         assert summary["checks"]["provider_credentials_public_handler_prep"][
-            "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+            "rust_provider_credentials_public_gateway_slice_is_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
+        assert summary["stop_line"]["provider_credentials_public_gateway_slice_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_read_only_guard():
@@ -234,9 +234,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_read_only
     )
 
     assert summary["checks"]["provider_credentials_public_handler_prep"][
-        "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+        "rust_provider_credentials_public_gateway_slice_is_registered_and_guarded"
     ] is False
-    assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
+    assert summary["stop_line"]["provider_credentials_public_gateway_slice_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_shape_guard():
@@ -259,9 +259,9 @@ def test_provider_model_prompt_contract_truth_rejects_missing_provider_contract_
         )
 
         assert summary["checks"]["provider_credentials_public_handler_prep"][
-            "rust_provider_credentials_public_read_sidecar_is_registered_and_guarded"
+            "rust_provider_credentials_public_gateway_slice_is_registered_and_guarded"
         ] is False
-        assert summary["stop_line"]["provider_credentials_public_read_sidecar_ready"] is False
+        assert summary["stop_line"]["provider_credentials_public_gateway_slice_ready"] is False
 
 
 def test_provider_model_prompt_contract_truth_allows_prompt_template_block_scheme_write_sidecars():
