@@ -747,11 +747,11 @@ This verification maps runtime/scheduler blocker truth only:
 Run
 `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
 to confirm `runtime_job_queue_contracts.rs`,
-`runtime_job_queue_contracts.json`, reliable_queue.rs, `candidate_write.rs`,
+`runtime_job_queue_contracts.json`, reliable_queue.rs, scheduler_lock.rs, `candidate_write.rs`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
-The reliable queue scaffold remains Phase 2 prep only.
+The reliable queue scaffold remains Phase 2 prep only. The scheduler lock scaffold remains Phase 2 prep only.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 and backup worker queues distinct from the still-Python TaskIQ runtime domains:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -767,6 +767,8 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove table-fill/all runtime migration
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
+- it does **not** prove production scheduler lock integration
+- it does **not** prove live Redis duplicate-suppression proof
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -2563,5 +2565,39 @@ This verification maps Phase 2 reliable queue prep only:
 - it does **not** prove scheduler ownership transfer
 - it does **not** prove restore executor ownership
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Rust scheduler lock scaffold evidence
+
+Fresh verification on 2026-05-14:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler_lock --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_job_queue_contracts --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell parity_contracts_payload_reports_runtime_job_queue_boundaries --quiet`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell --quiet`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+- `uv run --with-requirements backend/requirements.txt --with-requirements backend/requirements-test.txt python -m pytest backend/tests/contracts/test_runtime_job_queue_contracts.py backend/tests/docs/test_audit_backend_rust_runtime_job_queue_contract_truth.py -q`
+- `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
+- `git diff --check`
+
+Result:
+
+- PASS: Rust scheduler lock scaffold covers request validation, deterministic
+  domain-scoped lock keys, active-lock duplicate suppression, and expired-lock
+  retry decisions as pure contract code.
+- PASS: runtime job queue contract truth records the scheduler lock scaffold as
+  Phase 2 prep only while Python TaskIQ scheduler remains the production and
+  rollback path for diary/moments/full cron domains.
+- PASS: docs/audit tests fail if the scheduler lock scaffold is silently wired
+  to Redis/SET NX production semantics without updating the contract boundary.
+
+This verification maps Phase 2 scheduler lock prep only:
+
+- it does **not** prove production scheduler lock integration
+- it does **not** prove live Redis duplicate-suppression proof
+- it does **not** replace Python TaskIQ scheduler
+- it does **not** transfer diary/moments/full cron ownership
+- it does **not** prove full runtime/scheduler handoff
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement

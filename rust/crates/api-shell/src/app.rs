@@ -2604,7 +2604,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
 
-        assert_eq!(contracts.len(), 9);
+        assert_eq!(contracts.len(), 11);
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
@@ -2613,6 +2613,10 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "python_scheduler_cron_domains")
             .expect("python_scheduler_cron_domains queue contract should exist");
+        let scheduler_lock = contracts
+            .iter()
+            .find(|contract| contract.domain == "scheduler_lock_scaffold")
+            .expect("scheduler_lock_scaffold queue contract should exist");
         let table_fill = contracts
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
@@ -2628,8 +2632,13 @@ mod tests {
         assert!(
             scheduler
                 .idempotency_key
-                .contains("no Rust scheduler leader-election key yet")
+                .contains("no production leader-election key is wired yet")
         );
+        assert_eq!(
+            scheduler_lock.task_name,
+            "rust.scheduler_lock.acquire_or_suppress_duplicate"
+        );
+        assert!(scheduler_lock.stop_line.contains("Phase 2 prep only"));
         assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
         assert!(table_fill.stop_line.contains("table_fill/all"));
     }
@@ -4347,11 +4356,19 @@ mod tests {
             .iter()
             .find(|contract| contract["domain"] == "python_scheduler_cron_domains")
             .expect("python_scheduler_cron_domains queue contract should exist");
+        let scheduler_lock_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "scheduler_lock_scaffold")
+            .expect("scheduler_lock_scaffold queue contract should exist");
         assert_eq!(
             restore_trigger_queue["consumer_owner"],
             "python TaskIQ restore worker"
         );
         assert_eq!(scheduler_queue["producer_owner"], "python TaskIQ scheduler");
+        assert_eq!(
+            scheduler_lock_queue["task_name"],
+            "rust.scheduler_lock.acquire_or_suppress_duplicate"
+        );
         let route_family_contracts = json["public_route_family_migration_contracts"]["contracts"]
             .as_array()
             .expect("public route-family contracts should be an array");

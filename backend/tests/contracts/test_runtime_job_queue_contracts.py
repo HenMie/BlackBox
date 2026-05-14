@@ -25,6 +25,7 @@ def test_runtime_job_queue_contract_has_expected_domains():
         "memory_rebuild_table_fill_all",
         "maintenance_error_log_cleanup",
         "reliable_queue_scaffold",
+        "scheduler_lock_scaffold",
     ]
 
 
@@ -47,7 +48,8 @@ def test_runtime_job_queue_contract_keeps_scheduler_stop_line_explicit():
     assert "backup_cron_task" in scheduler["task_name"]
     assert "diary_cron_task" in scheduler["task_name"]
     assert "moment_cron_task" in scheduler["task_name"]
-    assert "no Rust scheduler leader-election key yet" in scheduler["idempotency_key"]
+    assert "Rust scheduler lock scaffold exists" in scheduler["idempotency_key"]
+    assert "no production leader-election key is wired yet" in scheduler["idempotency_key"]
     assert "no production scheduler owner" in scheduler["stop_line"]
 
 
@@ -96,3 +98,23 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     assert "Phase 2 prep only" in reliable_queue["stop_line"]
     assert "does not replace TaskIQ" in reliable_queue["stop_line"]
     assert "production job runtime" in reliable_queue["stop_line"]
+
+
+def test_runtime_job_queue_contract_marks_scheduler_lock_as_prep_only():
+    scheduler_lock = _row("scheduler_lock_scaffold")
+
+    assert scheduler_lock["queue"] == "rust-scheduler-lock-scaffold"
+    assert (
+        scheduler_lock["task_name"]
+        == "rust.scheduler_lock.acquire_or_suppress_duplicate"
+    )
+    assert (
+        "Python TaskIQ scheduler remains production producer"
+        in scheduler_lock["producer_owner"]
+    )
+    assert "domain + schedule_key + run_at_epoch_ms" in scheduler_lock["idempotency_key"]
+    assert "not yet wired to Redis SET NX PX" in scheduler_lock["visibility_timeout"]
+    assert "Phase 2 prep only" in scheduler_lock["stop_line"]
+    assert "does not replace Python TaskIQ scheduler" in scheduler_lock["stop_line"]
+    assert "live Redis" in scheduler_lock["stop_line"]
+    assert "retire Python" in scheduler_lock["stop_line"]

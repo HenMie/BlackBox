@@ -91,12 +91,12 @@
       "producer_owner": "python TaskIQ scheduler",
       "consumer_owner": "python TaskIQ worker, with backup cron optionally delegating start to Rust candidate_write",
       "status_owner": "python domain services",
-      "idempotency_key": "domain-specific Python guards; no Rust scheduler leader-election key yet",
+      "idempotency_key": "domain-specific Python guards; Rust scheduler lock scaffold exists but no production leader-election key is wired yet",
       "retry_policy": "TaskIQ/Python worker semantics",
       "visibility_timeout": "TaskIQ/Redis semantics",
       "dead_letter": "not proven in Rust scheduler",
       "rollback_target": "Python TaskIQ scheduler",
-      "stop_line": "Rust has no production scheduler owner or duplicate-suppression proof for diary/moments/full cron runtime yet."
+      "stop_line": "Rust has no production scheduler owner or live Redis duplicate-suppression proof for diary/moments/full cron runtime yet."
     },
     {
       "domain": "memory_rebuild_table_fill_all",
@@ -139,6 +139,20 @@
       "dead_letter": "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp",
       "rollback_target": "current BRPOP/ListQueueBroker paths remain production rollback/current path",
       "stop_line": "Reliable queue scaffold is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing Redis worker dequeue paths, or any production job runtime."
+    },
+    {
+      "domain": "scheduler_lock_scaffold",
+      "queue": "rust-scheduler-lock-scaffold",
+      "task_name": "rust.scheduler_lock.acquire_or_suppress_duplicate",
+      "producer_owner": "rust scaffold only; Python TaskIQ scheduler remains production producer",
+      "consumer_owner": "n/a scheduler lock scaffold; no cron domain consumes through Rust scheduler yet",
+      "status_owner": "n/a scaffold; no production AsyncJob or cron status mutation",
+      "idempotency_key": "domain + schedule_key + run_at_epoch_ms lock key validates duplicate-suppression shape",
+      "retry_policy": "expired lock reports retryable decision without claiming production scheduler ownership",
+      "visibility_timeout": "pure Rust lease ttl/expires_at model; not yet wired to Redis SET NX PX or production cron",
+      "dead_letter": "n/a scaffold; no production scheduler dead-letter lane",
+      "rollback_target": "Python TaskIQ scheduler remains current production and rollback path",
+      "stop_line": "Scheduler lock scaffold is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove duplicate-suppression in live Redis, transfer diary/moments/full cron ownership, or retire Python."
     }
   ]
 }

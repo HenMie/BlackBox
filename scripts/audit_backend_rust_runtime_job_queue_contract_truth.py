@@ -12,6 +12,7 @@ RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
 )
 RELIABLE_QUEUE_RS = REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+SCHEDULER_LOCK_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
 RUNTIME_JOB_QUEUE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
 )
@@ -40,6 +41,7 @@ EXPECTED_DOMAINS = [
     "memory_rebuild_table_fill_all",
     "maintenance_error_log_cleanup",
     "reliable_queue_scaffold",
+    "scheduler_lock_scaffold",
 ]
 
 
@@ -126,8 +128,10 @@ def audit_runtime_job_queue_contract_catalog(
             json.dumps(rows["python_scheduler_cron_domains"], sort_keys=True),
             "python TaskIQ scheduler",
             "backup_cron_task / diary_cron_task / moment_cron_task",
-            "no Rust scheduler leader-election key yet",
+            "Rust scheduler lock scaffold exists",
+            "no production leader-election key is wired yet",
             "Rust has no production scheduler owner",
+            "live Redis duplicate-suppression proof",
         ),
         "table_fill_all_keeps_python_runtime_truth": _has_all(
             json.dumps(rows["memory_rebuild_table_fill_all"], sort_keys=True),
@@ -155,6 +159,19 @@ def audit_runtime_job_queue_contract_catalog(
             "does not replace TaskIQ",
             "scheduler ownership",
             "production job runtime",
+        ),
+        "scheduler_lock_scaffold_keeps_prep_only_stop_line": _has_all(
+            json.dumps(rows["scheduler_lock_scaffold"], sort_keys=True),
+            "rust-scheduler-lock-scaffold",
+            "rust.scheduler_lock.acquire_or_suppress_duplicate",
+            "Python TaskIQ scheduler remains production producer",
+            "domain + schedule_key + run_at_epoch_ms",
+            "not yet wired to Redis SET NX PX or production cron",
+            "Phase 2 prep only",
+            "does not replace Python TaskIQ scheduler",
+            "live Redis",
+            "diary/moments/full cron ownership",
+            "retire Python",
         ),
     }
 
@@ -189,6 +206,38 @@ def audit_reliable_queue_scaffold_source(source: str) -> dict[str, bool]:
             and "AsyncJob" not in source
             and "TaskIQ" not in source
             and "BRPOP" not in source
+        ),
+    }
+
+
+def audit_scheduler_lock_scaffold_source(source: str) -> dict[str, bool]:
+    return {
+        "pure_contract_types_cover_acquire_suppress_and_retry": _has_all(
+            source,
+            "pub struct SchedulerLeaseRequest",
+            "pub struct SchedulerLease",
+            "pub struct SchedulerLeaseObservation",
+            "pub enum SchedulerLeaseDecision",
+            "Acquired",
+            "DuplicateSuppressed",
+            "ExpiredCanRetry",
+            "build_scheduler_lease_request",
+            "decide_scheduler_lease",
+            "scheduler_lock_key",
+        ),
+        "request_validation_keeps_domain_schedule_owner_ttl_explicit": _has_all(
+            source,
+            "EmptyDomain",
+            "EmptyScheduleKey",
+            "EmptyOwnerId",
+            "InvalidTtl",
+            "ttl_ms <= 0",
+        ),
+        "scaffold_is_not_production_scheduler_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "TaskIQ" not in source
+            and "SET NX" not in source
         ),
     }
 
@@ -323,9 +372,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`runtime_job_queue_contracts.rs`",
             "`runtime_job_queue_contracts.json`",
             "`reliable_queue.rs`",
+            "`scheduler_lock.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
+            "scheduler lock scaffold is Phase 2 prep only",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
@@ -339,6 +390,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** table-fill/all runtime migration",
             "**not** storage/artifact ownership handoff",
             "**not** production reliable-queue runtime integration",
+            "**not** production scheduler lock integration",
+            "**not** live Redis duplicate-suppression proof",
             "**not** broad public `/api` cutover",
             "**not** Python retirement",
         ),
@@ -355,11 +408,13 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "runtime_job_queue_contracts.rs",
             "runtime_job_queue_contracts.json",
             "reliable_queue.rs",
+            "scheduler_lock.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
             "reliable queue scaffold",
+            "scheduler lock scaffold",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
@@ -369,6 +424,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove table-fill/all runtime migration",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove production reliable-queue runtime integration",
+            "does **not** prove production scheduler lock integration",
+            "does **not** prove live Redis duplicate-suppression proof",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -383,6 +440,7 @@ def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
     reliable_queue_rs: str,
+    scheduler_lock_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -403,6 +461,7 @@ def build_summary(
         runtime_job_queue_fixture,
     )
     reliable_queue_audit = audit_reliable_queue_scaffold_source(reliable_queue_rs)
+    scheduler_lock_audit = audit_scheduler_lock_scaffold_source(scheduler_lock_rs)
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -421,6 +480,7 @@ def build_summary(
     stop_line = {
         "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
         "reliable_queue_scaffold_source_ready": _ready(reliable_queue_audit),
+        "scheduler_lock_scaffold_source_ready": _ready(scheduler_lock_audit),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -436,6 +496,7 @@ def build_summary(
                 RUNTIME_JOB_QUEUE_CONTRACTS_RS
             ),
             "reliable_queue_rs": display_path(RELIABLE_QUEUE_RS),
+            "scheduler_lock_rs": display_path(SCHEDULER_LOCK_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
@@ -448,6 +509,7 @@ def build_summary(
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
             "reliable_queue_scaffold_source": reliable_queue_audit,
+            "scheduler_lock_scaffold_source": scheduler_lock_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -459,8 +521,9 @@ def build_summary(
             "Runtime job queue contract truth is now explicit and executable for "
             "Phase 2 mapping only; this does not prove runtime/scheduler handoff, "
             "restore executor ownership, production reliable-queue runtime "
-            "integration, storage/artifact handoff, broad /api cutover, or "
-            "Python retirement."
+            "integration, production scheduler lock integration, live Redis "
+            "duplicate-suppression proof, storage/artifact handoff, broad /api "
+            "cutover, or Python retirement."
         ),
     }
 
@@ -486,6 +549,7 @@ def main() -> int:
     summary = build_summary(
         runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
         reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
+        scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),
