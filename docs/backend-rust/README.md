@@ -117,6 +117,11 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   endpoint alongside the retained `GET /_internal/runtime-state`; both return
   the current runtime mode, write owner, candidate domains, owner surfaces, and
   route-family readiness flags without changing broad `/api` ownership.
+- Rust `api-shell` config now maps Python-compatible auth, provider, storage,
+  Redis, and database env inputs through one tested config object, including
+  `postgresql+asyncpg://` normalization for `sqlx`, HS256 auth TTLs,
+  `BCRYPT_COST`, AES-256-GCM `ENCRYPTION_KEY` shape, and
+  `OPENAI_COMPAT_LITELLM_ENABLED`.
 - Fresh verification on this worktree confirms the truth-source binding is live:
   - `cargo test --manifest-path rust/Cargo.toml` passes
   - `cargo check --manifest-path rust/Cargo.toml --all-targets` passes

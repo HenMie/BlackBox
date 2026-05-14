@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use blackbox_runtime_kernel::{ConfigError, RuntimeMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,61 @@ impl RuntimeOwnershipMode {
 pub struct ApiShellConfig {
     pub bind_addr: String,
     pub ownership_mode: RuntimeOwnershipMode,
+    pub auth: ApiShellAuthConfig,
+    pub database_url: String,
+    pub redis_url: String,
+    pub storage_path: String,
+    pub provider: ApiShellProviderConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiShellAuthConfig {
+    pub secret_key: String,
+    pub jwt_algorithm: String,
+    pub access_ttl_minutes: i64,
+    pub refresh_ttl_days: i64,
+    pub bcrypt_cost: u32,
+    pub encryption_key_b64: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiShellProviderConfig {
+    pub openai_compat_litellm_enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiShellConfigParts<'a> {
+    pub bind_addr: Option<&'a str>,
+    pub runtime_mode: Option<&'a str>,
+    pub database_url: Option<&'a str>,
+    pub redis_url: Option<&'a str>,
+    pub storage_path: Option<&'a str>,
+    pub secret_key: Option<&'a str>,
+    pub jwt_algorithm: Option<&'a str>,
+    pub jwt_access_ttl_minutes: Option<&'a str>,
+    pub jwt_refresh_ttl_days: Option<&'a str>,
+    pub bcrypt_cost: Option<&'a str>,
+    pub encryption_key: Option<&'a str>,
+    pub openai_compat_litellm_enabled: Option<&'a str>,
+}
+
+impl Default for ApiShellConfigParts<'_> {
+    fn default() -> Self {
+        Self {
+            bind_addr: None,
+            runtime_mode: None,
+            database_url: None,
+            redis_url: None,
+            storage_path: None,
+            secret_key: None,
+            jwt_algorithm: None,
+            jwt_access_ttl_minutes: None,
+            jwt_refresh_ttl_days: None,
+            bcrypt_cost: None,
+            encryption_key: None,
+            openai_compat_litellm_enabled: None,
+        }
+    }
 }
 
 impl ApiShellConfig {
@@ -30,10 +87,20 @@ impl ApiShellConfig {
         bind_addr: Option<&str>,
         runtime_mode: Option<&str>,
     ) -> Result<Self, ConfigError> {
-        let bind_addr = bind_addr
+        Self::from_config_parts(ApiShellConfigParts {
+            bind_addr,
+            runtime_mode,
+            ..ApiShellConfigParts::default()
+        })
+    }
+
+    pub fn from_config_parts(parts: ApiShellConfigParts<'_>) -> Result<Self, ConfigError> {
+        let bind_addr = parts
+            .bind_addr
             .map(str::to_owned)
             .unwrap_or_else(|| "127.0.0.1:8080".to_string());
-        let ownership_mode = match runtime_mode
+        let ownership_mode = match parts
+            .runtime_mode
             .unwrap_or("shadow")
             .to_ascii_lowercase()
             .as_str()
@@ -48,28 +115,194 @@ impl ApiShellConfig {
                 ));
             }
         };
+        let database_url = normalize_database_url(
+            parts
+                .database_url
+                .unwrap_or("postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"),
+        )?;
+        let redis_url = required_non_empty(
+            "REDIS_URL",
+            parts.redis_url.unwrap_or("redis://localhost:6379/0"),
+        )?
+        .to_string();
+        let storage_path = normalize_storage_path(parts.storage_path.unwrap_or("/app/storage"))?;
+        let secret_key = required_non_empty(
+            "SECRET_KEY",
+            parts.secret_key.unwrap_or("change-me-in-production"),
+        )?
+        .to_string();
+        let jwt_algorithm = parse_jwt_algorithm(parts.jwt_algorithm.unwrap_or("HS256"))?;
+        let access_ttl_minutes = parse_positive_i64(
+            "JWT_ACCESS_TTL_MINUTES",
+            parts.jwt_access_ttl_minutes.unwrap_or("15"),
+        )?;
+        let refresh_ttl_days = parse_positive_i64(
+            "JWT_REFRESH_TTL_DAYS",
+            parts.jwt_refresh_ttl_days.unwrap_or("7"),
+        )?;
+        let bcrypt_cost = parse_positive_u32("BCRYPT_COST", parts.bcrypt_cost.unwrap_or("12"))?;
+        let encryption_key_b64 = match parts.encryption_key {
+            Some(raw) if !raw.trim().is_empty() => {
+                blackbox_auth::validate_encryption_key(raw.trim()).map_err(|_| {
+                    ConfigError::Invalid("ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)")
+                })?;
+                Some(raw.trim().to_string())
+            }
+            Some(_) => {
+                return Err(ConfigError::Invalid(
+                    "ENCRYPTION_KEY is required and cannot be empty",
+                ));
+            }
+            None => None,
+        };
+        let openai_compat_litellm_enabled =
+            parse_bool(parts.openai_compat_litellm_enabled.unwrap_or("false"))?;
+
         Ok(Self {
             bind_addr,
             ownership_mode,
+            auth: ApiShellAuthConfig {
+                secret_key,
+                jwt_algorithm,
+                access_ttl_minutes,
+                refresh_ttl_days,
+                bcrypt_cost,
+                encryption_key_b64,
+            },
+            database_url,
+            redis_url,
+            storage_path,
+            provider: ApiShellProviderConfig {
+                openai_compat_litellm_enabled,
+            },
         })
     }
 
     pub fn from_env() -> Result<Self, ConfigError> {
         let bind_addr = std::env::var("RUST_API_BIND_ADDR").ok();
         let runtime_mode = std::env::var("RUST_RUNTIME_MODE").ok();
-        Self::from_parts(bind_addr.as_deref(), runtime_mode.as_deref())
+        let database_url = std::env::var("DATABASE_URL").ok();
+        let redis_url = std::env::var("REDIS_URL").ok();
+        let storage_path = std::env::var("STORAGE_PATH").ok();
+        let secret_key = std::env::var("SECRET_KEY").ok();
+        let jwt_algorithm = std::env::var("JWT_ALGORITHM").ok();
+        let jwt_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES").ok();
+        let jwt_refresh_ttl_days = std::env::var("JWT_REFRESH_TTL_DAYS").ok();
+        let bcrypt_cost = std::env::var("BCRYPT_COST").ok();
+        let encryption_key = std::env::var("ENCRYPTION_KEY").ok();
+        let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED").ok();
+        Self::from_config_parts(ApiShellConfigParts {
+            bind_addr: bind_addr.as_deref(),
+            runtime_mode: runtime_mode.as_deref(),
+            database_url: database_url.as_deref(),
+            redis_url: redis_url.as_deref(),
+            storage_path: storage_path.as_deref(),
+            secret_key: secret_key.as_deref(),
+            jwt_algorithm: jwt_algorithm.as_deref(),
+            jwt_access_ttl_minutes: jwt_access_ttl_minutes.as_deref(),
+            jwt_refresh_ttl_days: jwt_refresh_ttl_days.as_deref(),
+            bcrypt_cost: bcrypt_cost.as_deref(),
+            encryption_key: encryption_key.as_deref(),
+            openai_compat_litellm_enabled: openai_compat_litellm_enabled.as_deref(),
+        })
+    }
+}
+
+fn required_non_empty<'a>(name: &'static str, value: &'a str) -> Result<&'a str, ConfigError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ConfigError::Invalid(match name {
+            "SECRET_KEY" => "SECRET_KEY is required and cannot be empty",
+            "REDIS_URL" => "REDIS_URL is required and cannot be empty",
+            _ => "required setting is empty",
+        }));
+    }
+    Ok(trimmed)
+}
+
+fn normalize_database_url(raw: &str) -> Result<String, ConfigError> {
+    let trimmed = required_non_empty("DATABASE_URL", raw)?;
+    Ok(trimmed
+        .strip_prefix("postgresql+asyncpg://")
+        .map(|rest| format!("postgres://{rest}"))
+        .unwrap_or_else(|| trimmed.to_string()))
+}
+
+fn normalize_storage_path(raw: &str) -> Result<String, ConfigError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ConfigError::Invalid(
+            "STORAGE_PATH is required and cannot be empty",
+        ));
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(ConfigError::Invalid("STORAGE_PATH must be absolute"));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn parse_jwt_algorithm(raw: &str) -> Result<String, ConfigError> {
+    match raw.trim() {
+        "HS256" => Ok("HS256".to_string()),
+        _ => Err(ConfigError::Invalid("JWT_ALGORITHM must be HS256")),
+    }
+}
+
+fn parse_positive_i64(name: &'static str, raw: &str) -> Result<i64, ConfigError> {
+    raw.trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or(ConfigError::Invalid(match name {
+            "JWT_ACCESS_TTL_MINUTES" => "JWT_ACCESS_TTL_MINUTES must be a positive integer",
+            "JWT_REFRESH_TTL_DAYS" => "JWT_REFRESH_TTL_DAYS must be a positive integer",
+            _ => "setting must be a positive integer",
+        }))
+}
+
+fn parse_positive_u32(name: &'static str, raw: &str) -> Result<u32, ConfigError> {
+    raw.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or(ConfigError::Invalid(match name {
+            "BCRYPT_COST" => "BCRYPT_COST must be a positive integer",
+            _ => "setting must be a positive integer",
+        }))
+}
+
+fn parse_bool(raw: &str) -> Result<bool, ConfigError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err(ConfigError::Invalid(
+            "OPENAI_COMPAT_LITELLM_ENABLED must be a boolean",
+        )),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ApiShellConfig, RuntimeOwnershipMode};
+    use super::{ApiShellConfig, ApiShellConfigParts, RuntimeOwnershipMode};
 
     #[test]
     fn defaults_to_shadow_mode() {
         let config = ApiShellConfig::from_parts(None, None).expect("config should load");
         assert_eq!(config.bind_addr, "127.0.0.1:8080");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::Shadow);
+        assert_eq!(
+            config.database_url,
+            "postgres://blackbox:blackbox@localhost:5432/blackbox"
+        );
+        assert_eq!(config.redis_url, "redis://localhost:6379/0");
+        assert_eq!(config.storage_path, "/app/storage");
+        assert_eq!(config.auth.secret_key, "change-me-in-production");
+        assert_eq!(config.auth.jwt_algorithm, "HS256");
+        assert_eq!(config.auth.access_ttl_minutes, 15);
+        assert_eq!(config.auth.refresh_ttl_days, 7);
+        assert_eq!(config.auth.bcrypt_cost, 12);
+        assert!(!config.provider.openai_compat_litellm_enabled);
     }
 
     #[test]
@@ -91,5 +324,97 @@ mod tests {
         let config =
             ApiShellConfig::from_parts(None, Some("candidate_write")).expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
+    }
+
+    #[test]
+    fn maps_python_env_compatible_database_redis_and_storage_settings() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
+            redis_url: Some("redis://redis:6379/2"),
+            storage_path: Some("/app/backend/storage"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert_eq!(
+            config.database_url,
+            "postgres://user:pass@postgres:5432/app"
+        );
+        assert_eq!(config.redis_url, "redis://redis:6379/2");
+        assert_eq!(config.storage_path, "/app/backend/storage");
+    }
+
+    #[test]
+    fn maps_python_auth_settings_and_validates_encryption_key_shape() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            secret_key: Some("secret"),
+            jwt_algorithm: Some("HS256"),
+            jwt_access_ttl_minutes: Some("30"),
+            jwt_refresh_ttl_days: Some("14"),
+            bcrypt_cost: Some("13"),
+            encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert_eq!(config.auth.secret_key, "secret");
+        assert_eq!(config.auth.jwt_algorithm, "HS256");
+        assert_eq!(config.auth.access_ttl_minutes, 30);
+        assert_eq!(config.auth.refresh_ttl_days, 14);
+        assert_eq!(config.auth.bcrypt_cost, 13);
+        assert_eq!(
+            config.auth.encryption_key_b64.as_deref(),
+            Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        );
+    }
+
+    #[test]
+    fn maps_provider_feature_flag_from_python_env_semantics() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            openai_compat_litellm_enabled: Some("true"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert!(config.provider.openai_compat_litellm_enabled);
+    }
+
+    #[test]
+    fn rejects_invalid_python_env_compatible_config_values() {
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                storage_path: Some("relative/storage"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                jwt_algorithm: Some("HS512"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                jwt_access_ttl_minutes: Some("0"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                encryption_key: Some("not-base64"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                openai_compat_litellm_enabled: Some("sometimes"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
     }
 }

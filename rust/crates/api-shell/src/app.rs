@@ -154,6 +154,7 @@ pub struct AppState {
     pub auth_settings: Option<blackbox_auth::AuthTokenSettings>,
     pub bcrypt_cost: u32,
     pub cors_origins: Vec<String>,
+    pub encryption_key_b64: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -852,31 +853,24 @@ pub fn build_app_state_from_config(
         .connect_lazy(&config.database_url)
         .map_err(CandidateWriteError::Database)?;
 
-    let redis_client =
-        build_optional_redis_client(&config.redis_url, std::env::var("REDIS_URL").ok())?;
+    let redis_client = build_optional_redis_client(&config.redis_url, None)?;
 
-    let secret_key =
-        std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
-    let access_ttl: i64 = std::env::var("JWT_ACCESS_TTL_MINUTES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(15);
-    let refresh_ttl: i64 = std::env::var("JWT_REFRESH_TTL_DAYS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(7);
-    let bcrypt_cost: u32 = std::env::var("BCRYPT_COST")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(12);
     let cors_origins: Vec<String> = std::env::var("CORS_ORIGINS")
         .unwrap_or_else(|_| "http://localhost:3000".to_string())
         .split(',')
         .map(|s| s.trim().to_owned())
         .collect();
 
-    let auth_settings =
-        blackbox_auth::AuthTokenSettings::hs256(secret_key, access_ttl, refresh_ttl);
+    let auth_settings = blackbox_auth::AuthTokenSettings::hs256(
+        config.auth_secret_key.clone(),
+        config.auth_access_ttl_minutes,
+        config.auth_refresh_ttl_days,
+    );
+    let encryption_key_b64 = if config.encryption_key_b64.trim().is_empty() {
+        None
+    } else {
+        Some(config.encryption_key_b64.clone())
+    };
 
     Ok(AppState {
         ownership_mode: config.runtime_mode,
@@ -890,8 +884,9 @@ pub fn build_app_state_from_config(
         db_pool: Some(db_pool),
         redis_client,
         auth_settings: Some(auth_settings),
-        bcrypt_cost,
+        bcrypt_cost: config.bcrypt_cost,
         cors_origins,
+        encryption_key_b64,
     })
 }
 
@@ -2014,6 +2009,7 @@ impl AppState {
             auth_settings: None,
             bcrypt_cost: 12,
             cors_origins: vec![],
+            encryption_key_b64: None,
         }
     }
 }

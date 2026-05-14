@@ -34,6 +34,7 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
+use crate::config::ApiShellConfig;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
@@ -468,6 +469,10 @@ pub struct CandidateWriteConfig {
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
+    pub auth_secret_key: String,
+    pub auth_access_ttl_minutes: i64,
+    pub auth_refresh_ttl_days: i64,
+    pub bcrypt_cost: u32,
 }
 
 const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute";
@@ -487,33 +492,92 @@ const RESTORE_START_MESSAGE: &str =
     "Restore job started. Your data will be read-only during restore.";
 
 impl CandidateWriteConfig {
+    pub fn from_api_shell_config(config: &ApiShellConfig) -> Result<Self, CandidateWriteError> {
+        Self::from_api_shell_config_with_role(config, std::env::var("BLACKBOX_RUST_ROLE").ok())
+    }
+
+    pub fn from_api_shell_config_with_role(
+        config: &ApiShellConfig,
+        rust_role: Option<String>,
+    ) -> Result<Self, CandidateWriteError> {
+        let runtime_mode = config.ownership_mode.into_runtime_mode();
+        let candidate_runtime_assets_required =
+            candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
+        let redis_url = if candidate_runtime_assets_required {
+            required_config_value("REDIS_URL", &config.redis_url)?
+        } else {
+            String::new()
+        };
+        let encryption_key_b64 = match config.auth.encryption_key_b64.clone() {
+            Some(key) => key,
+            None if candidate_runtime_assets_required => {
+                return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
+            }
+            None => String::new(),
+        };
+        let task_queue_name =
+            std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
+        let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
+        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
+        let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
+        let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+
+        Ok(Self {
+            database_url: config.database_url.clone(),
+            storage_path: config.storage_path.clone(),
+            runtime_mode,
+            task_queue_name,
+            memory_writeback_queue_name,
+            memory_rebuild_queue_name,
+            export_queue_name,
+            backup_queue_name,
+            redis_url,
+            encryption_key_b64,
+            openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
+            auth_secret_key: config.auth.secret_key.clone(),
+            auth_access_ttl_minutes: config.auth.access_ttl_minutes,
+            auth_refresh_ttl_days: config.auth.refresh_ttl_days,
+            bcrypt_cost: config.auth.bcrypt_cost,
+        })
+    }
+
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
-        let database_url = std::env::var("DATABASE_URL")
-            .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?;
+        let database_url = normalize_sqlx_database_url(
+            std::env::var("DATABASE_URL")
+                .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?,
+        );
         let storage_path =
             std::env::var("STORAGE_PATH").unwrap_or_else(|_| "/app/storage".to_string());
         let rust_role = std::env::var("BLACKBOX_RUST_ROLE").ok();
-        let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
-            || matches!(
-                rust_role.as_deref(),
-                Some(
-                    "memory-writeback-worker"
-                        | "memory-rebuild-worker"
-                        | "export-worker"
-                        | "backup-worker"
-                )
-            );
+        let candidate_runtime_assets_required =
+            candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
         let redis_url = if candidate_runtime_assets_required {
             std::env::var("REDIS_URL")
                 .map_err(|_| CandidateWriteError::MissingConfig("REDIS_URL"))?
         } else {
             String::new()
         };
-        let encryption_key_b64 = if candidate_runtime_assets_required {
-            std::env::var("ENCRYPTION_KEY")
-                .map_err(|_| CandidateWriteError::MissingConfig("ENCRYPTION_KEY"))?
-        } else {
-            String::new()
+        let raw_encryption_key = std::env::var("ENCRYPTION_KEY").ok();
+        let encryption_key_b64 = match raw_encryption_key {
+            Some(key) if !key.trim().is_empty() => {
+                blackbox_auth::validate_encryption_key(key.trim()).map_err(|_| {
+                    CandidateWriteError::InvalidInput(
+                        "ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)".to_string(),
+                    )
+                })?;
+                key.trim().to_string()
+            }
+            Some(_) if candidate_runtime_assets_required => {
+                return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
+            }
+            None if candidate_runtime_assets_required => {
+                return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
+            }
+            _ => String::new(),
         };
         let task_queue_name =
             std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
@@ -533,6 +597,20 @@ impl CandidateWriteConfig {
                 )
             })
             .unwrap_or(false);
+        let auth_secret_key =
+            std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
+        let auth_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(15);
+        let auth_refresh_ttl_days = std::env::var("JWT_REFRESH_TTL_DAYS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(7);
+        let bcrypt_cost = std::env::var("BCRYPT_COST")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(12);
         Ok(Self {
             database_url,
             storage_path,
@@ -545,8 +623,39 @@ impl CandidateWriteConfig {
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
+            auth_secret_key,
+            auth_access_ttl_minutes,
+            auth_refresh_ttl_days,
+            bcrypt_cost,
         })
     }
+}
+
+fn normalize_sqlx_database_url(raw: String) -> String {
+    raw.strip_prefix("postgresql+asyncpg://")
+        .map(|rest| format!("postgres://{rest}"))
+        .unwrap_or(raw)
+}
+
+fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Option<&str>) -> bool {
+    matches!(runtime_mode, RuntimeMode::CandidateWrite)
+        || matches!(
+            rust_role,
+            Some(
+                "memory-writeback-worker"
+                    | "memory-rebuild-worker"
+                    | "export-worker"
+                    | "backup-worker"
+            )
+        )
+}
+
+fn required_config_value(name: &'static str, value: &str) -> Result<String, CandidateWriteError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(CandidateWriteError::MissingConfig(name));
+    }
+    Ok(trimmed.to_string())
 }
 
 fn build_queue_payload(task_name: &str, kwargs: serde_json::Value) -> serde_json::Value {
@@ -4439,6 +4548,44 @@ mod tests {
     use super::*;
     use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn candidate_write_config_reuses_api_shell_config_parity() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                jwt_access_ttl_minutes: Some("45"),
+                jwt_refresh_ttl_days: Some("10"),
+                bcrypt_cost: Some("14"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                openai_compat_litellm_enabled: Some("true"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        assert_eq!(
+            config.database_url,
+            "postgres://user:pass@postgres:5432/app"
+        );
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.storage_path, "/app/backend/storage");
+        assert_eq!(
+            config.encryption_key_b64,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        );
+        assert_eq!(config.auth_secret_key, "secret");
+        assert_eq!(config.auth_access_ttl_minutes, 45);
+        assert_eq!(config.auth_refresh_ttl_days, 10);
+        assert_eq!(config.bcrypt_cost, 14);
+        assert!(config.openai_compat_litellm_enabled);
+    }
 
     #[derive(Clone)]
     struct StubEmbeddingGateway {

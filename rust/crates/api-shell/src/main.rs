@@ -9,9 +9,8 @@ use blackbox_api_shell::{
 #[tokio::main]
 async fn main() {
     let config = ApiShellConfig::from_env().expect("api shell config should load");
-    let candidate_config =
-        CandidateWriteConfig::from_env(config.ownership_mode.into_runtime_mode())
-            .expect("candidate write config should load");
+    let candidate_config = CandidateWriteConfig::from_api_shell_config(&config)
+        .expect("candidate write config should load");
     if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("memory-writeback-worker") {
         run_memory_writeback_worker(&candidate_config)
             .await

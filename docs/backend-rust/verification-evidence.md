@@ -2466,3 +2466,38 @@ This verification maps Phase 1 observability/foundation only:
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove any new route-family owner flip
 - it does **not** prove Python retirement
+
+## Rust API shell config parity evidence
+
+Fresh verification on 2026-05-14:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell config --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell candidate_write_config_reuses_api_shell_config_parity --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-auth crypto --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell provider_credential_write_sidecar_valid_requests_reach_db_pool_boundary --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell model_preset_validate_gateway_valid_request_reaches_db_pool_boundary --quiet`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell --quiet`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+- `git diff --check`
+
+Result:
+
+- PASS: Rust `ApiShellConfig` now maps Python-compatible auth, provider,
+  storage, Redis, and database env inputs through one testable config object.
+- PASS: Python-style `postgresql+asyncpg://...` URLs normalize to the
+  `postgres://...` form expected by Rust `sqlx`, while existing `postgres://`
+  values remain accepted.
+- PASS: auth config preserves `SECRET_KEY`, HS256 JWT TTLs, `BCRYPT_COST`, and
+  Python-compatible AES-256-GCM `ENCRYPTION_KEY` validation.
+- PASS: provider config preserves the Python `OPENAI_COMPAT_LITELLM_ENABLED`
+  boolean semantics, and runtime/app state now receives provider/auth/storage
+  settings from Rust config rather than scattered env reads.
+
+This verification maps Phase 1 config parity only:
+
+- it does **not** change `DEFAULT_API_UPSTREAM`
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove provider credential sign-off or external provider reachability
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove Python retirement

@@ -26,6 +26,10 @@ fn decode_key(encryption_key_b64: &str) -> Result<[u8; 32], AuthCryptoError> {
         .map_err(|_| AuthCryptoError::InvalidKeyLength)
 }
 
+pub fn validate_encryption_key(encryption_key_b64: &str) -> Result<(), AuthCryptoError> {
+    decode_key(encryption_key_b64).map(|_| ())
+}
+
 pub fn encrypt_api_key(
     plaintext: &str,
     encryption_key_b64: &str,

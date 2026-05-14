@@ -142,9 +142,11 @@ fn validate_provider_credential_create(
     Ok(())
 }
 
-fn encryption_key_from_env() -> Result<String, ApiError> {
-    std::env::var("ENCRYPTION_KEY")
-        .map_err(|_| ApiError::internal("ENCRYPTION_KEY is not configured"))
+fn encryption_key_from_state(state: &AppState) -> Result<String, ApiError> {
+    state
+        .encryption_key_b64
+        .clone()
+        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))
 }
 
 pub async fn list_credentials(
@@ -189,8 +191,8 @@ pub async fn create_credential(
     Json(body): Json<ProviderCredentialCreateRequest>,
 ) -> Result<(StatusCode, Json<ProviderCredentialResponse>), ApiError> {
     validate_provider_credential_create(&body)?;
+    let encryption_key = encryption_key_from_state(&state)?;
     let pool = db_pool(&state)?;
-    let encryption_key = encryption_key_from_env()?;
     let encrypted_key = encrypt_api_key(&body.api_key, &encryption_key)
         .map_err(|_| ApiError::internal("Failed to encrypt provider credential"))?;
     let key_hint = key_hint(&body.api_key);
@@ -258,7 +260,7 @@ pub async fn validate_credential(
         .map_err(|_| ApiError::internal("Failed to get provider credential"))?
         .ok_or_else(|| ApiError::not_found("User Provider Credential not found"))?;
     let credential = validation_row_from_pg(row);
-    let encryption_key = encryption_key_from_env()?;
+    let encryption_key = encryption_key_from_state(&state)?;
     let api_key = decrypt_api_key(&credential.encrypted_key, &encryption_key)
         .map_err(|_| ApiError::internal("Failed to decrypt provider credential"))?;
     let (is_valid, message) = validate_provider_api_key(&credential.provider, &api_key, None).await;
@@ -489,10 +491,7 @@ mod tests {
             create_err.status,
             axum::http::StatusCode::INTERNAL_SERVER_ERROR
         );
-        assert!(
-            create_err.detail == "database pool not configured"
-                || create_err.detail == "ENCRYPTION_KEY is not configured"
-        );
+        assert_eq!(create_err.detail, "ENCRYPTION_KEY is not configured");
 
         let validate_err = validate_credential(
             axum::extract::Path(

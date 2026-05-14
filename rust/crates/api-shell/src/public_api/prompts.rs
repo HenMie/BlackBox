@@ -1028,9 +1028,11 @@ async fn load_accessible_model_preset_for_validation(
     Ok(model_preset_validation_row_from_pg(row))
 }
 
-pub(super) fn encryption_key_from_env() -> Result<String, ApiError> {
-    std::env::var("ENCRYPTION_KEY")
-        .map_err(|_| ApiError::internal("ENCRYPTION_KEY is not configured"))
+pub(super) fn encryption_key_from_state(state: &AppState) -> Result<String, ApiError> {
+    state
+        .encryption_key_b64
+        .clone()
+        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))
 }
 
 struct ModelPresetValidateResponseProbe {
@@ -2991,7 +2993,7 @@ pub async fn validate_model_preset(
 ) -> Result<Json<ModelPresetValidateResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let preset = load_accessible_model_preset_for_validation(pool, user.id, preset_id).await?;
-    let encryption_key = encryption_key_from_env()?;
+    let encryption_key = encryption_key_from_state(&state)?;
     let api_key = decrypt_api_key(&preset.encrypted_key, &encryption_key)
         .map_err(|_| ApiError::internal("Failed to decrypt model preset credential"))?;
     let result = validate_model_preset_key(&preset, &api_key).await?;

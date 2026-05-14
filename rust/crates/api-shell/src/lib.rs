@@ -232,7 +232,10 @@ pub use cleanup_plan::{
     CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan,
     plan_backup_cleanup_candidates, plan_export_cleanup_candidates,
 };
-pub use config::{ApiShellConfig, RuntimeOwnershipMode};
+pub use config::{
+    ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,
+    RuntimeOwnershipMode,
+};
 pub use conversation_http_errors::{
     ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
