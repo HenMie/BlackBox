@@ -325,6 +325,13 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/providers/credentials {",
         "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location = /api/v1/prompts/variables {",
+        "location = /api/v1/prompts/templates {",
+        "location ~ ^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$ {",
+        "location ~ ^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$ {",
+        "location = /api/v1/prompt-schemes {",
+        "location ~ ^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        "location ~ ^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$ {",
         "location = /api/v1/model-presets {",
         "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location = /api/v1/settings/models {",
@@ -852,6 +859,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
         row
         for row in rows
         if "/api/v1/prompts/variables" in row["Route prefix / domain"]
+        and "/api/v1/prompts/templates" in row["Route prefix / domain"]
+        and "/api/v1/prompt-schemes" in row["Route prefix / domain"]
     )
     model_settings_row = next(
         row
@@ -931,7 +940,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and provider_credentials_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and prompt_variables_row["Traffic owner"]
-            == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
+            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and model_settings_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
             and character_read_row["Traffic owner"]
@@ -1037,14 +1046,17 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
             "without widening into provider credential write ownership, provider credential validation gateway ownership, custom `base_url` probing ownership, broad `/api` cutover, or Python retirement",
         )
-        and _has_all(
-            prompt_variables_row["Evidence"],
-            "GET/OPTIONS /api/v1/prompts/variables",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "`/api/v1/prompts/templates`",
-            "`/api/v1/prompts/render-preview`",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into prompt template CRUD, render-preview/token truth, prompt-scheme ownership, model-preset validation/write ownership, provider credential write/validation ownership, settings assignment ownership, broad `/api` cutover, or Python retirement",
+            and _has_all(
+                prompt_variables_row["Evidence"],
+                "GET/OPTIONS /api/v1/prompts/variables",
+                "GET/OPTIONS /api/v1/prompts/templates",
+                "GET/OPTIONS /api/v1/prompts/templates/{template_id}",
+                "GET/OPTIONS /api/v1/prompt-schemes",
+                "GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}",
+                "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+                "`/api/v1/prompts/render-preview`",
+                "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset validation/write ownership, provider credential write/validation ownership, settings assignment ownership, broad `/api` cutover, or Python retirement",
         )
 
         and _has_all(
@@ -1228,7 +1240,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "provider credential list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "prompt variables catalog GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
+            "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",
@@ -1359,7 +1371,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

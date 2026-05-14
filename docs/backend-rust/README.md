@@ -1223,7 +1223,7 @@ work:
    `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not
    leader-allowed now, and the current Rust public exceptions are auth,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
-   GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export
+   GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export
    trigger/download, exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
    work should stay in matrix/parity/rollback prep until Phase E, approval,
    runtime/scheduler, storage/artifact, and rollback gates close.
@@ -1292,7 +1292,7 @@ work:
    4 remaining public route-family migration matrix executable before any
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
-   GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes,
+   GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes,
    calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character CRUD,
    provider/model/prompt/settings residual validation/write routes, sticker
@@ -1365,14 +1365,15 @@ work:
    F-B provider/model/prompt/settings contract truth executable before any
    owner-transfer claim. This records the existing Rust internal validation,
    read, policy, default-scaffolding, and error-materialization helper surface
-   plus gateway-routed provider credential list/detail GET/OPTIONS reads plus direct sidecar credential create/delete/validate prep, a prompt variables catalog GET/OPTIONS gateway exception, model-preset/settings-model GET/OPTIONS gateway exceptions, prompt template/block/scheme/bound-character read route registration, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
+   plus gateway-routed provider credential list/detail GET/OPTIONS reads plus direct sidecar credential create/delete/validate prep, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS gateway exceptions, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for public
    providers/prompts/prompt-schemes/model-presets/settings-models while keeping
-   provider credential validation gateway ownership, provider credential create/delete/write ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond GET/OPTIONS reads, prompt template CRUD ownership, prompt-scheme production route ownership, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
+   provider credential validation gateway ownership, provider credential create/delete/write ownership, model-preset validation gateway ownership, public provider/model-preset production writes beyond GET/OPTIONS reads, prompt template CRUD write ownership, prompt-scheme write ownership, production settings assignment route ownership, production preview/token truth, and DB writes on Python through
    `DEFAULT_API_UPSTREAM`. Provider custom `base_url` validation remains
    public HTTPS-only, blocks localhost/private-network targets, rejects
    embedded credentials, and does not widen trusted success semantics. Broad
    public `/api`, storage/artifact handoff, and Python retirement remain
-   outside this slice.
+   outside this slice. This includes a prompt variables catalog GET/OPTIONS
+   gateway exception, not prompt write or preview/token ownership transfer.
 39c6. `character_conversation_contracts.rs`,
    `character_conversation_contracts.json`,
    `rust/crates/api-shell/src/public_api/characters.rs`,
@@ -1422,7 +1423,7 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned. Memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned. Memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via
    `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`, while memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
    and admin write/cleanup route families remain Python-owned. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
@@ -1828,8 +1829,8 @@ work:
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
   cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.
 - The provider/model/prompt F-B contract truth audit is **not** public
-  `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts` route-family cutover beyond variables catalog GET/OPTIONS, **not** public
-  `/api/v1/prompt-schemes` cutover, **not** public `/api/v1/model-presets` or
+  `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads, **not** public
+  `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads, **not** public `/api/v1/model-presets` or
   `/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.

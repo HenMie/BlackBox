@@ -70,19 +70,19 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/prompts/error/template-not-found/materialize".to_string(),
                     "/_internal/prompts/error/scheme-not-found/materialize".to_string(),
                 ],
-                rust_public_router: Some("GET/OPTIONS /api/v1/prompts/variables is gateway-routed to Rust; POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions".to_string()),
-                gateway_surface: "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
-                traffic_owner: "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)".to_string(),
+                rust_public_router: Some("GET/OPTIONS /api/v1/prompts/variables is gateway-routed to Rust; GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters are gateway-routed to Rust; POST /api/v1/prompts/render-preview plus prompt template/block/scheme write routes remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions".to_string()),
+                gateway_surface: "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset validation/writes, settings assignment PATCH, provider credential writes/validation, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)".to_string(),
                 db_write_owner: "Python".to_string(),
-                rollback_target: "Python".to_string(),
+                rollback_target: "Python via removing the prompt variables/templates/schemes GET/OPTIONS nginx exceptions or routing them to DEFAULT_API_UPSTREAM".to_string(),
                 safety_guards: vec![
-                    "prompt variables catalog is a read-only Rust gateway exception that ignores legacy scope like Python".to_string(),
+                    "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are read-only Rust gateway exceptions".to_string(),
                     "prompt render/preview token metrics remain Python service truth".to_string(),
                     "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks".to_string(),
-                    "prompt template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth".to_string(),
+                    "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics remain Python production truth".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Prompt variables catalog GET/OPTIONS is a narrow gateway-routed Rust exception; prompt template/block/scheme/bound-character sidecars, render-preview POST sidecar, and prompt template/block/scheme write sidecar registration remain read/default/error/catalog/preview/write-parity prep only for the residual prompt/prompt-scheme family; this does not migrate prompt template CRUD ownership, prompt-scheme production route ownership, production preview ownership, production token-estimate truth, model/provider/settings public writes, broad /api cutover, or Python retirement.".to_string(),
+                stop_line: "Prompt variables, prompt template list/detail/blocks/bound-characters, and prompt-scheme list/detail/bound-characters GET/OPTIONS are each a narrow gateway-routed Rust exception for reads; render-preview POST and prompt template/block/scheme write sidecars remain preview/write-parity prep only for the residual prompt/prompt-scheme family; this does not migrate prompt template CRUD write ownership, prompt-scheme write ownership, production preview ownership, production token-estimate truth, model/provider/settings public writes, broad /api cutover, or Python retirement.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/model-presets + /api/v1/settings/models".to_string(),
@@ -115,8 +115,8 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
         ],
         non_claims: vec![
             "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads".to_string(),
-            "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS".to_string(),
-            "not public /api/v1/prompt-schemes cutover".to_string(),
+            "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads".to_string(),
+            "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads".to_string(),
             "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads".to_string(),
             "not admin/settings route ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
@@ -164,18 +164,18 @@ mod tests {
                 && (surface.gateway_surface
                     == "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
                     || surface.gateway_surface
-                        == "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+                        == "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset validation/writes, settings assignment PATCH, provider credential writes/validation, and broad location /api/ remain DEFAULT_API_UPSTREAM"
                     || surface.gateway_surface.starts_with("GET/OPTIONS /api/v1/model-presets"))
                 && (surface.traffic_owner
                     == "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
                     || surface.traffic_owner
-                        == "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)"
+                        == "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)"
                     || surface.traffic_owner
                         == "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)")
                 && surface.db_write_owner == "Python"
                 && (surface.rollback_target.starts_with("Python via removing the exact/regex provider credential GET/OPTIONS")
                     || surface.rollback_target.starts_with("Python via removing the exact/regex /api/v1/model-presets")
-                    || surface.rollback_target == "Python")
+                    || surface.rollback_target == "Python via removing the prompt variables/templates/schemes GET/OPTIONS nginx exceptions or routing them to DEFAULT_API_UPSTREAM")
                 && !surface.cutover_ready
         }));
         assert!(

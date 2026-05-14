@@ -144,10 +144,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "RUST_API_UPSTREAM" in provider["gateway_surface"]
     assert "GET/OPTIONS /api/v1/providers/credentials" in provider["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in provider["gateway_surface"]
-    assert "prompt variables catalog" in provider["stop_line"]
+    assert "prompt variables/templates/schemes GET/OPTIONS" in provider["stop_line"]
     assert "GET/OPTIONS hybrids" in provider["stop_line"]
-    assert "prompt template CRUD ownership" in provider["stop_line"]
-    assert "prompt-scheme production route ownership" in provider["stop_line"]
+    assert "prompt template CRUD write ownership" in provider["stop_line"]
+    assert "prompt-scheme write ownership" in provider["stop_line"]
     assert "no Rust character create/update/delete route owner" in characters["rust_public_surface"]
     assert characters["traffic_owner"] == "Python"
     assert "character CRUD create/update/delete writes beyond memory toggles" in characters["stop_line"]
@@ -196,7 +196,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "model-preset validation gateway ownership" in provider["parity_status"]
     assert "production preview/token owner" in provider["parity_status"]
     assert "production settings assignment route ownership" in provider["parity_status"]
-    assert "prompt-scheme production route ownership remain Python" in provider[
+    assert "prompt-scheme write ownership remain Python" in provider[
         "parity_status"
     ]
     assert "direct sidecar provider credential create/delete/validate, model-preset validate" in provider["stop_line"]

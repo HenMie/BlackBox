@@ -45,19 +45,19 @@
         "/_internal/prompts/error/template-not-found/materialize",
         "/_internal/prompts/error/scheme-not-found/materialize"
       ],
-      "rust_public_router": "GET/OPTIONS /api/v1/prompts/variables is gateway-routed to Rust; POST /api/v1/prompts/render-preview, /templates, /templates/{template_id}, /templates/{template_id}/blocks, /templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions",
-      "gateway_surface": "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-      "traffic_owner": "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)",
+      "rust_public_router": "GET/OPTIONS /api/v1/prompts/variables is gateway-routed to Rust; GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters are gateway-routed to Rust; POST /api/v1/prompts/render-preview plus prompt template/block/scheme write routes remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions",
+      "gateway_surface": "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, /api/v1/prompts/templates/{template_id}, /api/v1/prompts/templates/{template_id}/blocks, /api/v1/prompts/templates/{template_id}/bound-characters, /api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset validation/writes, settings assignment PATCH, provider credential writes/validation, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust; render-preview and prompt template/block/scheme writes stay Python)",
       "db_write_owner": "Python",
-      "rollback_target": "Python",
+      "rollback_target": "Python via removing the prompt variables/templates/schemes GET/OPTIONS nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
       "safety_guards": [
-        "prompt variables catalog is a read-only Rust gateway exception that ignores legacy scope like Python",
+        "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are read-only Rust gateway exceptions",
         "prompt render/preview token metrics remain Python service truth",
         "default prompt template/scheme scaffolding remains Python-owned with Rust parity checks",
-        "prompt template/block/scheme/bound-character/model-preset/settings-model read sidecar route registration plus render-preview POST sidecar and prompt template/block/scheme write sidecar registration exists; token metrics remain Python production truth"
+        "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics remain Python production truth"
       ],
       "cutover_ready": false,
-      "stop_line": "Prompt variables catalog GET/OPTIONS is a narrow gateway-routed Rust exception; prompt template/block/scheme/bound-character sidecars, render-preview POST sidecar, and prompt template/block/scheme write sidecar registration remain read/default/error/catalog/preview/write-parity prep only for the residual prompt/prompt-scheme family; this does not migrate prompt template CRUD ownership, prompt-scheme production route ownership, production preview ownership, production token-estimate truth, model/provider/settings public writes, broad /api cutover, or Python retirement."
+      "stop_line": "Prompt variables, prompt template list/detail/blocks/bound-characters, and prompt-scheme list/detail/bound-characters GET/OPTIONS are each a narrow gateway-routed Rust exception for reads; render-preview POST and prompt template/block/scheme write sidecars remain preview/write-parity prep only for the residual prompt/prompt-scheme family; this does not migrate prompt template CRUD write ownership, prompt-scheme write ownership, production preview ownership, production token-estimate truth, model/provider/settings public writes, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/model-presets + /api/v1/settings/models",
@@ -90,8 +90,8 @@
   ],
   "non_claims": [
     "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads",
-    "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS",
-    "not public /api/v1/prompt-schemes cutover",
+    "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads",
+    "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads",
     "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",
     "not admin/settings route ownership transfer",
     "not broad public /api cutover",
