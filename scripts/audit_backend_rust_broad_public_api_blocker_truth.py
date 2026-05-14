@@ -145,6 +145,12 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "owner_truth": "hybrid memory vector/table-scheme/table-fill-scheme reads only; Python owns writes/rebuild/status/runtime, table_fill/all, and rollback",
         "phase_f_status": "exception only; not broad cutover",
     },
+    {
+        "route_family": "/api/v1/admin read-only",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
+        "owner_truth": "hybrid admin reads only; Python owns admin writes, validation, audit-write side effects, error-log delete/cleanup, maintenance tasks, and rollback",
+        "phase_f_status": "exception only; not broad cutover",
+    },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
@@ -189,9 +195,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-F media residual after metadata-list exception",
     },
     {
-        "route_family": "/api/admin*",
-        "python_router": "backend/app/routers/admin*.py",
-        "phase_f_batch": "F-G admin",
+        "route_family": "/api/v1/admin write/cleanup residual",
+        "python_router": "backend/app/routers/admin*.py; backend/app/services/error_log.py",
+        "phase_f_batch": "F-G admin residual after read-only exception",
     },
     {
         "route_family": "/api/v1/moments generation/write/cron + /api/v1/diary generation/cron",
@@ -307,6 +313,32 @@ def _location_has_proxy(
     return proxy_upstream in _location_block(nginx_conf, location_line)
 
 
+ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
+    "location = /api/v1/admin/system-settings {",
+    "location = /api/v1/admin/stats {",
+    "location = /api/v1/admin/users {",
+    "location ~ ^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+    "location = /api/v1/admin/model-presets {",
+    "location ~ ^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+    "location = /api/v1/admin/model-task-defaults {",
+    "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+    "location = /api/v1/admin/audit-logs {",
+    "location = /api/v1/admin/error-logs/stats {",
+    "location = /api/v1/admin/error-logs {",
+    "location ~ ^/api/v1/admin/error-logs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+)
+
+
+def _get_only_rust_with_python_fallback(nginx_conf: str, location_line: str) -> bool:
+    return _has_all(
+        _location_block(nginx_conf, location_line),
+        "error_page 418 = @default_api_upstream;",
+        "if ($request_method !~ ^(GET|OPTIONS)$) {",
+        "return 418;",
+        "proxy_pass http://${RUST_API_UPSTREAM};",
+    )
+
+
 def audit_gateway(nginx_conf: str) -> dict[str, bool]:
     normalized = _normalize(nginx_conf)
     public_locations = _public_api_location_lines(nginx_conf)
@@ -360,6 +392,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
         "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/page$ {",
         "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+        *ADMIN_READ_ONLY_LOCATION_LINES,
         "location ^~ /api/v1/auth/ {",
         "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
         "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
@@ -392,6 +425,18 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
             "location = /api/v1/media {",
+            "location = /api/v1/admin/system-settings {",
+            "location = /api/v1/admin/stats {",
+            "location = /api/v1/admin/users {",
+            "location ~ ^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/admin/model-presets {",
+            "location ~ ^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/admin/model-task-defaults {",
+            "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+            "location = /api/v1/admin/audit-logs {",
+            "location = /api/v1/admin/error-logs/stats {",
+            "location = /api/v1/admin/error-logs {",
+            "location ~ ^/api/v1/admin/error-logs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/providers/credentials {",
             "location ~ ^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/prompts/variables {",
@@ -503,6 +548,10 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                all(
+                    _get_only_rust_with_python_fallback(nginx_conf, location_line)
+                    for location_line in ADMIN_READ_ONLY_LOCATION_LINES
                 ),
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/providers/credentials {"),
@@ -899,6 +948,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/conversations" in row["Route prefix / domain"]
     )
+    admin_row = next(
+        row
+        for row in rows
+        if "/api/v1/admin*" in row["Route prefix / domain"]
+    )
     backup_read_row = next(
         row
         for row in rows
@@ -998,6 +1052,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and diary_row["Storage / artifact owner"] == "n/a"
             and conversation_row["Storage / artifact owner"] == "Python"
             and conversation_row["DB write owner"] == "Python"
+            and admin_row["Traffic owner"]
+            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            and admin_row["DB write owner"].startswith("Python for admin writes")
+            and admin_row["Rollback target"] == "Python"
+            and admin_row["Storage / artifact owner"] == "Python"
         )
         and _has_all(
             auth_row["Evidence"],
@@ -1131,6 +1190,17 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "without widening into chat import, SSE event ownership, message write/regeneration ownership, branch-switch or conversation CRUD write transfer, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
+            admin_row["Evidence"],
+            "GET/OPTIONS /api/v1/admin/system-settings",
+            "/api/v1/admin/error-logs/{error_id}",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "admin user create/update/delete",
+            "admin model-preset writes/validation",
+            "error-log delete/cleanup",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into admin user/model/settings write ownership, admin audit-write transfer, error-log delete/cleanup runtime, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
+        )
+        and _has_all(
             export_trigger_row["Evidence"],
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
             "without widening into broad `/api` cutover or storage/artifact owner handoff",
@@ -1203,6 +1273,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "provider credential list/detail exact/regex GET/OPTIONS exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
+            "admin GET/OPTIONS exact/regex exceptions",
             "exact backup/export/restore trigger exceptions",
         )
         and _has_all(
@@ -1242,6 +1313,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "provider credential list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
+            "admin GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",
         ),
@@ -1296,6 +1368,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "conversation read-only exact/regex GET/OPTIONS exceptions",
             "memory read-only GET/OPTIONS exact/regex exceptions",
+            "admin GET/OPTIONS exact/regex exceptions",
             "exact export trigger/download",
             "exact backup/restore triggers",
             "remaining public route-family matrix and parity/rollback prep",
@@ -1371,7 +1444,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read-only, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

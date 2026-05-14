@@ -31,6 +31,7 @@ def _summary(module, **overrides):
             REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
         ).read_text(),
         "main_app": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
         "admin_router": (REPO_ROOT / "backend/app/routers/admin.py").read_text(),
         "admin_model_presets_router": (
             REPO_ROOT / "backend/app/routers/admin_model_presets.py"
@@ -82,6 +83,7 @@ def test_repo_admin_owner_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "rust_admin_sidecars_ready": True,
         "main_app_ready": True,
+        "nginx_gateway_ready": True,
         "routers_ready": True,
         "services_ready": True,
         "tests_ready": True,
@@ -176,14 +178,30 @@ def test_tests_missing_system_settings_audit_assertion_fails_audit():
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 
-def test_route_owner_manifest_missing_python_owned_row_fails_audit():
+def test_nginx_missing_admin_gateway_exception_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "location = /api/v1/admin/system-settings {",
+            "location = /api/v1/admin/system-settings-removed {",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["nginx_gateway_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_route_owner_manifest_missing_hybrid_admin_row_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/admin*` admin surfaces | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/admin*` admin surfaces | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "`/api/v1/admin*` admin read-only surfaces + write/cleanup residual",
+            "`/api/v1/admin*` admin surfaces",
             1,
         ),
     )
@@ -200,8 +218,8 @@ def test_phase3_execution_plan_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         phase3_execution_plan=execution_plan.replace(
-            "no Rust admin runtime migration",
-            "Rust admin runtime migrated",
+            "no Rust admin cleanup runtime migration",
+            "Rust admin cleanup runtime migrated",
             1,
         ),
     )
@@ -234,7 +252,7 @@ def test_verification_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove Rust admin runtime migration",
+            "does **not** prove Rust admin cleanup runtime migration",
             "does **not** prove runtime state",
             1,
         ),

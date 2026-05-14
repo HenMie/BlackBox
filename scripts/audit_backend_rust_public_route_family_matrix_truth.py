@@ -172,6 +172,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/stickers",
         "/api/v1/conversations + chat import",
         "/api/v1/memory",
+        "/api/v1/admin*",
     }
     hybrid_rows = [
         by_family[family]
@@ -281,11 +282,13 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, /api/v1/moments/feed, and /api/v1/moments/{moment_id}/interactions read handlers",
             "diary generation, moments like/comment/generate, cron/scheduler remain Python",
             "Rust scheduler/cron duplicate-suppression proof",
-            "Direct Rust admin read sidecar route registration",
+            "gateway-routed Rust GET/OPTIONS admin read exceptions",
+            "admin audit-write transfer",
+            "error-log delete/cleanup runtime",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
             "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
             "admin writes",
-            "cleanup job runtime",
+            "cleanup runtime remain Python-owned",
             "anniversary write exception only",
             "calendar month/festival GET/OPTIONS -> Rust",
             "festival parity and anniversary merge read helper",
@@ -631,6 +634,18 @@ def audit_python_gateway_truth(
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
             "location = /api/v1/media {",
+            "location = /api/v1/admin/system-settings {",
+            "location = /api/v1/admin/stats {",
+            "location = /api/v1/admin/users {",
+            "location ~ ^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/admin/model-presets {",
+            "location ~ ^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location = /api/v1/admin/model-task-defaults {",
+            "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+            "location = /api/v1/admin/audit-logs {",
+            "location = /api/v1/admin/error-logs/stats {",
+            "location = /api/v1/admin/error-logs {",
+            "location ~ ^/api/v1/admin/error-logs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
             "location = /api/v1/prompts/variables {",
             "location = /api/v1/model-presets {",
             "location ~ ^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
@@ -692,7 +707,7 @@ def audit_manifest_and_broad_api(
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
-            "/api/v1/admin*` admin surfaces",
+            "/api/v1/admin*` admin read-only surfaces + write/cleanup residual",
             "/api/v1/calendar` month/festival reads",
             "/api/v1/stickers` CRUD/search/match except auto-tag",
             "/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH",
@@ -716,6 +731,13 @@ def audit_manifest_and_broad_api(
             "/api/v1/media" in row["Route prefix / domain"]
             and row["Storage / artifact owner"].startswith("Python")
             for row in rows
+        )
+        and any(
+            "/api/v1/admin*" in row["Route prefix / domain"]
+            and row["Traffic owner"] == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            and row["DB write owner"].startswith("Python for admin writes")
+            and row["Rollback target"] == "Python"
+            for row in rows
         ),
         "broad_public_api_audit_exports_matrix_prep_truth": _has_all(
             normalized_broad_audit,
@@ -738,8 +760,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and admin write/cleanup routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
             "moments/diary GET/OPTIONS reads are now rollback-scoped read-only hybrid exceptions",
             "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
             "memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned",
@@ -750,7 +772,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "moments/diary now have direct Rust sidecar read route registration in",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin now has direct Rust sidecar read route registration for",
+            "admin GET/OPTIONS reads are now rollback-scoped Rust gateway exceptions for",
             "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -780,7 +802,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail, prompt variables/templates/schemes, and model-preset/settings-model GET/OPTIONS gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin direct Rust read sidecar route registration",
+            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail, prompt variables/templates/schemes, and model-preset/settings-model GET/OPTIONS gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read-only gateway exceptions",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "production gateway traffic remains Python-owned outside the listed exceptions",
             "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
@@ -790,7 +812,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "moments/diary GET/OPTIONS read-only hybrid exceptions",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin now has direct Rust sidecar read route registration for",
+            "admin GET/OPTIONS reads are now rollback-scoped Rust gateway exceptions for",
             "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -921,7 +943,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
+            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."

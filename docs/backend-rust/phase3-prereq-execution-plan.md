@@ -2332,12 +2332,12 @@ Latest closeout update:
 Next selected executable slice after this closeout:
 
 - **admin owner-boundary re-evaluation**
-- goal: choose whether the remaining Python-owned `/api/v1/admin*` surfaces
-  should stay explicitly Python-owned, or whether there is any narrower
-  bounded Rust pre-runtime / contract-only slice worth opening without
-  overclaiming an admin cutover
-- still out of scope: long-tail CRUD revisit, new Rust admin implementations,
-  public route cutover, broader remaining-domain migration, or treating
+- goal: keep the newly narrowed `/api/v1/admin*` split explicit: admin
+  GET/OPTIONS reads may be gateway-routed to Rust, while admin writes,
+  authz/audit-write side effects, cleanup runtime, and rollback ownership stay
+  Python-owned without overclaiming an admin write/runtime cutover
+- still out of scope: long-tail CRUD revisit, new Rust admin write implementations,
+  admin write/runtime cutover, broader remaining-domain migration, or treating
   provider/runtime helper reads as admin ownership transfer
 
 Latest closeout update:
@@ -2349,14 +2349,7 @@ Latest closeout update:
   - `cd backend && .venv/bin/pytest tests/api/test_admin_model_presets_router.py tests/api/test_admin_model_task_defaults_router.py tests/api/test_admin_system_settings_router.py -q`
     (`18 passed`)
   - `git diff --check`
-- architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly
-  Python-owned: the admin surfaces still sit on a single Python traffic / DB
-  write / job-emitter / storage owner chain, all public admin routers are
-  still mounted directly from the Python FastAPI app; direct Rust admin
-  read sidecar registration is below production gateway ownership because nginx
-  still has no admin exception and no admin write/runtime/auth boundary moved,
-  so this slice should close with a stop line rather than overclaim an admin
-  cutover”
+- architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads while Python owns admin writes/cleanup: admin read traffic can use rollback-scoped Rust gateway exceptions, all public admin routers remain mounted from the Python FastAPI app for fallback and direct writes, non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`, and no admin write/runtime/auth boundary moved, so this slice should close with a stop line rather than overclaim an admin write/runtime cutover”
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts
     `admin`, `admin_model_presets`, `admin_model_task_defaults`, and
@@ -2366,10 +2359,10 @@ Latest closeout update:
     transport shims: admin user management, audit-log listing, admin model
     preset encryption/decryption/validation, admin task-default mutation, and
     global system-settings persistence
-  - explicit evidence that Rust now has direct `/api/v1/admin` read sidecar
-    route registration for system-settings, stats, users, model presets,
-    model task defaults, audit logs, and error logs, while nginx still has no
-    admin exception and admin writes/runtime ownership remain Python-owned
+  - explicit evidence that Rust now has gateway-routed `/api/v1/admin` GET/OPTIONS read exceptions
+    for system-settings, stats, users, model presets, model task defaults,
+    audit logs, and error logs, while non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`
+    keeps admin writes/runtime ownership Python-owned
   - explicit evidence that the cleanup nuance also remains Python-owned:
     `/api/v1/admin/error-logs/cleanup` only enqueues the Python
     `cleanup_error_logs_task`, and this job-emitter/runtime boundary was not
@@ -2379,8 +2372,8 @@ Latest closeout update:
     `backend/app/routers/admin_model_task_defaults.py`, with post-cleanup
     focused regression still green
 - this slice remains explicit boundary clarification only:
-  - no Rust admin route cutover
-  - no Rust admin runtime migration
+  - no Rust admin write/runtime cutover
+  - no Rust admin cleanup runtime migration
   - no admin/auth boundary merge
   - no broader remaining-domain migration claim
 
