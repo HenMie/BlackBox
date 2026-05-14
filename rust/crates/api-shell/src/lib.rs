@@ -60,6 +60,7 @@ pub mod provider_model_prompt_contracts;
 pub mod provider_validation;
 pub mod public_api;
 pub mod public_route_family_contracts;
+pub mod reliable_queue;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
@@ -360,6 +361,12 @@ pub use provider_validation::{
 pub use public_route_family_contracts::{
     PublicRouteFamilyMigrationContract, PublicRouteFamilyMigrationContracts,
     public_route_family_migration_contracts,
+};
+pub use reliable_queue::{
+    ReliableQueueAck, ReliableQueueBuildError, ReliableQueueDeadLetter,
+    ReliableQueueFailureDisposition, ReliableQueueLease, ReliableQueueMessage,
+    acknowledge_reliable_queue_message, build_reliable_queue_message, claim_reliable_queue_message,
+    handle_reliable_queue_failure, lease_is_expired,
 };
 pub use restore_archive::{
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,

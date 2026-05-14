@@ -150,6 +150,20 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 rollback_target: "Python admin cleanup route and Python TaskIQ worker".to_string(),
                 stop_line: "Maintenance cleanup remains a Python-owned long-tail runtime domain until an explicit Rust owner flip and rollback drill exist.".to_string(),
             },
+            RuntimeJobQueueContract {
+                domain: "reliable_queue_scaffold".to_string(),
+                queue: "rust-reliable-queue-scaffold".to_string(),
+                task_name: "rust.reliable_queue.claim_ack_retry_dead_letter".to_string(),
+                producer_owner: "rust scaffold only; not wired to production workers".to_string(),
+                consumer_owner: "rust scaffold only; existing workers still use current Redis list/BRPOP queues".to_string(),
+                status_owner: "n/a scaffold; no production AsyncJob mutation".to_string(),
+                idempotency_key: "required message field; validated before enqueue shape is accepted".to_string(),
+                retry_policy: "pure Rust claim/failure disposition supports retry until max_attempts then dead-letter".to_string(),
+                visibility_timeout: "pure Rust lease deadline model; not yet wired to Redis production queues".to_string(),
+                dead_letter: "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp".to_string(),
+                rollback_target: "current BRPOP/ListQueueBroker paths remain production rollback/current path".to_string(),
+                stop_line: "Reliable queue scaffold is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing Redis worker dequeue paths, or any production job runtime.".to_string(),
+            },
         ],
     }
 }

@@ -1,0 +1,252 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReliableQueueMessage {
+    pub id: Uuid,
+    pub domain: String,
+    pub task_name: String,
+    pub idempotency_key: String,
+    pub payload: Value,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub created_at_epoch_ms: i64,
+    pub available_at_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReliableQueueLease {
+    pub message: ReliableQueueMessage,
+    pub processing_key: String,
+    pub leased_until_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReliableQueueAck {
+    pub message_id: Uuid,
+    pub processing_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReliableQueueDeadLetter {
+    pub message: ReliableQueueMessage,
+    pub error: String,
+    pub failed_at_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReliableQueueFailureDisposition {
+    Retry {
+        message: ReliableQueueMessage,
+        retry_at_epoch_ms: i64,
+    },
+    DeadLetter(ReliableQueueDeadLetter),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReliableQueueBuildError {
+    EmptyDomain,
+    EmptyTaskName,
+    EmptyIdempotencyKey,
+    InvalidMaxAttempts,
+}
+
+pub fn build_reliable_queue_message(
+    domain: impl Into<String>,
+    task_name: impl Into<String>,
+    idempotency_key: impl Into<String>,
+    payload: Value,
+    max_attempts: u32,
+    now_epoch_ms: i64,
+) -> Result<ReliableQueueMessage, ReliableQueueBuildError> {
+    let domain = domain.into();
+    if domain.trim().is_empty() {
+        return Err(ReliableQueueBuildError::EmptyDomain);
+    }
+    let task_name = task_name.into();
+    if task_name.trim().is_empty() {
+        return Err(ReliableQueueBuildError::EmptyTaskName);
+    }
+    let idempotency_key = idempotency_key.into();
+    if idempotency_key.trim().is_empty() {
+        return Err(ReliableQueueBuildError::EmptyIdempotencyKey);
+    }
+    if max_attempts == 0 {
+        return Err(ReliableQueueBuildError::InvalidMaxAttempts);
+    }
+
+    Ok(ReliableQueueMessage {
+        id: Uuid::new_v4(),
+        domain,
+        task_name,
+        idempotency_key,
+        payload,
+        attempts: 0,
+        max_attempts,
+        created_at_epoch_ms: now_epoch_ms,
+        available_at_epoch_ms: now_epoch_ms,
+    })
+}
+
+pub fn claim_reliable_queue_message(
+    mut message: ReliableQueueMessage,
+    processing_key: impl Into<String>,
+    now_epoch_ms: i64,
+    visibility_timeout_ms: i64,
+) -> ReliableQueueLease {
+    message.attempts = message.attempts.saturating_add(1);
+    ReliableQueueLease {
+        message,
+        processing_key: processing_key.into(),
+        leased_until_epoch_ms: now_epoch_ms.saturating_add(visibility_timeout_ms.max(0)),
+    }
+}
+
+pub fn acknowledge_reliable_queue_message(lease: &ReliableQueueLease) -> ReliableQueueAck {
+    ReliableQueueAck {
+        message_id: lease.message.id,
+        processing_key: lease.processing_key.clone(),
+    }
+}
+
+pub fn handle_reliable_queue_failure(
+    lease: ReliableQueueLease,
+    error: impl Into<String>,
+    now_epoch_ms: i64,
+    retry_delay_ms: i64,
+) -> ReliableQueueFailureDisposition {
+    let error = error.into();
+    if lease.message.attempts >= lease.message.max_attempts {
+        return ReliableQueueFailureDisposition::DeadLetter(ReliableQueueDeadLetter {
+            message: lease.message,
+            error,
+            failed_at_epoch_ms: now_epoch_ms,
+        });
+    }
+
+    let retry_at_epoch_ms = now_epoch_ms.saturating_add(retry_delay_ms.max(0));
+    let mut message = lease.message;
+    message.available_at_epoch_ms = retry_at_epoch_ms;
+    ReliableQueueFailureDisposition::Retry {
+        message,
+        retry_at_epoch_ms,
+    }
+}
+
+pub fn lease_is_expired(lease: &ReliableQueueLease, now_epoch_ms: i64) -> bool {
+    now_epoch_ms >= lease.leased_until_epoch_ms
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{
+        ReliableQueueBuildError, ReliableQueueFailureDisposition,
+        acknowledge_reliable_queue_message, build_reliable_queue_message,
+        claim_reliable_queue_message, handle_reliable_queue_failure, lease_is_expired,
+    };
+
+    #[test]
+    fn reliable_queue_message_requires_domain_task_idempotency_and_attempt_budget() {
+        assert_eq!(
+            build_reliable_queue_message("", "task", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::EmptyDomain
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", "", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::EmptyTaskName
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", "task", "", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::EmptyIdempotencyKey
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", "task", "id", json!({}), 0, 1000).unwrap_err(),
+            ReliableQueueBuildError::InvalidMaxAttempts
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_adds_attempt_and_visibility_deadline() {
+        let message = build_reliable_queue_message(
+            "memory_rebuild_vectors",
+            "rust.memory_rebuild.execute",
+            "job:123",
+            json!({"job_id":"123"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+
+        let lease = claim_reliable_queue_message(message, "worker-1", 1500, 30_000);
+
+        assert_eq!(lease.message.attempts, 1);
+        assert_eq!(lease.processing_key, "worker-1");
+        assert_eq!(lease.leased_until_epoch_ms, 31_500);
+        assert!(!lease_is_expired(&lease, 31_499));
+        assert!(lease_is_expired(&lease, 31_500));
+    }
+
+    #[test]
+    fn reliable_queue_ack_targets_message_and_processing_key() {
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:456",
+            json!({"job_id":"456"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message, "export-worker", 1000, 10_000);
+        let ack = acknowledge_reliable_queue_message(&lease);
+
+        assert_eq!(ack.message_id, lease.message.id);
+        assert_eq!(ack.processing_key, "export-worker");
+    }
+
+    #[test]
+    fn reliable_queue_failure_retries_until_attempt_budget_is_exhausted() {
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:789:2026-05-14",
+            json!({"job_id":"789"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let first_lease = claim_reliable_queue_message(message, "backup-worker", 1000, 10_000);
+
+        let retry = handle_reliable_queue_failure(first_lease, "transient", 2000, 5_000);
+        let retry_message = match retry {
+            ReliableQueueFailureDisposition::Retry {
+                message,
+                retry_at_epoch_ms,
+            } => {
+                assert_eq!(retry_at_epoch_ms, 7000);
+                message
+            }
+            ReliableQueueFailureDisposition::DeadLetter(_) => panic!("first failure should retry"),
+        };
+        assert_eq!(retry_message.attempts, 1);
+        assert_eq!(retry_message.available_at_epoch_ms, 7000);
+
+        let second_lease =
+            claim_reliable_queue_message(retry_message, "backup-worker", 7000, 10_000);
+        let dead = handle_reliable_queue_failure(second_lease, "permanent", 8000, 5_000);
+        match dead {
+            ReliableQueueFailureDisposition::DeadLetter(dead) => {
+                assert_eq!(dead.error, "permanent");
+                assert_eq!(dead.failed_at_epoch_ms, 8000);
+                assert_eq!(dead.message.attempts, 2);
+            }
+            ReliableQueueFailureDisposition::Retry { .. } => {
+                panic!("second failure should dead-letter")
+            }
+        }
+    }
+}

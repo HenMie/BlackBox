@@ -24,6 +24,7 @@ def test_runtime_job_queue_contract_has_expected_domains():
         "python_scheduler_cron_domains",
         "memory_rebuild_table_fill_all",
         "maintenance_error_log_cleanup",
+        "reliable_queue_scaffold",
     ]
 
 
@@ -76,3 +77,22 @@ def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff
         "public /api/v1/memory traffic remain Python-owned"
         in memory_rebuild["stop_line"]
     )
+
+
+def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
+    reliable_queue = _row("reliable_queue_scaffold")
+
+    assert reliable_queue["queue"] == "rust-reliable-queue-scaffold"
+    assert (
+        reliable_queue["task_name"]
+        == "rust.reliable_queue.claim_ack_retry_dead_letter"
+    )
+    assert "not wired to production workers" in reliable_queue["producer_owner"]
+    assert "current Redis list/BRPOP queues" in reliable_queue["consumer_owner"]
+    assert (
+        "not yet wired to Redis production queues"
+        in reliable_queue["visibility_timeout"]
+    )
+    assert "Phase 2 prep only" in reliable_queue["stop_line"]
+    assert "does not replace TaskIQ" in reliable_queue["stop_line"]
+    assert "production job runtime" in reliable_queue["stop_line"]

@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
 )
+RELIABLE_QUEUE_RS = REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
 RUNTIME_JOB_QUEUE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
 )
@@ -38,6 +39,7 @@ EXPECTED_DOMAINS = [
     "python_scheduler_cron_domains",
     "memory_rebuild_table_fill_all",
     "maintenance_error_log_cleanup",
+    "reliable_queue_scaffold",
 ]
 
 
@@ -141,6 +143,52 @@ def audit_runtime_job_queue_contract_catalog(
             "not storage/artifact owner handoff",
             "does not prove backup storage/artifact ownership",
             "public /api/v1/memory traffic remain Python-owned",
+        ),
+        "reliable_queue_scaffold_keeps_prep_only_stop_line": _has_all(
+            json.dumps(rows["reliable_queue_scaffold"], sort_keys=True),
+            "rust-reliable-queue-scaffold",
+            "rust.reliable_queue.claim_ack_retry_dead_letter",
+            "not wired to production workers",
+            "existing workers still use current Redis list/BRPOP queues",
+            "not yet wired to Redis production queues",
+            "Phase 2 prep only",
+            "does not replace TaskIQ",
+            "scheduler ownership",
+            "production job runtime",
+        ),
+    }
+
+
+def audit_reliable_queue_scaffold_source(source: str) -> dict[str, bool]:
+    return {
+        "pure_contract_types_cover_claim_ack_retry_dead_letter": _has_all(
+            source,
+            "pub struct ReliableQueueMessage",
+            "pub struct ReliableQueueLease",
+            "pub struct ReliableQueueAck",
+            "pub struct ReliableQueueDeadLetter",
+            "pub enum ReliableQueueFailureDisposition",
+            "build_reliable_queue_message",
+            "claim_reliable_queue_message",
+            "acknowledge_reliable_queue_message",
+            "handle_reliable_queue_failure",
+            "lease_is_expired",
+        ),
+        "message_validation_keeps_idempotency_and_attempt_budget_explicit": _has_all(
+            source,
+            "EmptyDomain",
+            "EmptyTaskName",
+            "EmptyIdempotencyKey",
+            "InvalidMaxAttempts",
+            "max_attempts == 0",
+            "idempotency_key.trim().is_empty()",
+        ),
+        "scaffold_is_not_production_runtime_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "AsyncJob" not in source
+            and "TaskIQ" not in source
+            and "BRPOP" not in source
         ),
     }
 
@@ -268,25 +316,29 @@ def audit_python_taskiq_truth(
 
 def audit_readme(content: str) -> dict[str, bool]:
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    normalized_content = _normalize(content)
     return {
         "indexes_runtime_job_queue_contract_truth": _has_all(
             execution_addendum,
             "`runtime_job_queue_contracts.rs`",
             "`runtime_job_queue_contracts.json`",
+            "`reliable_queue.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
+            "reliable queue scaffold is Phase 2 prep only",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
         ),
         "keeps_runtime_job_queue_nonclaims_explicit": _has_all(
-            content,
+            normalized_content,
             "runtime job queue contract truth audit is **not** full runtime",
             "**not** Rust restore executor ownership",
             "diary/moments",
             "scheduler owner transfer",
             "**not** table-fill/all runtime migration",
             "**not** storage/artifact ownership handoff",
+            "**not** production reliable-queue runtime integration",
             "**not** broad public `/api` cutover",
             "**not** Python retirement",
         ),
@@ -302,10 +354,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
             "runtime_job_queue_contracts.rs",
             "runtime_job_queue_contracts.json",
+            "reliable_queue.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
+            "reliable queue scaffold",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
@@ -314,6 +368,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove diary/moments scheduler owner transfer",
             "does **not** prove table-fill/all runtime migration",
             "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove production reliable-queue runtime integration",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -327,6 +382,7 @@ def _ready(results: dict[str, bool]) -> bool:
 def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
+    reliable_queue_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -346,6 +402,7 @@ def build_summary(
         runtime_job_queue_contracts_rs,
         runtime_job_queue_fixture,
     )
+    reliable_queue_audit = audit_reliable_queue_scaffold_source(reliable_queue_rs)
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -363,6 +420,7 @@ def build_summary(
 
     stop_line = {
         "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
+        "reliable_queue_scaffold_source_ready": _ready(reliable_queue_audit),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -377,6 +435,7 @@ def build_summary(
             "runtime_job_queue_contracts_rs": display_path(
                 RUNTIME_JOB_QUEUE_CONTRACTS_RS
             ),
+            "reliable_queue_rs": display_path(RELIABLE_QUEUE_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
@@ -388,6 +447,7 @@ def build_summary(
         },
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
+            "reliable_queue_scaffold_source": reliable_queue_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -398,8 +458,9 @@ def build_summary(
         "conclusion": (
             "Runtime job queue contract truth is now explicit and executable for "
             "Phase 2 mapping only; this does not prove runtime/scheduler handoff, "
-            "restore executor ownership, storage/artifact handoff, broad /api "
-            "cutover, or Python retirement."
+            "restore executor ownership, production reliable-queue runtime "
+            "integration, storage/artifact handoff, broad /api cutover, or "
+            "Python retirement."
         ),
     }
 
@@ -424,6 +485,7 @@ def main() -> int:
     args = parse_args()
     summary = build_summary(
         runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
+        reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),

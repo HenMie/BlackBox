@@ -33,6 +33,9 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
         ).read_text(),
+        "reliable_queue_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+        ).read_text(),
         "candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
@@ -67,6 +70,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "runtime_job_queue_contract_catalog_ready": True,
+        "reliable_queue_scaffold_source_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
@@ -114,6 +118,20 @@ def test_candidate_write_missing_restore_taskiq_payload_fails_audit():
     )
 
     assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
+    module = _load_module()
+    reliable_queue = (
+        REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        reliable_queue_rs=reliable_queue + "\n// redis::cmd(\"BRPOP\") is not allowed here\n",
+    )
+
+    assert summary["stop_line"]["reliable_queue_scaffold_source_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
@@ -171,6 +189,10 @@ def test_readme_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
+            "reliable queue scaffold is Phase 2 prep only, ",
+            "",
+            1,
+        ).replace(
             "runtime job queue contract truth audit is **not** full runtime",
             "The runtime job queue contract truth audit is tracked elsewhere",
             1,
@@ -189,6 +211,10 @@ def test_verification_missing_runtime_queue_command_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
+            "reliable_queue.rs, ",
+            "",
+            1,
+        ).replace(
             "python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
             "python3 scripts/removed_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
             1,
