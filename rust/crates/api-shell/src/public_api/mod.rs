@@ -196,7 +196,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/admin/system-settings",
-            get(admin::read_system_settings),
+            get(admin::read_system_settings).patch(admin::update_system_settings),
         )
         .route("/api/v1/admin/stats", get(admin::read_admin_stats))
         .route("/api/v1/admin/users", get(admin::read_admin_users))

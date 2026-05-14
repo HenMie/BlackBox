@@ -3505,6 +3505,13 @@ mod tests {
 
         assert_public_sidecar_route_requires_db(
             Method::PATCH,
+            "/api/v1/admin/system-settings",
+            Body::from(r#"{"allow_public_registration":false}"#),
+        )
+        .await;
+
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
             "/api/v1/admin/model-task-defaults/main_chat",
             Body::from(format!(r#"{{"model_preset_id":"{preset_id}"}}"#)),
         )

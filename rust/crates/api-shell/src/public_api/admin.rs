@@ -35,6 +35,11 @@ pub struct AdminSystemSettingsResponse {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AdminSystemSettingsUpdateRequest {
+    pub allow_public_registration: Option<bool>,
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminStatsResponse {
     pub total_users: i64,
@@ -308,6 +313,26 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
 fn system_settings_query() -> &'static str {
     "SELECT allow_public_registration, created_at, updated_at \
      FROM system_settings WHERE scope = $1 LIMIT 1"
+}
+
+fn system_settings_insert_default_query() -> &'static str {
+    "INSERT INTO system_settings (scope, allow_public_registration) \
+     VALUES ($1, TRUE) \
+     ON CONFLICT (scope) DO NOTHING \
+     RETURNING allow_public_registration, created_at, updated_at"
+}
+
+fn system_settings_update_registration_query() -> &'static str {
+    "UPDATE system_settings \
+     SET allow_public_registration = $1, updated_at = NOW() \
+     WHERE scope = $2 AND allow_public_registration IS DISTINCT FROM $1 \
+     RETURNING allow_public_registration, created_at, updated_at"
+}
+
+fn system_settings_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs \
+     (id, admin_id, action, target_type, target_id, detail, ip_address) \
+     VALUES ($1, $2, 'system_settings.update', 'system_settings', $3, $4, $5)"
 }
 
 fn admin_stats_query() -> &'static str {
@@ -872,19 +897,100 @@ fn push_error_log_filters(
     }
 }
 
+async fn load_or_create_system_settings(pool: &PgPool) -> Result<SystemSettingsRow, ApiError> {
+    if let Some(row) = sqlx::query(system_settings_query())
+        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load system settings"))?
+    {
+        return Ok(row_from_pg(row));
+    }
+
+    if let Some(row) = sqlx::query(system_settings_insert_default_query())
+        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create default system settings"))?
+    {
+        return Ok(row_from_pg(row));
+    }
+
+    sqlx::query(system_settings_query())
+        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
+        .fetch_one(pool)
+        .await
+        .map(row_from_pg)
+        .map_err(|_| ApiError::internal("Failed to load system settings"))
+}
+
 pub async fn read_system_settings(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> Result<Json<AdminSystemSettingsResponse>, ApiError> {
     let pool = db_pool(&state)?;
-    let row = sqlx::query(system_settings_query())
-        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load system settings"))?
-        .ok_or_else(|| ApiError::not_found("System settings not found"))?;
+    let row = load_or_create_system_settings(pool).await?;
 
-    Ok(Json(response_from_row(row_from_pg(row))))
+    Ok(Json(response_from_row(row)))
+}
+
+pub async fn update_system_settings(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminSystemSettingsUpdateRequest>,
+) -> Result<Json<AdminSystemSettingsResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let current = load_or_create_system_settings(pool).await?;
+    let Some(next_allow_public_registration) = body.allow_public_registration else {
+        return Ok(Json(response_from_row(current)));
+    };
+
+    if current.allow_public_registration == next_allow_public_registration {
+        return Ok(Json(response_from_row(current)));
+    }
+
+    let detail = serde_json::json!({
+        "allow_public_registration": {
+            "from": current.allow_public_registration,
+            "to": next_allow_public_registration,
+        }
+    });
+    let ip_address = ip_address_from_headers(&headers);
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update system settings"))?;
+
+    let updated_row = sqlx::query(system_settings_update_registration_query())
+        .bind(next_allow_public_registration)
+        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update system settings"))?;
+
+    let Some(updated_row) = updated_row else {
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to update system settings"))?;
+        let latest = load_or_create_system_settings(pool).await?;
+        return Ok(Json(response_from_row(latest)));
+    };
+
+    sqlx::query(system_settings_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(admin.0.id)
+        .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
+        .bind(&detail)
+        .bind(&ip_address)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit system settings update"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update system settings"))?;
+
+    Ok(Json(response_from_row(row_from_pg(updated_row))))
 }
 
 pub async fn read_admin_stats(
@@ -1321,10 +1427,11 @@ mod tests {
         AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
         AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
-        AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse, AdminUserResponse,
-        AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
-        ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
-        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
+        AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserListQuery,
+        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogLevelCountRow,
+        ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse, ErrorLogRow,
+        ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
+        admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_detail_query, admin_model_preset_list_query,
         admin_model_preset_response_from_row, admin_model_task_default_audit_insert_query,
         admin_model_task_default_insert_query, admin_model_task_default_list_query,
@@ -1337,8 +1444,10 @@ mod tests {
         read_admin_audit_logs, read_admin_model_preset, read_admin_model_presets,
         read_admin_model_task_default, read_admin_model_task_defaults, read_admin_stats,
         read_admin_user, read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
-        read_system_settings, response_from_row, system_settings_query,
-        update_admin_model_task_default, validate_admin_model_task_default_preset,
+        read_system_settings, response_from_row, system_settings_audit_insert_query,
+        system_settings_insert_default_query, system_settings_query,
+        system_settings_update_registration_query, update_admin_model_task_default,
+        update_system_settings, validate_admin_model_task_default_preset,
     };
     use crate::{
         app::AppState,
@@ -1545,15 +1654,28 @@ mod tests {
     }
 
     #[test]
-    fn admin_system_settings_public_handler_prep_is_read_only_query_shape() {
+    fn admin_system_settings_public_handler_prep_has_default_and_update_queries() {
         let query = system_settings_query();
-
         assert!(query.contains("FROM system_settings"));
         assert!(query.contains("WHERE scope = $1"));
         assert!(query.contains("LIMIT 1"));
-        assert!(!query.contains("INSERT"));
-        assert!(!query.contains("UPDATE"));
-        assert!(!query.contains("admin_audit_logs"));
+
+        let insert_query = system_settings_insert_default_query();
+        assert!(insert_query.contains("INSERT INTO system_settings"));
+        assert!(insert_query.contains("ON CONFLICT (scope) DO NOTHING"));
+        assert!(insert_query.contains("RETURNING allow_public_registration"));
+
+        let update_query = system_settings_update_registration_query();
+        assert!(update_query.contains("UPDATE system_settings"));
+        assert!(update_query.contains("SET allow_public_registration = $1"));
+        assert!(update_query.contains("updated_at = NOW()"));
+        assert!(update_query.contains("WHERE scope = $2"));
+        assert!(update_query.contains("IS DISTINCT FROM $1"));
+
+        let audit_query = system_settings_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
+        assert!(audit_query.contains("'system_settings.update'"));
+        assert!(audit_query.contains("'system_settings'"));
     }
 
     #[test]
@@ -2089,6 +2211,25 @@ mod tests {
         .await
         .expect_err(
             "valid admin request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_system_settings_valid_request_reaches_db_pool_boundary() {
+        let err = update_system_settings(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminSystemSettingsUpdateRequest {
+                allow_public_registration: Some(false),
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin system-settings write request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

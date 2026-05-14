@@ -285,7 +285,7 @@ def test_admin_public_handler_prep_missing_read_only_guard_fails_audit():
     module = _load_module()
     admin_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs").read_text()
     for sentinel in (
-        "admin_system_settings_public_handler_prep_is_read_only_query_shape",
+        "admin_system_settings_public_handler_prep_has_default_and_update_queries",
         "admin_audit_log_public_handler_prep_is_read_only_query_shape",
         "error_log_stats_public_handler_prep_is_read_only_query_shape",
         "error_log_detail_public_handler_prep_is_read_only_query_shape",

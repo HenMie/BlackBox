@@ -124,15 +124,19 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "unauthenticated /api/v1/media/{media_id} file-serving handoff" in media["stop_line"]
     assert "route-family-complete /api/v1/media cutover" in media["stop_line"]
     admin = _row("/api/v1/admin*")
-    assert "gateway-routed Rust GET/OPTIONS admin read handlers" in admin[
+    assert "GET/OPTIONS admin read handlers" in admin[
         "rust_public_surface"
     ]
     assert "PATCH /api/v1/admin/model-task-defaults/{task_type} assignment handler" in admin[
         "rust_public_surface"
     ]
+    assert "GET/PATCH/OPTIONS system-settings handler" in admin[
+        "rust_public_surface"
+    ]
     assert "no broad Rust admin write, model-preset validation, delete, or cleanup route owner" in admin[
         "rust_public_surface"
     ]
+    assert "GET/PATCH/OPTIONS /api/v1/admin/system-settings" in admin["gateway_surface"]
     assert "PATCH/GET/OPTIONS /api/v1/admin/model-task-defaults/{task_type}" in admin["gateway_surface"]
     assert "non-allowed-method fallback to DEFAULT_API_UPSTREAM" in admin["gateway_surface"]
     assert "admin user create/update/delete" in admin["gateway_surface"]
