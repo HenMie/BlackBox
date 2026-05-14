@@ -605,8 +605,8 @@ work:
    `backend/tests/api/test_admin_system_settings_router.py`,
    `route-owner-manifest-v0.md`, and
    `phase3-prereq-execution-plan.md` plus `nginx.conf` so admin GET/OPTIONS
-   reads stay grounded as rollback-scoped Rust gateway exceptions while admin
-   writes, authz/audit-write side effects, secret-management, settings writes,
+   reads plus the task-default assignment PATCH stay grounded as rollback-scoped Rust gateway exceptions while residual admin
+   writes, broad authz/audit-write side effects, secret-management, settings writes,
    cleanup runtime, and rollback ownership remain Python-owned rather than
    drifting into Rust admin write/runtime handoff, admin/auth boundary merge,
    or broader remaining-domain migration claims.
@@ -1295,18 +1295,18 @@ work:
    broad `/api` cutover. The matrix keeps auth, exact error-report create,
    token usage read/manual aggregate, user profile CRUD/default, media metadata-list
    GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes,
-   calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger,
+   calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character CRUD,
    prompt/model/settings residual validation/write routes, sticker
-   auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and admin write/cleanup routes
+   auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and residual admin write/cleanup routes
    remain Python-owned outside their current hybrid exceptions or
    residual sidecar prep; moments/diary GET/OPTIONS reads are now rollback-scoped
-   read-only hybrid exceptions; conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   read-only hybrid exceptions; conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup route families remain Python-owned; Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below route-family-complete ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
-   through matching nginx read-only exceptions below route-family-complete ownership, and admin GET/OPTIONS reads are now rollback-scoped Rust gateway exceptions for
-   system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail, audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
+   through matching nginx read-only exceptions below route-family-complete ownership, and admin GET/OPTIONS reads plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for
+   system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below admin write/runtime ownership. This makes the
    remaining public route-family migration matrix executable as parity/rollback
    prep only; the public route-family matrix truth audit is **not** broad public
@@ -1425,13 +1425,13 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and admin write/cleanup routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned. Memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and residual admin write/cleanup routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned. Memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via
    `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`, while memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
-   and admin write/cleanup route families remain Python-owned. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   and residual admin write/cleanup route families remain Python-owned. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership. Moments/diary now have direct Rust sidecar read route registration in
-   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` through matching nginx read-only exceptions, and admin GET/OPTIONS reads are now rollback-scoped Rust gateway exceptions for
-   system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail,
+   `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` through matching nginx read-only exceptions, and admin GET/OPTIONS reads plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for
+   system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment,
    audit-log list, and error-log stats/list/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`. Broad
    public `/api`, storage/artifact handoff, and Python retirement remain
    outside this slice.
@@ -1742,7 +1742,7 @@ work:
   CRUD runtime migration, **not** public/admin boundary merge, **not** broader
   remaining-domain migration claim, **not** Phase 5 decommission, and **not**
   Python retirement.
-- The admin owner-boundary truth audit is **not** Rust admin write/runtime cutover,
+- The admin owner-boundary truth audit is **not** broad Rust admin write/runtime cutover,
   **not** Rust admin cleanup runtime migration, **not** admin/auth boundary merge,
   **not** broader remaining-domain migration claim, **not** Phase 5
   decommission, and **not** Python retirement.

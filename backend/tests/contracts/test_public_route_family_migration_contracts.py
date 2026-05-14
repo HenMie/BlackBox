@@ -127,15 +127,18 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "gateway-routed Rust GET/OPTIONS admin read handlers" in admin[
         "rust_public_surface"
     ]
-    assert "no Rust admin write, validation, delete, or cleanup route owner" in admin[
+    assert "PATCH /api/v1/admin/model-task-defaults/{task_type} assignment handler" in admin[
         "rust_public_surface"
     ]
-    assert "RUST_API_UPSTREAM exact/regex exceptions" in admin["gateway_surface"]
-    assert "non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM" in admin["gateway_surface"]
+    assert "no broad Rust admin write, model-preset validation, delete, or cleanup route owner" in admin[
+        "rust_public_surface"
+    ]
+    assert "PATCH/GET/OPTIONS /api/v1/admin/model-task-defaults/{task_type}" in admin["gateway_surface"]
+    assert "non-allowed-method fallback to DEFAULT_API_UPSTREAM" in admin["gateway_surface"]
     assert "admin user create/update/delete" in admin["gateway_surface"]
     assert admin["traffic_owner"].startswith("hybrid")
-    assert "not admin user/model/settings write ownership" in admin["stop_line"]
-    assert "not admin audit-write transfer" in admin["stop_line"]
+    assert "not broad admin user/model/settings write ownership" in admin["stop_line"]
+    assert "not broad admin audit-write transfer" in admin["stop_line"]
     assert "not error-log delete/cleanup runtime" in admin["stop_line"]
     assert "memory-toggle write exception only" in character_memory_toggle["parity_status"]
     assert "RUST_API_UPSTREAM" in character_memory_toggle["gateway_surface"]

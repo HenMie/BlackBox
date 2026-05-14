@@ -215,7 +215,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/admin/model-task-defaults/{task_type}",
-            get(admin::read_admin_model_task_default),
+            get(admin::read_admin_model_task_default).patch(admin::update_admin_model_task_default),
         )
         .route(
             "/api/v1/admin/audit-logs",

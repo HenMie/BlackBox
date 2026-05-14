@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::HeaderMap,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,10 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
-use crate::{app::AppState, canonicalize_model_preset_type, resolve_model_preset_request_filter};
+use crate::{
+    app::AppState, canonicalize_model_preset_type, expected_preset_type_for_task,
+    resolve_model_preset_request_filter,
+};
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
@@ -93,6 +97,11 @@ pub struct AdminModelTaskDefaultResponse {
     pub is_configured: bool,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminModelTaskDefaultUpdateRequest {
+    pub model_preset_id: Uuid,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -346,6 +355,32 @@ fn admin_model_task_default_list_query() -> &'static str {
      LEFT JOIN model_presets AS presets ON presets.id = defaults.model_preset_id"
 }
 
+fn global_model_preset_for_task_default_query() -> &'static str {
+    "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            cache_read_input_price_per_million, output_price_per_million, is_valid \
+     FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+}
+
+fn admin_model_task_default_update_query() -> &'static str {
+    "UPDATE admin_model_task_defaults \
+     SET model_preset_id = $1, updated_at = NOW() \
+     WHERE task_type = $2 \
+     RETURNING id, created_at, updated_at, task_type, model_preset_id"
+}
+
+fn admin_model_task_default_insert_query() -> &'static str {
+    "INSERT INTO admin_model_task_defaults (id, task_type, model_preset_id) \
+     VALUES ($1, $2, $3) \
+     RETURNING id, created_at, updated_at, task_type, model_preset_id"
+}
+
+fn admin_model_task_default_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs \
+     (id, admin_id, action, target_type, target_id, detail, ip_address) \
+     VALUES ($1, $2, 'model_task_default.update', 'model_task_default', $3, $4, $5)"
+}
+
 fn admin_audit_log_count_query() -> &'static str {
     "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs"
 }
@@ -443,6 +478,23 @@ fn admin_model_task_default_row_from_pg(row: sqlx::postgres::PgRow) -> AdminMode
         provider: row.get("provider"),
         model_name: row.get("model_name"),
         preset_type: row.get("preset_type"),
+    }
+}
+
+fn admin_model_task_default_mutation_row_from_pg(
+    row: sqlx::postgres::PgRow,
+    preset: &AdminModelPresetRow,
+) -> AdminModelTaskDefaultRow {
+    AdminModelTaskDefaultRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        task_type: row.get("task_type"),
+        model_preset_id: row.get("model_preset_id"),
+        preset_name: Some(preset.name.clone()),
+        provider: Some(preset.provider.clone()),
+        model_name: Some(preset.model_name.clone()),
+        preset_type: Some(preset.preset_type.clone()),
     }
 }
 
@@ -567,6 +619,46 @@ fn admin_model_task_default_response(
         created_at: row.map(|row| row.created_at),
         updated_at: row.map(|row| row.updated_at),
     }
+}
+
+fn validate_admin_model_task_default_preset(
+    task_type: &str,
+    preset: &AdminModelPresetRow,
+) -> Result<String, ApiError> {
+    let required = expected_preset_type_for_task(task_type).map_err(ApiError::bad_request)?;
+    let actual = canonicalize_model_preset_type(
+        Some(preset.preset_type.as_str()),
+        &preset.provider,
+        &preset.model_name,
+    );
+    if actual != required {
+        return Err(ApiError::bad_request(format!(
+            "Task {task_type} requires a {required} preset, got {actual}"
+        )));
+    }
+    Ok(actual)
+}
+
+fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn truncate_chars(value: String, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+fn ip_address_from_headers(headers: &HeaderMap) -> Option<String> {
+    header_value(headers, "x-real-ip")
+        .or_else(|| {
+            header_value(headers, "x-forwarded-for")
+                .map(|value| value.split(',').next().unwrap_or("").trim().to_string())
+        })
+        .filter(|value| !value.is_empty())
+        .map(|value| truncate_chars(value, 45))
 }
 
 fn admin_audit_log_response_from_row(row: AdminAuditLogRow) -> AdminAuditLogResponse {
@@ -983,6 +1075,81 @@ pub async fn read_admin_model_task_default(
     )))
 }
 
+pub async fn update_admin_model_task_default(
+    Path(task_type): Path<String>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminModelTaskDefaultUpdateRequest>,
+) -> Result<Json<AdminModelTaskDefaultResponse>, ApiError> {
+    if !ADMIN_MODEL_TASK_TYPES.contains(&task_type.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "Invalid task_type. Must be one of: {:?}",
+            ADMIN_MODEL_TASK_TYPES
+        )));
+    }
+
+    let pool = db_pool(&state)?;
+    let preset_row = sqlx::query(global_model_preset_for_task_default_query())
+        .bind(body.model_preset_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let preset = admin_model_preset_row_from_pg(preset_row);
+    let preset_type = validate_admin_model_task_default_preset(&task_type, &preset)?;
+    let detail = serde_json::json!({
+        "task_type": task_type.clone(),
+        "model_preset_id": preset.id.to_string(),
+        "name": preset.name.clone(),
+        "provider": preset.provider.clone(),
+        "model_name": preset.model_name.clone(),
+        "preset_type": preset_type,
+    });
+    let ip_address = ip_address_from_headers(&headers);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model task default"))?;
+    let mutation_row = match sqlx::query(admin_model_task_default_update_query())
+        .bind(preset.id)
+        .bind(&task_type)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model task default"))?
+    {
+        Some(row) => row,
+        None => sqlx::query(admin_model_task_default_insert_query())
+            .bind(Uuid::new_v4())
+            .bind(&task_type)
+            .bind(preset.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to create admin model task default"))?,
+    };
+    sqlx::query(admin_model_task_default_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(admin.0.id)
+        .bind(&task_type)
+        .bind(&detail)
+        .bind(&ip_address)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit admin model task default update"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model task default"))?;
+
+    Ok(Json(admin_model_task_default_response(
+        &task_type,
+        Some(&admin_model_task_default_mutation_row_from_pg(
+            mutation_row,
+            &preset,
+        )),
+    )))
+}
+
 pub async fn read_admin_audit_logs(
     Query(query): Query<AdminAuditLogQuery>,
     State(state): State<AppState>,
@@ -1138,7 +1305,13 @@ pub async fn read_error_logs(
 
 #[cfg(test)]
 mod tests {
-    use axum::{extract::Path, extract::Query, extract::State, http::StatusCode};
+    use axum::{
+        Json,
+        extract::Path,
+        extract::Query,
+        extract::State,
+        http::{HeaderMap, StatusCode},
+    };
     use chrono::{DateTime, Utc};
     use serde_json::json;
     use uuid::Uuid;
@@ -1146,22 +1319,26 @@ mod tests {
     use super::{
         ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow,
         AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
-        AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow, AdminStatsResponse, AdminStatsRow,
+        AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
+        AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminUserListQuery, AdminUserListResponse, AdminUserResponse,
         AdminUserRow, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
         ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
         admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_detail_query, admin_model_preset_list_query,
-        admin_model_preset_response_from_row, admin_model_task_default_list_query,
-        admin_model_task_default_response, admin_stats_query, admin_stats_response_from_row,
-        admin_user_count_query, admin_user_detail_query, admin_user_list_query,
-        admin_user_response_from_row, error_log_by_level_query, error_log_detail_query,
-        error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
-        error_log_stats_response_from_rows, error_log_total_query, read_admin_audit_logs,
-        read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
-        read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
-        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
-        response_from_row, system_settings_query,
+        admin_model_preset_response_from_row, admin_model_task_default_audit_insert_query,
+        admin_model_task_default_insert_query, admin_model_task_default_list_query,
+        admin_model_task_default_response, admin_model_task_default_update_query,
+        admin_stats_query, admin_stats_response_from_row, admin_user_count_query,
+        admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
+        error_log_by_level_query, error_log_detail_query, error_log_last_24h_query,
+        error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
+        error_log_total_query, global_model_preset_for_task_default_query, ip_address_from_headers,
+        read_admin_audit_logs, read_admin_model_preset, read_admin_model_presets,
+        read_admin_model_task_default, read_admin_model_task_defaults, read_admin_stats,
+        read_admin_user, read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
+        read_system_settings, response_from_row, system_settings_query,
+        update_admin_model_task_default, validate_admin_model_task_default_preset,
     };
     use crate::{
         app::AppState,
@@ -1619,6 +1796,66 @@ mod tests {
     }
 
     #[test]
+    fn admin_model_task_default_write_sidecar_validates_preset_type() {
+        let text_preset = sample_admin_model_preset_row(None, "text");
+        assert_eq!(
+            validate_admin_model_task_default_preset("main_chat", &text_preset)
+                .expect("text preset should match main_chat"),
+            "text"
+        );
+
+        let err = validate_admin_model_task_default_preset("embedding", &text_preset)
+            .expect_err("embedding task should reject text preset");
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            err.detail,
+            "Task embedding requires a embedding preset, got text"
+        );
+    }
+
+    #[test]
+    fn admin_model_task_default_write_sidecar_queries_are_bounded() {
+        let preset_query = global_model_preset_for_task_default_query();
+        assert!(preset_query.contains("FROM model_presets"));
+        assert!(preset_query.contains("WHERE id = $1 AND user_id IS NULL"));
+        assert!(preset_query.contains("LIMIT 1"));
+        assert!(!preset_query.contains("encrypted_key"));
+
+        let update_query = admin_model_task_default_update_query();
+        assert!(update_query.contains("UPDATE admin_model_task_defaults"));
+        assert!(update_query.contains("WHERE task_type = $2"));
+        assert!(
+            update_query
+                .contains("RETURNING id, created_at, updated_at, task_type, model_preset_id")
+        );
+
+        let insert_query = admin_model_task_default_insert_query();
+        assert!(insert_query.contains("INSERT INTO admin_model_task_defaults"));
+        assert!(insert_query.contains("(id, task_type, model_preset_id)"));
+
+        let audit_query = admin_model_task_default_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
+        assert!(audit_query.contains("'model_task_default.update'"));
+        assert!(audit_query.contains("'model_task_default'"));
+    }
+
+    #[test]
+    fn admin_model_task_default_write_sidecar_extracts_proxy_ip() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.7, 10.0.0.1".parse().unwrap());
+        assert_eq!(
+            ip_address_from_headers(&headers),
+            Some("203.0.113.7".to_string())
+        );
+
+        headers.insert("x-real-ip", "198.51.100.9".parse().unwrap());
+        assert_eq!(
+            ip_address_from_headers(&headers),
+            Some("198.51.100.9".to_string())
+        );
+    }
+
+    #[test]
     fn admin_model_task_default_public_handler_prep_is_read_only_query_shape() {
         let query = admin_model_task_default_list_query();
         assert!(query.contains("FROM admin_model_task_defaults AS defaults"));
@@ -2037,6 +2274,45 @@ mod tests {
             Path("bogus".to_string()),
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_admin(),
+        )
+        .await
+        .expect_err("invalid task_type should fail before db pool lookup like Python route");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert!(err.detail.contains("Invalid task_type"));
+        assert!(err.detail.contains("main_chat"));
+    }
+
+    #[tokio::test]
+    async fn update_admin_model_task_default_valid_request_reaches_db_pool_boundary() {
+        let err = update_admin_model_task_default(
+            Path("main_chat".to_string()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelTaskDefaultUpdateRequest {
+                model_preset_id: sample_model_preset_id(),
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin model-task-default write request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_admin_model_task_default_rejects_invalid_task_type_before_db_pool() {
+        let err = update_admin_model_task_default(
+            Path("bogus".to_string()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelTaskDefaultUpdateRequest {
+                model_preset_id: sample_model_preset_id(),
+            }),
         )
         .await
         .expect_err("invalid task_type should fail before db pool lookup like Python route");

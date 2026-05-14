@@ -98,7 +98,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/moments + /api/v1/diary read-only",
         "/api/v1/conversations read-only",
         "/api/v1/memory read-only",
-        "/api/v1/admin read-only",
+        "/api/v1/admin read plus task-default assignment",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
