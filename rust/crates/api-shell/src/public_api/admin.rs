@@ -3,9 +3,10 @@ use std::collections::HashMap;
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Duration, Utc};
+use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
@@ -27,6 +28,7 @@ const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
     "vision",
     "table_fill",
 ];
+const CLEANUP_ERROR_LOGS_TASK_NAME: &str = "app.services.error_log:cleanup_error_logs_task";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -171,6 +173,22 @@ pub struct ErrorLogDeleteRequest {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct ErrorLogDeleteResponse {
     pub deleted: u64,
+}
+
+fn default_error_log_cleanup_retention_days() -> i32 {
+    30
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ErrorLogCleanupRequest {
+    #[serde(default = "default_error_log_cleanup_retention_days")]
+    pub retention_days: i32,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct ErrorLogCleanupResponse {
+    pub status: String,
+    pub retention_days: i32,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -452,6 +470,28 @@ fn error_log_list_query() -> &'static str {
 
 fn error_log_delete_before_date_query() -> &'static str {
     "DELETE FROM error_logs WHERE created_at < $1"
+}
+
+fn validate_error_log_cleanup_retention_days(retention_days: i32) -> Result<(), ApiError> {
+    if !(1..=365).contains(&retention_days) {
+        return Err(ApiError::unprocessable(
+            "retention_days must be between 1 and 365",
+        ));
+    }
+    Ok(())
+}
+
+fn error_log_cleanup_task_payload(retention_days: i32) -> Value {
+    serde_json::json!({
+        "task_id": Uuid::new_v4().to_string(),
+        "task_name": CLEANUP_ERROR_LOGS_TASK_NAME,
+        "labels": {},
+        "labels_types": Value::Null,
+        "args": [],
+        "kwargs": {
+            "retention_days": retention_days,
+        },
+    })
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -1459,6 +1499,36 @@ pub async fn delete_error_logs(
     Ok(Json(ErrorLogDeleteResponse { deleted }))
 }
 
+pub async fn cleanup_error_logs(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(body): Json<ErrorLogCleanupRequest>,
+) -> Result<(StatusCode, Json<ErrorLogCleanupResponse>), ApiError> {
+    validate_error_log_cleanup_retention_days(body.retention_days)?;
+    let redis_client = state
+        .redis_client
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("redis not configured"))?;
+    let payload = serde_json::to_string(&error_log_cleanup_task_payload(body.retention_days))
+        .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
+    let mut conn = redis_client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
+    let _: i64 = conn
+        .lpush(&state.task_queue_name, payload)
+        .await
+        .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(ErrorLogCleanupResponse {
+            status: "cleanup_scheduled".to_string(),
+            retention_days: body.retention_days,
+        }),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -1469,7 +1539,7 @@ mod tests {
         http::{HeaderMap, StatusCode},
     };
     use chrono::{DateTime, Utc};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use uuid::Uuid;
 
     use super::{
@@ -1478,7 +1548,8 @@ mod tests {
         AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserListQuery,
-        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogDeleteRequest,
+        AdminUserListResponse, AdminUserResponse, AdminUserRow, CLEANUP_ERROR_LOGS_TASK_NAME,
+        ErrorLogCleanupRequest, ErrorLogCleanupResponse, ErrorLogDeleteRequest,
         ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
         ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
         admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
@@ -1488,9 +1559,10 @@ mod tests {
         admin_model_task_default_response, admin_model_task_default_update_query,
         admin_stats_query, admin_stats_response_from_row, admin_user_count_query,
         admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
-        delete_error_logs, error_log_by_level_query, error_log_delete_before_date_query,
-        error_log_detail_query, error_log_last_24h_query, error_log_list_query,
-        error_log_response_from_row, error_log_stats_response_from_rows, error_log_total_query,
+        cleanup_error_logs, delete_error_logs, error_log_by_level_query,
+        error_log_cleanup_task_payload, error_log_delete_before_date_query, error_log_detail_query,
+        error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
+        error_log_stats_response_from_rows, error_log_total_query,
         global_model_preset_for_task_default_query, ip_address_from_headers, read_admin_audit_logs,
         read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
         read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
@@ -1499,6 +1571,7 @@ mod tests {
         system_settings_insert_default_query, system_settings_query,
         system_settings_update_registration_query, update_admin_model_task_default,
         update_system_settings, validate_admin_model_task_default_preset,
+        validate_error_log_cleanup_retention_days,
     };
     use crate::{
         app::AppState,
@@ -2248,6 +2321,35 @@ mod tests {
     }
 
     #[test]
+    fn error_log_cleanup_public_handler_prep_matches_taskiq_payload_shape() {
+        validate_error_log_cleanup_retention_days(1).expect("minimum should pass");
+        validate_error_log_cleanup_retention_days(365).expect("maximum should pass");
+        let err = validate_error_log_cleanup_retention_days(366)
+            .expect_err("retention_days above Python Field(le=365) should be rejected");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "retention_days must be between 1 and 365");
+
+        let payload = error_log_cleanup_task_payload(45);
+        assert_eq!(payload["task_name"], CLEANUP_ERROR_LOGS_TASK_NAME);
+        assert_eq!(payload["labels"], json!({}));
+        assert_eq!(payload["labels_types"], Value::Null);
+        assert_eq!(payload["args"], json!([]));
+        assert_eq!(payload["kwargs"], json!({"retention_days": 45}));
+        Uuid::parse_str(
+            payload["task_id"]
+                .as_str()
+                .expect("task_id should be a string"),
+        )
+        .expect("task_id should be uuid-shaped");
+
+        let response = ErrorLogCleanupResponse {
+            status: "cleanup_scheduled".to_string(),
+            retention_days: 45,
+        };
+        assert_eq!(response.retention_days, 45);
+    }
+
+    #[test]
     fn error_log_list_public_handler_prep_validates_query_bounds() {
         let err = super::validate_error_log_pagination(Some(0), Some(20))
             .expect_err("page zero should be rejected like Python Query(ge=1)");
@@ -2379,6 +2481,36 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn cleanup_error_logs_valid_request_reaches_redis_boundary() {
+        let err = cleanup_error_logs(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            Json(ErrorLogCleanupRequest { retention_days: 30 }),
+        )
+        .await
+        .expect_err("valid admin error-log cleanup trigger should require redis enqueue support");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "redis not configured");
+    }
+
+    #[tokio::test]
+    async fn cleanup_error_logs_rejects_invalid_retention_before_redis() {
+        let err = cleanup_error_logs(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            Json(ErrorLogCleanupRequest {
+                retention_days: 366,
+            }),
+        )
+        .await
+        .expect_err("invalid retention_days should be rejected before redis");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "retention_days must be between 1 and 365");
     }
 
     #[tokio::test]

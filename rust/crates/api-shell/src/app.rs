@@ -148,6 +148,7 @@ pub struct AppState {
     pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
     pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
     pub storage_path: String,
+    pub task_queue_name: String,
     pub db_pool: Option<sqlx::PgPool>,
     pub redis_client: Option<redis::Client>,
     pub auth_settings: Option<blackbox_auth::AuthTokenSettings>,
@@ -818,6 +819,7 @@ pub fn build_app_state_from_config(
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
         storage_path: config.storage_path.clone(),
+        task_queue_name: config.task_queue_name.clone(),
         db_pool: Some(db_pool),
         redis_client,
         auth_settings: Some(auth_settings),
@@ -1939,6 +1941,7 @@ impl AppState {
             export_history_lookup: None,
             backup_list_lookup: None,
             storage_path: "/app/storage".to_string(),
+            task_queue_name: "taskiq".to_string(),
             db_pool: None,
             redis_client: None,
             auth_settings: None,
@@ -3520,6 +3523,13 @@ mod tests {
             Method::DELETE,
             "/api/v1/admin/error-logs",
             Body::from(format!(r#"{{"ids":["{error_id}"]}}"#)),
+        )
+        .await;
+
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/admin/error-logs/cleanup",
+            Body::from(r#"{"retention_days":30}"#),
         )
         .await;
     }

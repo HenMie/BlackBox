@@ -24,13 +24,13 @@
       "gateway_surface": "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
       "traffic_owner": "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)",
       "db_write_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
-      "job_emitter_owner": "Python error-log cleanup task remains separate",
+      "job_emitter_owner": "Python error-log cleanup worker remains separate",
       "scheduler_owner": "Python for maintenance cleanup",
       "storage_artifact_owner": "n/a",
       "rollback_target": "Python via ERROR_REPORTS_API_UPSTREAM rollback",
-      "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup and broader long-tail CRUD remain Python",
+      "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup worker/runtime and broader long-tail CRUD remain Python",
       "cutover_ready": false,
-      "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup transfer, broad /api cutover, or Python retirement."
+      "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup worker transfer, broad /api cutover, or Python retirement."
     },
     {
       "route_family": "/api/v1/data backup public-read GET family",
@@ -322,19 +322,19 @@
     },
     {
       "route_family": "/api/v1/admin*",
-      "phase_f_batch": "F-G admin read plus system-settings PATCH, error-log delete, and task-default assignment exception; residual writes and cleanup remain late due operator blast radius",
+      "phase_f_batch": "F-G admin read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment exception; residual writes and cleanup worker/runtime remain late due operator blast radius",
       "python_router": "backend/app/routers/admin.py; backend/app/routers/admin_model_presets.py; backend/app/routers/admin_model_task_defaults.py; backend/app/routers/admin_system_settings.py",
-      "rust_public_surface": "gateway-routed Rust GET/PATCH/OPTIONS system-settings handler, GET/DELETE/OPTIONS error-log list/delete handler, GET/OPTIONS admin read handlers, and PATCH /api/v1/admin/model-task-defaults/{task_type} assignment handler for stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/detail in rust/crates/api-shell/src/public_api/admin.rs and rust/crates/api-shell/src/public_api/mod.rs; no broad Rust admin write, model-preset validation, delete, or cleanup route owner",
-      "gateway_surface": "GET/PATCH/OPTIONS /api/v1/admin/system-settings, GET/OPTIONS /api/v1/admin/stats, GET/OPTIONS /api/v1/admin/users, GET/OPTIONS /api/v1/admin/users/{user_id}, GET/OPTIONS /api/v1/admin/model-presets, GET/OPTIONS /api/v1/admin/model-presets/{preset_id}, GET/OPTIONS /api/v1/admin/model-task-defaults, PATCH/GET/OPTIONS /api/v1/admin/model-task-defaults/{task_type}, GET/OPTIONS /api/v1/admin/audit-logs, GET/OPTIONS /api/v1/admin/error-logs/stats, GET/DELETE/OPTIONS /api/v1/admin/error-logs, and GET/OPTIONS /api/v1/admin/error-logs/{error_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-allowed-method fallback to DEFAULT_API_UPSTREAM; admin user create/update/delete, admin model-preset writes/validation, error-log cleanup, admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-      "traffic_owner": "hybrid (admin GET/OPTIONS read exceptions plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH -> Rust; Python router remains residual write/cleanup/audit-side-effect and rollback owner)",
-      "db_write_owner": "hybrid (Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH; Python for residual admin writes)",
-      "job_emitter_owner": "Python where admin maintenance tasks exist",
+      "rust_public_surface": "gateway-routed Rust GET/PATCH/OPTIONS system-settings handler, GET/DELETE/OPTIONS error-log list/delete handler, POST/OPTIONS error-log cleanup trigger, GET/OPTIONS admin read handlers, and PATCH /api/v1/admin/model-task-defaults/{task_type} assignment handler for stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/cleanup-trigger/detail in rust/crates/api-shell/src/public_api/admin.rs and rust/crates/api-shell/src/public_api/mod.rs; no broad Rust admin write, model-preset validation, delete, or cleanup worker/runtime owner",
+      "gateway_surface": "GET/PATCH/OPTIONS /api/v1/admin/system-settings, GET/OPTIONS /api/v1/admin/stats, GET/OPTIONS /api/v1/admin/users, GET/OPTIONS /api/v1/admin/users/{user_id}, GET/OPTIONS /api/v1/admin/model-presets, GET/OPTIONS /api/v1/admin/model-presets/{preset_id}, GET/OPTIONS /api/v1/admin/model-task-defaults, PATCH/GET/OPTIONS /api/v1/admin/model-task-defaults/{task_type}, GET/OPTIONS /api/v1/admin/audit-logs, GET/OPTIONS /api/v1/admin/error-logs/stats, GET/DELETE/OPTIONS /api/v1/admin/error-logs, POST/OPTIONS /api/v1/admin/error-logs/cleanup, and GET/OPTIONS /api/v1/admin/error-logs/{error_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-allowed-method fallback to DEFAULT_API_UPSTREAM; admin user create/update/delete, admin model-preset writes/validation, error-log cleanup worker/runtime, admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (admin GET/OPTIONS read exceptions plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH -> Rust; Python router remains residual write/cleanup-worker-runtime/audit-side-effect and rollback owner)",
+      "db_write_owner": "hybrid (Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH; Rust enqueues cleanup trigger without cleanup DB mutation; Python for residual admin writes)",
+      "job_emitter_owner": "Rust for error-log cleanup trigger enqueue; Python where admin maintenance worker/runtime tasks execute",
       "scheduler_owner": "Python",
       "storage_artifact_owner": "Python",
-      "rollback_target": "Python via removing the admin GET/OPTIONS plus system-settings PATCH, error-log DELETE, and task-default PATCH nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
-      "parity_status": "gateway-routed Rust GET/PATCH/OPTIONS system-settings plus GET/DELETE/OPTIONS error-log list, GET/OPTIONS admin read exceptions, and task-default assignment PATCH exist for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/detail; residual admin writes, model-preset validation, audit-write side effects outside the system-settings registration-toggle and task-default assignment audit side effects, error-log cleanup, and cleanup runtime remain Python-owned",
+      "rollback_target": "Python via removing the admin GET/OPTIONS plus system-settings PATCH, error-log DELETE, cleanup POST trigger, and task-default PATCH nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
+      "parity_status": "gateway-routed Rust GET/PATCH/OPTIONS system-settings plus GET/DELETE/OPTIONS error-log list plus POST/OPTIONS cleanup trigger, GET/OPTIONS admin read exceptions, and task-default assignment PATCH exist for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/cleanup-trigger/detail; residual admin writes, model-preset validation, audit-write side effects outside the system-settings registration-toggle and task-default assignment audit side effects, error-log cleanup worker/runtime remain Python-owned",
       "cutover_ready": false,
-      "stop_line": "Admin GET/OPTIONS read plus system-settings PATCH, error-log delete, and task-default assignment hybrid is not broad admin user/model/settings write ownership, not broad admin audit-write transfer, not error-log cleanup runtime, not admin/auth boundary merge, not broad /api cutover, and not Python retirement."
+      "stop_line": "Admin GET/OPTIONS read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment hybrid is not broad admin user/model/settings write ownership, not broad admin audit-write transfer, not error-log cleanup worker/runtime, not admin/auth boundary merge, not broad /api cutover, and not Python retirement."
     }
   ]
 }

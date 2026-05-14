@@ -230,6 +230,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(admin::read_error_logs).delete(admin::delete_error_logs),
         )
         .route(
+            "/api/v1/admin/error-logs/cleanup",
+            post(admin::cleanup_error_logs),
+        )
+        .route(
             "/api/v1/admin/error-logs/{error_id}",
             get(admin::read_error_log),
         )

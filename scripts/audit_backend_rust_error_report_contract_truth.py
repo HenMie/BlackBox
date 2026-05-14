@@ -165,7 +165,7 @@ def audit_rust_error_report_contracts(
             "method": None,
             "status_code": None,
             "user_id_source": "authenticated user",
-            "cleanup_owner": "Python cleanup_error_logs_task remains separate",
+            "cleanup_owner": "Python cleanup_error_logs_task worker remains separate",
         },
         "rust_contracts_match_fixture_and_stop_line": _has_all(
             contracts_rs,
@@ -229,20 +229,20 @@ def audit_route_family_boundary(
             "gateway_surface": "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
             "traffic_owner": "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)",
             "db_write_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
-            "job_emitter_owner": "Python error-log cleanup task remains separate",
+            "job_emitter_owner": "Python error-log cleanup worker remains separate",
             "scheduler_owner": "Python for maintenance cleanup",
             "storage_artifact_owner": "n/a",
             "rollback_target": "Python via ERROR_REPORTS_API_UPSTREAM rollback",
-            "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup and broader long-tail CRUD remain Python",
+            "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup worker/runtime and broader long-tail CRUD remain Python",
             "cutover_ready": False,
-            "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup transfer, broad /api cutover, or Python retirement.",
+            "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup worker transfer, broad /api cutover, or Python retirement.",
         },
         "manifest_keeps_error_report_exception_below_broad_cutover": _has_all(
             manifest,
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust)",
             "Python cleanup task remains separate",
             "Python for error-log cleanup task",
-            "without widening into long-tail CRUD cutover, admin/error-log cleanup ownership, broad `/api` cutover, or Python retirement",
+            "without widening into long-tail CRUD cutover, admin/error-log cleanup worker ownership, broad `/api` cutover, or Python retirement",
         ),
     }
 
@@ -341,7 +341,7 @@ def build_summary(
         "stop_line": stop_line,
         "non_claims": [
             "not long-tail CRUD cutover",
-            "not admin/error-log cleanup ownership transfer",
+            "not admin/error-log cleanup worker ownership transfer",
             "not broad public /api cutover",
             "not Python retirement",
         ],

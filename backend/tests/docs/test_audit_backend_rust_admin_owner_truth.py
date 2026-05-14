@@ -200,7 +200,7 @@ def test_route_owner_manifest_missing_hybrid_admin_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + task-default assignment exceptions + write/cleanup residual",
+            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + cleanup trigger + task-default assignment exceptions + write/cleanup residual",
             "`/api/v1/admin*` admin surfaces",
             1,
         ),

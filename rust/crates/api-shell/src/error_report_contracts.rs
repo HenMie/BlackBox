@@ -99,7 +99,7 @@ pub fn error_report_contracts() -> ErrorReportContracts {
             method: None,
             status_code: None,
             user_id_source: "authenticated user".to_string(),
-            cleanup_owner: "Python cleanup_error_logs_task remains separate".to_string(),
+            cleanup_owner: "Python cleanup_error_logs_task worker remains separate".to_string(),
         },
         stop_line: "Error-report contracts document the existing exact-match frontend create exception only: they do not migrate long-tail CRUD, broad /api cutover, or Python retirement. The separate Python cleanup task remains a boundary marker.".to_string(),
     }

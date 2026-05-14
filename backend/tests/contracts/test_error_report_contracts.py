@@ -45,7 +45,7 @@ def test_error_report_contracts_lock_constraints_and_persistence_boundary():
         "method": None,
         "status_code": None,
         "user_id_source": "authenticated user",
-        "cleanup_owner": "Python cleanup_error_logs_task remains separate",
+        "cleanup_owner": "Python cleanup_error_logs_task worker remains separate",
     }
 
 
