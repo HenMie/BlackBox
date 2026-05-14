@@ -163,6 +163,17 @@ pub struct ErrorLogListResponse {
 }
 
 #[derive(Debug, Deserialize, Default)]
+pub struct ErrorLogDeleteRequest {
+    pub ids: Option<Vec<Uuid>>,
+    pub before_date: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct ErrorLogDeleteResponse {
+    pub deleted: u64,
+}
+
+#[derive(Debug, Deserialize, Default)]
 pub struct AdminAuditLogQuery {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
@@ -437,6 +448,10 @@ fn error_log_list_query() -> &'static str {
     "SELECT id, created_at, level, source, message, stack_trace, request_id, path, method, \
             status_code, user_id, ip_address, user_agent, context \
      FROM error_logs"
+}
+
+fn error_log_delete_before_date_query() -> &'static str {
+    "DELETE FROM error_logs WHERE created_at < $1"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -1409,6 +1424,41 @@ pub async fn read_error_logs(
     }))
 }
 
+pub async fn delete_error_logs(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(body): Json<ErrorLogDeleteRequest>,
+) -> Result<Json<ErrorLogDeleteResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+
+    let deleted = if let Some(ids) = body.ids.filter(|ids| !ids.is_empty()) {
+        let mut builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new("DELETE FROM error_logs WHERE id IN (");
+        let mut separated = builder.separated(", ");
+        for id in ids {
+            separated.push_bind(id);
+        }
+        separated.push_unseparated(")");
+        builder
+            .build()
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to delete error logs"))?
+            .rows_affected()
+    } else if let Some(before_date) = body.before_date {
+        sqlx::query(error_log_delete_before_date_query())
+            .bind(before_date)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to delete error logs"))?
+            .rows_affected()
+    } else {
+        0
+    };
+
+    Ok(Json(ErrorLogDeleteResponse { deleted }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -1428,23 +1478,24 @@ mod tests {
         AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserListQuery,
-        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogLevelCountRow,
-        ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse, ErrorLogRow,
-        ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
-        admin_audit_log_list_query, admin_audit_log_response_from_row,
+        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogDeleteRequest,
+        ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
+        ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
+        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_detail_query, admin_model_preset_list_query,
         admin_model_preset_response_from_row, admin_model_task_default_audit_insert_query,
         admin_model_task_default_insert_query, admin_model_task_default_list_query,
         admin_model_task_default_response, admin_model_task_default_update_query,
         admin_stats_query, admin_stats_response_from_row, admin_user_count_query,
         admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
-        error_log_by_level_query, error_log_detail_query, error_log_last_24h_query,
-        error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
-        error_log_total_query, global_model_preset_for_task_default_query, ip_address_from_headers,
-        read_admin_audit_logs, read_admin_model_preset, read_admin_model_presets,
-        read_admin_model_task_default, read_admin_model_task_defaults, read_admin_stats,
-        read_admin_user, read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
-        read_system_settings, response_from_row, system_settings_audit_insert_query,
+        delete_error_logs, error_log_by_level_query, error_log_delete_before_date_query,
+        error_log_detail_query, error_log_last_24h_query, error_log_list_query,
+        error_log_response_from_row, error_log_stats_response_from_rows, error_log_total_query,
+        global_model_preset_for_task_default_query, ip_address_from_headers, read_admin_audit_logs,
+        read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
+        read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
+        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
+        response_from_row, system_settings_audit_insert_query,
         system_settings_insert_default_query, system_settings_query,
         system_settings_update_registration_query, update_admin_model_task_default,
         update_system_settings, validate_admin_model_task_default_preset,
@@ -2185,6 +2236,18 @@ mod tests {
     }
 
     #[test]
+    fn error_log_delete_public_handler_prep_is_bounded_delete_shape() {
+        let query = error_log_delete_before_date_query();
+        assert!(query.contains("DELETE FROM error_logs"));
+        assert!(query.contains("WHERE created_at < $1"));
+        assert!(!query.contains("admin_audit_logs"));
+        assert!(!query.contains("cleanup_error_logs"));
+
+        let response = ErrorLogDeleteResponse { deleted: 3 };
+        assert_eq!(response.deleted, 3);
+    }
+
+    #[test]
     fn error_log_list_public_handler_prep_validates_query_bounds() {
         let err = super::validate_error_log_pagination(Some(0), Some(20))
             .expect_err("page zero should be rejected like Python Query(ge=1)");
@@ -2293,6 +2356,25 @@ mod tests {
         .await
         .expect_err(
             "valid admin error-log list request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_error_logs_valid_request_reaches_db_pool_boundary() {
+        let err = delete_error_logs(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            Json(ErrorLogDeleteRequest {
+                ids: Some(vec![sample_error_id()]),
+                before_date: None,
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin error-log delete request should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

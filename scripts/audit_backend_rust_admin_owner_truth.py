@@ -147,7 +147,7 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
             '"/api/v1/admin/error-logs/stats"',
             "get(admin::read_error_log_stats)",
             '"/api/v1/admin/error-logs"',
-            "get(admin::read_error_logs)",
+            "get(admin::read_error_logs).delete(admin::delete_error_logs)",
             '"/api/v1/admin/error-logs/{error_id}"',
             "get(admin::read_error_log)",
         )
@@ -155,7 +155,8 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
         and public_mod.count("patch(admin::") == 2
         and "patch(admin::update_system_settings)" in public_mod
         and "patch(admin::update_admin_model_task_default)" in public_mod
-        and "delete(admin::" not in public_mod
+        and public_mod.count("delete(admin::") == 1
+        and "delete(admin::delete_error_logs)" in public_mod
         and '"/api/v1/admin/error-logs/cleanup"' not in public_mod,
         "rust_admin_read_and_task_default_assignment_handlers_keep_db_and_scope_guards": _has_all(
             admin_source,
@@ -205,8 +206,14 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
             "error_log_stats_public_handler_prep_is_read_only_query_shape",
             "read_error_log_stats_valid_request_reaches_db_pool_boundary",
             "pub async fn read_error_logs(",
+            "pub async fn delete_error_logs(",
+            "ErrorLogDeleteRequest",
+            "ErrorLogDeleteResponse",
+            "error_log_delete_before_date_query",
             "error_log_list_public_handler_prep_is_read_only_query_shape",
+            "error_log_delete_public_handler_prep_is_bounded_delete_shape",
             "read_error_logs_valid_request_reaches_db_pool_boundary",
+            "delete_error_logs_valid_request_reaches_db_pool_boundary",
             "pub async fn read_error_log(",
             "error_log_detail_public_handler_prep_is_read_only_query_shape",
             "read_error_log_valid_request_reaches_db_pool_boundary",
@@ -228,6 +235,7 @@ def audit_main_app(content: str) -> dict[str, bool]:
 
 def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
     system_settings_detail = "location = /api/v1/admin/system-settings {"
+    error_logs_list = "location = /api/v1/admin/error-logs {"
     task_default_detail = (
         "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {"
     )
@@ -241,12 +249,19 @@ def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
                 "proxy_pass http://${RUST_API_UPSTREAM};",
             )
             for location_line in ADMIN_READ_ONLY_LOCATION_LINES
-            if location_line not in (system_settings_detail, task_default_detail)
+            if location_line not in (system_settings_detail, error_logs_list, task_default_detail)
         )
         and _has_all(
             _location_block(nginx_conf, system_settings_detail),
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, error_logs_list),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -400,11 +415,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "manifest_keeps_admin_read_hybrid_with_python_write_cleanup_owner": _has_all(
             normalized,
-            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + task-default assignment exceptions + write/cleanup residual",
-            "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH → Rust)",
-            "Rust for admin reads, system-settings PATCH, and task-default assignment PATCH; Python for residual admin writes/cleanup",
-            "admin user create/update/delete, admin model-preset writes/validation, error-log delete/cleanup, and admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects",
-            "Rollback: remove the admin GET/OPTIONS, system-settings PATCH, and task-default PATCH exceptions or point them back to Python",
+            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + task-default assignment exceptions + write/cleanup residual",
+            "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH and error-log DELETE → Rust)",
+            "Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH; Python for residual admin writes/cleanup",
+            "admin user create/update/delete, admin model-preset writes/validation, error-log cleanup, and admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects",
+            "Rollback: remove the admin GET/OPTIONS, system-settings PATCH, error-log DELETE, and task-default PATCH exceptions or point them back to Python",
         ),
     }
 
@@ -415,7 +430,7 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
         "phase3_execution_plan_closes_admin_as_python_stop_line": _has_all(
             normalized,
             "**admin owner-boundary re-evaluation** is now treated as closed",
-            "`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH and task-default assignment PATCH exceptions while Python owns residual admin writes/cleanup",
+            "`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, and task-default assignment PATCH exceptions while Python owns residual admin writes/cleanup",
             "`backend/app/main.py` still mounts",
             "admin model preset encryption/decryption/validation",
             "Rust now has gateway-routed `/api/v1/admin` GET/OPTIONS read exceptions",
@@ -563,7 +578,7 @@ def build_summary(
             "Admin owner-boundary truth is explicit and executable across the Python "
             "admin routers, authz/audit/secret-management/settings services, current "
             "admin API regression tests, the route-owner manifest, the Phase 3 "
-            "stop-line, the README index, and the verification map. The repo routes admin GET/OPTIONS reads plus the narrow system-settings PATCH and task-default assignment PATCH through Rust with Python fallback, "
+            "stop-line, the README index, and the verification map. The repo routes admin GET/OPTIONS reads plus the narrow system-settings PATCH, error-log DELETE, and task-default assignment PATCH through Rust with Python fallback, "
             "while residual DB writes, validation, cleanup scheduling, broad audit-write side effects, "
             "and rollback ownership remain on Python."
         )

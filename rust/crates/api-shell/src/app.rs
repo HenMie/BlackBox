@@ -3516,6 +3516,12 @@ mod tests {
             Body::from(format!(r#"{{"model_preset_id":"{preset_id}"}}"#)),
         )
         .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            "/api/v1/admin/error-logs",
+            Body::from(format!(r#"{{"ids":["{error_id}"]}}"#)),
+        )
+        .await;
     }
 
     #[tokio::test]

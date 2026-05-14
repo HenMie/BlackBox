@@ -134,7 +134,7 @@ remaining stop-line into a vague “approval pending” summary.
   export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions, and
   character memory-toggle writes now land on Rust as a rollback-scoped regex
   exception, character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions, provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as
-  rollback-scoped exceptions, admin GET/OPTIONS reads plus the system-settings PATCH and task-default assignment PATCH now land on
+  rollback-scoped exceptions, admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, and task-default assignment PATCH now land on
   Rust as rollback-scoped exceptions, prompt variables/templates/schemes
   GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions, and calendar anniversary write routes now
   land on Rust as a rollback-scoped regex exception, calendar month/festival GET/OPTIONS reads now land on Rust as a rollback-scoped read-only exception, sticker CRUD/search/match routes now land on Rust as rollback-scoped exact/regex exceptions while auto-tag remains Python-owned, and diary/moments GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions, conversation GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions, and memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions. These are route-family-specific exceptions only, not broad public

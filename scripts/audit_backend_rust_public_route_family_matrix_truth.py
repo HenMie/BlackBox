@@ -282,9 +282,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, /api/v1/moments/feed, and /api/v1/moments/{moment_id}/interactions read handlers",
             "diary generation, moments like/comment/generate, cron/scheduler remain Python",
             "Rust scheduler/cron duplicate-suppression proof",
-            "gateway-routed Rust GET/PATCH/OPTIONS system-settings plus GET/OPTIONS admin read exceptions and task-default assignment PATCH",
+            "gateway-routed Rust GET/PATCH/OPTIONS system-settings plus GET/DELETE/OPTIONS error-log list, GET/OPTIONS admin read exceptions, and task-default assignment PATCH",
             "broad admin audit-write transfer",
-            "error-log delete/cleanup runtime",
+            "error-log cleanup runtime",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
             "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
             "admin writes",
@@ -474,7 +474,7 @@ def audit_rust_public_routes(
             '"/api/v1/admin/error-logs/stats"',
             "get(admin::read_error_log_stats)",
             '"/api/v1/admin/error-logs"',
-            "get(admin::read_error_logs)",
+            "get(admin::read_error_logs).delete(admin::delete_error_logs)",
             '"/api/v1/admin/error-logs/{error_id}"',
             "get(admin::read_error_log)",
             '.route("/api/v1/data/backup", post(backup::trigger_backup))',
@@ -504,7 +504,8 @@ def audit_rust_public_routes(
         and public_mod.count("patch(admin::") == 2
         and "patch(admin::update_system_settings)" in public_mod
         and "patch(admin::update_admin_model_task_default)" in public_mod
-        and "delete(admin::" not in public_mod
+        and public_mod.count("delete(admin::") == 1
+        and "delete(admin::delete_error_logs)" in public_mod
         and '"/api/v1/admin/error-logs/cleanup"' not in public_mod
         and "post(conversations::" not in public_mod
         and "patch(conversations::" not in public_mod
@@ -573,9 +574,15 @@ def audit_rust_public_routes(
             "error_log_detail_public_handler_prep_is_read_only_query_shape",
             "read_error_log_valid_request_reaches_db_pool_boundary",
             "pub async fn read_error_logs(",
+            "pub async fn delete_error_logs(",
+            "ErrorLogDeleteRequest",
+            "ErrorLogDeleteResponse",
             "error_log_list_query",
+            "error_log_delete_before_date_query",
             "error_log_list_public_handler_prep_is_read_only_query_shape",
+            "error_log_delete_public_handler_prep_is_bounded_delete_shape",
             "read_error_logs_valid_request_reaches_db_pool_boundary",
+            "delete_error_logs_valid_request_reaches_db_pool_boundary",
             "pub async fn list_conversations(",
             "pub async fn get_conversation(",
             "pub async fn list_messages(",
@@ -715,7 +722,7 @@ def audit_manifest_and_broad_api(
             "/api/v1/media` media/image pipeline",
             "/api/v1/moments` social moments API + tasks",
             "/api/v1/diary` diary API + tasks",
-            "/api/v1/admin*` admin read surfaces + system-settings PATCH + task-default assignment exceptions + write/cleanup residual",
+            "/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + task-default assignment exceptions + write/cleanup residual",
             "/api/v1/calendar` month/festival reads",
             "/api/v1/stickers` CRUD/search/match except auto-tag",
             "/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception",
@@ -742,8 +749,8 @@ def audit_manifest_and_broad_api(
         )
         and any(
             "/api/v1/admin*" in row["Route prefix / domain"]
-            and row["Traffic owner"] == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH → Rust)"
-            and row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, and task-default assignment PATCH")
+            and row["Traffic owner"] == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH and error-log DELETE → Rust)"
+            and row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH")
             and row["Rollback target"] == "Python"
             for row in rows
         ),
@@ -768,7 +775,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH and task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
             "character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and residual admin write/cleanup routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
             "moments/diary GET/OPTIONS reads are now rollback-scoped read-only hybrid exceptions",
             "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
@@ -780,8 +787,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "moments/diary now have direct Rust sidecar read route registration in",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin GET/PATCH/OPTIONS system-settings plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for",
-            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/detail",
+            "admin GET/PATCH/OPTIONS system-settings, DELETE `/api/v1/admin/error-logs`, plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for",
+            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
         ),
@@ -810,7 +817,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes, and model-preset/settings-model GET/OPTIONS plus settings assignment PATCH gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH and task-default assignment PATCH gateway exceptions",
+            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes, and model-preset/settings-model GET/OPTIONS plus settings assignment PATCH gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH gateway exceptions",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "production gateway traffic remains Python-owned outside the listed exceptions",
             "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
@@ -820,8 +827,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "moments/diary GET/OPTIONS read-only hybrid exceptions",
             "rust/crates/api-shell/src/public_api/diary.rs",
             "rust/crates/api-shell/src/public_api/moments.rs",
-            "admin GET/PATCH/OPTIONS system-settings plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for",
-            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/detail",
+            "admin GET/PATCH/OPTIONS system-settings, DELETE `/api/v1/admin/error-logs`, plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for",
+            "system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/detail",
             "rust/crates/api-shell/src/public_api/admin.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
         ),
@@ -951,7 +958,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH and task-default assignment PATCH, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
+            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."

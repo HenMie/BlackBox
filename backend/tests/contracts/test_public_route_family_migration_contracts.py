@@ -143,7 +143,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert admin["traffic_owner"].startswith("hybrid")
     assert "not broad admin user/model/settings write ownership" in admin["stop_line"]
     assert "not broad admin audit-write transfer" in admin["stop_line"]
-    assert "not error-log delete/cleanup runtime" in admin["stop_line"]
+    assert "not error-log cleanup runtime" in admin["stop_line"]
     assert "memory-toggle write exception only" in character_memory_toggle["parity_status"]
     assert "RUST_API_UPSTREAM" in character_memory_toggle["gateway_surface"]
     assert "character list/detail reads are tracked" in character_memory_toggle["stop_line"]

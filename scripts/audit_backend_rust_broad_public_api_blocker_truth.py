@@ -146,9 +146,9 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/admin read plus system-settings PATCH and task-default assignment",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus system-settings/task-default PATCH exceptions",
-        "owner_truth": "hybrid admin reads plus system-settings PATCH and task-default assignment PATCH; Python owns residual admin writes, model-preset validation, broad audit-write side effects, error-log delete/cleanup, maintenance tasks, and rollback",
+        "route_family": "/api/v1/admin read plus system-settings PATCH, error-log delete, and task-default assignment",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus system-settings/task-default PATCH and error-log DELETE exceptions",
+        "owner_truth": "hybrid admin reads plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH; Python owns residual admin writes, model-preset validation, broad audit-write side effects, error-log cleanup, maintenance tasks, and rollback",
         "phase_f_status": "exception only; not broad cutover",
     },
 )
@@ -341,15 +341,18 @@ def _get_only_rust_with_python_fallback(nginx_conf: str, location_line: str) -> 
 
 def _admin_location_rust_with_python_fallback(nginx_conf: str, location_line: str) -> bool:
     block = _location_block(nginx_conf, location_line)
-    allowed_methods = (
-        "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {"
-        if location_line
-        in (
-            "location = /api/v1/admin/system-settings {",
-            "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+    if location_line == "location = /api/v1/admin/error-logs {":
+        allowed_methods = "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {"
+    else:
+        allowed_methods = (
+            "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {"
+            if location_line
+            in (
+                "location = /api/v1/admin/system-settings {",
+                "location ~ ^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
+            )
+            else "if ($request_method !~ ^(GET|OPTIONS)$) {"
         )
-        else "if ($request_method !~ ^(GET|OPTIONS)$) {"
-    )
     return _has_all(
         block,
         "error_page 418 = @default_api_upstream;",
@@ -1085,8 +1088,8 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and conversation_row["Storage / artifact owner"] == "Python"
             and conversation_row["DB write owner"] == "Python"
             and admin_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH → Rust)"
-            and admin_row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, and task-default assignment PATCH")
+            == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH and error-log DELETE → Rust)"
+            and admin_row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH")
             and admin_row["Rollback target"] == "Python"
             and admin_row["Storage / artifact owner"] == "Python"
         )
@@ -1224,13 +1227,14 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and _has_all(
             admin_row["Evidence"],
             "GET/PATCH/OPTIONS /api/v1/admin/system-settings",
+            "GET/DELETE/OPTIONS /api/v1/admin/error-logs",
             "/api/v1/admin/error-logs/{error_id}",
             "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
             "admin user create/update/delete",
             "admin model-preset writes/validation",
-            "error-log delete/cleanup",
+            "error-log cleanup",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into broad admin user/model/settings write ownership, broad admin audit-write transfer, error-log delete/cleanup runtime, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
+            "without widening into broad admin user/model/settings write ownership, broad admin audit-write transfer, error-log cleanup runtime, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
@@ -1345,7 +1349,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as rollback-scoped exceptions",
-            "admin GET/OPTIONS reads plus the system-settings PATCH and task-default assignment PATCH now land on Rust as rollback-scoped exceptions",
+            "admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, and task-default assignment PATCH now land on Rust as rollback-scoped exceptions",
             "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",
         ),
@@ -1476,7 +1480,7 @@ def build_summary(
         "manifest, route-family exception docs, the Phase 5 blocker matrix, "
         "README index, and verification map: the default public `/api` surface "
         "still lands on Python while auth, token usage read/manual aggregate, "
-        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read plus system-settings PATCH and task-default assignment PATCH, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
+        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, and task-default assignment PATCH, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
         "exceptions only."
         if stop_line["broad_public_api_blocker_truth_ready"]
         else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."

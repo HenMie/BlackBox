@@ -2333,7 +2333,7 @@ Next selected executable slice after this closeout:
 
 - **admin owner-boundary re-evaluation**
 - goal: keep the newly narrowed `/api/v1/admin*` split explicit: admin
-  GET/OPTIONS reads plus the narrow system-settings PATCH and task-default assignment PATCH may be gateway-routed to Rust, while residual admin writes,
+  GET/OPTIONS reads plus the narrow system-settings PATCH, error-log DELETE, and task-default assignment PATCH may be gateway-routed to Rust, while residual admin writes,
   authz/audit-write side effects, cleanup runtime, and rollback ownership stay
   Python-owned without overclaiming an admin write/runtime cutover
 - still out of scope: long-tail CRUD revisit, new broad Rust admin write implementations,
@@ -2349,7 +2349,7 @@ Latest closeout update:
   - `cd backend && .venv/bin/pytest tests/api/test_admin_model_presets_router.py tests/api/test_admin_model_task_defaults_router.py tests/api/test_admin_system_settings_router.py -q`
     (`18 passed`)
   - `git diff --check`
-- architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH and task-default assignment PATCH exceptions while Python owns residual admin writes/cleanup: admin read traffic and PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` can use rollback-scoped Rust gateway exceptions, all public admin routers remain mounted from the Python FastAPI app for fallback and residual direct writes, non-allowed-method fallback to `DEFAULT_API_UPSTREAM`, and no broad admin write/runtime/auth boundary moved, so this slice should close with a stop line rather than overclaim an admin write/runtime cutover”
+- architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, and task-default assignment PATCH exceptions while Python owns residual admin writes/cleanup: admin read traffic and PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` can use rollback-scoped Rust gateway exceptions, all public admin routers remain mounted from the Python FastAPI app for fallback and residual direct writes, non-allowed-method fallback to `DEFAULT_API_UPSTREAM`, and no broad admin write/runtime/auth boundary moved, so this slice should close with a stop line rather than overclaim an admin write/runtime cutover”
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts
     `admin`, `admin_model_presets`, `admin_model_task_defaults`, and
