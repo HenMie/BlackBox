@@ -32,6 +32,7 @@ def test_calendar_contracts_remain_parity_prep_not_route_ownership():
     assert "calendar month/festival GET/OPTIONS hybrid exception" in stop_line
     assert "narrow anniversary-write hybrid exception" in stop_line
     assert "migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust" in stop_line
-    assert "stickers production route ownership" in stop_line
+    assert "Vision auto-tag runtime ownership" in stop_line
+    assert "MediaAsset storage/artifact ownership transfer" in stop_line
     assert "broad /api cutover" in stop_line
     assert "Python retirement" in stop_line

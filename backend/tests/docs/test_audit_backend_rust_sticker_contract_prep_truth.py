@@ -124,7 +124,6 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
         verification_evidence=verification.replace(
             "does **not** prove Vision auto-tag runtime transfer",
             "proves Vision auto-tag runtime transfer",
-            1,
         ),
     )
 

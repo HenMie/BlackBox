@@ -451,8 +451,8 @@ def test_provider_model_prompt_contract_truth_rejects_docs_missing_nonclaim():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover",
-            "proves public `/api/v1/model-presets` or `/api/v1/settings/models` cutover",
+            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover",
+            "proves public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover",
             1,
         ),
     )

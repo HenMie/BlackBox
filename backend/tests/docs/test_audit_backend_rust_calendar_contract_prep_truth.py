@@ -81,7 +81,7 @@ def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_stickers_python_owned"
+        "matrix_keeps_sticker_autotag_and_storage_python_owned"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 

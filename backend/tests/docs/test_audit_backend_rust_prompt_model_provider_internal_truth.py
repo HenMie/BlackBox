@@ -111,7 +111,7 @@ def test_readme_missing_internal_helper_nonclaim_fails_audit():
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
   provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
-  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception, **not** admin/settings route ownership transfer,
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
   cutover, **not** storage/artifact ownership handoff, and **not** Python retirement."""
     summary = _summary(
@@ -133,7 +133,7 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
   provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
-  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception, **not** admin/settings route ownership transfer,
   **not** route-owner / storage sign-off row closure, **not** broad public `/api`
   cutover, **not** storage/artifact ownership handoff, and **not** Python retirement."""
     summary = _summary(
@@ -143,7 +143,7 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
             """- The prompt/model/provider internal-helper truth audit is **not** public
   provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`,
   `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models`
-  cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer,
+  full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception, **not** admin/settings route ownership transfer,
   **not** broad public `/api` cutover, and **not** Python retirement.""",
             1,
         ),
@@ -202,7 +202,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -239,7 +239,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -276,7 +276,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -313,7 +313,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -350,7 +350,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover

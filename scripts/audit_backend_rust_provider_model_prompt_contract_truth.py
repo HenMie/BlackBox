@@ -61,10 +61,10 @@ EXPECTED_PUBLIC_SIDECARS = [
 ]
 
 EXPECTED_NON_CLAIMS = [
-    "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation and GET/OPTIONS read exceptions",
+    "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, settings assignment PATCH, and GET/OPTIONS read exceptions",
     "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads",
     "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads",
-    "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",
+    "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
     "not admin/settings route ownership transfer",
     "not broad public /api cutover",
     "not storage/artifact ownership handoff",
@@ -89,8 +89,8 @@ PROMPT_READ_GATEWAY_SURFACE = (
     "/api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM "
     "exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; "
     "render-preview, prompt template/block/scheme writes, model-preset custom "
-    "base_url validation/writes, settings assignment PATCH, and broad location "
-    "/api/ remain DEFAULT_API_UPSTREAM"
+    "base_url validation/writes and broad location /api/ remain "
+    "DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception"
 )
 
 
@@ -102,20 +102,20 @@ PROVIDER_CREDENTIAL_GATEWAY_SURFACE = (
     "back to DEFAULT_API_UPSTREAM; provider credential validation uses stored "
     "credentials with base_url=None, while model-preset custom base_url "
     "validation/probing, prompt templates/render-preview, prompt-schemes, "
-    "model-preset validation/writes, settings assignment PATCH, and broad "
-    "location /api/ remain DEFAULT_API_UPSTREAM"
+    "model-preset validation/writes, and broad location /api/ remain "
+    "DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception"
 )
+
 
 MODEL_SETTINGS_GATEWAY_SURFACE = (
     "GET/OPTIONS /api/v1/model-presets, "
     "GET/OPTIONS /api/v1/model-presets/{preset_id}, "
     "GET/OPTIONS /api/v1/settings/models, and "
-    "GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM "
-    "exact/regex exceptions with non-GET/OPTIONS fallback to "
+    "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM "
+    "exact/regex exceptions with non-matching methods falling back to "
     "DEFAULT_API_UPSTREAM; model-preset custom base_url validation, "
-    "model-preset writes, settings assignment PATCH, prompt "
-    "templates/render-preview, prompt-schemes, and broad location /api/ "
-    "remain DEFAULT_API_UPSTREAM"
+    "model-preset writes, prompt templates/render-preview, prompt-schemes, "
+    "and broad location /api/ remain DEFAULT_API_UPSTREAM"
 )
 
 
@@ -238,7 +238,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         == "F-B provider credential CRUD/official-validation exception with provider/model/prompt/settings residual prep"
         and provider.get("gateway_surface") == PROVIDER_CREDENTIAL_GATEWAY_SURFACE
         and provider.get("traffic_owner")
-        == "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model/settings residual traffic stay Python)"
+        == "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
         and provider.get("db_write_owner")
         == "hybrid (Rust public provider credential create/delete/is_valid status writes; Python rollback router remains mounted)"
         and prompt.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
@@ -249,8 +249,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and model_settings.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
         and model_settings.get("gateway_surface") == MODEL_SETTINGS_GATEWAY_SURFACE
         and model_settings.get("traffic_owner")
-        == "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; model-preset custom base_url validation, writes, and prompt/settings residual traffic stay Python)"
-        and model_settings.get("db_write_owner") == "Python",
+        == "hybrid (model-preset/settings-model GET/OPTIONS reads and settings assignment PATCH -> Rust; model-preset custom base_url validation, model-preset writes, and prompt residual traffic stay Python)"
+        and model_settings.get("db_write_owner") == "hybrid (Rust public settings assignment PATCH profile writes; Python for model-preset validation/writes and rollback router remains mounted)",
         "fixture_preserves_provider_validation_security_guards": provider.get(
             "safety_guards"
         )
@@ -288,17 +288,17 @@ def audit_rust_contract_surface(
             "provider_model_prompt_contracts_keep_f_b_sidecars_below_public_cutover",
             "custom base_url validation remains limited to model-preset validation and keeps HTTPS-only guards",
             "custom base_url validation blocks localhost/private-network targets",
-            "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation and GET/OPTIONS read exceptions",
-            "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",
+            "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, settings assignment PATCH, and GET/OPTIONS read exceptions",
+            "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
             "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are read-only Rust gateway exceptions",
             "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics remain Python production truth",
             "/_internal/prompts/template-blocks/read-prep",
             "/_internal/prompts/bound-characters/read-prep",
-            "model preset/settings model GET/OPTIONS gateway exceptions use non-GET/OPTIONS fallback to Python",
+            "model preset/settings model GET/OPTIONS plus settings assignment PATCH gateway exceptions use non-matching-method fallback to Python",
             "Provider credential list/detail/create/delete/official-validation now lands on Rust",
             "provider credential non-matching methods fall back to Python through DEFAULT_API_UPSTREAM",
             "Prompt variables, prompt template list/detail/blocks/bound-characters, and prompt-scheme list/detail/bound-characters GET/OPTIONS are each a narrow gateway-routed Rust exception for reads",
-            "they do not migrate public preset writes, model-preset custom base_url validation gateway ownership, model preset CRUD write ownership, or production settings assignment route ownership",
+            "this does not migrate public preset writes, model-preset custom base_url validation gateway ownership, model preset CRUD write ownership, settings assignment full settings ownership",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -773,7 +773,7 @@ def audit_prompt_variables_public_handler_prep(
                 "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
             ),
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -865,11 +865,11 @@ def audit_route_matrix_and_manifest(
         for row in rows
         if "/api/v1/model-presets" in row["Route prefix / domain"]
         and "/api/v1/settings/models" in row["Route prefix / domain"]
-        and "read-only" in row["Route prefix / domain"]
+        and "settings/models" in row["Route prefix / domain"]
     )
     return {
         "public_route_family_matrix_keeps_f_b_bounded": provider_row
-        == {'route_family': '/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models', 'phase_f_batch': 'F-B model/prompt/provider CRUD with provider-validation security parity', 'python_router': 'backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py', 'rust_public_surface': 'provider/model/prompt/settings contract and policy helpers plus gateway-routed Rust provider credential list/detail/create/delete/official-validation route registration in rust/crates/api-shell/src/public_api/providers.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS /api/v1/prompts/variables and prompt template list/detail/blocks/bound-characters plus prompt-scheme list/detail/bound-characters handlers in rust/crates/api-shell/src/public_api/prompts.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS model-preset/settings-model read handlers plus direct sidecar model-preset validate POST and settings assignment PATCH handlers in rust/crates/api-shell/src/public_api/prompts.rs, render-preview POST sidecar, and prompt template/block/scheme write sidecars in rust/crates/api-shell/src/public_api/prompts.rs; no model-preset custom base_url validation gateway owner, no model-preset write gateway owner, and no production preview/token truth owner', 'gateway_surface': 'GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate, GET/OPTIONS /api/v1/prompts/variables, GET/OPTIONS /api/v1/prompts/templates, GET/OPTIONS /api/v1/prompts/templates/{template_id}, GET/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, GET/OPTIONS /api/v1/prompt-schemes, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters, GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; model-preset custom base_url validation/probing, render-preview, prompt template/block/scheme writes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM', 'traffic_owner': 'hybrid (provider credential list/detail/create/delete/official-validation, prompt variable/template/scheme GET/OPTIONS reads, and model-preset/settings-model GET/OPTIONS reads -> Rust; prompt/model/settings residual validation/write traffic stays Python)', 'db_write_owner': 'hybrid (Rust for provider credential create/delete/is_valid status writes; Python for prompt/model/settings residual writes)', 'job_emitter_owner': 'n/a', 'scheduler_owner': 'n/a', 'storage_artifact_owner': 'Python', 'rollback_target': 'Python via removing the provider credential, prompt variables/templates/schemes, and model-preset/settings-model nginx exceptions or routing them to DEFAULT_API_UPSTREAM', 'parity_status': 'prompt variables catalog, prompt template/scheme GET/OPTIONS reads, provider credential list/detail/create/delete/official-validation, and model-preset/settings-model GET/OPTIONS hybrid exceptions, internal policy/validation/read contract prep, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH sidecar exist; model-preset custom base_url validation gateway ownership, model-preset production writes beyond read-only GET/OPTIONS exceptions, production settings assignment route ownership, production preview/token owner, prompt-template write ownership, and prompt-scheme write ownership remain Python', 'cutover_ready': False, 'stop_line': 'Provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, and model-preset/settings-model GET/OPTIONS hybrids plus model-preset validate, render-preview POST, prompt template/block/scheme write, and settings assignment PATCH prep are not full provider/prompt/model/settings write ownership transfer, not prompt template CRUD write ownership, not prompt-scheme write ownership, not model-preset custom base_url validation/write gateway ownership, not production settings assignment route ownership, not production preview/token truth transfer, not broad /api cutover, and must preserve public HTTPS-only custom base_url validation before model validation gateway route transfer.'},
+        == {'route_family': '/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models', 'phase_f_batch': 'F-B model/prompt/provider CRUD with provider-validation security parity', 'python_router': 'backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py', 'rust_public_surface': 'provider/model/prompt/settings contract and policy helpers plus gateway-routed Rust provider credential list/detail/create/delete/official-validation route registration in rust/crates/api-shell/src/public_api/providers.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS /api/v1/prompts/variables and prompt template list/detail/blocks/bound-characters plus prompt-scheme list/detail/bound-characters handlers in rust/crates/api-shell/src/public_api/prompts.rs and rust/crates/api-shell/src/public_api/mod.rs, gateway-routed Rust GET/OPTIONS model-preset/settings-model read handlers plus direct sidecar model-preset validate POST sidecar and gateway-routed settings assignment PATCH handler in rust/crates/api-shell/src/public_api/prompts.rs, render-preview POST sidecar, and prompt template/block/scheme write sidecars in rust/crates/api-shell/src/public_api/prompts.rs; no model-preset custom base_url validation gateway owner, no model-preset write gateway owner, and no production preview/token truth owner', 'gateway_surface': 'GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate, GET/OPTIONS /api/v1/prompts/variables, GET/OPTIONS /api/v1/prompts/templates, GET/OPTIONS /api/v1/prompts/templates/{template_id}, GET/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, GET/OPTIONS /api/v1/prompt-schemes, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters, GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; model-preset custom base_url validation/probing, render-preview, prompt template/block/scheme writes, model-preset validation/writes, and broad location /api/ remain DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception', 'traffic_owner': 'hybrid (provider credential list/detail/create/delete/official-validation, prompt variable/template/scheme GET/OPTIONS reads, and model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH -> Rust; prompt/model residual validation/write traffic stays Python except the settings assignment PATCH exception)', 'db_write_owner': 'hybrid (Rust for provider credential create/delete/is_valid status writes and settings assignment PATCH profile writes; Python for prompt/model residual writes)', 'job_emitter_owner': 'n/a', 'scheduler_owner': 'n/a', 'storage_artifact_owner': 'Python', 'rollback_target': 'Python via removing the provider credential, prompt variables/templates/schemes, and model-preset/settings-model nginx exceptions or routing them to DEFAULT_API_UPSTREAM', 'parity_status': 'prompt variables catalog, prompt template/scheme GET/OPTIONS reads, provider credential list/detail/create/delete/official-validation, and model-preset/settings-model GET/OPTIONS plus settings assignment PATCH hybrid exceptions, internal policy/validation/read contract prep, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecars, and settings assignment PATCH gateway exception exist; model-preset custom base_url validation gateway ownership, model-preset production writes beyond read-only GET/OPTIONS exceptions, settings assignment full settings ownership, production preview/token owner, prompt-template write ownership, and prompt-scheme write ownership remain Python', 'cutover_ready': False, 'stop_line': 'Provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, and model-preset/settings-model GET/OPTIONS hybrids plus model-preset validate, render-preview POST, prompt template/block/scheme write, and settings assignment PATCH prep are not full provider/prompt/model/settings write ownership transfer, not prompt template CRUD write ownership, not prompt-scheme write ownership, not model-preset custom base_url validation/write gateway ownership, not production preview/token truth transfer, not broad /api cutover, and must preserve public HTTPS-only custom base_url validation before model validation gateway route transfer.'},
         "manifest_keeps_provider_and_prompt_model_rows_bounded": provider_manifest[
             "Traffic owner"
         ]
@@ -894,7 +894,7 @@ def audit_route_matrix_and_manifest(
         and residual_prompt_manifest["Rollback target"] == "Python"
         and model_settings_manifest["Traffic owner"]
         == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-        and model_settings_manifest["DB write owner"].startswith("Python")
+        and model_settings_manifest["DB write owner"].startswith("hybrid (Rust public settings assignment PATCH")
         and model_settings_manifest["Rollback target"] == "Python",
     }
 
@@ -916,7 +916,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
             "prompt variables catalog GET/OPTIONS gateway exception",
-            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS gateway exceptions, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus settings assignment PATCH gateway exceptions, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH gateway exception registration",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -926,7 +926,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
             "`/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads",
             "`/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads",
-            "`/api/v1/model-presets` or `/api/v1/settings/models` cutover beyond GET/OPTIONS reads",
+            "`/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Python retirement",
@@ -939,14 +939,14 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
             "prompt variables catalog GET/OPTIONS gateway exception",
-            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS gateway exceptions, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration",
+            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus settings assignment PATCH gateway exceptions, model-preset validate POST sidecar, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH gateway exception registration",
             "custom base_url validation remains limited to model-preset validation and keeps HTTPS-only guards",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
             "does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
             "does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads",
             "does **not** prove public `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads",
-            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` cutover beyond GET/OPTIONS reads",
+            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
@@ -1031,9 +1031,9 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus gateway-routed "
-            "provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS and model-preset/settings-model GET/OPTIONS exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH sidecar registration for providers, prompts, prompt schemes, "
+            "provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS and model-preset/settings-model GET/OPTIONS plus settings assignment PATCH exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and settings assignment PATCH gateway exception registration for providers, prompts, prompt schemes, "
             "model presets, and settings-model validation while Python "
-            "continues to own residual F-B public gateway traffic for model-preset custom base_url validation, prompt/model/settings writes, production settings assignment route ownership, prompt template CRUD write ownership, prompt-scheme write ownership, production preview/token truth, and DB writes outside the provider credential exception through the broad "
+            "continues to own residual F-B public gateway traffic for model-preset custom base_url validation, prompt/model residual writes and settings writes outside the PATCH exception, prompt template CRUD write ownership, prompt-scheme write ownership, production preview/token truth, and DB writes outside the provider credential and settings assignment PATCH exceptions through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider credential validation uses stored credentials with base_url=None; custom base_url validation remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
             "embedded credentials, and does not widen trusted success semantics. This "

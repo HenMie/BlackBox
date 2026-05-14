@@ -140,7 +140,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "provider credential validation uses stored credentials with `base_url=None`",
             "model-preset custom `base_url` validation/probing",
             "without widening into model-preset custom `base_url` probing ownership",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production | Python | Python",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }
@@ -199,7 +199,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The prompt/model/provider internal-helper truth audit is **not** public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -219,7 +219,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_stop_line_truthful": _has_all(
             section,
             "does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads",
+            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
             "does **not** prove admin/settings route ownership transfer",
             "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",

@@ -2753,7 +2753,7 @@ mod tests {
         assert!(
             calendar_month_reads
                 .stop_line
-                .contains("not stickers production route ownership")
+                .contains("not Vision auto-tag runtime ownership")
         );
         assert!(stickers.traffic_owner.starts_with("hybrid"));
         assert!(stickers.gateway_surface.contains("RUST_API_UPSTREAM"));
@@ -4051,7 +4051,7 @@ mod tests {
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model/settings residual traffic stay Python)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0]
@@ -4551,7 +4551,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model/settings residual traffic stay Python)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
@@ -5287,7 +5287,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model/settings residual traffic stay Python)"
+            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; model-preset custom base_url validation and prompt/model residual traffic stay Python; settings assignment PATCH is tracked on the model/settings surface)"
         );
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
@@ -5307,7 +5307,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|claim| claim
-                    == "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads")
+                    == "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception")
         );
     }
 

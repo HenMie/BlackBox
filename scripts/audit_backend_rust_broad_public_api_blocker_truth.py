@@ -58,19 +58,19 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/providers/credentials CRUD + official validation",
         "gateway_owner": "RUST_API_UPSTREAM exact/regex provider credential CRUD/official-validation exceptions",
-        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; model-preset custom base_url probing and prompt/model/settings residual traffic remain Python-owned",
+        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; model-preset custom base_url probing and prompt/model residual traffic remain Python-owned; settings assignment PATCH is tracked on the model/settings Rust exception",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
         "route_family": "/api/v1/prompts variables catalog",
         "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, model-preset custom base_url validation/writes, and settings assignment PATCH",
+        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, and model-preset custom base_url validation/writes; settings assignment PATCH is tracked on the model/settings Rust exception",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/model-presets + /api/v1/settings/models read-only",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid model-preset/settings-model reads only; Python owns custom base_url validation, writes, and settings assignment PATCH",
+        "route_family": "/api/v1/model-presets + /api/v1/settings/models read/assignment",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus settings assignment PATCH exceptions",
+        "owner_truth": "hybrid model-preset/settings-model reads and settings assignment PATCH only; Python owns model-preset custom base_url validation and model-preset writes",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -185,9 +185,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-B model/prompt/provider CRUD",
     },
     {
-        "route_family": "/api/v1/model-presets validation/writes + settings assignment PATCH",
+        "route_family": "/api/v1/model-presets validation/writes",
         "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-        "phase_f_batch": "F-B residual model/settings writes after read-only exceptions",
+        "phase_f_batch": "F-B residual model-preset validation/writes after settings assignment PATCH exception",
     },
     {
         "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
@@ -621,7 +621,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ ^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$ {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -928,7 +928,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/model-presets" in row["Route prefix / domain"]
         and "/api/v1/settings/models" in row["Route prefix / domain"]
-        and "read-only" in row["Route prefix / domain"]
+        and "settings/models" in row["Route prefix / domain"]
     )
     character_read_row = next(
         row
@@ -1135,12 +1135,12 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "GET/OPTIONS /api/v1/model-presets",
             "GET/OPTIONS /api/v1/model-presets/{preset_id}",
             "GET/OPTIONS /api/v1/settings/models",
-            "GET/OPTIONS /api/v1/settings/models/{task_type}",
+            "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
             "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
             "POST /api/v1/model-presets/{preset_id}/validate",
-            "PATCH /api/v1/settings/models/{task_type}",
+            "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset validation/write gateway ownership, production settings assignment route ownership, model-preset custom base_url validation ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
+            "without widening into model-preset validation/write gateway ownership, settings assignment full settings ownership, model-preset custom base_url validation ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             character_read_row["Evidence"],
@@ -1157,7 +1157,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
             "anniversary writes use their own regex exceptions",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into stickers production route ownership, broad `/api` cutover, or Python retirement",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             stickers_row["Evidence"],
@@ -1284,7 +1284,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "character memory-toggle regex exception",
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "provider credential list/detail/create/delete/official-validation exact/regex exceptions",
-            "model-preset/settings-model exact/regex GET/OPTIONS exceptions",
+            "model-preset/settings-model exact/regex GET/OPTIONS plus settings assignment PATCH exceptions",
             "admin GET/OPTIONS exact/regex exceptions",
             "exact backup/export/restore trigger exceptions",
         )
@@ -1324,7 +1324,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "model-preset/settings-model GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
+            "model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as rollback-scoped exceptions",
             "admin GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
             "route-family-specific confidence only",

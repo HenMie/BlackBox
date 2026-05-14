@@ -196,10 +196,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "render-preview POST sidecar" in provider["rust_public_surface"]
     assert "prompt template/block/scheme write sidecars" in provider["rust_public_surface"]
     assert "settings assignment PATCH" in provider["rust_public_surface"]
-    assert "settings assignment PATCH sidecar" in provider["parity_status"]
+    assert "settings assignment PATCH gateway exception" in provider["parity_status"]
     assert "model-preset custom base_url validation gateway ownership" in provider["parity_status"]
     assert "production preview/token owner" in provider["parity_status"]
-    assert "production settings assignment route ownership" in provider["parity_status"]
+    assert "settings assignment full settings ownership" in provider["parity_status"]
     assert "prompt-scheme write ownership remain Python" in provider[
         "parity_status"
     ]

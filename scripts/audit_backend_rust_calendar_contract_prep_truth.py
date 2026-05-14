@@ -143,7 +143,8 @@ def audit_rust_calendar_contracts(
             "calendar month/festival GET/OPTIONS hybrid exception",
             "narrow anniversary-write hybrid exception",
             "migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust",
-            "stickers production route ownership",
+            "Vision auto-tag runtime ownership",
+            "MediaAsset storage/artifact ownership transfer",
             "broad /api cutover",
             "Python retirement",
         ),
@@ -238,21 +239,23 @@ def audit_route_family_matrix(
             and "festival parity" in calendar_month_row["parity_status"]
             and "broad /api cutover" in calendar_month_row["stop_line"]
         ),
-        "matrix_keeps_stickers_python_owned": (
+        "matrix_keeps_sticker_autotag_and_storage_python_owned": (
             stickers_row is not None
-            and stickers_row["traffic_owner"] == "Python"
-            and stickers_row["rollback_target"] == "Python"
+            and stickers_row["traffic_owner"].startswith("hybrid")
+            and stickers_row["rollback_target"].startswith("Python")
+            and stickers_row["storage_artifact_owner"] == "Python"
             and "DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
             and stickers_row["cutover_ready"] is False
-            and "production stickers route ownership remains Python" in stickers_row["parity_status"]
-            and "production /api/v1/stickers gateway traffic ownership" in stickers_row["stop_line"]
+            and "auto-tag Vision generation and MediaAsset storage ownership remain Python" in stickers_row["parity_status"]
+            and "/api/v1/stickers/auto-tag remains Python-owned" in stickers_row["stop_line"]
         ),
         "route_owner_manifest_tracks_calendar_split_boundary": _has_all(
             manifest,
             "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
             "`/api/v1/calendar` month/festival reads | hybrid (gateway regex GET/OPTIONS → Rust)",
-            "without widening into stickers production route ownership, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset validation/writes outside the settings assignment PATCH exception | Python | production",
         ),
     }
 
@@ -269,7 +272,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "calendar month/anniversary Rust contract prep",
             "direct Rust sidecar calendar route registration",
-            "calendar month/festival GET/OPTIONS reads and calendar anniversary write routes now land on Rust as rollback-scoped regex exceptions while stickers production route ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "calendar month/festival GET/OPTIONS reads and calendar anniversary write routes now land on Rust as rollback-scoped regex exceptions while Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_calendar_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -280,7 +283,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "direct Rust sidecar calendar route registration",
             "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions",
             "does **not** prove full production `/api/v1/calendar` route-family ownership",
-            "does **not** prove stickers production route ownership",
+            "does **not** prove Vision auto-tag runtime transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -352,7 +355,8 @@ def build_summary(
         "non_claims": [
             "not full production /api/v1/calendar route-family ownership",
 
-            "not stickers production route ownership",
+            "not Vision auto-tag runtime transfer",
+        "not MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
             "not Python retirement",
         ],
@@ -360,7 +364,7 @@ def build_summary(
             "Calendar route-family truth is explicit and executable for calendar "
             "month/festival GET/OPTIONS reads plus the narrow anniversary-write "
             "hybrid exceptions. Rust now owns these rollback-scoped gateway "
-            "exceptions, but stickers production route ownership, broad /api, and "
+            "exceptions, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad /api, and "
             "Python retirement remain blocked."
         ),
     }
