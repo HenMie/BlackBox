@@ -2408,12 +2408,15 @@ Latest closeout update:
     (`10 passed`)
   - `git diff --check`
 - architect verdict: APPROVED for “`/api/v1/providers/credentials` remains
-  explicitly Python-owned: the compatibility surface still sits on a single
-  Python traffic / DB write / validation owner chain, the public providers
-  router is still mounted directly on the Python FastAPI app, and current Rust
-  hits are shared validation parity helpers rather than any provider-credentials
-  route ownership transfer, so this slice should close with a stop line rather
-  than overclaim a provider/auth cutover”
+  explicitly Python-owned for write/validation semantics: the compatibility
+  surface now has gateway-routed Rust GET/OPTIONS list/detail read exceptions,
+  but credential create/delete/validate, DB writes, validation probing, and
+  custom `base_url` production semantics still sit on the Python owner chain.
+  The public providers router is still mounted directly on the Python FastAPI
+  app, and current Rust route hits outside read-only GET/OPTIONS remain shared
+  validation parity / sidecar prep rather than any provider-credentials
+  write/validation route ownership transfer, so this slice should close with a
+  stop line rather than overclaim a provider/auth cutover”
 - current branch now has:
   - explicit evidence that `backend/app/main.py` still mounts `providers.router`
     directly on the Python FastAPI app
@@ -2425,16 +2428,20 @@ Latest closeout update:
     owns the production validation semantics: official/custom probe selection,
     HTTPS-only enforcement, localhost/private-network blocking, embedded
     credential rejection, and `200`/`401|403`/other status mapping
-  - explicit evidence that Rust currently has no matching public
-    `/api/v1/providers/credentials` route-path handlers, and the remaining Rust
-    hits are fixture-backed validation parity helpers in
-    `rust/crates/provider-gateway/src/validation.rs` rather than route owner
-    transfer
+  - explicit evidence that Rust currently has matching public read-only
+    `GET/OPTIONS /api/v1/providers/credentials` list/detail handlers, while
+    `POST /api/v1/providers/credentials`, `DELETE
+    /api/v1/providers/credentials/{credential_id}`, and `POST
+    /api/v1/providers/credentials/{credential_id}/validate` are still not
+    gateway-routed and remain write/validation sidecar prep. The remaining Rust
+    validation hits are fixture-backed parity helpers in
+    `rust/crates/provider-gateway/src/validation.rs` rather than
+    write/validation route ownership transfer
   - a small bounded cleanup removing one pre-existing unused import in
     `backend/app/routers/providers.py`, with post-cleanup focused regression
     still green
 - this slice remains explicit boundary clarification only:
-  - no Rust provider-credentials route cutover
+  - no Rust provider-credentials write/validation route cutover
   - no Rust provider runtime migration
   - no provider/auth boundary merge
   - no broader remaining-domain migration claim

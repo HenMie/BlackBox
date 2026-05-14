@@ -4045,14 +4045,14 @@ mod tests {
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
-            "Python"
+            "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
         );
         assert_eq!(
             payload.provider_model_prompt_contracts.surfaces[0]
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} are gateway-routed to Rust; POST /api/v1/providers/credentials, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions"
             )
         );
         assert!(
@@ -4542,11 +4542,11 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["traffic_owner"],
-            "Python"
+            "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} are gateway-routed to Rust; POST /api/v1/providers/credentials, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][1]["route_family"],
@@ -5271,11 +5271,11 @@ mod tests {
             json["surfaces"][0]["route_family"],
             "/api/v1/providers/credentials"
         );
-        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(json["surfaces"][0]["traffic_owner"], "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)");
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} are gateway-routed to Rust; POST /api/v1/providers/credentials, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions"
         );
         assert!(
             json["surfaces"][0]["safety_guards"]

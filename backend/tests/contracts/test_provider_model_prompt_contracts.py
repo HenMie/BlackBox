@@ -23,17 +23,21 @@ def test_provider_model_prompt_contracts_keep_f_b_surfaces_python_owned():
         assert surface["rust_internal_helpers"]
 
     assert CONTRACTS["surfaces"][0]["gateway_surface"] == (
-        "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+        "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
-    assert CONTRACTS["surfaces"][0]["traffic_owner"] == "Python"
+    assert CONTRACTS["surfaces"][0]["traffic_owner"] == (
+        "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
+    )
     assert CONTRACTS["surfaces"][1]["gateway_surface"] == (
         "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
     assert CONTRACTS["surfaces"][1]["traffic_owner"].startswith("hybrid")
     assert CONTRACTS["surfaces"][2]["gateway_surface"] == (
-        "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+        "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credential writes/validation, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
     )
-    assert CONTRACTS["surfaces"][2]["traffic_owner"] == "Python"
+    assert CONTRACTS["surfaces"][2]["traffic_owner"] == (
+        "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)"
+    )
 
 
 def test_provider_model_prompt_contracts_preserve_provider_validation_security_stop_line():
@@ -45,14 +49,15 @@ def test_provider_model_prompt_contracts_preserve_provider_validation_security_s
         "custom base_url validation blocks localhost/private-network targets",
         "custom base_url validation rejects embedded credentials",
         "validation success remains limited to explicit trusted HTTP success codes",
+        "provider credential GET/OPTIONS gateway exceptions use non-GET/OPTIONS fallback to Python and exclude validation probing",
     ]
-    assert "GET /api/v1/providers/credentials" in provider_surface["rust_public_router"]
+    assert "GET/OPTIONS /api/v1/providers/credentials" in provider_surface["rust_public_router"]
     assert "POST /api/v1/providers/credentials" in provider_surface["rust_public_router"]
-    assert "GET /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
+    assert "GET/OPTIONS /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
     assert "DELETE /api/v1/providers/credentials/{credential_id}" in provider_surface["rust_public_router"]
-    assert "create/delete/validate write-prep sidecars" in provider_surface["stop_line"]
+    assert "gateway-routed credential list/detail GET/OPTIONS reads" in provider_surface["stop_line"]
+    assert "direct credential create/delete/validate write-prep sidecars" in provider_surface["stop_line"]
     assert "provider credential validation gateway ownership" in provider_surface["stop_line"]
-    assert "gateway ownership" in provider_surface["stop_line"]
     assert "public HTTPS targets" in provider_surface["stop_line"]
 
 
@@ -84,22 +89,23 @@ def test_provider_model_prompt_contracts_record_settings_assignment_write_prep()
 
     assert model_surface["route_family"] == "/api/v1/model-presets + /api/v1/settings/models"
     assert "POST /api/v1/model-presets/{preset_id}/validate" in model_surface["rust_public_router"]
-    assert "GET/PATCH /api/v1/settings/models/{task_type}" in model_surface["rust_public_router"]
+    assert "GET/OPTIONS /api/v1/settings/models/{task_type}" in model_surface["rust_public_router"]
+    assert "PATCH /api/v1/settings/models/{task_type}" in model_surface["rust_public_router"]
     safety = " ".join(model_surface["safety_guards"])
-    assert "model preset validate POST sidecar" in safety
+    assert "model preset validation sidecar" in safety
     assert "public HTTPS-only custom base_url guards" in safety
-    assert "settings assignment PATCH sidecar route registration" in safety
+    assert "settings model task/preset compatibility" in safety
     assert "model preset validation POST sidecar registration" in model_surface["stop_line"]
-    assert "provider validation gateway ownership" in model_surface["stop_line"]
+    assert "provider credential validation gateway ownership" in model_surface["stop_line"]
     assert "production settings assignment route ownership" in model_surface["stop_line"]
 
 
 def test_provider_model_prompt_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
-        "not public /api/v1/providers/credentials cutover",
+        "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads",
         "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS",
         "not public /api/v1/prompt-schemes cutover",
-        "not public /api/v1/model-presets or /api/v1/settings/models cutover",
+        "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",
         "not admin/settings route ownership transfer",
         "not broad public /api cutover",
         "not storage/artifact ownership handoff",

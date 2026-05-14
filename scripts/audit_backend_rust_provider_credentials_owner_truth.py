@@ -184,8 +184,13 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "manifest_keeps_provider_credentials_python_owned": _has_all(
             normalized,
-            "| `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python |",
-            "`backend/app/main.py:76`, `backend/app/routers/providers.py`",
+            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only provider-credential exception | Python for create/delete/validation writes; Rust read-only list/detail responses | Python | n/a | Python | Python |",
+            "GET/OPTIONS /api/v1/providers/credentials",
+            "POST /api/v1/providers/credentials/{credential_id}/validate",
+            "provider validation probing",
+            "custom `base_url` production semantics",
+            "`backend/app/main.py:76`, `backend/app/routers/providers.py`, `backend/app/services/provider_validation.py`",
+            "without widening into provider credential write ownership, provider credential validation gateway ownership, custom `base_url` probing ownership",
         ),
     }
 
@@ -200,9 +205,10 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "`backend/app/main.py` still mounts `providers.router`",
             "`encrypt_api_key` / `decrypt_api_key` / `make_key_hint`",
             "HTTPS-only enforcement, localhost/private-network blocking, embedded",
-            "Rust currently has no matching public",
+            "Rust currently has matching public read-only",
+            "write/validation route ownership transfer",
             "route ownership transfer",
-            "no Rust provider-credentials route cutover",
+            "no Rust provider-credentials write/validation route cutover",
             "no Rust provider runtime migration",
             "no provider/auth boundary merge",
         ),
@@ -228,7 +234,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "readme_keeps_provider_credentials_nonclaims_explicit": _has_all(
             normalized,
-            "The provider credentials / validation owner-boundary truth audit is **not** Rust provider-credentials route cutover",
+            "The provider credentials / validation owner-boundary truth audit is **not** Rust provider-credentials write/validation route cutover",
             "**not** Rust provider runtime migration",
             "**not** provider/auth boundary merge",
             "**not** broader remaining-domain migration claim",
@@ -260,7 +266,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_provider_credentials_stop_line": _has_all(
             section,
-            "does **not** prove Rust provider-credentials route cutover",
+            "does **not** prove Rust provider-credentials write/validation route cutover",
             "does **not** prove Rust provider runtime migration",
             "does **not** prove provider/auth boundary merge",
             "does **not** prove broader remaining-domain migration claim",
@@ -324,8 +330,8 @@ def build_summary(
             "validation fixture, the Rust parity helper, the route-owner "
             "manifest, the Phase 3 stop-line, the README index, and the "
             "verification map. The repo keeps credential CRUD, validation "
-            "safety semantics, and public route ownership on Python while Rust "
-            "still provides only shared helper/parity coverage."
+            "safety semantics, and public create/delete/validation ownership on Python while Rust "
+            "also serves only read-only credential list/detail GET/OPTIONS gateway exceptions and shared helper/parity coverage."
         )
     else:
         conclusion = (

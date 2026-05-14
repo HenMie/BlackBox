@@ -36,11 +36,11 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/providers/credentials/read-contracts".to_string(),
                     "/_internal/providers/credentials/error/not-found/materialize".to_string(),
                 ],
-                rust_public_router: Some("GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
-                gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
-                traffic_owner: "Python".to_string(),
+                rust_public_router: Some("GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} are gateway-routed to Rust; POST /api/v1/providers/credentials, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions".to_string()),
+                gateway_surface: "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)".to_string(),
                 db_write_owner: "Python".to_string(),
-                rollback_target: "Python".to_string(),
+                rollback_target: "Python via removing the exact/regex provider credential GET/OPTIONS nginx exceptions or routing them to DEFAULT_API_UPSTREAM".to_string(),
                 safety_guards: vec![
                     "custom base_url validation requires HTTPS".to_string(),
                     "custom base_url validation blocks localhost/private-network targets"
@@ -48,9 +48,10 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "custom base_url validation rejects embedded credentials".to_string(),
                     "validation success remains limited to explicit trusted HTTP success codes"
                         .to_string(),
+                    "provider credential GET/OPTIONS gateway exceptions use non-GET/OPTIONS fallback to Python and exclude validation probing".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration and credential create/delete/validate write-prep sidecars are validation/read/error/write-prep only with no nginx exception; they do not migrate provider credential validation gateway ownership or widen custom base_url probing beyond public HTTPS targets.".to_string(),
+                stop_line: "Provider credential Rust helpers plus gateway-routed credential list/detail GET/OPTIONS reads and direct credential create/delete/validate write-prep sidecars keep create/delete/validate/probing ownership on Python; they do not migrate provider credential validation gateway ownership or widen custom base_url probing beyond public HTTPS targets.".to_string(),
             },
             ProviderModelPromptSurfaceContract {
                 route_family: "/api/v1/prompts + /api/v1/prompt-schemes".to_string(),
@@ -98,8 +99,8 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "/_internal/settings-models/validate-preset".to_string(),
                 ],
                 rust_public_router: Some("GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} are gateway-routed to Rust; POST /api/v1/model-presets/{preset_id}/validate and PATCH /api/v1/settings/models/{task_type} remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions".to_string()),
-                gateway_surface: "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credentials, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
-                traffic_owner: "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider/prompt/settings traffic stay Python)".to_string(),
+                gateway_surface: "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credential writes/validation, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+                traffic_owner: "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)".to_string(),
                 db_write_owner: "Python".to_string(),
                 rollback_target: "Python via removing the exact/regex /api/v1/model-presets and /api/v1/settings/models nginx exceptions or routing them to DEFAULT_API_UPSTREAM".to_string(),
                 safety_guards: vec![
@@ -109,11 +110,11 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                     "model preset validation sidecar still enforces public HTTPS-only custom base_url guards and leaves gateway ownership Python-owned".to_string(),
                 ],
                 cutover_ready: false,
-                stop_line: "Model preset/settings Rust helpers plus gateway-routed model preset/settings-model GET/OPTIONS reads, model preset validation POST sidecar registration, and settings assignment PATCH sidecar registration keep validation and writes on Python; they do not migrate public preset writes, provider validation gateway ownership, model preset CRUD write ownership, or production settings assignment route ownership.".to_string(),
+                stop_line: "Model preset/settings Rust helpers plus gateway-routed model preset/settings-model GET/OPTIONS reads, model preset validation POST sidecar registration, and settings assignment PATCH sidecar registration keep validation and writes on Python; they do not migrate public preset writes, provider credential validation gateway ownership, model preset CRUD write ownership, or production settings assignment route ownership.".to_string(),
             },
         ],
         non_claims: vec![
-            "not public /api/v1/providers/credentials cutover".to_string(),
+            "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads".to_string(),
             "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS".to_string(),
             "not public /api/v1/prompt-schemes cutover".to_string(),
             "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads".to_string(),
@@ -161,18 +162,20 @@ mod tests {
                     .as_deref()
                     .is_some_and(|route| route.contains("GET /api/v1") || route.contains("GET/OPTIONS /api/v1"))
                 && (surface.gateway_surface
-                    == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+                    == "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM"
                     || surface.gateway_surface
                         == "GET/OPTIONS /api/v1/prompts/variables -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
                     || surface.gateway_surface.starts_with("GET/OPTIONS /api/v1/model-presets"))
-                && (surface.traffic_owner == "Python"
+                && (surface.traffic_owner
+                    == "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
                     || surface.traffic_owner
                         == "hybrid (exact variable-catalog GET/OPTIONS -> Rust; Python router still owns prompt templates/render-preview and prompt-schemes)"
                     || surface.traffic_owner
-                        == "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider/prompt/settings traffic stay Python)")
+                        == "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)")
                 && surface.db_write_owner == "Python"
-                && (surface.rollback_target == "Python"
-                    || surface.rollback_target.starts_with("Python via removing the exact/regex /api/v1/model-presets"))
+                && (surface.rollback_target.starts_with("Python via removing the exact/regex provider credential GET/OPTIONS")
+                    || surface.rollback_target.starts_with("Python via removing the exact/regex /api/v1/model-presets")
+                    || surface.rollback_target == "Python")
                 && !surface.cutover_ready
         }));
         assert!(

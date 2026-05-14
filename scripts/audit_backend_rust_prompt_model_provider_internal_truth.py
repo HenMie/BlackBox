@@ -91,7 +91,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         row
         for row in rows
         if "/api/v1/providers/credentials" in row["Route prefix / domain"]
-        and "provider credentials + validation" in row["Route prefix / domain"]
+        and "provider credential list/detail reads" in row["Route prefix / domain"]
     )
     long_tail_row = next(
         row
@@ -100,13 +100,33 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         and "residual except variables catalog" in row["Route prefix / domain"]
     )
     return {
-        "keeps_provider_surface_python_owned": _has_all(
+        "keeps_provider_residual_write_validation_python_owned": _has_all(
             providers_row["Traffic owner"],
-            "Python",
+            "hybrid (gateway exact/regex GET/OPTIONS → Rust)",
+        ) and providers_row["DB write owner"].startswith(
+            "Python for create/delete/validation writes"
         ) and _has_all(
+            providers_row["Evidence"],
+            "GET/OPTIONS /api/v1/providers/credentials",
+            "GET/OPTIONS /api/v1/providers/credentials/{credential_id}",
+            "POST /api/v1/providers/credentials/{credential_id}/validate",
+            "provider validation probing",
+            "custom `base_url` production semantics",
+            "without widening into provider credential write ownership",
+            "provider credential validation gateway ownership",
+            "custom `base_url` probing ownership",
+        ),
+        "keeps_provider_rollback_and_python_owners_explicit": _has_all(
+            providers_row["Traffic owner"],
+            "hybrid",
+        )
+        and providers_row["Rollback target"] == "Python"
+        and providers_row["Storage / artifact owner"] == "Python"
+        and _has_all(
             providers_row["Evidence"],
             "`backend/app/main.py:76`",
             "`backend/app/routers/providers.py`",
+            "`backend/app/services/provider_validation.py`",
         ),
         "keeps_prompt_model_surfaces_python_owned": _has_all(
             long_tail_row["Traffic owner"],
@@ -117,8 +137,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         ),
         "does_not_recast_internal_helpers_as_route_transfer": _has_all(
             normalized,
-            "`/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python",
-            "`/api/v1/characters` list/detail + CRUD except memory toggles, `/api/v1/calendar` month/festival reads, `/api/v1/stickers`, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production | Python | Python",
+            "`/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only provider-credential exception | Python for create/delete/validation writes; Rust read-only list/detail responses | Python | n/a | Python | Python",
+            "provider validation probing",
+            "custom `base_url` production semantics",
+            "without widening into provider credential write ownership",
+            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, model-preset validation/writes, and settings assignment PATCH | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }
@@ -177,7 +200,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -196,7 +219,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_stop_line_truthful": _has_all(
             section,
-            "does **not** prove public `/api/v1/providers/credentials` cutover",
+            "does **not** prove public `/api/v1/providers/credentials` write or validation cutover beyond GET/OPTIONS reads",
             "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` cutover beyond GET/OPTIONS reads",
             "does **not** prove admin/settings route ownership transfer",
             "does **not** prove route-owner / storage sign-off row closure",
@@ -241,7 +264,7 @@ def build_summary(
             "still points back to executable storage/artifact blocker decomposition "
             "while the route-owner / storage sign-off row stays pending-state repo truth "
             "rather than implied handoff readiness. Public providers/prompts/model "
-            "routes, admin/settings ownership transfer, route-owner / storage sign-off "
+            "write/validation routes, admin/settings ownership transfer, route-owner / storage sign-off "
             "closure, broad public `/api` cutover, storage/artifact ownership handoff, "
             "and Python retirement remain outside the current scope."
         )

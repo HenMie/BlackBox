@@ -13,19 +13,20 @@
         "/_internal/providers/credentials/read-contracts",
         "/_internal/providers/credentials/error/not-found/materialize"
       ],
-      "rust_public_router": "GET /api/v1/providers/credentials, POST /api/v1/providers/credentials, GET /api/v1/providers/credentials/{credential_id}, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate in rust/crates/api-shell/src/public_api/mod.rs",
-      "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-      "traffic_owner": "Python",
+      "rust_public_router": "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} are gateway-routed to Rust; POST /api/v1/providers/credentials, DELETE /api/v1/providers/credentials/{credential_id}, and POST /api/v1/providers/credentials/{credential_id}/validate remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions",
+      "gateway_surface": "GET/OPTIONS /api/v1/providers/credentials and GET/OPTIONS /api/v1/providers/credentials/{credential_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; credential create/delete/validate, provider validation probing, prompt templates/render-preview, prompt-schemes, model-preset validation/writes, settings assignment PATCH, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)",
       "db_write_owner": "Python",
-      "rollback_target": "Python",
+      "rollback_target": "Python via removing the exact/regex provider credential GET/OPTIONS nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
       "safety_guards": [
         "custom base_url validation requires HTTPS",
         "custom base_url validation blocks localhost/private-network targets",
         "custom base_url validation rejects embedded credentials",
-        "validation success remains limited to explicit trusted HTTP success codes"
+        "validation success remains limited to explicit trusted HTTP success codes",
+        "provider credential GET/OPTIONS gateway exceptions use non-GET/OPTIONS fallback to Python and exclude validation probing"
       ],
       "cutover_ready": false,
-      "stop_line": "Provider credential Rust helpers plus direct sidecar credential list/detail GET route registration and credential create/delete/validate write-prep sidecars are validation/read/error/write-prep only with no nginx exception; they do not migrate provider credential validation gateway ownership or widen custom base_url probing beyond public HTTPS targets."
+      "stop_line": "Provider credential Rust helpers plus gateway-routed credential list/detail GET/OPTIONS reads and direct credential create/delete/validate write-prep sidecars keep create/delete/validate/probing ownership on Python; they do not migrate provider credential validation gateway ownership or widen custom base_url probing beyond public HTTPS targets."
     },
     {
       "route_family": "/api/v1/prompts + /api/v1/prompt-schemes",
@@ -73,8 +74,8 @@
         "/_internal/settings-models/validate-preset"
       ],
       "rust_public_router": "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} are gateway-routed to Rust; POST /api/v1/model-presets/{preset_id}/validate and PATCH /api/v1/settings/models/{task_type} remain direct Rust sidecars in rust/crates/api-shell/src/public_api/mod.rs without nginx exceptions",
-      "gateway_surface": "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credentials, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-      "traffic_owner": "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider/prompt/settings traffic stay Python)",
+      "gateway_surface": "GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, GET/OPTIONS /api/v1/settings/models, and GET/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; model-preset validation, model-preset writes, settings assignment PATCH, provider credential writes/validation, prompt templates/render-preview, prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (model-preset/settings-model GET/OPTIONS reads -> Rust; validation, writes, and residual provider credential write/validation plus prompt/settings traffic stay Python)",
       "db_write_owner": "Python",
       "rollback_target": "Python via removing the exact/regex /api/v1/model-presets and /api/v1/settings/models nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
       "safety_guards": [
@@ -84,11 +85,11 @@
         "model preset validation sidecar still enforces public HTTPS-only custom base_url guards and leaves gateway ownership Python-owned"
       ],
       "cutover_ready": false,
-      "stop_line": "Model preset/settings Rust helpers plus gateway-routed model preset/settings-model GET/OPTIONS reads, model preset validation POST sidecar registration, and settings assignment PATCH sidecar registration keep validation and writes on Python; they do not migrate public preset writes, provider validation gateway ownership, model preset CRUD write ownership, or production settings assignment route ownership."
+      "stop_line": "Model preset/settings Rust helpers plus gateway-routed model preset/settings-model GET/OPTIONS reads, model preset validation POST sidecar registration, and settings assignment PATCH sidecar registration keep validation and writes on Python; they do not migrate public preset writes, provider credential validation gateway ownership, model preset CRUD write ownership, or production settings assignment route ownership."
     }
   ],
   "non_claims": [
-    "not public /api/v1/providers/credentials cutover",
+    "not public /api/v1/providers/credentials write or validation cutover beyond GET/OPTIONS reads",
     "not public /api/v1/prompts route-family cutover beyond variables catalog GET/OPTIONS",
     "not public /api/v1/prompt-schemes cutover",
     "not public /api/v1/model-presets or /api/v1/settings/models cutover beyond GET/OPTIONS reads",

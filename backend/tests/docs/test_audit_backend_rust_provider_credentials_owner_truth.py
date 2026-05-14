@@ -168,8 +168,8 @@ def test_route_owner_manifest_missing_python_owned_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python |",
-            "| `/api/v1/providers/credentials` provider credentials + validation | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only provider-credential exception | Python for create/delete/validation writes; Rust read-only list/detail responses | Python | n/a | Python | Python |",
+            "| `/api/v1/providers/credentials` provider credential list/detail reads + validation/write residual | Rust | production | Rust | Rust | n/a | Rust | Rust |",
             1,
         ),
     )

@@ -139,9 +139,9 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert provider["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/prompts/variables" in provider["gateway_surface"]
     assert "RUST_API_UPSTREAM" in provider["gateway_surface"]
-    assert "provider credentials" in provider["gateway_surface"]
+    assert "GET/OPTIONS /api/v1/providers/credentials" in provider["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in provider["gateway_surface"]
-    assert "Prompt variables catalog" in provider["stop_line"]
+    assert "prompt variables catalog" in provider["stop_line"]
     assert "GET/OPTIONS hybrids" in provider["stop_line"]
     assert "prompt template CRUD ownership" in provider["stop_line"]
     assert "prompt-scheme production route ownership" in provider["stop_line"]
@@ -180,7 +180,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers["gateway_surface"]
     assert "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers["parity_status"]
     assert "/api/v1/stickers/auto-tag remains Python-owned" in stickers["stop_line"]
-    assert "provider credential list/detail/create/delete/validate" in provider["rust_public_surface"]
+    assert "gateway-routed Rust GET/OPTIONS provider credential list/detail" in provider["rust_public_surface"]
+    assert "direct Rust sidecar provider credential create/delete/validate" in provider["rust_public_surface"]
     assert "model-preset validate POST" in provider["rust_public_surface"]
     assert "model-preset validate POST sidecar" in provider["parity_status"]
     assert "no provider credential validation" in provider["rust_public_surface"]
@@ -195,7 +196,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "prompt-scheme production route ownership remain Python" in provider[
         "parity_status"
     ]
-    assert "direct sidecar provider create/delete/validate, model-preset validate" in provider["stop_line"]
+    assert "direct sidecar provider credential create/delete/validate, model-preset validate" in provider["stop_line"]
     assert "not provider/prompt/model/settings write ownership transfer" in provider["stop_line"]
     assert "not broad /api cutover" in provider["stop_line"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]
