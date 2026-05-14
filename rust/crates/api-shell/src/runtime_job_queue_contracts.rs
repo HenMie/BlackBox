@@ -173,10 +173,10 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 status_owner: "n/a scaffold; no production AsyncJob or cron status mutation".to_string(),
                 idempotency_key: "domain + schedule_key + run_at_epoch_ms lock key validates duplicate-suppression shape".to_string(),
                 retry_policy: "expired lock reports retryable decision without claiming production scheduler ownership".to_string(),
-                visibility_timeout: "pure Rust lease ttl/expires_at model; not yet wired to Redis SET NX PX or production cron".to_string(),
+                visibility_timeout: "Rust Redis adapter can materialize SET PX NX lock writes; not wired to production cron".to_string(),
                 dead_letter: "n/a scaffold; no production scheduler dead-letter lane".to_string(),
                 rollback_target: "Python TaskIQ scheduler remains current production and rollback path".to_string(),
-                stop_line: "Scheduler lock scaffold is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove duplicate-suppression in live Redis, transfer diary/moments/full cron ownership, or retire Python.".to_string(),
+                stop_line: "Scheduler lock Redis adapter is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove live duplicate-suppression under production cron, transfer diary/moments/full cron ownership, or retire Python.".to_string(),
             },
         ],
     }

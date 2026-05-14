@@ -1287,12 +1287,12 @@ work:
    **not** Python retirement.
 39b. `runtime_job_queue_contracts.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
-   `scheduler_lock.rs`, and
+   `scheduler_lock.rs`, `scheduler_lock_redis.rs`, and
    `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
    stop-lines executable. This freezes current truth that the Rust runtime
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
-   reliable queue scaffold is Phase 2 prep only, scheduler lock scaffold is Phase 2 prep only,
+   reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
    scheduler still owns diary/moments/full cron evaluation, and Rust
    vectors-mode memory rebuild does not migrate `table_fill` / `all`. The
@@ -1301,8 +1301,8 @@ work:
    scheduler owner transfer, **not** table-fill/all runtime migration, **not**
    storage/artifact ownership handoff, **not** production reliable-queue
    runtime integration, **not** production scheduler lock integration,
-   **not** live Redis duplicate-suppression proof, **not** broad public
-   `/api` cutover, and **not** Python retirement.
+   **not** live Redis duplicate-suppression proof under production cron,
+   **not** broad public `/api` cutover, and **not** Python retirement.
 39c. `public_route_family_contracts.rs`,
    `public_route_family_migration_contracts.json`, and
    `audit_backend_rust_public_route_family_matrix_truth.py` now make the Phase

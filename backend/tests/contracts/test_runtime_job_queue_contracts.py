@@ -113,8 +113,9 @@ def test_runtime_job_queue_contract_marks_scheduler_lock_as_prep_only():
         in scheduler_lock["producer_owner"]
     )
     assert "domain + schedule_key + run_at_epoch_ms" in scheduler_lock["idempotency_key"]
-    assert "not yet wired to Redis SET NX PX" in scheduler_lock["visibility_timeout"]
+    assert "SET PX NX lock writes" in scheduler_lock["visibility_timeout"]
+    assert "not wired to production cron" in scheduler_lock["visibility_timeout"]
     assert "Phase 2 prep only" in scheduler_lock["stop_line"]
     assert "does not replace Python TaskIQ scheduler" in scheduler_lock["stop_line"]
-    assert "live Redis" in scheduler_lock["stop_line"]
+    assert "live duplicate-suppression under production cron" in scheduler_lock["stop_line"]
     assert "retire Python" in scheduler_lock["stop_line"]

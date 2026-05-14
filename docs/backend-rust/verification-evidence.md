@@ -747,11 +747,11 @@ This verification maps runtime/scheduler blocker truth only:
 Run
 `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
 to confirm `runtime_job_queue_contracts.rs`,
-`runtime_job_queue_contracts.json`, reliable_queue.rs, scheduler_lock.rs, `candidate_write.rs`,
+`runtime_job_queue_contracts.json`, reliable_queue.rs, scheduler_lock.rs, scheduler_lock_redis.rs, `candidate_write.rs`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
-The reliable queue scaffold remains Phase 2 prep only. The scheduler lock scaffold remains Phase 2 prep only.
+The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 and backup worker queues distinct from the still-Python TaskIQ runtime domains:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -768,7 +768,7 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
 - it does **not** prove production scheduler lock integration
-- it does **not** prove live Redis duplicate-suppression proof
+- it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -2595,7 +2595,39 @@ Result:
 This verification maps Phase 2 scheduler lock prep only:
 
 - it does **not** prove production scheduler lock integration
-- it does **not** prove live Redis duplicate-suppression proof
+- it does **not** prove live Redis duplicate-suppression proof under production cron
+- it does **not** replace Python TaskIQ scheduler
+- it does **not** transfer diary/moments/full cron ownership
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Rust scheduler lock Redis adapter evidence
+
+Fresh verification on 2026-05-14:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler_lock_redis --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler_lock --quiet`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_job_queue_contracts --quiet`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell --quiet`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+- `uv run --with-requirements backend/requirements.txt --with-requirements backend/requirements-test.txt python -m pytest backend/tests/contracts/test_runtime_job_queue_contracts.py backend/tests/docs/test_audit_backend_rust_runtime_job_queue_contract_truth.py -q`
+- `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
+- `git diff --check`
+
+Result:
+
+- PASS: Rust scheduler lock Redis adapter materializes deterministic lock keys
+  into `SET ... PX ... NX` write shape and keeps TTL positive.
+- PASS: duplicate suppression reads current owner and `PTTL` after a failed
+  `SET NX` without wiring any production cron domain to Rust.
+- PASS: docs/audit tests fail if the Redis adapter loses the `NX` condition or
+  drifts into implicit scheduler ownership claims.
+
+This verification maps Phase 2 scheduler lock Redis adapter prep only:
+
+- it does **not** prove production scheduler lock integration
+- it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** replace Python TaskIQ scheduler
 - it does **not** transfer diary/moments/full cron ownership
 - it does **not** prove full runtime/scheduler handoff

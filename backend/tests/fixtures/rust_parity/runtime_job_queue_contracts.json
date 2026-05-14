@@ -149,10 +149,10 @@
       "status_owner": "n/a scaffold; no production AsyncJob or cron status mutation",
       "idempotency_key": "domain + schedule_key + run_at_epoch_ms lock key validates duplicate-suppression shape",
       "retry_policy": "expired lock reports retryable decision without claiming production scheduler ownership",
-      "visibility_timeout": "pure Rust lease ttl/expires_at model; not yet wired to Redis SET NX PX or production cron",
+      "visibility_timeout": "Rust Redis adapter can materialize SET PX NX lock writes; not wired to production cron",
       "dead_letter": "n/a scaffold; no production scheduler dead-letter lane",
       "rollback_target": "Python TaskIQ scheduler remains current production and rollback path",
-      "stop_line": "Scheduler lock scaffold is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove duplicate-suppression in live Redis, transfer diary/moments/full cron ownership, or retire Python."
+      "stop_line": "Scheduler lock Redis adapter is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove live duplicate-suppression under production cron, transfer diary/moments/full cron ownership, or retire Python."
     }
   ]
 }

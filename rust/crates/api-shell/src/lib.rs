@@ -66,6 +66,7 @@ pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod scheduler_lock;
+pub mod scheduler_lock_redis;
 pub mod settings_model_policy;
 pub mod sticker_contracts;
 pub mod storage_artifact_handoff_contracts;
@@ -391,6 +392,10 @@ pub use scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,
     SchedulerLeaseRequest, build_scheduler_lease_request, decide_scheduler_lease,
     scheduler_lock_key,
+};
+pub use scheduler_lock_redis::{
+    RedisSchedulerLeaseStore, RedisSchedulerLockError, RedisSchedulerLockWrite,
+    build_redis_scheduler_lock_write,
 };
 pub use settings_model_policy::{
     SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,
