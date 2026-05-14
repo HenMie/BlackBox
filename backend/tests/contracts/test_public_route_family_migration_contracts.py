@@ -53,6 +53,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/data backup trigger",
         "/api/v1/data restore trigger",
         "/api/v1/conversations + chat import",
+        "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
@@ -79,7 +80,6 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
 def test_public_route_family_matrix_keeps_remaining_families_python_owned():
     remaining = [
         "/api/v1/characters CRUD except memory toggles",
-        "/api/v1/memory",
         "/api/v1/admin*",
     ]
 
@@ -104,11 +104,14 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     conversation = _row("/api/v1/conversations + chat import")
 
     assert "table_fill/all" in memory["stop_line"]
-    assert "production public /api/v1/memory traffic" in memory["stop_line"]
+    assert "Memory read-only GET/OPTIONS hybrid routes" in memory["stop_line"]
     assert (
-        "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
-        in memory["stop_line"]
+        "gateway-routed Rust GET/OPTIONS vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers"
+        in memory["rust_public_surface"]
     )
+    assert memory["traffic_owner"].startswith("hybrid")
+    assert "RUST_API_UPSTREAM" in memory["gateway_surface"]
+    assert "memory writes/rebuild/status/runtime" in memory["gateway_surface"]
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert media["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM" in media["gateway_surface"]

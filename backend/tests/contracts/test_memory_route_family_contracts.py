@@ -6,7 +6,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 CONTRACTS = json.loads((FIXTURES_DIR / "memory_route_family_contracts.json").read_text())
 
 
-def test_memory_route_family_contracts_keep_f_d_surface_python_owned():
+def test_memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
         "/api/v1/memory",
     ]
@@ -14,9 +14,22 @@ def test_memory_route_family_contracts_keep_f_d_surface_python_owned():
     surface = CONTRACTS["surfaces"][0]
     assert surface["phase_f_batch"].startswith("F-D ")
     assert surface["rust_public_router"] == ('GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs')
-    assert surface["gateway_surface"] == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
-    assert surface["traffic_owner"] == "Python"
-    assert surface["rollback_target"] == "Python"
+    assert surface["gateway_surface"] == (
+        "GET/OPTIONS /api/v1/memory/vectors/{character_id}, "
+        "GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, "
+        "GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, "
+        "GET/OPTIONS /api/v1/memory/table-schemes, and "
+        "GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM "
+        "exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; "
+        "memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
+    )
+    assert surface["traffic_owner"] == (
+        "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; "
+        "memory writes/rebuild/status/runtime stay Python)"
+    )
+    assert surface["rollback_target"] == (
+        "Python via removing the memory read-only GET/OPTIONS nginx exceptions"
+    )
     assert surface["cutover_ready"] is False
 
 
@@ -55,14 +68,14 @@ def test_memory_route_family_contracts_preserve_stop_lines():
     surface = CONTRACTS["surfaces"][0]
 
     assert surface["db_write_owner"] == (
-        "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only"
+        "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only"
     )
     assert surface["job_emitter_owner"] == (
-        "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only"
+        "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only"
     )
-    assert "public /api/v1/memory production traffic" in surface["stop_line"]
+    assert "Memory read-only GET/OPTIONS hybrid routes" in surface["stop_line"]
     assert (
-        "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
+        "vector list/page/detail, table-scheme list, and table-fill scheme list"
         in surface["stop_line"]
     )
     assert "memory CRUD/table-scheme/table-fill write route ownership" in surface["stop_line"]
@@ -73,9 +86,9 @@ def test_memory_route_family_contracts_preserve_stop_lines():
     assert "scheduler ownership" in surface["stop_line"]
 
 
-def test_memory_route_family_contracts_remain_prep_not_public_cutover():
+def test_memory_route_family_contracts_remain_read_hybrid_not_full_cutover():
     assert CONTRACTS["non_claims"] == [
-        "not public /api/v1/memory cutover",
+        "not full public /api/v1/memory route-family cutover",
         "not memory CRUD/table-scheme/table-fill public route ownership transfer",
         "not table-scheme default materialization/demotion transfer",
         "not table-fill default scheme creation/legacy block patch transfer",

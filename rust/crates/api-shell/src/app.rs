@@ -2765,7 +2765,10 @@ mod tests {
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
-        assert_eq!(memory.traffic_owner, "Python");
+        assert_eq!(
+            memory.traffic_owner,
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+        );
         assert!(memory.stop_line.contains("table_fill/all"));
         assert!(media.traffic_owner.starts_with("hybrid"));
         assert!(media.stop_line.contains("storage/artifact handoff"));
@@ -2804,17 +2807,20 @@ mod tests {
         let memory = &contracts[0];
         assert_eq!(memory.route_family, "/api/v1/memory");
         assert!(memory.phase_f_batch.starts_with("F-D "));
-        assert_eq!(memory.traffic_owner, "Python");
+        assert_eq!(
+            memory.traffic_owner,
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+        );
         assert_eq!(
             memory.db_write_owner,
-            "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only"
+            "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only"
         );
         assert_eq!(memory.scheduler_owner, "Python");
         assert!(!memory.cutover_ready);
         assert!(
             memory
                 .stop_line
-                .contains("public /api/v1/memory production traffic")
+                .contains("Memory read-only GET/OPTIONS hybrid routes")
         );
         assert!(memory.stop_line.contains("table_fill/all runtime"));
         assert!(
@@ -4301,7 +4307,10 @@ mod tests {
             .find(|contract| contract["route_family"] == "/api/v1/memory")
             .expect("memory route-family contract should exist");
         assert_eq!(route_family_auth["cutover_ready"], false);
-        assert_eq!(route_family_memory["traffic_owner"], "Python");
+        assert_eq!(
+            route_family_memory["traffic_owner"],
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+        );
         let storage_artifact_contracts = json["storage_artifact_handoff_contracts"]["contracts"]
             .as_array()
             .expect("storage/artifact handoff contracts should be an array");
@@ -4588,7 +4597,9 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not full public /api/v1/conversations or chat import cutover")
+                .any(
+                    |claim| claim == "not full public /api/v1/conversations or chat import cutover"
+                )
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -5052,7 +5063,10 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/memory");
-        assert_eq!(json["surfaces"][0]["traffic_owner"], "Python");
+        assert_eq!(
+            json["surfaces"][0]["traffic_owner"],
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+        );
         assert_eq!(json["surfaces"][0]["scheduler_owner"], "Python");
         assert!(
             json["surfaces"][0]["stop_line"]
@@ -5271,7 +5285,10 @@ mod tests {
             json["surfaces"][0]["route_family"],
             "/api/v1/providers/credentials"
         );
-        assert_eq!(json["surfaces"][0]["traffic_owner"], "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)");
+        assert_eq!(
+            json["surfaces"][0]["traffic_owner"],
+            "hybrid (provider credential GET/OPTIONS reads -> Rust; credential create/delete/validate and provider validation gateway stay Python)"
+        );
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],

@@ -140,7 +140,7 @@ def audit_runtime_truth(runtime_domain_ownership: str, phase_c_blockers: str, jo
         "runtime_truth_keeps_remaining_modes_python_owned": _has_all(
             ownership,
             'domain: "memory_rebuild_runtime".to_string()',
-            "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned",
+            "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and memory public write/rebuild/status routes remain Python-owned; memory read-only GET/OPTIONS gateway exceptions do not change runtime ownership",
         )
         and _has_all(
             blockers,

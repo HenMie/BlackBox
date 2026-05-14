@@ -110,32 +110,34 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             surface.get("route_family") for surface in surfaces
         ]
         == ["/api/v1/memory"],
-        "fixture_keeps_memory_surface_python_owned_and_not_ready": all(
+        "fixture_keeps_memory_read_hybrid_below_full_cutover": all(
             surface.get("phase_f_batch", "").startswith("F-D ")
             and surface.get("rust_public_router") == "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
             and surface.get("gateway_surface")
-            == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
-            and surface.get("traffic_owner") == "Python"
-            and surface.get("rollback_target") == "Python"
+            == "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
+            and surface.get("traffic_owner")
+            == "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            and surface.get("rollback_target")
+            == "Python via removing the memory read-only GET/OPTIONS nginx exceptions"
             and surface.get("cutover_ready") is False
             and surface.get("rust_contract_sources")
             and surface.get("rust_internal_helpers")
             for surface in surfaces
         ),
-        "fixture_records_direct_memory_read_sidecars_without_gateway_exception": _has_all(
+        "fixture_records_memory_read_gateway_exceptions_without_write_transfer": _has_all(
             json.dumps(memory, sort_keys=True),
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
-            "public route-family owner remains Python",
+            "memory read-only GET/OPTIONS gateway exceptions",
+            "memory writes/rebuild/status/runtime remain Python",
         )
         and memory.get("rust_public_router") == "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
-        and memory.get("gateway_surface") == "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
-        and memory.get("traffic_owner") == "Python",
+        and memory.get("gateway_surface") == "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
+        and memory.get("traffic_owner") == "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)",
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
-            "public /api/v1/memory production traffic",
+            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list",
+            "memory writes/rebuild/status/runtime",
             "memory CRUD/table-scheme/table-fill write route ownership",
             "default table-fill scheme creation/legacy block patching",
             "table_fill/all runtime",
@@ -146,7 +148,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         ),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
         == [
-            "not public /api/v1/memory cutover",
+            "not full public /api/v1/memory route-family cutover",
             "not memory CRUD/table-scheme/table-fill public route ownership transfer",
             "not table-scheme default materialization/demotion transfer",
             "not table-fill default scheme creation/legacy block patch transfer",
@@ -168,12 +170,12 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "pub struct MemoryRouteFamilyContracts",
             "pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts",
             "memory_route_family_contracts_match_shared_truth_source",
-            "memory_route_family_contracts_keep_f_d_sidecars_below_public_cutover",
+            "memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover",
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list",
             "not table-fill default scheme creation/legacy block patch transfer",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
@@ -194,14 +196,14 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
     }
 
 
-def audit_memory_public_handler_prep(
+def audit_memory_public_read_gateway(
     *,
     memory_public_api_rs: str,
     rust_public_api_mod: str,
     nginx_conf: str,
 ) -> dict[str, bool]:
     return {
-        "rust_memory_vector_public_read_sidecars_are_registered_and_guarded": _has_all(
+        "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct VectorRecordResponse",
             "pub struct VectorPaginatedResponse",
@@ -227,8 +229,17 @@ def audit_memory_public_handler_prep(
         and "post(memory::" not in rust_public_api_mod
         and "patch(memory::" not in rust_public_api_mod
         and "delete(memory::" not in rust_public_api_mod
-        and "/api/v1/memory" not in nginx_conf,
-        "rust_memory_table_scheme_list_sidecar_is_existing_rows_only_and_guarded": _has_all(
+        and _has_all(
+            nginx_conf,
+            "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/page$ {",
+            "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableSchemeResponse",
             "pub async fn list_table_schemes(",
@@ -251,8 +262,15 @@ def audit_memory_public_handler_prep(
         and "post(memory::" not in rust_public_api_mod
         and "patch(memory::" not in rust_public_api_mod
         and "delete(memory::" not in rust_public_api_mod
-        and "/api/v1/memory" not in nginx_conf,
-        "rust_memory_table_fill_scheme_list_sidecar_is_existing_rows_only_and_guarded": _has_all(
+        and _has_all(
+            nginx_conf,
+            "location = /api/v1/memory/table-schemes {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableFillSchemeResponse",
             "pub struct TableFillSchemeBlockResponse",
@@ -279,7 +297,14 @@ def audit_memory_public_handler_prep(
         and "post(memory::" not in rust_public_api_mod
         and "patch(memory::" not in rust_public_api_mod
         and "delete(memory::" not in rust_public_api_mod
-        and "/api/v1/memory" not in nginx_conf,
+        and _has_all(
+            nginx_conf,
+            "location = /api/v1/memory/table-fill/schemes {",
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
     }
 
 
@@ -321,16 +346,16 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
         and _has_all(
             json.dumps(public_memory_row, sort_keys=True),
             '"/api/v1/memory"',
-            '"traffic_owner": "Python"',
+            '"traffic_owner": "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"',
             '"cutover_ready": false',
             "table_fill/all",
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "memory read-only GET/OPTIONS gateway exceptions",
             "default table-fill scheme creation/legacy block patching",
         ),
-        "runtime_truth_keeps_table_fill_all_and_public_route_python_owned": _has_all(
+        "runtime_truth_keeps_table_fill_all_and_memory_writes_python_owned": _has_all(
             normalized_runtime,
             'domain: "memory_rebuild_runtime".to_string()',
-            'vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned',
+            'vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and memory public write/rebuild/status routes remain Python-owned; memory read-only GET/OPTIONS gateway exceptions do not change runtime ownership',
         )
         and _has_all(
             normalized_queue,
@@ -367,12 +392,12 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
     execution_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     phase_d_section = _normalize(_section(verification_evidence, "## Phase D memory route-family contract truth audit"))
     return {
-        "route_owner_manifest_keeps_memory_python_owned": _has_all(
+        "route_owner_manifest_keeps_memory_read_hybrid_write_runtime_python_owned": _has_all(
             route_owner_manifest,
-            "| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python for public ingress; Rust for the landed vectors-only internal rebuild slice | Python for rebuild-related cron remains global Python lane | Python | Python |",
-            "direct sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
-            "no nginx exception",
-            "table_fill/all and public /api traffic remain Python-owned",
+            "| `/api/v1/memory` memory read-only vectors/table-schemes + CRUD/rebuild/writeback residual | hybrid (gateway exact/regex GET/OPTIONS → Rust) | production read-only memory exception | Python for writes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals | Python for public rebuild/status/table_fill/all ingress; Rust for landed vectors-only internals | Python for rebuild-related cron remains global Python lane | Python | Python |",
+            "GET/OPTIONS /api/v1/memory/vectors/{character_id}",
+            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+            "memory writes/rebuild/status/runtime and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
         ),
         "readme_indexes_memory_route_family_contract_truth": _has_all(
             documents,
@@ -391,7 +416,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
@@ -400,12 +425,12 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "This verification maps memory route-family contract truth only",
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration",
+            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list",
         )
         and _has_all(
             verification_evidence,
             "This verification maps memory route-family contract truth only",
-            "does **not** prove public /api/v1/memory cutover",
+            "does **not** prove full public /api/v1/memory route-family cutover",
             "does **not** prove table_fill/all memory rebuild runtime migration",
             "does **not** prove broad public /api cutover",
             "does **not** prove Python retirement",
@@ -450,7 +475,7 @@ def build_summary(
 ) -> dict[str, Any]:
     fixture_checks = audit_contract_fixture(json.loads(fixture))
     rust_checks = audit_rust_contract_surface(contracts_rs=contracts_rs, app_rs=app_rs, lib_rs=lib_rs)
-    public_handler_checks = audit_memory_public_handler_prep(
+    public_handler_checks = audit_memory_public_read_gateway(
         memory_public_api_rs=memory_public_api_rs,
         rust_public_api_mod=rust_public_api_mod,
         nginx_conf=nginx_conf,
@@ -477,7 +502,7 @@ def build_summary(
     stop_line = {
         "contract_fixture_ready": all(fixture_checks.values()),
         "rust_contract_surface_ready": all(rust_checks.values()),
-        "memory_public_handler_prep_ready": all(public_handler_checks.values()),
+        "memory_public_read_gateway_ready": all(public_handler_checks.values()),
         "memory_truth_ready": all(memory_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
     }
@@ -491,8 +516,8 @@ def build_summary(
     if stop_line["memory_route_family_contract_truth_ready"]:
         conclusion = (
             "Memory route-family contract truth is now explicit and executable. "
-            "The repo-backed record keeps public /api/v1/memory production traffic Python-owned, keeps table_fill/all Python-owned, "
-            "records the direct Rust read sidecars with no nginx exception, and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
+            "The repo-backed record keeps memory read-only GET/OPTIONS traffic hybrid-routed to Rust while memory writes/rebuild/status/runtime stay Python-owned, keeps table_fill/all Python-owned, "
+            "records memory read-only GET/OPTIONS gateway exceptions, and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
         )
     else:
         conclusion = (
@@ -527,13 +552,13 @@ def build_summary(
         "checks": {
             "contract_fixture": fixture_checks,
             "rust_contract_surface": rust_checks,
-            "memory_public_handler_prep": public_handler_checks,
+            "memory_public_read_gateway": public_handler_checks,
             "memory_truth": memory_checks,
             "docs_index": docs_checks,
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not public /api/v1/memory cutover",
+            "not full public /api/v1/memory route-family cutover",
             "not memory CRUD/table-scheme/table-fill public route ownership transfer",
             "not table-scheme default materialization/demotion transfer",
             "not table-fill default scheme creation/legacy block patch transfer",

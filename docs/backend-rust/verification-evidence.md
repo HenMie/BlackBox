@@ -780,16 +780,18 @@ fixtures, `runtime_domain_ownership.rs`, `runtime_job_queue_contracts.rs`,
 `route-owner-manifest-v0.md`, and
 `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` still keep
 F-D memory route-family work as contract/control-plane/runtime helper truth
-beneath the broad Python-owned `/api` lane. The audit records that public
-`/api/v1/memory` traffic remains Python-owned, while Rust coverage remains
-limited to retrieve contract truth, table-fill error materializers,
-vectors-only memory rebuild runtime/control-plane helpers, memory writeback
-internals, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration in
-`rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs`, with no nginx exception.
+beneath the broad Python-owned `/api` lane. The audit records that memory
+read-only GET/OPTIONS traffic for vector list/page/detail, table-scheme list,
+and table-fill scheme list is gateway-routed to Rust. Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list, while memory
+writes/rebuild/status/runtime remain Python-owned through `DEFAULT_API_UPSTREAM`.
+Rust coverage remains limited to retrieve contract truth, table-fill error
+materializers, vectors-only memory rebuild runtime/control-plane helpers,
+memory writeback internals, and memory read-only GET/OPTIONS gateway exceptions in
+`rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`.
 
 This verification maps memory route-family contract truth only:
 
-- it does **not** prove public /api/v1/memory cutover
+- it does **not** prove full public /api/v1/memory route-family cutover
 - it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer
 - it does **not** prove table-scheme default materialization/demotion transfer
 - it does **not** prove table-fill default scheme creation/legacy block patch transfer
@@ -812,7 +814,7 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle
 writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, conversation read-only exact/regex GET/OPTIONS exceptions, the narrow backup public-read GET
+the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, conversation read-only exact/regex GET/OPTIONS exceptions, memory read-only GET/OPTIONS exact/regex exceptions, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
@@ -843,7 +845,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail, prompt variables catalog, and model-preset/settings-model GET/OPTIONS gateway exceptions, memory direct Rust read sidecar route registration, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside the listed exceptions; conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership,
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail, prompt variables catalog, and model-preset/settings-model GET/OPTIONS gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin direct Rust read sidecar route registration exist but production gateway traffic remains Python-owned outside the listed exceptions; conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
@@ -1006,7 +1008,7 @@ storage/artifact blocker decomposition.
 This verification maps memory rebuild Phase C truth only:
 
 - it does **not** prove full `memory_rebuild_runtime` domain handoff
-- it does **not** prove broad public `/api/v1/memory` cutover
+- it does **not** prove full public `/api/v1/memory` route-family cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 

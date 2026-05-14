@@ -52,7 +52,7 @@
       "domain": "memory_rebuild_runtime",
       "surface": "job_runtime",
       "owner": "rust",
-      "notes": "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned"
+      "notes": "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and memory public write/rebuild/status routes remain Python-owned; memory read-only GET/OPTIONS gateway exceptions do not change runtime ownership"
     }
   ]
 }

@@ -47,7 +47,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
   record for the vectors-only `memory_rebuild_runtime` lane, kept as the
   memory-runtime sub-slice beneath the wider Phase C boundary
-- `memory-route-family-contract-truth-20260507.md` — repo-backed memory route-family contract truth pack for the still-Python-owned production `/api/v1/memory` family; keeps retrieve contracts, table-fill error materializers, vectors-only runtime, internal control-plane helpers, and direct Rust read sidecar registration with no nginx exception beneath public owner transfer
+- `memory-route-family-contract-truth-20260507.md` — repo-backed memory route-family contract truth pack for the read-only `/api/v1/memory` GET/OPTIONS hybrid; keeps retrieve contracts, table-fill error materializers, vectors-only runtime, internal control-plane helpers, and gateway-routed Rust vector/table-scheme/table-fill-scheme read handlers beneath full route-family owner transfer
 - `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` — repo-backed Phase D runtime-prep record for the still-Python-owned `table_fill` / `all` lane, kept as the prep-only boundary beneath the memory route-family contract truth pack
 - `remaining-flow-ralplan-20260331.md` — tracked repo copy of the remaining-flow
   ralplan truth source for full replacement sequencing and non-claims
@@ -1296,10 +1296,10 @@ work:
    calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger,
    and exact restore trigger as hybrid exceptions while character CRUD,
    provider/model/prompt/settings residual validation/write routes, sticker
-   auto-tag, MediaAsset storage ownership, memory read routes, and admin read
+   auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and admin read
    routes remain Python-owned outside their current hybrid exceptions or
    sidecar-only prep; moments/diary GET/OPTIONS reads are now rollback-scoped
-   read-only hybrid exceptions; conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory production traffic, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; memory read sidecars are registered in `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   read-only hybrid exceptions; conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned; memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and admin write/cleanup route families remain Python-owned; Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`; media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`
    below route-family-complete ownership; moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs`
@@ -1398,8 +1398,8 @@ work:
    table-fill HTTP error materializers, vectors-only memory rebuild runtime /
    control-plane helpers, memory writeback internals, and direct Rust sidecar vector
    list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration in `rust/crates/api-shell/src/public_api/memory.rs`
-   and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception,
-   while public `/api/v1/memory` production traffic, memory CRUD/table-scheme/table-fill
+   and `rust/crates/api-shell/src/public_api/mod.rs` through nginx GET/OPTIONS exceptions,
+   while memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill
    write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, `table_fill` / `all`, writeback status/SSE/result-shaping
    follow-up, and scheduler ownership remain Python-owned through
    `DEFAULT_API_UPSTREAM`. `audit_backend_rust_memory_route_family_contract_truth.py`
@@ -1422,11 +1422,10 @@ work:
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
-   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory read routes, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned, and memory
-   production traffic, media upload/delete/file-serving and storage/artifact
+   owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail GET/OPTIONS, prompt variables catalog GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character CRUD, provider/model/prompt/settings residual validation/write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, moments/diary read routes, and admin read routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep, while character list/detail GET/OPTIONS reads are now a rollback-scoped read-only hybrid exception, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned. Memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list via
+   `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`, while memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact
    ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD,
-   and admin write/cleanup route families remain Python-owned. Memory read sidecars are registered in
-   `rust/crates/api-shell/src/public_api/memory.rs` and `rust/crates/api-shell/src/public_api/mod.rs` with no nginx exception. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
+   and admin write/cleanup route families remain Python-owned. Media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in
    `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership. Moments/diary now have direct Rust sidecar read route registration in
    `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` through matching nginx read-only exceptions, and admin now has
    direct Rust sidecar read route registration for system-settings, stats, users
@@ -1615,7 +1614,7 @@ work:
 - The narrow backup public-read GET hybrid is **not** download/file-serving
   handoff, **not** storage/artifact ownership transfer, **not** Phase 5
   decommission, and **not** Python retirement.
-- This audit is **not** broad public `/api/v1/memory` cutover, **not** storage/
+- This audit is **not** full public `/api/v1/memory` route-family cutover, **not** storage/
   artifact ownership handoff, and **not** Python retirement.
 - The storage compatibility truth audit is **not** storage/artifact ownership
   handoff, **not** cleanup-handoff proof, **not** broad public `/api`
@@ -1839,8 +1838,8 @@ work:
   **not** conversation/message write/regeneration or SSE ownership transfer,
   **not** broad public `/api` cutover, **not** storage/artifact ownership
   handoff, and **not** Python retirement.
-- The memory route-family contract truth audit is **not** public
-  `/api/v1/memory` cutover, **not** memory CRUD/table-scheme/table-fill route
+- The memory route-family contract truth audit is **not** full public
+  `/api/v1/memory` route-family cutover, **not** memory CRUD/table-scheme/table-fill route
   ownership transfer, **not** `table_fill` / `all` memory rebuild runtime
   migration, **not** writeback status/SSE/result-shaping follow-up transfer,
   **not** scheduler ownership transfer, **not** broad public `/api` cutover,

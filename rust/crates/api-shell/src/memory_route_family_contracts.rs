@@ -63,26 +63,26 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "/_internal/candidate-write/memory-writeback-execute".to_string(),
             ],
             rust_public_router: Some("GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
-            gateway_surface: "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception".to_string(),
-            traffic_owner: "Python".to_string(),
+            gateway_surface: "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+            traffic_owner: "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)".to_string(),
             db_write_owner:
-                "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only"
+                "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only"
                     .to_string(),
             job_emitter_owner:
-                "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only"
+                "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only"
                     .to_string(),
             scheduler_owner: "Python".to_string(),
-            rollback_target: "Python".to_string(),
+            rollback_target: "Python via removing the memory read-only GET/OPTIONS nginx exceptions".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration exist; public route-family owner remains Python"
+                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory Rust helpers plus direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration are contract/control-plane/runtime/read-prep only with no nginx exception; they do not migrate public /api/v1/memory production traffic, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; they do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
-            "not public /api/v1/memory cutover".to_string(),
+            "not full public /api/v1/memory route-family cutover".to_string(),
             "not memory CRUD/table-scheme/table-fill public route ownership transfer".to_string(),
             "not table-scheme default materialization/demotion transfer".to_string(),
             "not table-fill default scheme creation/legacy block patch transfer".to_string(),
@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn memory_route_family_contracts_keep_f_d_sidecars_below_public_cutover() {
+    fn memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover() {
         let contracts = memory_route_family_contracts();
 
         assert_eq!(contracts.surfaces.len(), 1);
@@ -141,10 +141,16 @@ mod tests {
         );
         assert_eq!(
             surface.gateway_surface,
-            "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception"
+            "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
         );
-        assert_eq!(surface.traffic_owner, "Python");
-        assert_eq!(surface.rollback_target, "Python");
+        assert_eq!(
+            surface.traffic_owner,
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+        );
+        assert_eq!(
+            surface.rollback_target,
+            "Python via removing the memory read-only GET/OPTIONS nginx exceptions"
+        );
         assert!(!surface.cutover_ready);
         assert!(surface.stop_line.contains("table_fill/all runtime"));
         assert!(surface.stop_line.contains("writeback status/SSE"));
@@ -153,7 +159,7 @@ mod tests {
             contracts
                 .non_claims
                 .iter()
-                .any(|claim| claim == "not public /api/v1/memory cutover")
+                .any(|claim| claim == "not full public /api/v1/memory route-family cutover")
         );
         assert!(
             surface
@@ -168,7 +174,7 @@ mod tests {
                 .any(|source| source == "rust/crates/api-shell/src/public_api/mod.rs")
         );
         assert!(surface.stop_line.contains(
-            "direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration"
+            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list"
         ));
         assert!(
             contracts
@@ -203,11 +209,9 @@ mod tests {
             .find(|surface| surface.domain == "memory_rebuild_runtime")
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(rebuild_runtime.owner, "rust");
-        assert!(
-            rebuild_runtime
-                .notes
-                .contains("table_fill/all and public /api traffic remain Python-owned")
-        );
+        assert!(rebuild_runtime.notes.contains(
+            "table_fill/all and memory public write/rebuild/status routes remain Python-owned"
+        ));
 
         let queues = runtime_job_queue_contracts();
         let table_fill_all = queues

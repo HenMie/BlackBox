@@ -36,19 +36,19 @@
                 "/_internal/candidate-write/memory-writeback-execute"
             ],
             "rust_public_router": "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs",
-            "gateway_surface": "broad location /api/ -> DEFAULT_API_UPSTREAM; direct Rust sidecar has no nginx exception",
-            "traffic_owner": "Python",
-            "db_write_owner": "Python public route; Rust owns approved memory writeback and vectors-only rebuild internals only",
-            "job_emitter_owner": "Python for public ingress and table_fill/all; Rust for approved vectors/writeback internals only",
+            "gateway_surface": "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "traffic_owner": "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)",
+            "db_write_owner": "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only",
+            "job_emitter_owner": "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only",
             "scheduler_owner": "Python",
-            "rollback_target": "Python",
-            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, and direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration exist; public route-family owner remains Python",
+            "rollback_target": "Python via removing the memory read-only GET/OPTIONS nginx exceptions",
+            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
             "cutover_ready": false,
-            "stop_line": "Memory Rust helpers plus direct Rust sidecar vector list/page/detail, existing table-scheme list, and existing table-fill scheme list GET route registration are contract/control-plane/runtime/read-prep only with no nginx exception; they do not migrate public /api/v1/memory production traffic, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, or Python retirement."
+            "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; they do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
         }
     ],
     "non_claims": [
-        "not public /api/v1/memory cutover",
+        "not full public /api/v1/memory route-family cutover",
         "not memory CRUD/table-scheme/table-fill public route ownership transfer",
         "not table-scheme default materialization/demotion transfer",
         "not table-fill default scheme creation/legacy block patch transfer",
