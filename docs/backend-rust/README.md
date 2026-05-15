@@ -1574,7 +1574,10 @@ work:
     through an internal candidate-write primitive. Python candidate apply invokes
     that primitive after Rust apply when conversation attribution exists, using
     write-side `typed_fields` returned by Rust apply; unattributed vectorized
-    rows still fall back to Python. `memory_table_fill_finalize_plan.rs`
+    rows still fall back to Python. Python memory rebuild table-fill batches now
+    forward source-message ids only for single-conversation windows, allowing the
+    same attributed Rust apply + embedding bridge to run in candidate mode while
+    mixed windows stay on Python. `memory_table_fill_finalize_plan.rs`
     records token/finalize parity, `candidate_write.rs` / `app.rs` expose it as
     an internal finalize-plan primitive, and Python finalize can use that plan
     after Python-owned auto-fill runs without transferring follow-up ownership,

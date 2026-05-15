@@ -70,7 +70,11 @@ replace the Python runtime owner.
 the production batch loop for the remaining modes: it loads message batches,
 calls Python `generate_fill_instructions(...)`, then calls Python
 `apply_fill_instructions(...)`, and `rebuild_all(...)` still composes the
-vectors lane plus this Python-owned table-fill pass.
+vectors lane plus this Python-owned table-fill pass. The batch loop now passes
+source-message ids into `apply_fill_instructions(...)` only for
+single-conversation windows, which lets the existing candidate-write bridge use
+Rust apply + embedding side effects when attribution is unambiguous; mixed
+conversation windows still withhold ids and remain on the Python fallback.
 
 ### 4. Python still owns the follow-up auto-fill/result-shaping path
 
@@ -114,11 +118,15 @@ handling before any owner flip.
      embedding column update commands; `candidate_write.rs` / `app.rs` expose it
      through an internal candidate-write primitive. Rust apply responses now
      return write-side `typed_fields`, so Python can pass post-write field values
-     to the embedding primitive. When vectorized apply lacks conversation
-     attribution, Python still falls back to the existing `create_record(...)` /
-     `user_update_record(...)` path. Python `generate_fill_instructions(...)`
-     remains orchestration owner and the default/non-candidate
-     `apply_fill_instructions(...)` path remains mutation owner.
+     to the embedding primitive. The Python memory rebuild table-fill loop now
+     forwards source-message ids for single-conversation batches so that
+     candidate-write mode can exercise this Rust apply + embedding path during
+     attributed table-fill rebuild batches. When vectorized apply lacks
+     conversation attribution, Python still falls back to the existing
+     `create_record(...)` / `user_update_record(...)` path. Python
+     `generate_fill_instructions(...)` remains orchestration owner and the
+     default/non-candidate `apply_fill_instructions(...)` path remains mutation
+     owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
      query shapes, and an internal candidate_write-gated apply primitive, but

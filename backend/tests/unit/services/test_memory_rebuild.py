@@ -9,6 +9,7 @@ from app.constants import JobStatus
 from app.services.memory_rebuild import (
     get_rebuild_estimate,
     _build_table_fill_batches,
+    _table_fill_batch_source_message_ids,
     _load_all_messages,
     _check_cancelled,
     _update_progress,
@@ -98,6 +99,32 @@ class TestBuildTableFillBatches:
 
         assert batches[-1] == (8, 14)
         assert len(batches) == 7
+
+
+class TestTableFillBatchSourceMessageIds:
+    def test_returns_message_ids_for_single_conversation_batch(self):
+        conv_id = uuid.uuid4()
+        messages = []
+        for _ in range(2):
+            msg = MagicMock()
+            msg.id = uuid.uuid4()
+            msg.conversation_id = conv_id
+            messages.append(msg)
+
+        assert _table_fill_batch_source_message_ids(messages) == [
+            str(messages[0].id),
+            str(messages[1].id),
+        ]
+
+    def test_withholds_source_ids_for_mixed_conversation_batch(self):
+        messages = []
+        for _ in range(2):
+            msg = MagicMock()
+            msg.id = uuid.uuid4()
+            msg.conversation_id = uuid.uuid4()
+            messages.append(msg)
+
+        assert _table_fill_batch_source_message_ids(messages) == []
 
 
 # ---------------------------------------------------------------------------
@@ -281,6 +308,7 @@ class TestBatchedRebuildTableFill:
         msgs = []
         for i in range(count):
             msg = MagicMock()
+            msg.id = uuid.uuid4()
             msg.role = "user" if i % 2 == 0 else "assistant"
             msg.content = f"message-{i}"
             msg.created_at = datetime(2026, 1, 1, 0, i, tzinfo=timezone.utc)
@@ -345,6 +373,7 @@ class TestBatchedRebuildTableFill:
                 "app.services.memory_rebuild._update_progress",
                 new_callable=AsyncMock,
             ),
+            patch("app.services.memory_rebuild.rust_candidate_write_enabled", return_value=True),
             patch(
                 "app.services.memory_rebuild.delete_all_character_memory",
                 new_callable=AsyncMock,
@@ -389,6 +418,10 @@ class TestBatchedRebuildTableFill:
 
         assert observed_ranges[:2] == [(0, 2), (0, 4)]
         assert observed_ranges[-1] == (10, 16)
+        assert mock_apply.await_args_list[0].kwargs["source_message_ids"] == [
+            str(messages[0].id),
+            str(messages[1].id),
+        ]
 
     @pytest.mark.asyncio
     async def test_warmup_batches_when_few_messages(self, mock_db):
@@ -444,6 +477,63 @@ class TestBatchedRebuildTableFill:
         assert result["batches_total"] == 2
         assert result["batches_processed"] == 2
         assert mock_gen.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_source_ids_not_forwarded_when_candidate_write_disabled(self, mock_db):
+        """Default Python rebuild should not change source attribution semantics."""
+        messages = self._make_messages(2)
+        config = self._make_config(context_depth=3, update_frequency=1)
+        fill_resp = self._mock_fill_response(1)
+        apply_res = self._mock_apply_result(applied=1)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch("app.services.memory_rebuild.rust_candidate_write_enabled", return_value=False),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_apply,
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_gen.return_value = fill_resp
+            mock_apply.return_value = apply_res
+            mock_delete.return_value = 0
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        assert result["batches_total"] == 1
+        assert mock_apply.await_args.kwargs["source_message_ids"] is None
 
     @pytest.mark.asyncio
     async def test_zero_messages_early_return(self, mock_db):

@@ -19,6 +19,7 @@ from app.services.memory import clear_character_vectors, delete_all_character_me
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.compressor import run_compression
 from app.services.rag.embedding import embed_texts
+from app.services.rust_candidate_write import rust_candidate_write_enabled
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,35 @@ def _build_table_fill_batches(
         start = max(0, end - window)
         batches.append((start, end))
     return batches
+
+
+def _table_fill_batch_source_message_ids(messages: list[Message]) -> list[str]:
+    """Return source message ids only when a table-fill batch has one owner conversation.
+
+    Candidate Rust table-fill apply can run vectorized row embedding side effects only
+    with unambiguous conversation attribution. Keep mixed-conversation rebuild
+    windows on the existing Python fallback by withholding source ids.
+    """
+    conversation_id: uuid.UUID | None = None
+    source_message_ids: list[str] = []
+
+    for message in messages:
+        raw_message_id = getattr(message, "id", None)
+        raw_conversation_id = getattr(message, "conversation_id", None)
+        try:
+            message_id = uuid.UUID(str(raw_message_id))
+            message_conversation_id = uuid.UUID(str(raw_conversation_id))
+        except (TypeError, ValueError, AttributeError):
+            return []
+
+        if conversation_id is None:
+            conversation_id = message_conversation_id
+        elif message_conversation_id != conversation_id:
+            return []
+
+        source_message_ids.append(str(message_id))
+
+    return source_message_ids
 
 
 # ---------------------------------------------------------------------------
@@ -454,10 +484,16 @@ async def rebuild_table_fill(
             }
 
         # Build messages for this batch
+        batch_messages = all_messages[batch_start:batch_end]
         messages_for_fill = [
             {"role": m.role, "content": m.content or ""}
-            for m in all_messages[batch_start:batch_end]
+            for m in batch_messages
         ]
+        batch_source_message_ids = (
+            _table_fill_batch_source_message_ids(batch_messages)
+            if rust_candidate_write_enabled()
+            else []
+        )
 
         await _update_progress(db, job_id, "table_filling", batch_idx, total_batches)
 
@@ -478,7 +514,11 @@ async def rebuild_table_fill(
         # Apply instructions for this batch
         if batch_instructions:
             apply_result = await apply_fill_instructions(
-                db, user_id, character_id, batch_instructions,
+                db,
+                user_id,
+                character_id,
+                batch_instructions,
+                source_message_ids=batch_source_message_ids or None,
             )
             for r in apply_result.results:
                 if r.success:

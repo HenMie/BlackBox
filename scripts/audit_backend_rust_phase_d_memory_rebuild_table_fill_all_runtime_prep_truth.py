@@ -496,10 +496,16 @@ def audit_memory_rebuild_service(content: str) -> dict[str, bool]:
         "memory_rebuild_runtime_loop_keeps_table_fill_all_on_python": _has_all(
             normalized,
             "async def rebuild_table_fill(",
+            "from app.services.rust_candidate_write import rust_candidate_write_enabled",
+            "def _table_fill_batch_source_message_ids(",
             "from app.services.table_fill import apply_fill_instructions, generate_fill_instructions",
             'await _update_progress(db, job_id, "table_filling", batch_idx, total_batches)',
             "fill_response = await generate_fill_instructions(",
+            "batch_source_message_ids = (",
+            "_table_fill_batch_source_message_ids(batch_messages)",
+            "if rust_candidate_write_enabled()",
             "apply_result = await apply_fill_instructions(",
+            "source_message_ids=batch_source_message_ids or None",
             "async def rebuild_all(",
             "result_table = await rebuild_table_fill(",
         ),
@@ -576,7 +582,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python memory_rebuild table-fill batches now forward source-message ids for single-conversation windows so attributed candidate batches can exercise that Rust apply + embedding path. Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",

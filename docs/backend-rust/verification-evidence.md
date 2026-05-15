@@ -821,7 +821,11 @@ apply responses return write-side `typed_fields`, and Python passes those values
 to the internal Rust embedding primitive before returning the apply result. When
 vectorized candidate apply lacks attribution context, Python still falls back to
 its existing auto-embedding path; the default/non-candidate mutation loop remains
-Python-owned. `candidate_write.rs`
+Python-owned. The Python memory rebuild table-fill loop now forwards
+source-message ids to `apply_fill_instructions(...)` for single-conversation
+batches only, so candidate-write rebuild batches with unambiguous attribution
+can exercise the same Rust apply + embedding path while mixed-conversation
+windows stay on Python. `candidate_write.rs`
 plus `app.rs` now expose internal
 `/_internal/candidate-write/memory-table-fill-parse` and
 `/_internal/candidate-write/memory-table-fill-apply` primitives behind the
