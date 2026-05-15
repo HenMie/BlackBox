@@ -5602,7 +5602,7 @@ mod tests {
         assert_eq!(json["constraints"]["default_level"], "error");
         assert_eq!(
             json["persistence"]["cleanup_owner"],
-            "Python cleanup_error_logs_task remains separate"
+            "Python cleanup_error_logs_task worker remains separate"
         );
         assert!(
             json["stop_line"]
