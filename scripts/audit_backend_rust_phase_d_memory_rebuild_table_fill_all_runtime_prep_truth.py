@@ -395,10 +395,16 @@ def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
             "async fn candidate_write_memory_table_fill_embedding(",
             "Json(request): Json<MemoryTableFillEmbeddingRuntimeRequest>",
             ".apply_memory_table_fill_embedding(&request)",
+            '"/_internal/candidate-write/memory-table-fill-finalize-plan"',
+            "post(candidate_write_memory_table_fill_finalize_plan)",
+            "async fn candidate_write_memory_table_fill_finalize_plan(",
+            "Json(request): Json<MemoryTableFillFinalizeInput>",
+            "table_fill_finalize_plan(&request)",
         )
         and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
         and '"/api/v1/memory/table-fill-embedding"' not in content
+        and '"/api/v1/memory/table-fill-finalize-plan"' not in content
         and '"/api/v1/memory/table-fill/apply"' not in content,
     }
 
@@ -469,9 +475,11 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
             '"/_internal/candidate-write/memory-table-fill-parse"',
             '"/_internal/candidate-write/memory-table-fill-apply"',
             '"/_internal/candidate-write/memory-table-fill-embedding"',
+            '"/_internal/candidate-write/memory-table-fill-finalize-plan"',
             "async def parse_candidate_memory_table_fill_response(",
             "async def apply_candidate_memory_table_fill_instructions(",
             "async def apply_candidate_memory_table_fill_embeddings(",
+            "async def plan_candidate_memory_table_fill_finalize(",
             '"candidates": _candidate_json_safe(candidates)',
             "source_message_ids",
             "chat_summary_metadata",
@@ -508,6 +516,8 @@ def audit_writeback_service(content: str) -> dict[str, bool]:
             "Rust owns dequeue + execute path; Python retains auto-fill ownership and",
             'await _set_progress(user_id, progress_msg_id, "auto_filling", "running")',
             "fill_result = await auto_fill_if_due(",
+            "plan = await _plan_table_fill_finalize_progress(",
+            "plan_candidate_memory_table_fill_finalize(",
             '"auto_fill": fill_result,',
         ),
     }
@@ -576,7 +586,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
             "status": "partial",
-            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, and Python candidate apply can invoke it after Rust apply when conversation attribution exists; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write. Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
+            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, and Python candidate apply can invoke it after Rust apply when conversation attribution exists; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write. Rust also exposes an internal candidate_write finalize-plan primitive that Python finalize can use after Python-owned auto_fill_if_due runs to shape progress/result status. Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
@@ -590,7 +600,7 @@ def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
         "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, and the internal candidate_write table-fill parse/apply/embedding primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
-        "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
+        "Use the internal candidate_write finalize-plan primitive plus `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
 

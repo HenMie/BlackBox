@@ -1076,6 +1076,16 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
     db.commit = AsyncMock()
     db.add = MagicMock()
     db.execute = AsyncMock()
+    rust_finalize_plan = AsyncMock(
+        return_value={
+            "auto_fill_step_status": "completed",
+            "done_status": "completed",
+            "result_status": "ok",
+            "auto_fill_detail": {"updated": True},
+            "done_detail": {"chunks_stored": 3},
+            "stop_line": "candidate finalize plan only",
+        }
+    )
 
     progress_calls: list[tuple[str, str, str, dict | None]] = []
 
@@ -1086,6 +1096,12 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
 
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "plan_candidate_memory_table_fill_finalize",
+        rust_finalize_plan,
+    )
     monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
 
     result = await writeback_module.memory_writeback_finalize_task(
@@ -1111,6 +1127,14 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
         CHAR_ID,
         CONV_ID,
         source_message_ids=[source_msg_id],
+    )
+    rust_finalize_plan.assert_awaited_once_with(
+        execute_status="ok",
+        chunks_stored=3,
+        error=None,
+        auto_fill_updated=True,
+        auto_fill_error=False,
+        progress_message_id=uuid.UUID(progress_msg_id),
     )
     assert result == {
         "status": "ok",

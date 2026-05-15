@@ -129,9 +129,13 @@ handling before any owner flip.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
    - The repo now has a prep-only `memory_table_fill_finalize_plan.rs` contract
      for `table_fill` token attribution and writeback-finalize/auto-fill
-     progress/result shape. Rust candidate text generation now writes the
-     candidate-mode `table_fill` `token_usage_ledger` entry and Python avoids a
-     duplicate candidate-path write, but Rust does not run
+     progress/result shape, and `candidate_write.rs` / `app.rs` now expose that
+     shape through an internal candidate_write finalize-plan primitive. Python
+     `memory_writeback_finalize_task(...)` can call the Rust plan after its
+     Python-owned auto-fill step to shape progress/result status. Rust candidate
+     text generation now writes the candidate-mode `table_fill`
+     `token_usage_ledger` entry and Python avoids a duplicate candidate-path
+     write, but Rust does not run
      `auto_fill_if_due(...)` or replace Python
      `memory_writeback_finalize_task(...)`; Python remains production owner for
      table-fill-adjacent follow-up semantics outside the candidate text ledger

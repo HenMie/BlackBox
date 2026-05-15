@@ -34,6 +34,7 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-table-fill-parse",
     "/_internal/candidate-write/memory-table-fill-apply",
     "/_internal/candidate-write/memory-table-fill-embedding",
+    "/_internal/candidate-write/memory-table-fill-finalize-plan",
 }
 _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
@@ -1306,6 +1307,28 @@ async def apply_candidate_memory_table_fill_embeddings(
             "character_id": str(character_id),
             "conversation_id": str(conversation_id) if conversation_id else None,
             "candidates": _candidate_json_safe(candidates),
+        },
+    )
+
+
+async def plan_candidate_memory_table_fill_finalize(
+    *,
+    execute_status: str,
+    chunks_stored: int,
+    auto_fill_updated: bool,
+    auto_fill_error: bool,
+    error: str | None = None,
+    progress_message_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/memory-table-fill-finalize-plan",
+        {
+            "execute_status": execute_status,
+            "chunks_stored": chunks_stored,
+            "error": error,
+            "auto_fill_updated": auto_fill_updated,
+            "auto_fill_error": auto_fill_error,
+            "progress_message_id": str(progress_message_id) if progress_message_id else None,
         },
     )
 

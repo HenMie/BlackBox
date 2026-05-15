@@ -828,8 +828,12 @@ plus `app.rs` now expose internal
 candidate_write ownership gate, without adding a Redis queue, public
 `/api/v1/memory` route, broad production rebuild owner flip, or Python
 retirement. The finalize plan records `table_fill` token attribution
-and writeback-finalize/auto-fill progress/result semantics without running
-auto-fill or replacing Python follow-up ownership.
+and writeback-finalize/auto-fill progress/result semantics; `candidate_write.rs`
+plus `app.rs` expose it as an internal
+`/_internal/candidate-write/memory-table-fill-finalize-plan` primitive, and
+Python `memory_writeback_finalize_task(...)` can use that primitive after
+Python-owned `auto_fill_if_due(...)` runs to shape progress/result status. This
+still does not run auto-fill in Rust or replace Python follow-up ownership.
 The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
 required old-emitter shutdown evidence, no-dual-consumer checks, rollback
 targets, and in-flight handling requirements without changing live producers or

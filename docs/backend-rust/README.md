@@ -1574,8 +1574,10 @@ work:
     through an internal candidate-write primitive. Python candidate apply invokes
     that primitive after Rust apply when conversation attribution exists, using
     write-side `typed_fields` returned by Rust apply; unattributed vectorized
-    rows still fall back to Python. `memory_table_fill_finalize_plan.rs` records prep-only
-    token/finalize parity,
+    rows still fall back to Python. `memory_table_fill_finalize_plan.rs`
+    records token/finalize parity, `candidate_write.rs` / `app.rs` expose it as
+    an internal finalize-plan primitive, and Python finalize can use that plan
+    after Python-owned auto-fill runs without transferring follow-up ownership,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target

@@ -74,6 +74,7 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_start,
     plan_candidate_restore_archive_preflight,
     plan_candidate_restore_closeout,
+    plan_candidate_memory_table_fill_finalize,
 )
 from tests.conftest import CHAR_ID, USER_ID
 
@@ -1776,6 +1777,49 @@ async def test_memory_table_fill_embedding_posts_json_safe_candidate_payload():
                     "typed_fields": {"title": "Demo", "event_date": event_date.isoformat()},
                 }
             ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_finalize_plan_posts_progress_shape_payload():
+    progress_message_id = uuid.UUID("00000000-0000-0000-0000-000000000013")
+    client = _successful_async_client(
+        {
+            "auto_fill_step_status": "completed",
+            "done_status": "error",
+            "result_status": "partial_error",
+            "auto_fill_detail": {"updated": True},
+            "done_detail": {"chunks_stored": 2},
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await plan_candidate_memory_table_fill_finalize(
+            execute_status="partial_error",
+            chunks_stored=2,
+            error=None,
+            auto_fill_updated=True,
+            auto_fill_error=False,
+            progress_message_id=progress_message_id,
+        )
+
+    assert payload["result_status"] == "partial_error"
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-finalize-plan",
+        json={
+            "execute_status": "partial_error",
+            "chunks_stored": 2,
+            "error": None,
+            "auto_fill_updated": True,
+            "auto_fill_error": False,
+            "progress_message_id": str(progress_message_id),
         },
     )
 

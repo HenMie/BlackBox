@@ -15,6 +15,7 @@ from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
 from app.services.rust_candidate_write import (
     execute_candidate_memory_writeback,
+    plan_candidate_memory_table_fill_finalize,
     rust_candidate_write_enabled,
     write_candidate_memory_writeback_progress,
 )
@@ -104,6 +105,92 @@ def _parse_optional_uuid(raw_id: str | None) -> uuid.UUID | None:
         return uuid.UUID(raw_id)
     except (ValueError, TypeError):
         return None
+
+
+def _fallback_table_fill_finalize_plan(
+    *,
+    execute_status: str,
+    chunks_stored: int,
+    error: str | None,
+    auto_fill_updated: bool,
+    auto_fill_error: bool,
+) -> dict:
+    auto_fill_step_status = (
+        "error" if auto_fill_error else "completed" if auto_fill_updated else "skipped"
+    )
+    auto_fill_detail = {"updated": auto_fill_updated}
+    if auto_fill_error:
+        auto_fill_detail["error"] = "auto_fill_failed"
+
+    has_error = auto_fill_error or execute_status in {
+        "partial_error",
+        "embedding_error",
+        "error",
+    }
+    if error:
+        has_error = True
+
+    done_detail = {"chunks_stored": chunks_stored}
+    if error:
+        done_detail["error"] = error
+
+    return {
+        "auto_fill_step_status": auto_fill_step_status,
+        "done_status": "error" if has_error else _map_execute_status_to_done_status(execute_status),
+        "result_status": "partial_error" if has_error else "ok",
+        "auto_fill_detail": auto_fill_detail,
+        "done_detail": done_detail,
+    }
+
+
+async def _plan_table_fill_finalize_progress(
+    *,
+    execute_status: str,
+    chunks_stored: int,
+    error: str | None,
+    auto_fill_updated: bool,
+    auto_fill_error: bool,
+    progress_message_id: str | None,
+) -> dict:
+    fallback = _fallback_table_fill_finalize_plan(
+        execute_status=execute_status,
+        chunks_stored=chunks_stored,
+        error=error,
+        auto_fill_updated=auto_fill_updated,
+        auto_fill_error=auto_fill_error,
+    )
+    if not rust_candidate_write_enabled():
+        return fallback
+
+    try:
+        payload = await plan_candidate_memory_table_fill_finalize(
+            execute_status=execute_status,
+            chunks_stored=chunks_stored,
+            error=error,
+            auto_fill_updated=auto_fill_updated,
+            auto_fill_error=auto_fill_error,
+            progress_message_id=_parse_optional_uuid(progress_message_id),
+        )
+    except Exception as exc:
+        logger.warning("Rust table-fill finalize plan failed (non-fatal): %s", exc)
+        return fallback
+
+    required = {
+        "auto_fill_step_status",
+        "done_status",
+        "result_status",
+        "auto_fill_detail",
+        "done_detail",
+    }
+    if (
+        not isinstance(payload, dict)
+        or not required.issubset(payload)
+        or not isinstance(payload["auto_fill_detail"], dict)
+        or not isinstance(payload["done_detail"], dict)
+    ):
+        logger.warning("Rust table-fill finalize plan returned malformed payload (non-fatal)")
+        return fallback
+    return payload
 
 
 async def _resolve_profile_id(
@@ -428,7 +515,6 @@ async def memory_writeback_finalize_task(
         await _set_progress(user_id, progress_msg_id, "auto_filling", "running")
         fill_result = None
         auto_fill_status = "skipped"
-        has_error = status in {"partial_error", "embedding_error", "error"}
         try:
             from app.services.table_fill import auto_fill_if_due
 
@@ -443,32 +529,32 @@ async def memory_writeback_finalize_task(
         except Exception as exc:
             logger.warning("Auto fill failed (non-fatal): %s", exc)
             auto_fill_status = "error"
-            has_error = True
 
-        auto_fill_detail = {"updated": bool(fill_result)}
-        if auto_fill_status == "error":
-            auto_fill_detail["error"] = "auto_fill_failed"
+        plan = await _plan_table_fill_finalize_progress(
+            execute_status=status,
+            chunks_stored=chunks_stored,
+            error=error,
+            auto_fill_updated=bool(fill_result),
+            auto_fill_error=auto_fill_status == "error",
+            progress_message_id=progress_msg_id,
+        )
         await _set_progress(
             user_id,
             progress_msg_id,
             "auto_filling",
-            auto_fill_status,
-            auto_fill_detail,
+            str(plan["auto_fill_step_status"]),
+            plan["auto_fill_detail"],
         )
 
-        done_status = "error" if has_error else _map_execute_status_to_done_status(status)
-        done_detail = {"chunks_stored": chunks_stored}
-        if error:
-            done_detail["error"] = error
         await _finish_progress(
             user_id,
             progress_msg_id,
-            done_status,
-            done_detail,
+            str(plan["done_status"]),
+            plan["done_detail"],
         )
 
         return {
-            "status": "ok" if not has_error else "partial_error",
+            "status": str(plan["result_status"]),
             "chunks_stored": chunks_stored,
             "compression": compression,
             "auto_fill": fill_result,

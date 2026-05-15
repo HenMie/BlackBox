@@ -69,18 +69,18 @@ use crate::{
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
     MemoryTableFillApplyRuntimeResponse, MemoryTableFillEmbeddingRuntimeRequest,
-    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillHttpErrorContracts,
-    MemoryTableFillParseRequest, MemoryTableFillParseResponse, MessageHistoryPageContract,
-    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
-    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
-    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
-    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
-    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
-    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
-    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
-    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
+    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
+    MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts, MemoryTableFillParseRequest,
+    MemoryTableFillParseResponse, MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
+    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
+    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
+    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
@@ -135,7 +135,7 @@ use crate::{
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
     runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload,
     settings_model_preset_validation_contracts, sticker_contracts,
-    storage_artifact_handoff_contracts, user_profile_contracts,
+    storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
@@ -411,6 +411,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-table-fill-embedding",
             post(candidate_write_memory_table_fill_embedding),
+        )
+        .route(
+            "/_internal/candidate-write/memory-table-fill-finalize-plan",
+            post(candidate_write_memory_table_fill_finalize_plan),
         )
         .route(
             "/_internal/memory-rebuild/control-plane/materialize",
@@ -1095,6 +1099,23 @@ async fn candidate_write_memory_table_fill_embedding(
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_table_fill_finalize_plan(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillFinalizeInput>,
+) -> Result<Json<MemoryTableFillFinalizePlan>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "memory table-fill finalize plan is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    let mut plan = table_fill_finalize_plan(&request);
+    plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics for Python finalize follow-up, but it does not run auto_fill_if_due, enqueue table_fill/all rebuild jobs, replace Python memory_writeback_finalize_task, migrate table_fill/all runtime ownership, or retire Python.".to_string();
+    Ok(Json(plan))
 }
 
 async fn memory_rebuild_control_plane_materialize(
@@ -2047,12 +2068,12 @@ mod tests {
         MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
         MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
         MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-        MemoryTableFillInstructionPlan, MemoryTableFillInstructionResult,
-        MemoryTableFillParseRequest, MemoryTableFillParseResponse,
-        MemoryTableFillResponseParserContext, ModelPresetCanonicalizeRequest,
-        ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
-        ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
-        SettingsModelPresetValidationRequest,
+        MemoryTableFillFinalizeInput, MemoryTableFillInstructionPlan,
+        MemoryTableFillInstructionResult, MemoryTableFillParseRequest,
+        MemoryTableFillParseResponse, MemoryTableFillResponseParserContext,
+        ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
+        ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
+        RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -9174,6 +9195,7 @@ mod tests {
             })
             .expect("table-fill embedding body should serialize");
         let table_fill_embedding_response = app
+            .clone()
             .oneshot(
                 axum::http::Request::builder()
                     .method(Method::POST)
@@ -9200,6 +9222,47 @@ mod tests {
                 .as_str()
                 .expect("stop line")
                 .contains("production owner remains Python")
+        );
+
+        let table_fill_finalize_plan_body = serde_json::to_string(&MemoryTableFillFinalizeInput {
+            execute_status: "partial_error".to_string(),
+            chunks_stored: 2,
+            error: None,
+            auto_fill_updated: true,
+            auto_fill_error: false,
+            progress_message_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000998").expect("uuid should parse"),
+            ),
+        })
+        .expect("table-fill finalize plan body should serialize");
+        let table_fill_finalize_plan_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-table-fill-finalize-plan")
+                    .header("content-type", "application/json")
+                    .body(Body::from(table_fill_finalize_plan_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(table_fill_finalize_plan_response.status(), StatusCode::OK);
+        let table_fill_finalize_plan_json: Value = serde_json::from_slice(
+            &to_bytes(table_fill_finalize_plan_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            table_fill_finalize_plan_json["auto_fill_step_status"],
+            "completed"
+        );
+        assert_eq!(table_fill_finalize_plan_json["done_status"], "error");
+        assert!(
+            table_fill_finalize_plan_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not run auto_fill_if_due")
         );
     }
 }
