@@ -1549,7 +1549,8 @@ work:
     now records typed-field extraction, chat-summary metadata merge, source-message
     union, and per-instruction mutation/audit action planning as prep-only Rust
     contracts; `memory_table_fill_response_parser.rs` adds a prep-only legacy
-    JSON / CoAT `<tableEdit>` parser and apply-request assembler;
+    JSON / CoAT `<tableEdit>` parser and apply-request assembler, now exposed
+    through internal `/_internal/candidate-write/memory-table-fill-parse`;
     `memory_table_fill_apply_runtime.rs` adds a repository-neutral
     insert/update/delete/audit/rollback service foundation and
     `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit

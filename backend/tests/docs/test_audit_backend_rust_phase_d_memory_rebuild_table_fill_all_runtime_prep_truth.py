@@ -34,6 +34,9 @@ def _summary(module, **overrides):
         "table_fill_service": (
             REPO_ROOT / "backend/app/services/table_fill.py"
         ).read_text(),
+        "rust_candidate_write_service": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
         "table_fill_apply_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_plan.rs"
         ).read_text(),
@@ -88,6 +91,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
     assert summary["stop_line"] == {
         "phase_d_plan_ready": True,
         "table_fill_service_ready": True,
+        "rust_candidate_write_service_ready": True,
         "table_fill_apply_plan_source_ready": True,
         "queue_partition_plan_source_ready": True,
         "table_fill_apply_runtime_source_ready": True,
@@ -128,6 +132,27 @@ def test_phase_d_plan_missing_queue_partition_prerequisite_fails_audit():
     )
 
     assert summary["stop_line"]["phase_d_plan_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_rust_candidate_write_service_missing_parse_client_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write_service=service.replace(
+            "async def parse_candidate_memory_table_fill_response(",
+            "async def removed_parse_candidate_memory_table_fill_response(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_write_service_ready"] is False
     assert (
         summary["stop_line"][
             "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"

@@ -790,14 +790,16 @@ typed-field extraction, chat-summary metadata merge, source-message union,
 per-instruction create/update/delete action planning, audit patch shape,
 skipped-instruction errors, and rollback-on-error expectations without executing SQL
 or taking production runtime ownership. The response parser records legacy JSON
-and CoAT `<tableEdit>` parsing plus apply-request assembly without LLM calls,
-token writes, queue changes, public route registration, or production rebuild
-invocation. The repository-neutral apply runtime
+and CoAT `<tableEdit>` parsing plus apply-request assembly, and
+`/_internal/candidate-write/memory-table-fill-parse` exposes that parser as an
+internal primitive without LLM calls, token writes, queue changes, public route
+registration, SQL execution, or production rebuild invocation. The repository-neutral apply runtime
 service executes insert/update/delete result shaping, source-message union, audit
 commands, skipped-instruction results, and rollback hooks. The SQLx repository
 covers builtin/custom memory table insert/update/delete query shapes and memory
 audit-log writes. `candidate_write.rs` plus `app.rs` now expose an internal
-`/_internal/candidate-write/memory-table-fill-apply` primitive behind the
+`/_internal/candidate-write/memory-table-fill-parse` and
+`/_internal/candidate-write/memory-table-fill-apply` primitives behind the
 candidate_write ownership gate, without adding a Redis queue, public
 `/api/v1/memory` route, production rebuild invocation, or owner flip. The finalize plan records `table_fill` token attribution
 and writeback-finalize/auto-fill progress/result semantics without calling LLMs,

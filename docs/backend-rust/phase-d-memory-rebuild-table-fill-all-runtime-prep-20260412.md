@@ -41,9 +41,11 @@ metadata merge, source-message union, per-instruction create/update/delete
 action planning, audit patch shape, skipped-instruction errors, and
 rollback-on-error expectations. `rust/crates/api-shell/src/memory_table_fill_response_parser.rs`
 adds a prep-only legacy JSON / CoAT `<tableEdit>` response parser and
-apply-request assembler for that contract. These Rust contracts deliberately do
-not execute SQL, call LLMs, generate embeddings, commit transactions, enqueue
-work, or replace the Python runtime owner.
+apply-request assembler for that contract; `candidate_write.rs` / `app.rs` now
+expose the same parser as an internal
+`/_internal/candidate-write/memory-table-fill-parse` primitive. These Rust
+contracts deliberately do not execute SQL, call LLMs, generate embeddings,
+commit transactions, enqueue work, or replace the Python runtime owner.
 
 ### 3. The remaining rebuild runtime loop is still Python-owned
 
@@ -79,11 +81,12 @@ handling before any owner flip.
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
    - The repo now has a Rust prep-only apply-plan contract,
      `memory_table_fill_response_parser.rs` legacy JSON / CoAT `<tableEdit>`
-     parser plus apply-request assembler, a repository-neutral
+     parser plus internal candidate_write parse/apply-request assembler, a repository-neutral
      `memory_table_fill_apply_runtime.rs` service, a
      `memory_table_fill_sql_repository.rs` SQLx repository for builtin/custom
-     table-fill mutations and audit rows, and an internal
-     `/_internal/candidate-write/memory-table-fill-apply` primitive, but the
+     table-fill mutations and audit rows, and internal
+     `/_internal/candidate-write/memory-table-fill-parse` plus
+     `/_internal/candidate-write/memory-table-fill-apply` primitives, but the
      production `memory_rebuild` table_fill/all loop does not invoke it and it
      still lacks embedding/runtime integration proof; Python
      `generate_fill_instructions(...)` and `apply_fill_instructions(...)`
@@ -132,7 +135,7 @@ ownership.
 2. Continue from the prep-only `memory_table_fill_response_parser.rs` parser,
    repository-neutral `memory_table_fill_apply_runtime.rs` service,
    `memory_table_fill_sql_repository.rs` repository, and internal
-   candidate_write table-fill apply primitive toward production
+   candidate_write table-fill parse/apply primitives toward production
    `memory_rebuild` table_fill/all integration for the current
    `apply_fill_instructions(...)` mutation/audit runtime path, using the
    prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,

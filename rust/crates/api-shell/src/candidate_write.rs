@@ -40,6 +40,10 @@ use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeResponse,
     apply_memory_table_fill_instructions as apply_memory_table_fill_runtime_instructions,
 };
+use crate::memory_table_fill_response_parser::{
+    MemoryTableFillParseRequest, MemoryTableFillParseResponse,
+    parse_memory_table_fill_apply_request,
+};
 use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
@@ -498,6 +502,7 @@ const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 const RESTORE_START_MESSAGE: &str =
     "Restore job started. Your data will be read-only during restore.";
+pub const CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE: &str = "Memory table-fill parse through candidate_write is Phase D internal parser/assembler only: it parses legacy JSON/CoAT output and materializes a Rust apply request behind the candidate_write gate, but it does not execute SQL, call LLMs, enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python generate_fill_instructions/apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
 pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE: &str = "Memory table-fill apply through candidate_write is Phase D internal primitive only: it can execute Rust SQLx table-fill mutation/audit semantics when explicitly called through the candidate_write gate, but it does not enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
 
 impl CandidateWriteConfig {
@@ -1127,6 +1132,13 @@ pub trait CandidateWriteRepository: Send + Sync {
         _recent_dynamics: &str,
     ) -> Result<(), CandidateWriteError> {
         Ok(())
+    }
+
+    async fn parse_memory_table_fill_response(
+        &self,
+        request: &MemoryTableFillParseRequest,
+    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
+        Ok(parse_memory_table_fill_apply_request(request))
     }
 
     async fn apply_memory_table_fill(
@@ -3179,6 +3191,13 @@ pub trait CandidateWritePort: Send + Sync {
         request: &CandidateMemoryWritebackExecuteRequest,
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError>;
 
+    async fn parse_memory_table_fill_response(
+        &self,
+        request: &MemoryTableFillParseRequest,
+    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
+        Ok(parse_memory_table_fill_apply_request(request))
+    }
+
     async fn apply_memory_table_fill(
         &self,
         request: &MemoryTableFillApplyRuntimeRequest,
@@ -3849,6 +3868,18 @@ where
         .await
     }
 
+    pub fn parse_memory_table_fill_response(
+        &self,
+        request: &MemoryTableFillParseRequest,
+    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory table-fill parse primitive")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let mut response = parse_memory_table_fill_apply_request(request);
+        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE.to_string();
+        Ok(response)
+    }
+
     pub async fn apply_memory_table_fill(
         &self,
         request: &MemoryTableFillApplyRuntimeRequest,
@@ -4128,6 +4159,13 @@ where
         request: &CandidateMemoryWritebackExecuteRequest,
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
         CandidateWriteService::execute_memory_writeback(self, request).await
+    }
+
+    async fn parse_memory_table_fill_response(
+        &self,
+        request: &MemoryTableFillParseRequest,
+    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
+        CandidateWriteService::parse_memory_table_fill_response(self, request)
     }
 
     async fn apply_memory_table_fill(

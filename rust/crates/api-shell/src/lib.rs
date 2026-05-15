@@ -335,9 +335,10 @@ pub use memory_table_fill_http_errors::{
 };
 pub use memory_table_fill_response_parser::{
     MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE, MemoryTableFillColumnDescriptor,
-    MemoryTableFillParsedResponse, MemoryTableFillResponseParserContext,
-    MemoryTableFillResponseParserSkip, build_memory_table_fill_apply_runtime_request_from_response,
-    map_memory_table_fill_coat_data, parse_memory_table_fill_apply_runtime_request,
+    MemoryTableFillParseRequest, MemoryTableFillParseResponse, MemoryTableFillParsedResponse,
+    MemoryTableFillResponseParserContext, MemoryTableFillResponseParserSkip,
+    build_memory_table_fill_apply_runtime_request_from_response, map_memory_table_fill_coat_data,
+    parse_memory_table_fill_apply_request, parse_memory_table_fill_apply_runtime_request,
     parse_memory_table_fill_coat_response, parse_memory_table_fill_json_response,
     parse_memory_table_fill_llm_response,
 };

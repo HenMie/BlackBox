@@ -54,6 +54,46 @@ pub struct MemoryTableFillParsedResponse {
     pub stop_line: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryTableFillParseRequest {
+    pub user_id: Uuid,
+    pub character_id: Uuid,
+    pub content: String,
+    #[serde(default)]
+    pub context: MemoryTableFillResponseParserContext,
+    #[serde(default)]
+    pub source_message_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub chat_summary_metadata: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryTableFillParseResponse {
+    pub parsed: MemoryTableFillParsedResponse,
+    pub apply_request: MemoryTableFillApplyRuntimeRequest,
+    pub runtime_owner: String,
+    pub stop_line: String,
+}
+
+pub fn parse_memory_table_fill_apply_request(
+    request: &MemoryTableFillParseRequest,
+) -> MemoryTableFillParseResponse {
+    let parsed = parse_memory_table_fill_llm_response(&request.content, &request.context);
+    let apply_request = build_memory_table_fill_apply_runtime_request_from_response(
+        request.user_id,
+        request.character_id,
+        &parsed,
+        request.source_message_ids.clone(),
+        request.chat_summary_metadata.clone(),
+    );
+    MemoryTableFillParseResponse {
+        parsed,
+        apply_request,
+        runtime_owner: "rust parser/assembler only; Python production owner remains".to_string(),
+        stop_line: MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE.to_string(),
+    }
+}
+
 pub fn parse_memory_table_fill_llm_response(
     content: &str,
     context: &MemoryTableFillResponseParserContext,
@@ -686,7 +726,8 @@ fn record_id_for_row(
 mod tests {
     use super::{
         MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE, MemoryTableFillColumnDescriptor,
-        MemoryTableFillResponseParserContext, map_memory_table_fill_coat_data,
+        MemoryTableFillParseRequest, MemoryTableFillResponseParserContext,
+        map_memory_table_fill_coat_data, parse_memory_table_fill_apply_request,
         parse_memory_table_fill_apply_runtime_request, parse_memory_table_fill_llm_response,
     };
     use serde_json::{Map, Value, json};
@@ -785,6 +826,44 @@ mod tests {
         assert_eq!(request.instructions, parsed.instructions);
         assert_eq!(request.source_message_ids, vec![uuid(3)]);
         assert_eq!(request.chat_summary_metadata["turn_end"], json!(2));
+    }
+
+    #[test]
+    fn parse_request_response_keeps_apply_assembly_pure() {
+        let request = MemoryTableFillParseRequest {
+            user_id: uuid(1),
+            character_id: uuid(2),
+            content: json!({
+                "instructions": [
+                    {"op": "insert", "table": "tasks", "data": {"content": {"task_code": "Call Alice"}}}
+                ]
+            })
+            .to_string(),
+            context: context(),
+            source_message_ids: vec![uuid(3)],
+            chat_summary_metadata: object(json!({"turn_start": 1, "turn_end": 2})),
+        };
+
+        let response = parse_memory_table_fill_apply_request(&request);
+
+        assert_eq!(
+            response.runtime_owner,
+            "rust parser/assembler only; Python production owner remains"
+        );
+        assert_eq!(response.parsed.instructions.len(), 1);
+        assert_eq!(
+            response.apply_request.instructions,
+            response.parsed.instructions
+        );
+        assert_eq!(response.apply_request.source_message_ids, vec![uuid(3)]);
+        assert_eq!(
+            response.apply_request.chat_summary_metadata["turn_end"],
+            json!(2)
+        );
+        assert_eq!(
+            response.stop_line,
+            MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE
+        );
     }
 
     #[test]

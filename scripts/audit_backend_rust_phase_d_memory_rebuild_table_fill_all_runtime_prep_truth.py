@@ -10,6 +10,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PHASE_D_PLAN = REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
 TABLE_FILL_SERVICE = REPO_ROOT / "backend/app/services/table_fill.py"
+RUST_CANDIDATE_WRITE_SERVICE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 TABLE_FILL_APPLY_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_plan.rs"
 )
@@ -198,7 +199,10 @@ def audit_table_fill_response_parser_source(content: str) -> dict[str, bool]:
             "pub fn parse_memory_table_fill_json_response(",
             "pub fn parse_memory_table_fill_coat_response(",
             "pub fn map_memory_table_fill_coat_data(",
+            "pub fn parse_memory_table_fill_apply_request(",
             "pub fn parse_memory_table_fill_apply_runtime_request(",
+            "MemoryTableFillParseRequest",
+            "MemoryTableFillParseResponse",
             "MemoryTableFillApplyRuntimeRequest",
             "MemoryTableFillInstructionPlan",
             "legacy JSON and CoAT tableEdit",
@@ -294,8 +298,13 @@ def audit_table_fill_finalize_plan_source(content: str) -> dict[str, bool]:
 
 def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
     return {
-        "candidate_write_exposes_gated_table_fill_apply_primitive_without_owner_flip": _has_all(
+        "candidate_write_exposes_gated_table_fill_parse_and_apply_primitives_without_owner_flip": _has_all(
             content,
+            "pub const CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE",
+            "Memory table-fill parse through candidate_write is Phase D internal parser/assembler only",
+            "parse_memory_table_fill_apply_request",
+            "parse_memory_table_fill_response",
+            'forbid_production_write("memory table-fill parse primitive")',
             "pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE",
             "Memory table-fill apply through candidate_write is Phase D internal primitive only",
             "apply_memory_table_fill_runtime_instructions",
@@ -318,14 +327,20 @@ def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
 
 def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
     return {
-        "app_exposes_internal_candidate_write_table_fill_apply_route_only": _has_all(
+        "app_exposes_internal_candidate_write_table_fill_parse_and_apply_routes_only": _has_all(
             content,
+            '"/_internal/candidate-write/memory-table-fill-parse"',
+            "post(candidate_write_memory_table_fill_parse)",
+            "async fn candidate_write_memory_table_fill_parse(",
+            "Json(request): Json<MemoryTableFillParseRequest>",
+            ".parse_memory_table_fill_response(&request)",
             '"/_internal/candidate-write/memory-table-fill-apply"',
             "post(candidate_write_memory_table_fill_apply)",
             "async fn candidate_write_memory_table_fill_apply(",
             "Json(request): Json<MemoryTableFillApplyRuntimeRequest>",
             ".apply_memory_table_fill(&request)",
         )
+        and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
         and '"/api/v1/memory/table-fill/apply"' not in content,
     }
@@ -352,6 +367,21 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
             "apply_result = await apply_fill_instructions(",
             "config.updated_at = datetime.now(timezone.utc)",
         ),
+    }
+
+
+def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
+    return {
+        "python_candidate_client_knows_internal_table_fill_parse_without_public_cutover": _has_all(
+            content,
+            '"/_internal/candidate-write/memory-table-fill-parse"',
+            '"/_internal/candidate-write/memory-table-fill-apply"',
+            "async def parse_candidate_memory_table_fill_response(",
+            "source_message_ids",
+            "chat_summary_metadata",
+        )
+        and '"/api/v1/memory/table-fill-parse"' not in content
+        and '"/api/v1/memory/table-fill-apply"' not in content,
     }
 
 
@@ -439,7 +469,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and apply-request assembler, a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `generate_fill_instructions(...)` and `apply_fill_instructions(...)` remain production owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and internal candidate_write-gated parse/apply-request assembler, a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `generate_fill_instructions(...)` and `apply_fill_instructions(...)` remain production owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -462,7 +492,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill apply primitive as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -472,6 +502,7 @@ def build_summary(
     *,
     phase_d_plan: str,
     table_fill_service: str,
+    rust_candidate_write_service: str,
     memory_rebuild_service: str,
     writeback_service: str,
     runtime_domain_ownership: str,
@@ -489,6 +520,7 @@ def build_summary(
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
+    rust_candidate_write_checks = audit_rust_candidate_write_service(rust_candidate_write_service)
     table_fill_apply_plan_checks = audit_table_fill_apply_plan_source(table_fill_apply_plan_rs)
     queue_partition_plan_checks = audit_queue_partition_plan_source(queue_partition_plan_rs)
     table_fill_apply_runtime_checks = audit_table_fill_apply_runtime_source(
@@ -519,6 +551,7 @@ def build_summary(
     stop_line = {
         "phase_d_plan_ready": all(plan_checks.values()),
         "table_fill_service_ready": all(table_fill_checks.values()),
+        "rust_candidate_write_service_ready": all(rust_candidate_write_checks.values()),
         "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
         "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
@@ -562,6 +595,7 @@ def build_summary(
         "files": {
             "phase_d_plan": display_path(PHASE_D_PLAN),
             "table_fill_service": display_path(TABLE_FILL_SERVICE),
+            "rust_candidate_write_service": display_path(RUST_CANDIDATE_WRITE_SERVICE),
             "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
             "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
@@ -580,6 +614,7 @@ def build_summary(
         "checks": {
             "phase_d_plan": plan_checks,
             "table_fill_service": table_fill_checks,
+            "rust_candidate_write_service": rust_candidate_write_checks,
             "table_fill_apply_plan_source": table_fill_apply_plan_checks,
             "queue_partition_plan_source": queue_partition_plan_checks,
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
@@ -614,6 +649,7 @@ def main() -> int:
     summary = build_summary(
         phase_d_plan=_read(PHASE_D_PLAN),
         table_fill_service=_read(TABLE_FILL_SERVICE),
+        rust_candidate_write_service=_read(RUST_CANDIDATE_WRITE_SERVICE),
         memory_rebuild_service=_read(MEMORY_REBUILD_SERVICE),
         writeback_service=_read(WRITEBACK_SERVICE),
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),

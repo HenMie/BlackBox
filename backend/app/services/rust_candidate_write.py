@@ -30,6 +30,8 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback-progress",
     "/_internal/candidate-write/memory-writeback-compress",
     "/_internal/candidate-write/memory-writeback-execute",
+    "/_internal/candidate-write/memory-table-fill-parse",
+    "/_internal/candidate-write/memory-table-fill-apply",
 }
 _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
@@ -1306,6 +1308,28 @@ async def generate_candidate_text(
             "prompt": prompt,
             "max_tokens": max_tokens,
             "temperature": temperature,
+        },
+    )
+
+
+async def parse_candidate_memory_table_fill_response(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    content: str,
+    context: dict[str, Any] | None = None,
+    source_message_ids: list[uuid.UUID] | None = None,
+    chat_summary_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/memory-table-fill-parse",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "content": content,
+            "context": context or {},
+            "source_message_ids": [str(message_id) for message_id in (source_message_ids or [])],
+            "chat_summary_metadata": chat_summary_metadata or {},
         },
     )
 

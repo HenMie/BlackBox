@@ -69,16 +69,17 @@ use crate::{
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
     MemoryTableFillApplyRuntimeResponse, MemoryTableFillHttpErrorContracts,
-    MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
-    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
-    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
-    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
-    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
-    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
-    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
-    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
-    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
+    MemoryTableFillParseRequest, MemoryTableFillParseResponse, MessageHistoryPageContract,
+    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
+    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
+    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
+    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
+    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
+    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
+    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
+    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
@@ -397,6 +398,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-writeback-execute",
             post(candidate_write_memory_writeback_execute),
+        )
+        .route(
+            "/_internal/candidate-write/memory-table-fill-parse",
+            post(candidate_write_memory_table_fill_parse),
         )
         .route(
             "/_internal/candidate-write/memory-table-fill-apply",
@@ -1037,6 +1042,21 @@ async fn candidate_write_memory_writeback_execute(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .execute_memory_writeback(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_table_fill_parse(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillParseRequest>,
+) -> Result<Json<MemoryTableFillParseResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .parse_memory_table_fill_response(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -1970,6 +1990,7 @@ mod tests {
         AppState, build_router, health_payload, parity_contracts_payload, runtime_state_payload,
     };
     use crate::candidate_write::{
+        CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
@@ -2003,8 +2024,10 @@ mod tests {
         MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
         MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
-        MemoryTableFillApplyRuntimeResponse, MemoryTableFillInstructionPlan,
-        MemoryTableFillInstructionResult, ModelPresetCanonicalizeRequest,
+        MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
+        MemoryTableFillInstructionPlan, MemoryTableFillInstructionResult,
+        MemoryTableFillParseRequest, MemoryTableFillParseResponse,
+        MemoryTableFillResponseParserContext, ModelPresetCanonicalizeRequest,
         ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
         ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
         SettingsModelPresetValidationRequest,
@@ -2206,6 +2229,15 @@ mod tests {
                 }),
                 error: None,
             })
+        }
+
+        async fn parse_memory_table_fill_response(
+            &self,
+            request: &MemoryTableFillParseRequest,
+        ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
+            let mut response = crate::parse_memory_table_fill_apply_request(request);
+            response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE.to_string();
+            Ok(response)
         }
 
         async fn apply_memory_table_fill(
@@ -8939,6 +8971,81 @@ mod tests {
         .expect("json");
         assert_eq!(execute_json["status"], "ok");
         assert_eq!(execute_json["chunks_stored"], 1);
+
+        let mut table_index_map = std::collections::BTreeMap::new();
+        table_index_map.insert(0, "tasks".to_string());
+        let mut row_id_map = std::collections::BTreeMap::new();
+        row_id_map.insert(
+            "tasks".to_string(),
+            vec![
+                Uuid::parse_str("00000000-0000-0000-0000-000000000999").expect("uuid should parse"),
+            ],
+        );
+        let mut column_maps = std::collections::BTreeMap::new();
+        column_maps.insert(
+            "tasks".to_string(),
+            vec![
+                MemoryTableFillColumnDescriptor {
+                    key: "task_code".to_string(),
+                    typed_field: Some("title".to_string()),
+                },
+                MemoryTableFillColumnDescriptor {
+                    key: "status".to_string(),
+                    typed_field: Some("status".to_string()),
+                },
+            ],
+        );
+        let table_fill_parse_body = serde_json::to_string(&MemoryTableFillParseRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                .expect("uuid should parse"),
+            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                .expect("uuid should parse"),
+            content:
+                "<tableEdit>insertRow(0, {\"0\":\"Call Alice\",\"1\":\"pending\"})</tableEdit>"
+                    .to_string(),
+            context: MemoryTableFillResponseParserContext {
+                valid_tables: vec!["tasks".to_string()],
+                builtin_tables: vec!["tasks".to_string()],
+                table_index_map,
+                row_id_map,
+                column_maps,
+            },
+            source_message_ids: vec![
+                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
+            ],
+            chat_summary_metadata: Map::new(),
+        })
+        .expect("table-fill parse body should serialize");
+        let table_fill_parse_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-table-fill-parse")
+                    .header("content-type", "application/json")
+                    .body(Body::from(table_fill_parse_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(table_fill_parse_response.status(), StatusCode::OK);
+        let table_fill_parse_json: Value = serde_json::from_slice(
+            &to_bytes(table_fill_parse_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(table_fill_parse_json["parsed"]["response_format"], "coat");
+        assert_eq!(
+            table_fill_parse_json["apply_request"]["instructions"][0]["data"]["title"],
+            "Call Alice"
+        );
+        assert!(
+            table_fill_parse_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("parser/assembler only")
+        );
 
         let table_fill_body = serde_json::to_string(&MemoryTableFillApplyRuntimeRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
