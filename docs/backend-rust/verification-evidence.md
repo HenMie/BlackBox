@@ -790,10 +790,12 @@ per-instruction create/update/delete action planning, audit patch shape,
 skipped-instruction errors, and rollback-on-error expectations without executing SQL
 or taking production runtime ownership. The repository-neutral apply runtime
 service executes insert/update/delete result shaping, source-message union, audit
-commands, skipped-instruction results, and rollback hooks. The unmounted SQLx
-repository covers builtin/custom memory table insert/update/delete query shapes
-and memory audit-log writes without registering an Axum route, Redis queue, or
-production owner flip. The finalize plan records `table_fill` token attribution
+commands, skipped-instruction results, and rollback hooks. The SQLx repository
+covers builtin/custom memory table insert/update/delete query shapes and memory
+audit-log writes. `candidate_write.rs` plus `app.rs` now expose an internal
+`/_internal/candidate-write/memory-table-fill-apply` primitive behind the
+candidate_write ownership gate, without adding a Redis queue, public
+`/api/v1/memory` route, production rebuild invocation, or owner flip. The finalize plan records `table_fill` token attribution
 and writeback-finalize/auto-fill progress/result semantics without calling LLMs,
 writing token usage, running auto-fill, or replacing Python follow-up ownership.
 The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
@@ -803,7 +805,7 @@ consumers.
 
 This verification maps table-fill/all apply-plan prep only:
 
-- it does **not** prove mounted DB-backed Rust table-fill application runtime integration
+- it does **not** prove production memory_rebuild table_fill/all application runtime integration
 - it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof

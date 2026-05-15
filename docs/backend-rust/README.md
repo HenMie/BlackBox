@@ -1550,9 +1550,11 @@ work:
     union, and per-instruction mutation/audit action planning as prep-only Rust
     contracts; `memory_table_fill_apply_runtime.rs` adds a repository-neutral
     insert/update/delete/audit/rollback service foundation and
-    `memory_table_fill_sql_repository.rs` adds unmounted SQLx mutation/audit
-    repository coverage, and `memory_table_fill_finalize_plan.rs` records
-    prep-only token/finalize parity beneath the still-Python-owned runtime,
+    `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit
+    repository coverage, `candidate_write.rs`/`app.rs` add an internal gated
+    table-fill apply primitive beneath the still-Python-owned production
+    runtime, and `memory_table_fill_finalize_plan.rs` records prep-only
+    token/finalize parity,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target

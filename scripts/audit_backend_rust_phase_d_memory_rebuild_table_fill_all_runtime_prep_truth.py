@@ -25,6 +25,8 @@ TABLE_FILL_SQL_REPOSITORY_RS = (
 TABLE_FILL_FINALIZE_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
 )
+CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 RUNTIME_DOMAIN_OWNERSHIP = (
@@ -248,6 +250,45 @@ def audit_table_fill_finalize_plan_source(content: str) -> dict[str, bool]:
     }
 
 
+def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
+    return {
+        "candidate_write_exposes_gated_table_fill_apply_primitive_without_owner_flip": _has_all(
+            content,
+            "pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE",
+            "Memory table-fill apply through candidate_write is Phase D internal primitive only",
+            "apply_memory_table_fill_runtime_instructions",
+            "SqlxMemoryTableFillMutationRepository::new(self.pool.clone())",
+            "async fn apply_memory_table_fill(",
+            'forbid_production_write("memory table-fill apply primitive")',
+            "does not enqueue table_fill/all rebuild jobs",
+            "change public /api/v1/memory routing",
+            "disable Python apply_fill_instructions/auto_fill_if_due",
+            "migrate table_fill/all runtime ownership",
+            "retire Python",
+        ),
+        "candidate_write_apply_primitive_does_not_add_table_fill_queue_cutover": (
+            "RUST_MEMORY_REBUILD_TABLE_FILL_QUEUE_NAME" not in content
+            and "rust-memory-rebuild-table-fill" not in content
+            and "rust.memory_rebuild.table_fill.execute" not in content
+        ),
+    }
+
+
+def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
+    return {
+        "app_exposes_internal_candidate_write_table_fill_apply_route_only": _has_all(
+            content,
+            '"/_internal/candidate-write/memory-table-fill-apply"',
+            "post(candidate_write_memory_table_fill_apply)",
+            "async fn candidate_write_memory_table_fill_apply(",
+            "Json(request): Json<MemoryTableFillApplyRuntimeRequest>",
+            ".apply_memory_table_fill(&request)",
+        )
+        and '"/api/v1/memory/table-fill-apply"' not in content
+        and '"/api/v1/memory/table-fill/apply"' not in content,
+    }
+
+
 def audit_table_fill_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -356,7 +397,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a repository-neutral apply service plus an unmounted SQLx repository for builtin/custom table-fill mutations and audit rows, but it is not routed or invoked by production and still lacks embedding parity proof; Python `apply_fill_instructions(...)` remains production owner.",
+            "current_repo_truth": "Rust now has a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `apply_fill_instructions(...)` remains production owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -379,7 +420,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`, and `memory_table_fill_sql_repository.rs` as the shape/service/SQL sources for a future mounted Rust replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
+        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill apply primitive as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -400,6 +441,8 @@ def build_summary(
     table_fill_apply_runtime_rs: str,
     table_fill_sql_repository_rs: str,
     table_fill_finalize_plan_rs: str,
+    candidate_write_rs: str,
+    app_rs: str,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
@@ -414,6 +457,10 @@ def build_summary(
     table_fill_finalize_plan_checks = audit_table_fill_finalize_plan_source(
         table_fill_finalize_plan_rs
     )
+    candidate_table_fill_apply_checks = audit_candidate_table_fill_apply_source(
+        candidate_write_rs
+    )
+    app_table_fill_apply_route_checks = audit_app_internal_table_fill_apply_route(app_rs)
     memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
     writeback_checks = audit_writeback_service(writeback_service)
     runtime_checks = audit_runtime_truth(
@@ -431,6 +478,12 @@ def build_summary(
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
         "table_fill_finalize_plan_source_ready": all(table_fill_finalize_plan_checks.values()),
+        "candidate_table_fill_apply_source_ready": all(
+            candidate_table_fill_apply_checks.values()
+        ),
+        "app_internal_table_fill_apply_route_ready": all(
+            app_table_fill_apply_route_checks.values()
+        ),
         "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
         "writeback_service_ready": all(writeback_checks.values()),
         "runtime_truth_ready": all(runtime_checks.values()),
@@ -467,6 +520,8 @@ def build_summary(
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
             "table_fill_finalize_plan_rs": display_path(TABLE_FILL_FINALIZE_PLAN_RS),
+            "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "app_rs": display_path(APP_RS),
             "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
@@ -482,6 +537,8 @@ def build_summary(
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
             "table_fill_finalize_plan_source": table_fill_finalize_plan_checks,
+            "candidate_table_fill_apply_source": candidate_table_fill_apply_checks,
+            "app_internal_table_fill_apply_route": app_table_fill_apply_route_checks,
             "memory_rebuild_service": memory_rebuild_checks,
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
@@ -519,6 +576,8 @@ def main() -> int:
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
         table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
+        candidate_write_rs=_read(CANDIDATE_WRITE_RS),
+        app_rs=_read(APP_RS),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

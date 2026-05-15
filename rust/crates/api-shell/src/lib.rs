@@ -208,8 +208,8 @@ pub use calendar_contracts::{
     calendar_contracts,
 };
 pub use candidate_write::{
-    CandidateBackupExecuteRequest, CandidateBackupExecuteResponse,
-    CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CandidateBackupExecuteRequest,
+    CandidateBackupExecuteResponse, CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
     CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,

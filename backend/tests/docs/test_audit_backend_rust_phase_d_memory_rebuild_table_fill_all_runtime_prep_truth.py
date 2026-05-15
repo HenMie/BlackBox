@@ -49,6 +49,10 @@ def _summary(module, **overrides):
         "table_fill_finalize_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
         ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "memory_rebuild_service": (
             REPO_ROOT / "backend/app/services/memory_rebuild.py"
         ).read_text(),
@@ -86,6 +90,8 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "table_fill_apply_runtime_source_ready": True,
         "table_fill_sql_repository_source_ready": True,
         "table_fill_finalize_plan_source_ready": True,
+        "candidate_table_fill_apply_source_ready": True,
+        "app_internal_table_fill_apply_route_ready": True,
         "memory_rebuild_service_ready": True,
         "writeback_service_ready": True,
         "runtime_truth_ready": True,
@@ -325,6 +331,58 @@ def test_table_fill_finalize_plan_live_wiring_fails_audit():
         "finalize_plan_stays_pure_plan_not_live_followup_runtime"
     ] is False
     assert summary["stop_line"]["table_fill_finalize_plan_source_ready"] is False
+
+
+def test_candidate_table_fill_apply_missing_gate_fails_audit():
+    module = _load_module()
+    source = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=source.replace(
+            'forbid_production_write("memory table-fill apply primitive")',
+            'forbid_production_write("renamed primitive")',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_table_fill_apply_source_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_candidate_table_fill_apply_queue_cutover_claim_fails_audit():
+    module = _load_module()
+    source = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=source + '\nconst RUST_MEMORY_REBUILD_TABLE_FILL_QUEUE_NAME: &str = "x";\n',
+    )
+
+    assert summary["checks"]["candidate_table_fill_apply_source"][
+        "candidate_write_apply_primitive_does_not_add_table_fill_queue_cutover"
+    ] is False
+    assert summary["stop_line"]["candidate_table_fill_apply_source_ready"] is False
+
+
+def test_app_table_fill_apply_public_route_claim_fails_audit():
+    module = _load_module()
+    source = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=source + '\n.route("/api/v1/memory/table-fill-apply", post(handler))\n',
+    )
+
+    assert summary["stop_line"]["app_internal_table_fill_apply_route_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
 
 
 def test_runtime_truth_missing_table_fill_all_python_note_fails_audit():

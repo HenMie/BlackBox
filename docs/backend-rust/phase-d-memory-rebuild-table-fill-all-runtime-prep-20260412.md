@@ -76,17 +76,20 @@ handling before any owner flip.
 
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
    - The repo now has a Rust prep-only apply-plan contract and a
-     repository-neutral `memory_table_fill_apply_runtime.rs` service plus an
-     unmounted `memory_table_fill_sql_repository.rs` SQLx repository for
-     builtin/custom table-fill mutations and audit rows, but it is not routed
-     or invoked by production and still lacks embedding parity proof; Python
+     repository-neutral `memory_table_fill_apply_runtime.rs` service, a
+     `memory_table_fill_sql_repository.rs` SQLx repository for builtin/custom
+     table-fill mutations and audit rows, and an internal
+     `/_internal/candidate-write/memory-table-fill-apply` primitive, but the
+     production `memory_rebuild` table_fill/all loop does not invoke it and it
+     still lacks embedding/runtime integration proof; Python
      `apply_fill_instructions(...)` remains production owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
-   - The Rust service records per-instruction continuation, rollback hooks, and
-     SQL query shapes, but the repo does not yet have a mounted runtime path or
-     live transaction proof that matches the current per-instruction
-     commit/rollback behavior and partial-result semantics used by the Python
-     table-fill apply loop.
+   - The Rust service records per-instruction continuation, rollback hooks, SQL
+     query shapes, and an internal candidate_write-gated apply primitive, but
+     the repo does not yet have production memory_rebuild table_fill/all
+     integration or live transaction proof that matches the current
+     per-instruction commit/rollback behavior and partial-result semantics
+     used by the Python table-fill apply loop.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
    - The repo now has a prep-only `memory_table_fill_finalize_plan.rs` contract
      for `table_fill` token attribution and writeback-finalize/auto-fill
@@ -122,8 +125,9 @@ ownership.
 1. Keep `memory_rebuild_runtime` sign-off scoped to the landed vectors-only
    lane; do not widen review scope to `table_fill` / `all` yet.
 2. Continue from the repository-neutral `memory_table_fill_apply_runtime.rs`
-   service and unmounted `memory_table_fill_sql_repository.rs` repository toward
-   a mounted DB-backed Rust replacement for the current
+   service, `memory_table_fill_sql_repository.rs` repository, and internal
+   candidate_write table-fill apply primitive toward production
+   `memory_rebuild` table_fill/all integration for the current
    `apply_fill_instructions(...)` mutation/audit runtime path, using the
    prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,
    before attempting any `table_fill` / `all` runtime handoff claim.

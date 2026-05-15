@@ -98,6 +98,7 @@ fn map_candidate_write_error(err: CandidateWriteError, internal_detail: &'static
         | CandidateWriteError::Serialization(_)
         | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
+        | CandidateWriteError::TableFillApplyRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
         | CandidateWriteError::ArchivePath(_) => ApiError::internal(internal_detail),
     }
@@ -354,7 +355,8 @@ mod tests {
         CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
         CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
         CandidateWriteError, CandidateWritePort, ExportHistoryJobContract,
-        ExportHistoryLookupError, ExportHistoryLookupRequest,
+        ExportHistoryLookupError, ExportHistoryLookupRequest, MemoryTableFillApplyRuntimeRequest,
+        MemoryTableFillApplyRuntimeResponse,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -577,6 +579,13 @@ mod tests {
             &self,
             _request: &CandidateMemoryWritebackExecuteRequest,
         ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn apply_memory_table_fill(
+            &self,
+            _request: &MemoryTableFillApplyRuntimeRequest,
+        ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
             unreachable!("not used in backup public api tests")
         }
 

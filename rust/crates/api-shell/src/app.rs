@@ -67,17 +67,18 @@ use crate::{
     MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    MemoryRouteFamilyContracts, MemoryTableFillHttpErrorContracts, MessageHistoryPageContract,
-    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
-    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
-    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
-    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
-    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
-    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
-    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
-    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
+    MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
+    MemoryTableFillApplyRuntimeResponse, MemoryTableFillHttpErrorContracts,
+    MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
+    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
+    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
+    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
@@ -396,6 +397,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-writeback-execute",
             post(candidate_write_memory_writeback_execute),
+        )
+        .route(
+            "/_internal/candidate-write/memory-table-fill-apply",
+            post(candidate_write_memory_table_fill_apply),
         )
         .route(
             "/_internal/memory-rebuild/control-plane/materialize",
@@ -1032,6 +1037,21 @@ async fn candidate_write_memory_writeback_execute(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .execute_memory_writeback(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_table_fill_apply(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillApplyRuntimeRequest>,
+) -> Result<Json<MemoryTableFillApplyRuntimeResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .apply_memory_table_fill(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -1900,6 +1920,7 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
         | CandidateWriteError::Serialization(_)
         | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
+        | CandidateWriteError::TableFillApplyRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
         | CandidateWriteError::ArchivePath(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -1981,7 +2002,9 @@ mod tests {
         MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
         MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-        MemoryRebuildStatusLookupRequest, ModelPresetCanonicalizeRequest,
+        MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
+        MemoryTableFillApplyRuntimeResponse, MemoryTableFillInstructionPlan,
+        MemoryTableFillInstructionResult, ModelPresetCanonicalizeRequest,
         ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
         ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
         SettingsModelPresetValidationRequest,
@@ -2182,6 +2205,34 @@ mod tests {
                     character_dynamics_compressed: 1,
                 }),
                 error: None,
+            })
+        }
+
+        async fn apply_memory_table_fill(
+            &self,
+            request: &MemoryTableFillApplyRuntimeRequest,
+        ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
+            Ok(MemoryTableFillApplyRuntimeResponse {
+                results: request
+                    .instructions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, instruction)| MemoryTableFillInstructionResult {
+                        index,
+                        success: true,
+                        record_id: instruction.record_id.or_else(|| {
+                            Some(
+                                Uuid::parse_str("00000000-0000-0000-0000-000000000999")
+                                    .expect("uuid should parse"),
+                            )
+                        }),
+                        error: None,
+                    })
+                    .collect(),
+                runtime_owner:
+                    "rust repository-neutral apply service; Python production owner remains"
+                        .to_string(),
+                stop_line: "stubbed table-fill apply; production owner remains Python".to_string(),
             })
         }
 
@@ -8868,6 +8919,7 @@ mod tests {
         })
         .expect("execute body should serialize");
         let execute_response = app
+            .clone()
             .oneshot(
                 axum::http::Request::builder()
                     .method(Method::POST)
@@ -8887,5 +8939,51 @@ mod tests {
         .expect("json");
         assert_eq!(execute_json["status"], "ok");
         assert_eq!(execute_json["chunks_stored"], 1);
+
+        let table_fill_body = serde_json::to_string(&MemoryTableFillApplyRuntimeRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                .expect("uuid should parse"),
+            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                .expect("uuid should parse"),
+            instructions: vec![MemoryTableFillInstructionPlan {
+                op: "insert".to_string(),
+                table: "tasks".to_string(),
+                record_id: None,
+                data: json!({"content": {"task_code": "Call Alice"}})
+                    .as_object()
+                    .expect("object")
+                    .clone(),
+            }],
+            source_message_ids: vec![
+                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
+            ],
+            chat_summary_metadata: Map::new(),
+        })
+        .expect("table-fill apply body should serialize");
+        let table_fill_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-table-fill-apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(table_fill_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(table_fill_response.status(), StatusCode::OK);
+        let table_fill_json: Value = serde_json::from_slice(
+            &to_bytes(table_fill_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(table_fill_json["results"][0]["success"], true);
+        assert!(
+            table_fill_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("production owner remains Python")
+        );
     }
 }

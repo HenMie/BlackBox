@@ -35,6 +35,12 @@ use walkdir::WalkDir;
 
 use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
 use crate::config::ApiShellConfig;
+use crate::memory_table_fill_apply_runtime::{
+    MemoryTableFillApplyRuntimeError, MemoryTableFillApplyRuntimeRequest,
+    MemoryTableFillApplyRuntimeResponse,
+    apply_memory_table_fill_instructions as apply_memory_table_fill_runtime_instructions,
+};
+use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
@@ -450,6 +456,8 @@ pub enum CandidateWriteError {
     EmbeddingRuntime(#[from] EmbeddingRuntimeServiceError),
     #[error("text runtime error: {0}")]
     TextRuntime(#[from] TextRuntimeServiceError),
+    #[error("table-fill apply runtime error: {0}")]
+    TableFillApplyRuntime(#[from] MemoryTableFillApplyRuntimeError),
     #[error("archive io error: {0}")]
     ArchiveIo(#[from] std::io::Error),
     #[error("archive path error: {0}")]
@@ -490,6 +498,7 @@ const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 const RESTORE_START_MESSAGE: &str =
     "Restore job started. Your data will be read-only during restore.";
+pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE: &str = "Memory table-fill apply through candidate_write is Phase D internal primitive only: it can execute Rust SQLx table-fill mutation/audit semantics when explicitly called through the candidate_write gate, but it does not enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
 
 impl CandidateWriteConfig {
     pub fn from_api_shell_config(config: &ApiShellConfig) -> Result<Self, CandidateWriteError> {
@@ -1118,6 +1127,15 @@ pub trait CandidateWriteRepository: Send + Sync {
         _recent_dynamics: &str,
     ) -> Result<(), CandidateWriteError> {
         Ok(())
+    }
+
+    async fn apply_memory_table_fill(
+        &self,
+        _request: &MemoryTableFillApplyRuntimeRequest,
+    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "memory table-fill apply runtime is not configured".to_string(),
+        ))
     }
 
     async fn begin_memory_rebuild_runtime(
@@ -2219,6 +2237,14 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         Ok(())
     }
 
+    async fn apply_memory_table_fill(
+        &self,
+        request: &MemoryTableFillApplyRuntimeRequest,
+    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
+        let repository = SqlxMemoryTableFillMutationRepository::new(self.pool.clone());
+        Ok(apply_memory_table_fill_runtime_instructions(&repository, request).await)
+    }
+
     async fn begin_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
@@ -3153,6 +3179,11 @@ pub trait CandidateWritePort: Send + Sync {
         request: &CandidateMemoryWritebackExecuteRequest,
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError>;
 
+    async fn apply_memory_table_fill(
+        &self,
+        request: &MemoryTableFillApplyRuntimeRequest,
+    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError>;
+
     async fn start_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
@@ -3818,6 +3849,18 @@ where
         .await
     }
 
+    pub async fn apply_memory_table_fill(
+        &self,
+        request: &MemoryTableFillApplyRuntimeRequest,
+    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory table-fill apply primitive")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let mut response = self.repo.apply_memory_table_fill(request).await?;
+        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE.to_string();
+        Ok(response)
+    }
+
     pub async fn start_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
@@ -4085,6 +4128,13 @@ where
         request: &CandidateMemoryWritebackExecuteRequest,
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
         CandidateWriteService::execute_memory_writeback(self, request).await
+    }
+
+    async fn apply_memory_table_fill(
+        &self,
+        request: &MemoryTableFillApplyRuntimeRequest,
+    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
+        CandidateWriteService::apply_memory_table_fill(self, request).await
     }
 
     async fn start_memory_rebuild_runtime(
