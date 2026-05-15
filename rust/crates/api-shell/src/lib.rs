@@ -49,6 +49,7 @@ pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
 pub mod memory_table_fill_finalize_plan;
 pub mod memory_table_fill_http_errors;
+pub mod memory_table_fill_response_parser;
 pub mod memory_table_fill_sql_repository;
 pub mod message_history_read_contracts;
 pub mod message_media;
@@ -331,6 +332,14 @@ pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
     materialize_memory_table_fill_block_not_found_error,
     materialize_memory_table_fill_scheme_not_found_error, memory_table_fill_http_error_contracts,
+};
+pub use memory_table_fill_response_parser::{
+    MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE, MemoryTableFillColumnDescriptor,
+    MemoryTableFillParsedResponse, MemoryTableFillResponseParserContext,
+    MemoryTableFillResponseParserSkip, build_memory_table_fill_apply_runtime_request_from_response,
+    map_memory_table_fill_coat_data, parse_memory_table_fill_apply_runtime_request,
+    parse_memory_table_fill_coat_response, parse_memory_table_fill_json_response,
+    parse_memory_table_fill_llm_response,
 };
 pub use memory_table_fill_sql_repository::{
     MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, SqlxMemoryTableFillMutationRepository,

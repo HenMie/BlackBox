@@ -39,9 +39,11 @@ calls for the table-fill lane.
 semantics as a Rust **plan contract** only: typed-field extraction, chat-summary
 metadata merge, source-message union, per-instruction create/update/delete
 action planning, audit patch shape, skipped-instruction errors, and
-rollback-on-error expectations. It deliberately does not execute SQL, call
-LLMs, generate embeddings, commit transactions, enqueue work, or replace the
-Python runtime owner.
+rollback-on-error expectations. `rust/crates/api-shell/src/memory_table_fill_response_parser.rs`
+adds a prep-only legacy JSON / CoAT `<tableEdit>` response parser and
+apply-request assembler for that contract. These Rust contracts deliberately do
+not execute SQL, call LLMs, generate embeddings, commit transactions, enqueue
+work, or replace the Python runtime owner.
 
 ### 3. The remaining rebuild runtime loop is still Python-owned
 
@@ -75,14 +77,17 @@ handling before any owner flip.
 ## Exact missing primitives before a truthful `table_fill` / `all` owner flip
 
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
-   - The repo now has a Rust prep-only apply-plan contract and a
-     repository-neutral `memory_table_fill_apply_runtime.rs` service, a
+   - The repo now has a Rust prep-only apply-plan contract,
+     `memory_table_fill_response_parser.rs` legacy JSON / CoAT `<tableEdit>`
+     parser plus apply-request assembler, a repository-neutral
+     `memory_table_fill_apply_runtime.rs` service, a
      `memory_table_fill_sql_repository.rs` SQLx repository for builtin/custom
      table-fill mutations and audit rows, and an internal
      `/_internal/candidate-write/memory-table-fill-apply` primitive, but the
      production `memory_rebuild` table_fill/all loop does not invoke it and it
      still lacks embedding/runtime integration proof; Python
-     `apply_fill_instructions(...)` remains production owner.
+     `generate_fill_instructions(...)` and `apply_fill_instructions(...)`
+     remain production owners.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
      query shapes, and an internal candidate_write-gated apply primitive, but
@@ -124,8 +129,9 @@ ownership.
 
 1. Keep `memory_rebuild_runtime` sign-off scoped to the landed vectors-only
    lane; do not widen review scope to `table_fill` / `all` yet.
-2. Continue from the repository-neutral `memory_table_fill_apply_runtime.rs`
-   service, `memory_table_fill_sql_repository.rs` repository, and internal
+2. Continue from the prep-only `memory_table_fill_response_parser.rs` parser,
+   repository-neutral `memory_table_fill_apply_runtime.rs` service,
+   `memory_table_fill_sql_repository.rs` repository, and internal
    candidate_write table-fill apply primitive toward production
    `memory_rebuild` table_fill/all integration for the current
    `apply_fill_instructions(...)` mutation/audit runtime path, using the

@@ -19,6 +19,9 @@ QUEUE_PARTITION_PLAN_RS = (
 TABLE_FILL_APPLY_RUNTIME_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
 )
+TABLE_FILL_RESPONSE_PARSER_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_response_parser.rs"
+)
 TABLE_FILL_SQL_REPOSITORY_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
 )
@@ -182,6 +185,45 @@ def audit_table_fill_apply_runtime_source(content: str) -> dict[str, bool]:
             and "axum::" not in content
             and ".route(" not in content
             and ".lpush(" not in content
+        ),
+    }
+
+
+def audit_table_fill_response_parser_source(content: str) -> dict[str, bool]:
+    return {
+        "rust_response_parser_materializes_json_and_coat_apply_request_without_owner_flip": _has_all(
+            content,
+            "pub const MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE",
+            "pub fn parse_memory_table_fill_llm_response(",
+            "pub fn parse_memory_table_fill_json_response(",
+            "pub fn parse_memory_table_fill_coat_response(",
+            "pub fn map_memory_table_fill_coat_data(",
+            "pub fn parse_memory_table_fill_apply_runtime_request(",
+            "MemoryTableFillApplyRuntimeRequest",
+            "MemoryTableFillInstructionPlan",
+            "legacy JSON and CoAT tableEdit",
+            "record_id required for update/delete",
+            "unknown table index",
+            "row index",
+            "does not call LLMs",
+            "write token usage",
+            "enqueue Redis/TaskIQ work",
+            "public /api/v1/memory route",
+            "production memory_rebuild table_fill/all",
+            "replace Python generate_fill_instructions/apply_fill_instructions/auto_fill_if_due",
+            "migrate table_fill/all runtime ownership",
+            "retire Python",
+        ),
+        "rust_response_parser_stays_pure_parser_not_live_runtime": (
+            "sqlx::" not in content
+            and "PgPool" not in content
+            and "redis::" not in content
+            and "axum::" not in content
+            and "Router" not in content
+            and ".route(" not in content
+            and ".lpush(" not in content
+            and "generate_candidate_text" not in content
+            and "safe_record_usage" not in content
         ),
     }
 
@@ -397,7 +439,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `apply_fill_instructions(...)` remains production owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and apply-request assembler, a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `generate_fill_instructions(...)` and `apply_fill_instructions(...)` remain production owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -420,7 +462,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill apply primitive as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill apply primitive as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -439,6 +481,7 @@ def build_summary(
     table_fill_apply_plan_rs: str,
     queue_partition_plan_rs: str,
     table_fill_apply_runtime_rs: str,
+    table_fill_response_parser_rs: str,
     table_fill_sql_repository_rs: str,
     table_fill_finalize_plan_rs: str,
     candidate_write_rs: str,
@@ -450,6 +493,9 @@ def build_summary(
     queue_partition_plan_checks = audit_queue_partition_plan_source(queue_partition_plan_rs)
     table_fill_apply_runtime_checks = audit_table_fill_apply_runtime_source(
         table_fill_apply_runtime_rs
+    )
+    table_fill_response_parser_checks = audit_table_fill_response_parser_source(
+        table_fill_response_parser_rs
     )
     table_fill_sql_repository_checks = audit_table_fill_sql_repository_source(
         table_fill_sql_repository_rs
@@ -476,6 +522,7 @@ def build_summary(
         "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
         "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
+        "table_fill_response_parser_source_ready": all(table_fill_response_parser_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
         "table_fill_finalize_plan_source_ready": all(table_fill_finalize_plan_checks.values()),
         "candidate_table_fill_apply_source_ready": all(
@@ -518,6 +565,7 @@ def build_summary(
             "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
             "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
+            "table_fill_response_parser_rs": display_path(TABLE_FILL_RESPONSE_PARSER_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
             "table_fill_finalize_plan_rs": display_path(TABLE_FILL_FINALIZE_PLAN_RS),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
@@ -535,6 +583,7 @@ def build_summary(
             "table_fill_apply_plan_source": table_fill_apply_plan_checks,
             "queue_partition_plan_source": queue_partition_plan_checks,
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
+            "table_fill_response_parser_source": table_fill_response_parser_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
             "table_fill_finalize_plan_source": table_fill_finalize_plan_checks,
             "candidate_table_fill_apply_source": candidate_table_fill_apply_checks,
@@ -574,6 +623,7 @@ def main() -> int:
         table_fill_apply_plan_rs=_read(TABLE_FILL_APPLY_PLAN_RS),
         queue_partition_plan_rs=_read(QUEUE_PARTITION_PLAN_RS),
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
+        table_fill_response_parser_rs=_read(TABLE_FILL_RESPONSE_PARSER_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
         table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),

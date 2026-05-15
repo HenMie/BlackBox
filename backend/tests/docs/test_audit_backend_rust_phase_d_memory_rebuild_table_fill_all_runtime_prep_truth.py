@@ -43,6 +43,9 @@ def _summary(module, **overrides):
         "table_fill_apply_runtime_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
         ).read_text(),
+        "table_fill_response_parser_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_response_parser.rs"
+        ).read_text(),
         "table_fill_sql_repository_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
         ).read_text(),
@@ -88,6 +91,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "table_fill_apply_plan_source_ready": True,
         "queue_partition_plan_source_ready": True,
         "table_fill_apply_runtime_source_ready": True,
+        "table_fill_response_parser_source_ready": True,
         "table_fill_sql_repository_source_ready": True,
         "table_fill_finalize_plan_source_ready": True,
         "candidate_table_fill_apply_source_ready": True,
@@ -260,6 +264,42 @@ def test_table_fill_apply_runtime_live_sql_wiring_fails_audit():
     ] is False
     assert summary["stop_line"]["table_fill_apply_runtime_source_ready"] is False
 
+
+
+def test_table_fill_response_parser_missing_coat_parser_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_response_parser.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        table_fill_response_parser_rs=source.replace(
+            "pub fn parse_memory_table_fill_coat_response(",
+            "pub fn removed_parse_memory_table_fill_coat_response(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["table_fill_response_parser_source_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_table_fill_response_parser_live_runtime_wiring_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_response_parser.rs"
+    ).read_text()
+    summary = _summary(module, table_fill_response_parser_rs=source + "\nuse sqlx::PgPool;\n")
+
+    assert summary["checks"]["table_fill_response_parser_source"][
+        "rust_response_parser_stays_pure_parser_not_live_runtime"
+    ] is False
+    assert summary["stop_line"]["table_fill_response_parser_source_ready"] is False
 
 def test_table_fill_sql_repository_missing_audit_insert_fails_audit():
     module = _load_module()

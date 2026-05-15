@@ -1548,7 +1548,9 @@ work:
   - table-fill application / auto-fill orchestration; `memory_table_fill_apply_plan.rs`
     now records typed-field extraction, chat-summary metadata merge, source-message
     union, and per-instruction mutation/audit action planning as prep-only Rust
-    contracts; `memory_table_fill_apply_runtime.rs` adds a repository-neutral
+    contracts; `memory_table_fill_response_parser.rs` adds a prep-only legacy
+    JSON / CoAT `<tableEdit>` parser and apply-request assembler;
+    `memory_table_fill_apply_runtime.rs` adds a repository-neutral
     insert/update/delete/audit/rollback service foundation and
     `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit
     repository coverage, `candidate_write.rs`/`app.rs` add an internal gated
