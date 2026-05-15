@@ -87,22 +87,22 @@ use crate::{
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
-    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeJobQueueContracts, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, calendar_contracts, character_conversation_contracts,
-    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    conversation_read_contracts, create_media_asset, create_media_upload, delete_media_asset,
-    delete_media_file, delete_media_upload, error_report_contracts,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    RestoreStartContracts, RestoreStartMaterializeRequest, RestoreUploadStageResult,
+    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, StickerContracts,
+    StorageArtifactHandoffContracts, UserProfileContracts, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
+    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
+    error_report_contracts, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -137,12 +137,12 @@ use crate::{
     provider_model_prompt_contracts, provider_validation_contracts,
     public_route_family_migration_contracts, restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_job_queue_contracts, runtime_metrics_payload,
-    runtime_state_payload, settings_model_preset_validation_contracts, sticker_contracts,
-    storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
-    validate_media_asset_create_request, validate_media_asset_delete_request,
-    validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_request, write_media_file,
+    runtime_state_payload, settings_model_preset_validation_contracts, stage_restore_upload_files,
+    sticker_contracts, storage_artifact_handoff_contracts, table_fill_finalize_plan,
+    user_profile_contracts, validate_media_asset_create_request,
+    validate_media_asset_delete_request, validate_media_upload_create_request,
+    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
+    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -527,6 +527,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/restore/archive-preflight",
             post(candidate_write_restore_archive_preflight),
+        )
+        .route(
+            "/_internal/candidate-write/restore/upload-stage",
+            post(candidate_write_restore_upload_stage),
         )
         .route(
             "/_internal/candidate-write/restore/closeout-plan",
@@ -1471,6 +1475,18 @@ fn restore_uploads_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
         .join(user_id.to_string())
 }
 
+fn restore_upload_stage_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
+    PathBuf::from(storage_path)
+        .join("uploads")
+        .join(format!(".restore-stage-{}", user_id))
+}
+
+fn restore_upload_backup_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
+    PathBuf::from(storage_path)
+        .join("uploads")
+        .join(format!(".restore-backup-{}", user_id))
+}
+
 async fn candidate_write_restore_archive_preflight(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
@@ -1481,6 +1497,22 @@ async fn candidate_write_restore_archive_preflight(
     let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
     plan_restore_archive_preflight(archive_path, uploads_dir)
+        .map(Json)
+        .map_err(map_restore_archive_inspection_error)
+}
+
+async fn candidate_write_restore_upload_stage(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreArchivePreflightRequest>,
+) -> Result<Json<RestoreUploadStageResult>, (StatusCode, Json<ErrorPayload>)> {
+    if !is_restore_archive_filename(&request.filename) {
+        return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
+    }
+    let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
+    let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
+    let stage_dir = restore_upload_stage_dir(&state.storage_path, request.user_id);
+    let backup_dir = restore_upload_backup_dir(&state.storage_path, request.user_id);
+    stage_restore_upload_files(archive_path, uploads_dir, stage_dir, backup_dir)
         .map(Json)
         .map_err(map_restore_archive_inspection_error)
 }
@@ -6837,6 +6869,56 @@ mod tests {
             json["rebuild_character_ids"],
             json!(["00000000-0000-0000-0000-000000000456"])
         );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_stages_restore_uploads_through_internal_candidate_endpoint() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-restore-upload-stage-{}", Uuid::new_v4()));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        let uploads_dir = storage_root.join("uploads").join(user_id.to_string());
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
+        let archive_path = backup_dir.join("2026-04-15.tar.gz");
+        write_restore_archive(&archive_path, false);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "2026-04-15.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/upload-stage")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["staged_files"], json!(["uploads/images/hello.txt"]));
+        assert_eq!(json["replaced_existing_uploads"], true);
+        assert_eq!(
+            fs::read(uploads_dir.join("images/hello.txt")).expect("staged upload should exist"),
+            b"hello"
+        );
+        assert!(!uploads_dir.join("old.txt").exists());
 
         let _ = fs::remove_dir_all(storage_root);
     }

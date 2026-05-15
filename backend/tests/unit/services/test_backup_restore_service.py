@@ -11,6 +11,7 @@ import pytest
 
 from app.services.backup_restore import (
     RebuildQueueResult,
+    _candidate_restore_upload_stage_or_false,
     enqueue_vector_rebuilds,
     restore_from_backup,
 )
@@ -361,6 +362,10 @@ async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_s
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
+    assert wipe_and_import.await_args.kwargs == {
+        "candidate_restore_filename": filename,
+        "candidate_restore_upload_file_entries": [],
+    }
     enqueue.assert_awaited_once_with(
         mock_db,
         USER_ID,
@@ -369,6 +374,33 @@ async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_s
     assert user.status == "active"
     assert user.username == "Recovered"
     mock_db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_candidate_restore_upload_stage_falls_back_when_rust_payload_invalid(
+    monkeypatch,
+    caplog,
+):
+    filename = "2026-04-18.tar.gz"
+    upload_stage = AsyncMock(return_value={"unexpected": "shape"})
+
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_restore_upload_files",
+        upload_stage,
+    )
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    staged = await _candidate_restore_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=[],
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is False
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    assert "Rust restore upload-stage failed; falling back to Python upload extraction" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -423,6 +455,7 @@ async def test_restore_from_backup_candidate_write_warns_when_rust_preflight_dri
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
+    assert wipe_and_import.await_args.kwargs == {}
     assert user.status == "active"
     assert "Rust restore archive preflight drifted from Python restore import plan" in caplog.text
 
@@ -470,6 +503,7 @@ async def test_restore_from_backup_candidate_write_falls_back_when_rust_archive_
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
+    assert wipe_and_import.await_args.kwargs == {}
     enqueue.assert_awaited_once_with(
         mock_db,
         USER_ID,

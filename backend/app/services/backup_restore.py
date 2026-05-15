@@ -48,6 +48,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_restore_backup_not_found_detail,
     plan_candidate_restore_archive_preflight,
     rust_candidate_write_enabled,
+    stage_candidate_restore_upload_files,
 )
 
 from .backup_catalog import RESTORABLE_USER_FIELDS, _backup_dir, _uploads_dir
@@ -57,6 +58,7 @@ settings = get_settings()
 _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR = (
     "Rust restore archive preflight response validation failed"
 )
+_RESTORE_UPLOAD_STAGE_VALIDATION_ERROR = "Rust restore upload-stage response validation failed"
 
 
 @dataclass(slots=True)
@@ -452,6 +454,74 @@ def _candidate_restore_archive_preflight_matches_python_plan(
     return False
 
 
+def _validate_restore_upload_stage_payload(payload: object) -> dict[str, object]:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR},
+        )
+
+    if not isinstance(payload, dict):
+        raise invalid_payload()
+    if set(payload.keys()) != {"staged_files", "replaced_existing_uploads"}:
+        raise invalid_payload()
+    if not isinstance(payload["staged_files"], list) or not all(
+        isinstance(item, str) for item in payload["staged_files"]
+    ):
+        raise invalid_payload()
+    if type(payload["replaced_existing_uploads"]) is not bool:
+        raise invalid_payload()
+    return payload
+
+
+def _candidate_restore_upload_stage_matches_python_plan(
+    payload: dict[str, object],
+    *,
+    upload_file_entries: list[str],
+    uploads_dir_existed_before_stage: bool,
+) -> bool:
+    expected = {
+        "staged_files": upload_file_entries,
+        "replaced_existing_uploads": bool(upload_file_entries) and uploads_dir_existed_before_stage,
+    }
+    if payload == expected:
+        return True
+    logger.warning(
+        "Rust restore upload-stage response drifted from Python restore upload plan; "
+        "falling back to Python upload extraction"
+    )
+    return False
+
+
+async def _candidate_restore_upload_stage_or_false(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    upload_file_entries: list[str],
+    uploads_dir_existed_before_stage: bool,
+) -> bool:
+    if not rust_candidate_write_enabled():
+        return False
+    try:
+        payload = await stage_candidate_restore_upload_files(
+            user_id=user_id,
+            filename=filename,
+        )
+        stage_result = _validate_restore_upload_stage_payload(payload)
+        return _candidate_restore_upload_stage_matches_python_plan(
+            stage_result,
+            upload_file_entries=upload_file_entries,
+            uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
+        )
+    except CandidateWriteClientError as exc:
+        logger.warning(
+            "Rust restore upload-stage failed; falling back to Python upload extraction: %s",
+            exc,
+        )
+        return False
+
+
 async def _candidate_restore_archive_preflight_matches_python_plan_or_none(
     *,
     user_id: uuid.UUID,
@@ -755,6 +825,9 @@ async def _wipe_and_import(
     user_id: uuid.UUID,
     backup_data: dict,
     tar_opener,
+    *,
+    candidate_restore_filename: str | None = None,
+    candidate_restore_upload_file_entries: list[str] | None = None,
 ):
     has_user_profiles = bool(backup_data.get("user_profiles"))
     await _delete_user_data(db, user_id, keep_user_profiles=not has_user_profiles)
@@ -768,8 +841,18 @@ async def _wipe_and_import(
         if model is UserProfile:
             default_profile_id = await _load_default_profile_id(db, user_id)
 
-    with tar_opener() as tar:
-        _extract_upload_files(tar, _uploads_dir(user_id))
+    uploads_staged_by_rust = False
+    if candidate_restore_filename is not None and candidate_restore_upload_file_entries is not None:
+        uploads_staged_by_rust = await _candidate_restore_upload_stage_or_false(
+            user_id=user_id,
+            filename=candidate_restore_filename,
+            upload_file_entries=candidate_restore_upload_file_entries,
+            uploads_dir_existed_before_stage=_uploads_dir(user_id).exists(),
+        )
+
+    if not uploads_staged_by_rust:
+        with tar_opener() as tar:
+            _extract_upload_files(tar, _uploads_dir(user_id))
 
 
 async def enqueue_vector_rebuilds(
@@ -857,7 +940,7 @@ async def restore_from_backup(
                 data_file.close()
             upload_file_entries = _archive_upload_file_entries(tar)
 
-        await _candidate_restore_archive_preflight_matches_python_plan_or_none(
+        matched_rust_preflight = await _candidate_restore_archive_preflight_matches_python_plan_or_none(
             user_id=user_id,
             filename=filename,
             backup_data=backup_data,
@@ -871,7 +954,17 @@ async def restore_from_backup(
         def tar_opener():
             return tarfile.open(str(backup_path), "r:gz")
 
-        await _wipe_and_import(db, user_id, backup_data, tar_opener)
+        if matched_rust_preflight is not None:
+            await _wipe_and_import(
+                db,
+                user_id,
+                backup_data,
+                tar_opener,
+                candidate_restore_filename=filename,
+                candidate_restore_upload_file_entries=upload_file_entries,
+            )
+        else:
+            await _wipe_and_import(db, user_id, backup_data, tar_opener)
         _apply_user_metadata(user, backup_data.get("user"))
         rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))
         user.status = "active"

@@ -83,6 +83,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "backup_restore_vector_rebuild_followup + "
             "restore_start_job_emitter_route_validation_prep + "
             "restore_archive_preflight_adapter_prep + "
+            "restore_upload_stage_adapter_prep + "
             "restore_closeout_plan_adapter_prep + "
             "restore_public_trigger_exact_match_ingress + "
         "restore_archive_readability_import_profile_normalization_preflight_stage_prep + "
