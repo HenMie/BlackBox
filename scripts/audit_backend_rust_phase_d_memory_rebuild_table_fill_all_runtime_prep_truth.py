@@ -362,12 +362,16 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
             "typed_fields = _merge_chat_summary_metadata(typed_fields, chat_summary_metadata)",
             "await _write_audit_log(",
         ),
-        "table_fill_candidate_parse_bridge_stays_internal_not_owner_flip": _has_all(
+        "table_fill_candidate_parse_apply_bridge_stays_internal_not_owner_flip": _has_all(
             normalized,
-            "from app.services.rust_candidate_write import ( CandidateWriteClientError, generate_candidate_text, materialize_candidate_character_not_found_detail, materialize_candidate_memory_table_fill_scheme_not_found_detail, parse_candidate_memory_table_fill_response, rust_candidate_write_enabled, )",
+            "from app.services.rust_candidate_write import ( CandidateWriteClientError, apply_candidate_memory_table_fill_instructions, generate_candidate_text, materialize_candidate_character_not_found_detail, materialize_candidate_memory_table_fill_scheme_not_found_detail, parse_candidate_memory_table_fill_response, rust_candidate_write_enabled, )",
             "def _table_fill_response_from_candidate_parse(",
             "Rust table-fill parse endpoint returned missing parsed payload",
             "TableFillInstruction.model_validate(item)",
+            "def _table_fill_apply_result_from_candidate_apply(",
+            "Rust table-fill apply endpoint returned invalid results",
+            "payload = await apply_candidate_memory_table_fill_instructions(",
+            "return _table_fill_apply_result_from_candidate_apply(payload)",
         ),
         "table_fill_auto_fill_gate_stays_python_owned": _has_all(
             normalized,
@@ -382,11 +386,12 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
 
 def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
     return {
-        "python_candidate_client_knows_internal_table_fill_parse_without_public_cutover": _has_all(
+        "python_candidate_client_knows_internal_table_fill_parse_and_apply_without_public_cutover": _has_all(
             content,
             '"/_internal/candidate-write/memory-table-fill-parse"',
             '"/_internal/candidate-write/memory-table-fill-apply"',
             "async def parse_candidate_memory_table_fill_response(",
+            "async def apply_candidate_memory_table_fill_instructions(",
             "source_message_ids",
             "chat_summary_metadata",
         )
@@ -479,7 +484,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path now calls the internal candidate_write-gated parse/apply-request assembler, a repository-neutral apply service, a SQLx repository for builtin/custom table-fill mutations and audit rows, and an internal candidate_write-gated apply primitive, but the production memory_rebuild table_fill/all loop does not invoke it and still lacks embedding/runtime integration proof; Python `generate_fill_instructions(...)` and `apply_fill_instructions(...)` remain production owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can also call the internal candidate_write-gated Rust apply primitive. Rust has a repository-neutral apply service and a SQLx repository for builtin/custom table-fill mutations and audit rows, but the production owner flip is still not complete and still lacks embedding/runtime integration proof; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -502,7 +507,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use the Python candidate table-fill parse bridge, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]

@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 import re
+from typing import Any
 import uuid
 
 from sqlalchemy import func, select
@@ -25,6 +26,7 @@ from app.services.llm.base import LLMMessage, UsageInfo
 from app.services.llm.gateway import ModelPolicy
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    apply_candidate_memory_table_fill_instructions,
     generate_candidate_text,
     materialize_candidate_character_not_found_detail,
     materialize_candidate_memory_table_fill_scheme_not_found_detail,
@@ -1077,6 +1079,41 @@ def _table_fill_response_from_candidate_parse(payload: dict[str, object]) -> Tab
     )
 
 
+def _candidate_table_fill_apply_instructions(
+    instructions: list[TableFillInstruction],
+) -> list[dict[str, Any]]:
+    return [instruction.model_dump(mode="json") for instruction in instructions]
+
+
+def _candidate_source_message_ids(source_message_ids: list[str] | None) -> list[uuid.UUID]:
+    parsed_ids: list[uuid.UUID] = []
+    for message_id in source_message_ids or []:
+        try:
+            parsed_ids.append(uuid.UUID(str(message_id)))
+        except (TypeError, ValueError) as exc:
+            raise CandidateWriteClientError(
+                "Rust table-fill apply requires UUID source_message_ids",
+                status_code=502,
+                body={"source_message_id": str(message_id)},
+            ) from exc
+    return parsed_ids
+
+
+def _table_fill_apply_result_from_candidate_apply(
+    payload: dict[str, object],
+) -> TableFillApplyResult:
+    raw_results = payload.get("results")
+    if not isinstance(raw_results, list):
+        raise CandidateWriteClientError(
+            "Rust table-fill apply endpoint returned invalid results",
+            status_code=502,
+            body=payload,
+        )
+    return TableFillApplyResult(
+        results=[InstructionResult.model_validate(item) for item in raw_results],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Response parsing — CoAT format
 # ---------------------------------------------------------------------------
@@ -1779,6 +1816,16 @@ async def apply_fill_instructions(
     """
     results: list[InstructionResult] = []
     chat_summary_metadata = await _build_chat_summary_metadata(db, source_message_ids)
+
+    if rust_candidate_write_enabled():
+        payload = await apply_candidate_memory_table_fill_instructions(
+            user_id=user_id,
+            character_id=character_id,
+            instructions=_candidate_table_fill_apply_instructions(instructions),
+            source_message_ids=_candidate_source_message_ids(source_message_ids),
+            chat_summary_metadata=chat_summary_metadata,
+        )
+        return _table_fill_apply_result_from_candidate_apply(payload)
 
     for i, inst in enumerate(instructions):
         try:

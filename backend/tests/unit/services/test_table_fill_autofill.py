@@ -121,6 +121,11 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args, **_kwargs: object)
     monkeypatch.setattr(table_fill_module, "create_record", _fake_create_record)
     monkeypatch.setattr(table_fill_module, "_write_audit_log", AsyncMock(return_value=None))
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
+    rust_apply = AsyncMock(
+        side_effect=AssertionError("Rust apply should not run outside candidate_write mode")
+    )
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
 
     result = await table_fill_module.apply_fill_instructions(
         mock_db,
@@ -145,6 +150,126 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     assert captured_typed_fields["turn_start"] == 2
     assert captured_typed_fields["turn_end"] == 2
     assert captured_typed_fields["source_date"] == msg_end.created_at
+    rust_apply.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_instructions_candidate_write_uses_rust_apply_primitive(
+    monkeypatch, mock_db
+):
+    msg_start = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        created_at=datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc),
+    )
+    msg_end = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="assistant",
+        created_at=datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc),
+    )
+    created_record_id = uuid.uuid4()
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([msg_start, msg_end]),
+        _make_scalar_result(3),
+        _make_scalar_result(4),
+    ])
+    rust_apply = AsyncMock(
+        return_value={
+            "results": [
+                {
+                    "index": 0,
+                    "success": True,
+                    "record_id": str(created_record_id),
+                    "error": None,
+                }
+            ],
+            "runtime_owner": "rust candidate primitive only",
+            "stop_line": "production owner remains Python",
+        }
+    )
+
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
+    monkeypatch.setattr(
+        table_fill_module,
+        "create_record",
+        AsyncMock(side_effect=AssertionError("Python create_record should not run in candidate mode")),
+    )
+
+    result = await table_fill_module.apply_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [
+            TableFillInstruction(
+                op="insert",
+                table="chat_summaries",
+                data={"content": {"summary": "聊天摘要"}},
+            )
+        ],
+        source_message_ids=[str(msg_start.id), str(msg_end.id)],
+    )
+
+    rust_apply.assert_awaited_once()
+    rust_call = rust_apply.await_args.kwargs
+    assert rust_call["user_id"] == USER_ID
+    assert rust_call["character_id"] == CHAR_ID
+    assert rust_call["source_message_ids"] == [msg_start.id, msg_end.id]
+    assert rust_call["chat_summary_metadata"]["conversation_id"] == CONV_ID
+    assert rust_call["chat_summary_metadata"]["message_id_start"] == msg_start.id
+    assert rust_call["chat_summary_metadata"]["message_id_end"] == msg_end.id
+    assert rust_call["chat_summary_metadata"]["turn_start"] == 2
+    assert rust_call["chat_summary_metadata"]["turn_end"] == 2
+    assert rust_call["chat_summary_metadata"]["source_date"] == msg_end.created_at
+    assert rust_call["instructions"] == [
+        {
+            "op": "insert",
+            "table": "chat_summaries",
+            "record_id": None,
+            "data": {"content": {"summary": "聊天摘要"}},
+        }
+    ]
+    assert len(result.results) == 1
+    assert result.results[0].success is True
+    assert result.results[0].record_id == created_record_id
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_instructions_candidate_write_rejects_malformed_rust_apply_result(
+    monkeypatch, mock_db
+):
+    rust_apply = AsyncMock(
+        return_value={
+            "runtime_owner": "rust candidate primitive only",
+            "stop_line": "production owner remains Python",
+        }
+    )
+
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
+
+    with pytest.raises(
+        table_fill_module.CandidateWriteClientError,
+        match="Rust table-fill apply endpoint returned invalid results",
+    ):
+        await table_fill_module.apply_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            [
+                TableFillInstruction(
+                    op="insert",
+                    table="tasks",
+                    data={"content": {"title": "Call Alice"}},
+                )
+            ],
+            source_message_ids=None,
+        )
+
+    rust_apply.assert_awaited_once()
 
 
 @pytest.mark.asyncio

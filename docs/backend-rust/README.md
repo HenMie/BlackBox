@@ -1539,6 +1539,10 @@ work:
     `RUST_RUNTIME_MODE=candidate_write`
   - Python table-fill / auto-fill generate path now calls Rust text-generate
     when `RUST_RUNTIME_MODE=candidate_write`
+  - Python table-fill apply now has a candidate-write-only bridge to the Rust
+    internal table-fill apply primitive and rejects malformed Rust apply
+    results instead of silently reporting success; the default/non-candidate
+    apply loop remains Python-owned
 - Within the currently approved **Phase 3 allowed domains**, Rust now covers:
   1. chat write-producing stream path
   2. token usage ledger write path
@@ -1556,8 +1560,8 @@ work:
     insert/update/delete/audit/rollback service foundation and
     `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit
     repository coverage, `candidate_write.rs`/`app.rs` add an internal gated
-    table-fill apply primitive beneath the still-Python-owned production
-    runtime, and `memory_table_fill_finalize_plan.rs` records prep-only
+    table-fill apply primitive, and Python candidate-write apply can call it
+    beneath the still-Python-owned default production runtime; `memory_table_fill_finalize_plan.rs` records prep-only
     token/finalize parity,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all

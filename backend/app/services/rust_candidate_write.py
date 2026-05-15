@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -1330,6 +1331,38 @@ async def parse_candidate_memory_table_fill_response(
             "context": context or {},
             "source_message_ids": [str(message_id) for message_id in (source_message_ids or [])],
             "chat_summary_metadata": chat_summary_metadata or {},
+        },
+    )
+
+
+def _candidate_json_safe(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _candidate_json_safe(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_candidate_json_safe(item) for item in value]
+    return value
+
+
+async def apply_candidate_memory_table_fill_instructions(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    instructions: list[dict[str, Any]],
+    source_message_ids: list[uuid.UUID] | None = None,
+    chat_summary_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/memory-table-fill-apply",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "instructions": _candidate_json_safe(instructions),
+            "source_message_ids": [str(message_id) for message_id in (source_message_ids or [])],
+            "chat_summary_metadata": _candidate_json_safe(chat_summary_metadata or {}),
         },
     )
 

@@ -46,10 +46,16 @@ expose the same parser as an internal
 `/_internal/candidate-write/memory-table-fill-parse` primitive. In
 `RUST_RUNTIME_MODE=candidate_write`, Python `generate_fill_instructions(...)`
 now calls that internal parse primitive after Rust text generation, but Python
-still owns prompt/context orchestration, token recording, production rebuild
-flow, and apply/auto-fill execution. These Rust contracts deliberately do not
-execute SQL, call LLMs from the parser, generate embeddings, commit
-transactions, enqueue work, or replace the Python runtime owner.
+still owns prompt/context orchestration, token recording, and production
+rebuild flow. Python `apply_fill_instructions(...)` now also has a
+candidate-write-only bridge to
+`/_internal/candidate-write/memory-table-fill-apply`, so candidate mode can
+exercise Rust SQLx table-fill mutation/audit semantics under the explicit
+Rust gate. The default/non-candidate path is still the Python mutation loop,
+and the production `memory_rebuild` `table_fill` / `all` owner flip is still
+not claimed. These Rust contracts deliberately do not call LLMs from the
+parser, generate embeddings, enqueue work, change public memory routes, or
+replace the Python runtime owner.
 
 ### 3. The remaining rebuild runtime loop is still Python-owned
 
@@ -90,12 +96,12 @@ handling before any owner flip.
      `memory_table_fill_sql_repository.rs` SQLx repository for builtin/custom
      table-fill mutations and audit rows, and internal
      `/_internal/candidate-write/memory-table-fill-parse` plus
-     `/_internal/candidate-write/memory-table-fill-apply` primitives, but the
-     production `memory_rebuild` table_fill/all loop only reaches the parser via
-     Python's candidate-write generate path and does not invoke the Rust apply
-     primitive; it still lacks embedding/runtime integration proof. Python
-     `generate_fill_instructions(...)` remains orchestration owner and
-     `apply_fill_instructions(...)` remains mutation owner.
+     `/_internal/candidate-write/memory-table-fill-apply` primitives, and the
+     Python candidate-write apply path can now invoke the Rust apply primitive,
+     but this remains candidate-only and still lacks embedding/runtime
+     integration proof. Python `generate_fill_instructions(...)` remains
+     orchestration owner and the default/non-candidate
+     `apply_fill_instructions(...)` path remains mutation owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
      query shapes, and an internal candidate_write-gated apply primitive, but

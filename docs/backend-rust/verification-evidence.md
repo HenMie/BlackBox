@@ -795,15 +795,21 @@ and CoAT `<tableEdit>` parsing plus apply-request assembly, and
 internal primitive and Python's candidate-write table-fill generate path now
 uses it after Rust text generation, without parser-side LLM calls, token
 writes, queue changes, public route registration, SQL execution, Rust apply
-execution, or production owner transfer. The repository-neutral apply runtime
-service executes insert/update/delete result shaping, source-message union, audit
-commands, skipped-instruction results, and rollback hooks. The SQLx repository
-covers builtin/custom memory table insert/update/delete query shapes and memory
-audit-log writes. `candidate_write.rs` plus `app.rs` now expose an internal
+execution from the parser itself, or production owner transfer. The
+repository-neutral apply runtime service executes insert/update/delete result
+shaping, source-message union, audit commands, skipped-instruction results, and
+rollback hooks. The SQLx repository covers builtin/custom memory table
+insert/update/delete query shapes and memory audit-log writes.
+`backend/app/services/table_fill.py::apply_fill_instructions(...)` now has a
+candidate-write-only bridge to that Rust apply primitive and validates the Rust
+result shape instead of silently treating malformed responses as success; the
+default/non-candidate mutation loop remains Python-owned. `candidate_write.rs`
+plus `app.rs` now expose internal
 `/_internal/candidate-write/memory-table-fill-parse` and
 `/_internal/candidate-write/memory-table-fill-apply` primitives behind the
 candidate_write ownership gate, without adding a Redis queue, public
-`/api/v1/memory` route, production rebuild invocation, or owner flip. The finalize plan records `table_fill` token attribution
+`/api/v1/memory` route, broad production rebuild owner flip, or Python
+retirement. The finalize plan records `table_fill` token attribution
 and writeback-finalize/auto-fill progress/result semantics without calling LLMs,
 writing token usage, running auto-fill, or replacing Python follow-up ownership.
 The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
