@@ -40,6 +40,9 @@ def _summary(module, **overrides):
         "queue_partition_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs"
         ).read_text(),
+        "table_fill_apply_runtime_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
+        ).read_text(),
         "memory_rebuild_service": (
             REPO_ROOT / "backend/app/services/memory_rebuild.py"
         ).read_text(),
@@ -74,6 +77,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "table_fill_service_ready": True,
         "table_fill_apply_plan_source_ready": True,
         "queue_partition_plan_source_ready": True,
+        "table_fill_apply_runtime_source_ready": True,
         "memory_rebuild_service_ready": True,
         "writeback_service_ready": True,
         "runtime_truth_ready": True,
@@ -205,6 +209,42 @@ def test_queue_partition_plan_runtime_wiring_fails_audit():
         "queue_partition_plan_stays_pure_prep_not_runtime_wiring"
     ] is False
     assert summary["stop_line"]["queue_partition_plan_source_ready"] is False
+
+
+def test_table_fill_apply_runtime_missing_repository_trait_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        table_fill_apply_runtime_rs=source.replace(
+            "pub trait MemoryTableFillMutationRepository",
+            "pub trait RemovedMemoryTableFillMutationRepository",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["table_fill_apply_runtime_source_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_table_fill_apply_runtime_live_sql_wiring_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
+    ).read_text()
+    summary = _summary(module, table_fill_apply_runtime_rs=source + "\nuse sqlx::PgPool;\n")
+
+    assert summary["checks"]["table_fill_apply_runtime_source"][
+        "rust_apply_runtime_stays_repository_neutral_not_live_wiring"
+    ] is False
+    assert summary["stop_line"]["table_fill_apply_runtime_source_ready"] is False
 
 
 def test_runtime_truth_missing_table_fill_all_python_note_fails_audit():

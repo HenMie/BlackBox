@@ -46,6 +46,7 @@ pub mod media_upload;
 pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
+pub mod memory_table_fill_apply_runtime;
 pub mod memory_table_fill_http_errors;
 pub mod message_history_read_contracts;
 pub mod message_media;
@@ -310,6 +311,14 @@ pub use memory_table_fill_apply_plan::{
     MemoryTableFillInstructionPlan, build_memory_table_fill_apply_plan,
     build_memory_table_fill_apply_step_plan, extract_memory_table_fill_typed_fields,
     merge_memory_table_fill_chat_summary_metadata, merge_memory_table_fill_source_message_ids,
+};
+pub use memory_table_fill_apply_runtime::{
+    MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE, MemoryTableFillApplyRuntimeError,
+    MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
+    MemoryTableFillAuditCommand, MemoryTableFillCreateRecordCommand,
+    MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
+    MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
+    MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
 };
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,

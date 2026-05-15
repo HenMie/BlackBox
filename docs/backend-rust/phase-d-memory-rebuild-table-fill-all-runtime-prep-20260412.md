@@ -75,16 +75,18 @@ handling before any owner flip.
 ## Exact missing primitives before a truthful `table_fill` / `all` owner flip
 
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
-   - The repo now has a Rust prep-only apply-plan contract, but it still does
-     not have a production Rust replacement for `apply_fill_instructions(...)`
-     that executes mutations, typed-field persistence, chat-summary metadata
-     writes, source-message propagation, embedding updates, and audit-log
-     writes against the database.
+   - The repo now has a Rust prep-only apply-plan contract and a
+     repository-neutral `memory_table_fill_apply_runtime.rs` service that
+     executes insert/update/delete result shaping, source-message union, audit
+     commands, and rollback hooks in tests, but it still does not have a
+     production Rust SQLx replacement for `apply_fill_instructions(...)` that
+     persists mutations, typed fields, chat-summary metadata, embedding updates,
+     and audit-log rows against the database.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
-   - The Rust plan records the intended per-instruction boundary, but the repo
-     does not yet have a Rust runtime path that matches the current
-     per-instruction commit/rollback behavior and partial-result semantics used
-     by the Python table-fill apply loop.
+   - The Rust service records per-instruction continuation and rollback-hook
+     semantics, but the repo does not yet have a live SQL transaction path that
+     matches the current per-instruction commit/rollback behavior and
+     partial-result semantics used by the Python table-fill apply loop.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
    - The repo does not yet have a Rust-owned replacement for the Python
      `safe_record_usage(...)` attribution plus the Python-owned
@@ -117,7 +119,8 @@ ownership.
 
 1. Keep `memory_rebuild_runtime` sign-off scoped to the landed vectors-only
    lane; do not widen review scope to `table_fill` / `all` yet.
-2. Design and land a Rust-side replacement for the current
+2. Continue from the repository-neutral `memory_table_fill_apply_runtime.rs`
+   service toward a DB-backed Rust replacement for the current
    `apply_fill_instructions(...)` mutation/audit runtime path, using the
    prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,
    before attempting any `table_fill` / `all` runtime handoff claim.
