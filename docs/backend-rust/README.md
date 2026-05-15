@@ -1291,12 +1291,14 @@ work:
    **not** Python retirement.
 39b. `runtime_job_queue_contracts.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
-   `scheduler_lock.rs`, `scheduler_lock_redis.rs`, and
+   `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`,
+   and
    `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
    stop-lines executable. This freezes current truth that the Rust runtime
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
+   error-log cleanup plan is Phase 2 prep only,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
    scheduler still owns diary/moments/full cron evaluation, and Rust
    vectors-mode memory rebuild does not migrate `table_fill` / `all`. The

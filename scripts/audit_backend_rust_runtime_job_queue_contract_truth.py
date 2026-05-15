@@ -16,6 +16,9 @@ SCHEDULER_LOCK_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
 SCHEDULER_LOCK_REDIS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock_redis.rs"
 )
+ERROR_LOG_CLEANUP_PLAN_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
+)
 RUNTIME_JOB_QUEUE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
 )
@@ -177,6 +180,15 @@ def audit_runtime_job_queue_contract_catalog(
             "diary/moments/full cron ownership",
             "retire Python",
         ),
+        "maintenance_cleanup_keeps_python_runtime_with_rust_prep_plan_truth": _has_all(
+            json.dumps(rows["maintenance_error_log_cleanup"], sort_keys=True),
+            "app.services.error_log:cleanup_error_logs_task",
+            "python TaskIQ worker",
+            "Rust cleanup plan scaffold exists",
+            "retention_days + cutoff delete SQL shape",
+            "no production Rust maintenance worker",
+            "Maintenance cleanup remains Python-owned",
+        ),
     }
 
 
@@ -272,6 +284,54 @@ def audit_scheduler_lock_redis_adapter_source(source: str) -> dict[str, bool]:
             and "backup_cron_task" not in source
             and "diary_cron_task" not in source
             and "moment_cron_task" not in source
+        ),
+    }
+
+
+def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
+    return {
+        "cleanup_plan_declares_task_domain_and_result_contracts": _has_all(
+            source,
+            "pub const ERROR_LOG_CLEANUP_TASK_NAME: &str = \"app.services.error_log:cleanup_error_logs_task\";",
+            "pub const ERROR_LOG_CLEANUP_RUNTIME_DOMAIN: &str = \"maintenance_error_log_cleanup\";",
+            "pub const ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str =",
+            "pub struct ErrorLogCleanupPlan",
+            "pub struct ErrorLogCleanupTaskPayloadPlan",
+            "pub struct ErrorLogCleanupResultPlan",
+            "pub enum ErrorLogCleanupPlanError",
+            "pub fn build_error_log_cleanup_plan(",
+            "pub fn build_error_log_cleanup_task_payload_plan(",
+            "pub fn materialize_error_log_cleanup_result(",
+            "pub fn validate_error_log_cleanup_retention_days(",
+            "pub fn error_log_cleanup_delete_sql() -> &'static str",
+        ),
+        "cleanup_plan_matches_python_retention_and_delete_shape": _has_all(
+            source,
+            "if !(1..=365).contains(&retention_days)",
+            "RetentionDaysOutOfRange",
+            "requested_at_epoch_seconds.saturating_sub(retention_seconds)",
+            "\"DELETE FROM error_logs WHERE created_at < $1\"",
+            "taskiq_compatible_payload",
+            "cleanup_completed",
+        ),
+        "cleanup_plan_keeps_runtime_nonclaims_explicit": _has_all(
+            source,
+            "Phase 2 prep only",
+            "does not replace the Python TaskIQ cleanup worker",
+            "execute DELETE statements in production",
+            "enqueue through the reliable queue",
+            "prove retry/dead-letter behavior",
+            "transfer maintenance cleanup runtime ownership",
+            "retire Python",
+        ),
+        "cleanup_plan_is_not_production_runtime_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "AsyncSession" not in source
+            and "TaskiqScheduler" not in source
+            and ".execute(" not in source
+            and ".lpush(" not in source
+            and "cleanup_old_error_logs(" not in source
         ),
     }
 
@@ -408,10 +468,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`reliable_queue.rs`",
             "`scheduler_lock.rs`",
             "`scheduler_lock_redis.rs`",
+            "`error_log_cleanup_plan.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
+            "error-log cleanup plan is Phase 2 prep only",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
@@ -445,12 +507,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "reliable_queue.rs",
             "scheduler_lock.rs",
             "scheduler_lock_redis.rs",
+            "error_log_cleanup_plan.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
+            "error-log cleanup plan",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
@@ -478,6 +542,7 @@ def build_summary(
     reliable_queue_rs: str,
     scheduler_lock_rs: str,
     scheduler_lock_redis_rs: str,
+    error_log_cleanup_plan_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -502,6 +567,9 @@ def build_summary(
     scheduler_lock_redis_audit = audit_scheduler_lock_redis_adapter_source(
         scheduler_lock_redis_rs
     )
+    error_log_cleanup_plan_audit = audit_error_log_cleanup_plan_source(
+        error_log_cleanup_plan_rs
+    )
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -522,6 +590,7 @@ def build_summary(
         "reliable_queue_scaffold_source_ready": _ready(reliable_queue_audit),
         "scheduler_lock_scaffold_source_ready": _ready(scheduler_lock_audit),
         "scheduler_lock_redis_adapter_source_ready": _ready(scheduler_lock_redis_audit),
+        "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -539,6 +608,7 @@ def build_summary(
             "reliable_queue_rs": display_path(RELIABLE_QUEUE_RS),
             "scheduler_lock_rs": display_path(SCHEDULER_LOCK_RS),
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
+            "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
@@ -553,6 +623,7 @@ def build_summary(
             "reliable_queue_scaffold_source": reliable_queue_audit,
             "scheduler_lock_scaffold_source": scheduler_lock_audit,
             "scheduler_lock_redis_adapter_source": scheduler_lock_redis_audit,
+            "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -594,6 +665,7 @@ def main() -> int:
         reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
+        error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),

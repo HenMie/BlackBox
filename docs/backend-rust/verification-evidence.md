@@ -747,11 +747,11 @@ This verification maps runtime/scheduler blocker truth only:
 Run
 `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
 to confirm `runtime_job_queue_contracts.rs`,
-`runtime_job_queue_contracts.json`, reliable_queue.rs, scheduler_lock.rs, scheduler_lock_redis.rs, `candidate_write.rs`,
+`runtime_job_queue_contracts.json`, reliable_queue.rs, scheduler_lock.rs, scheduler_lock_redis.rs, error_log_cleanup_plan.rs, `candidate_write.rs`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
-The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only.
+The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup plan remains Phase 2 prep only.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 and backup worker queues distinct from the still-Python TaskIQ runtime domains:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -768,6 +768,7 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
 - it does **not** prove production scheduler lock integration
+- it does **not** prove production error-log cleanup runtime integration
 - it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement

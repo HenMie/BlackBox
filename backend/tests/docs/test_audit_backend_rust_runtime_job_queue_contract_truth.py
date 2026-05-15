@@ -42,6 +42,9 @@ def _summary(module, **overrides):
         "scheduler_lock_redis_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock_redis.rs"
         ).read_text(),
+        "error_log_cleanup_plan_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
+        ).read_text(),
         "candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
@@ -79,6 +82,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "reliable_queue_scaffold_source_ready": True,
         "scheduler_lock_scaffold_source_ready": True,
         "scheduler_lock_redis_adapter_source_ready": True,
+        "error_log_cleanup_plan_source_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
@@ -173,6 +177,40 @@ def test_scheduler_lock_redis_adapter_removing_set_nx_fails_audit():
 
     assert summary["stop_line"]["scheduler_lock_redis_adapter_source_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_error_log_cleanup_plan_missing_stop_line_fails_audit():
+    module = _load_module()
+    cleanup_plan = (
+        REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_plan_rs=cleanup_plan.replace(
+            "pub const ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str =",
+            "pub const REMOVED_ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str =",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["error_log_cleanup_plan_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_error_log_cleanup_plan_runtime_integration_fails_audit():
+    module = _load_module()
+    cleanup_plan = (
+        REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_plan_rs=cleanup_plan + "\nuse sqlx::PgPool;\n",
+    )
+
+    assert summary["details"]["error_log_cleanup_plan_source"][
+        "cleanup_plan_is_not_production_runtime_integration"
+    ] is False
+    assert summary["stop_line"]["error_log_cleanup_plan_source_ready"] is False
 
 
 def test_app_missing_runtime_queue_parity_surface_fails_audit():
