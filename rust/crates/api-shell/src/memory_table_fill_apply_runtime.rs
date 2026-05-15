@@ -9,7 +9,7 @@ use crate::memory_table_fill_apply_plan::{
     build_memory_table_fill_apply_step_plan, merge_memory_table_fill_source_message_ids,
 };
 
-pub const MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE: &str = "Memory table-fill apply runtime is Phase D replacement foundation only: it executes Rust-side per-instruction service semantics through a repository trait, including insert/update/delete result shaping, source-message union, audit commands, and rollback-on-error hooks, but it does not register an Axum route, execute SQLx queries, enqueue Redis/TaskIQ work, replace Python apply_fill_instructions/auto_fill_if_due in production, migrate table_fill/all memory rebuild runtime ownership, or retire Python.";
+pub const MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE: &str = "Memory table-fill apply runtime is Phase D replacement foundation only: it executes Rust-side per-instruction service semantics through a repository trait, including insert/update/delete result shaping, Python-compatible failure result shaping, source-message union, audit commands, and rollback-on-error hooks, but it does not register an Axum route, execute SQLx queries, enqueue Redis/TaskIQ work, replace Python apply_fill_instructions/auto_fill_if_due in production, migrate table_fill/all memory rebuild runtime ownership, or retire Python.";
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum MemoryTableFillApplyRuntimeError {
@@ -182,7 +182,7 @@ where
                 results.push(MemoryTableFillInstructionResult {
                     index,
                     success: false,
-                    record_id: step.record_id,
+                    record_id: None,
                     error: Some(error.to_string()),
                     typed_fields: Map::new(),
                 });
@@ -267,7 +267,7 @@ where
         return Ok(MemoryTableFillInstructionResult {
             index,
             success: false,
-            record_id: Some(record_id),
+            record_id: None,
             error: Some("Record not found".to_string()),
             typed_fields: Map::new(),
         });
@@ -302,7 +302,7 @@ where
         return Ok(MemoryTableFillInstructionResult {
             index,
             success: false,
-            record_id: Some(record_id),
+            record_id: None,
             error: Some("Record not found".to_string()),
             typed_fields: Map::new(),
         });
@@ -364,7 +364,7 @@ where
         return Ok(MemoryTableFillInstructionResult {
             index,
             success: false,
-            record_id: Some(record_id),
+            record_id: None,
             error: Some("Record not found".to_string()),
             typed_fields: Map::new(),
         });
@@ -699,6 +699,48 @@ mod tests {
         assert!(response.results[2].success);
         assert_eq!(response.results[2].typed_fields["status"], json!("pending"));
         assert_eq!(repository.rollbacks.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn apply_runtime_python_compatible_failures_do_not_surface_record_ids() {
+        let repository = FakeMemoryTableFillRepository::default();
+        let missing_record = uuid(999);
+        let response = apply_memory_table_fill_instructions(
+            &repository,
+            &MemoryTableFillApplyRuntimeRequest {
+                user_id: uuid(20),
+                character_id: uuid(21),
+                instructions: vec![
+                    MemoryTableFillInstructionPlan {
+                        op: "update".to_string(),
+                        table: "tasks".to_string(),
+                        record_id: Some(missing_record),
+                        data: object(json!({"content": {"task_code": "Missing"}})),
+                    },
+                    MemoryTableFillInstructionPlan {
+                        op: "delete".to_string(),
+                        table: "events".to_string(),
+                        record_id: Some(missing_record),
+                        data: Map::new(),
+                    },
+                ],
+                source_message_ids: vec![],
+                chat_summary_metadata: Map::new(),
+            },
+        )
+        .await;
+
+        assert_eq!(response.results.len(), 2);
+        assert_eq!(response.results[0].record_id, None);
+        assert_eq!(response.results[1].record_id, None);
+        assert_eq!(
+            response.results[0].error.as_deref(),
+            Some("Record not found")
+        );
+        assert_eq!(
+            response.results[1].error.as_deref(),
+            Some("Record not found")
+        );
     }
 
     #[test]

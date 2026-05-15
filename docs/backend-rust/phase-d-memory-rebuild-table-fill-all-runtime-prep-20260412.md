@@ -139,8 +139,9 @@ handling before any owner flip.
      owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
-     query shapes, and an internal candidate_write-gated apply primitive, but
-     the repo does not yet have production memory_rebuild table_fill/all
+     query shapes, Python-compatible failure result shaping that leaves failed
+     instruction `record_id` empty, and an internal candidate_write-gated apply
+     primitive, but the repo does not yet have production memory_rebuild table_fill/all
      integration or live transaction proof that matches the current
      per-instruction commit/rollback behavior and partial-result semantics
      used by the Python table-fill apply loop.

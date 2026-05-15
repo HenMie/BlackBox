@@ -338,6 +338,14 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
             .map_err(sql_error)?;
         Ok(())
     }
+
+    async fn rollback_instruction(
+        &self,
+        _index: usize,
+        _error: &MemoryTableFillApplyRuntimeError,
+    ) -> Result<(), MemoryTableFillApplyRuntimeError> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

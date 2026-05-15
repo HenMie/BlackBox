@@ -1580,7 +1580,9 @@ work:
     mixed windows stay on Python. `memory_table_fill_batch_plan.rs` now mirrors
     Python `_build_table_fill_batches(...)` cadence behind the internal
     candidate-write batch-plan route, and Python validates that Rust plan
-    against its local fallback before using it. `memory_table_fill_finalize_plan.rs`
+    against its local fallback before using it. Rust apply runtime failure
+    results now keep failed instruction `record_id` empty to match Python's
+    partial-failure shape. `memory_table_fill_finalize_plan.rs`
     records token/finalize parity, `candidate_write.rs` / `app.rs` expose it as
     an internal finalize-plan primitive, and Python finalize can use that plan
     after Python-owned auto-fill runs without transferring follow-up ownership,

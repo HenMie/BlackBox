@@ -2757,3 +2757,27 @@ This verification maps table-fill batch planning only:
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
+
+## Rust table-fill apply partial-failure shape evidence
+
+Fresh verification on 2026-05-16:
+
+- `cargo fmt --manifest-path rust/Cargo.toml -p blackbox-api-shell --check`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib memory_table_fill_apply_runtime::tests::apply_runtime_python_compatible_failures_do_not_surface_record_ids -- --nocapture`
+
+Result:
+
+- PASS: Rust table-fill apply runtime now leaves failed instruction `record_id`
+  empty for not-found and repository-error paths, matching Python
+  `InstructionResult` partial-failure shape.
+- PASS: the repository-neutral rollback hook remains present for repository
+  errors without turning the Rust primitive into production owner.
+
+This verification maps apply-result shape parity only:
+
+- it does **not** prove live SQL transaction/commit/rollback parity
+- it does **not** replace Python `apply_fill_instructions(...)` production ownership
+- it does **not** prove table_fill/all memory rebuild runtime migration
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement

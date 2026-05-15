@@ -184,6 +184,7 @@ def audit_table_fill_apply_runtime_source(content: str) -> dict[str, bool]:
             "Record not found",
             "record_id required for update",
             "record_id required for delete",
+            "Python-compatible failure result shaping",
             "rust repository-neutral apply service; Python production owner remains",
             "replace Python apply_fill_instructions/auto_fill_if_due",
             "migrate table_fill/all memory rebuild runtime ownership",
@@ -639,7 +640,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_per_instruction_commit_rollback_parity",
             "status": "partial",
-            "current_repo_truth": "Rust now records per-instruction continuation, rollback hooks, and SQL query shapes, but live transaction/commit/rollback parity is not proven in an integrated runtime; the production table-fill apply loop still uses Python commit/rollback handling.",
+            "current_repo_truth": "Rust now records per-instruction continuation, rollback hooks, SQL query shapes, and Python-compatible failure result shaping that leaves failed instruction record_id empty, but live transaction/commit/rollback parity is not proven in an integrated runtime; the production table-fill apply loop still uses Python commit/rollback handling.",
         },
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
