@@ -1569,8 +1569,9 @@ work:
     beneath the still-Python-owned default production runtime;
     `memory_table_fill_embedding_runtime.rs` now adds a repository-neutral
     provider/dim-lock/token-ledger/embedding-column side-effect contract for
-    vectorized table-fill rows, but it is not yet wired to live candidate_write
-    SQLx/provider execution; `memory_table_fill_finalize_plan.rs` records prep-only
+    vectorized table-fill rows, and `candidate_write.rs`/`app.rs` now expose it through an
+    internal candidate-write primitive; Python still gates vectorized candidate
+    apply until that primitive is integrated with table-fill apply result handling; `memory_table_fill_finalize_plan.rs` records prep-only
     token/finalize parity,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all

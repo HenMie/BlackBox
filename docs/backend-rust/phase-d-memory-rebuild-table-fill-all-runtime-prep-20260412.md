@@ -110,9 +110,10 @@ handling before any owner flip.
      `characters` / `tasks` / `events` builders plus a repository-neutral
      `memory_table_fill_embedding_runtime.rs` side-effect service for provider
      embedding calls, embedding dimension lock, `token_usage_ledger` writes, and
-     embedding column update commands, but vectorized `characters` / `tasks` /
-     `events` still defer to Python apply in candidate mode until that service
-     is wired to live candidate_write/SQLx/provider execution. Python
+     embedding column update commands, and `candidate_write.rs`/`app.rs` now expose it through an internal
+     candidate-write primitive, but vectorized `characters` / `tasks` /
+     `events` still defer to Python apply in candidate mode until that primitive
+     is integrated with table-fill apply result handling. Python
      `generate_fill_instructions(...)` remains orchestration owner and the default/non-candidate
      `apply_fill_instructions(...)` path remains mutation owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**

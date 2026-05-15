@@ -809,9 +809,10 @@ insert/update/delete query shapes and memory audit-log writes.
 `memory_table_fill_embedding_runtime.rs` now records the repository-neutral
 side-effect contract needed before vectorized table-fill apply can leave
 Python: provider embedding gateway calls, embedding dimension lock,
-`token_usage_ledger` write, and embedding column update commands, while still
-avoiding Axum routes, SQLx execution, live provider resolver wiring, and
-production owner transfer.
+`token_usage_ledger` write, and embedding column update commands, and `candidate_write.rs`/`app.rs` now expose it as
+`/_internal/candidate-write/memory-table-fill-embedding`; it still avoids public
+`/api/v1/memory` routing, table_fill/all queue cutover, and production owner
+transfer.
 `backend/app/services/table_fill.py::apply_fill_instructions(...)` now has a
 candidate-write-only bridge to that Rust apply primitive for embedding-safe
 instructions and validates the Rust result shape instead of silently treating
@@ -834,7 +835,7 @@ consumers.
 This verification maps table-fill/all apply-plan prep only:
 
 - it does **not** prove production memory_rebuild table_fill/all application runtime integration
-- it does **not** prove live Rust embedding execution for table-fill apply; the current Rust embedding runtime is repository-neutral and not wired to live candidate_write/SQLx/provider execution
+- it does **not** prove live Rust embedding execution for table-fill apply; the current Rust embedding runtime is exposed only as an internal candidate_write primitive and is not integrated into Python vectorized table-fill apply result handling
 - it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof

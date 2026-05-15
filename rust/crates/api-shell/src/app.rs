@@ -68,7 +68,8 @@ use crate::{
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
-    MemoryTableFillApplyRuntimeResponse, MemoryTableFillHttpErrorContracts,
+    MemoryTableFillApplyRuntimeResponse, MemoryTableFillEmbeddingRuntimeRequest,
+    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillHttpErrorContracts,
     MemoryTableFillParseRequest, MemoryTableFillParseResponse, MessageHistoryPageContract,
     MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
     MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
@@ -406,6 +407,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-table-fill-apply",
             post(candidate_write_memory_table_fill_apply),
+        )
+        .route(
+            "/_internal/candidate-write/memory-table-fill-embedding",
+            post(candidate_write_memory_table_fill_embedding),
         )
         .route(
             "/_internal/memory-rebuild/control-plane/materialize",
@@ -1072,6 +1077,21 @@ async fn candidate_write_memory_table_fill_apply(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .apply_memory_table_fill(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_table_fill_embedding(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillEmbeddingRuntimeRequest>,
+) -> Result<Json<MemoryTableFillEmbeddingRuntimeResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .apply_memory_table_fill_embedding(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -1941,6 +1961,7 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
         | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
         | CandidateWriteError::TableFillApplyRuntime(_)
+        | CandidateWriteError::TableFillEmbeddingRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
         | CandidateWriteError::ArchivePath(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -2025,6 +2046,7 @@ mod tests {
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
         MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
         MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
+        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
         MemoryTableFillInstructionPlan, MemoryTableFillInstructionResult,
         MemoryTableFillParseRequest, MemoryTableFillParseResponse,
         MemoryTableFillResponseParserContext, ModelPresetCanonicalizeRequest,
@@ -2265,6 +2287,34 @@ mod tests {
                     "rust repository-neutral apply service; Python production owner remains"
                         .to_string(),
                 stop_line: "stubbed table-fill apply; production owner remains Python".to_string(),
+            })
+        }
+
+        async fn apply_memory_table_fill_embedding(
+            &self,
+            request: &MemoryTableFillEmbeddingRuntimeRequest,
+        ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+            Ok(MemoryTableFillEmbeddingRuntimeResponse {
+                results: request
+                    .candidates
+                    .iter()
+                    .map(|candidate| crate::MemoryTableFillEmbeddingInstructionResult {
+                        index: candidate.index,
+                        table: candidate.table.clone(),
+                        record_id: candidate.record_id,
+                        status: "embedded".to_string(),
+                        embedding_dim: Some(2),
+                        token_usage_recorded: true,
+                        embedding_written: true,
+                        error: None,
+                        warnings: vec![],
+                    })
+                    .collect(),
+                runtime_owner:
+                    "rust repository-neutral embedding side-effect service; Python production owner remains"
+                        .to_string(),
+                stop_line: "stubbed table-fill embedding; production owner remains Python"
+                    .to_string(),
             })
         }
 
@@ -9068,6 +9118,7 @@ mod tests {
         })
         .expect("table-fill apply body should serialize");
         let table_fill_response = app
+            .clone()
             .oneshot(
                 axum::http::Request::builder()
                     .method(Method::POST)
@@ -9088,6 +9139,60 @@ mod tests {
         assert_eq!(table_fill_json["results"][0]["success"], true);
         assert!(
             table_fill_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("production owner remains Python")
+        );
+
+        let table_fill_embedding_body =
+            serde_json::to_string(&MemoryTableFillEmbeddingRuntimeRequest {
+                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                    .expect("uuid should parse"),
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                    .expect("uuid should parse"),
+                conversation_id: Some(
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000444")
+                        .expect("uuid should parse"),
+                ),
+                candidates: vec![crate::MemoryTableFillEmbeddingCandidate {
+                    index: 0,
+                    op: "insert".to_string(),
+                    table: "tasks".to_string(),
+                    record_id: Some(
+                        Uuid::parse_str("00000000-0000-0000-0000-000000000999")
+                            .expect("uuid should parse"),
+                    ),
+                    typed_fields: json!({"title": "Call Alice", "status": "pending"})
+                        .as_object()
+                        .expect("object")
+                        .clone(),
+                }],
+            })
+            .expect("table-fill embedding body should serialize");
+        let table_fill_embedding_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-table-fill-embedding")
+                    .header("content-type", "application/json")
+                    .body(Body::from(table_fill_embedding_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(table_fill_embedding_response.status(), StatusCode::OK);
+        let table_fill_embedding_json: Value = serde_json::from_slice(
+            &to_bytes(table_fill_embedding_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            table_fill_embedding_json["results"][0]["status"],
+            "embedded"
+        );
+        assert!(
+            table_fill_embedding_json["stop_line"]
                 .as_str()
                 .expect("stop line")
                 .contains("production owner remains Python")

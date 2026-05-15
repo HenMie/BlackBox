@@ -40,6 +40,13 @@ use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeResponse,
     apply_memory_table_fill_instructions as apply_memory_table_fill_runtime_instructions,
 };
+use crate::memory_table_fill_embedding_runtime::{
+    MemoryTableFillEmbeddingGateway, MemoryTableFillEmbeddingGatewayRequest,
+    MemoryTableFillEmbeddingGatewayResponse, MemoryTableFillEmbeddingRepository,
+    MemoryTableFillEmbeddingRuntimeError, MemoryTableFillEmbeddingRuntimeRequest,
+    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillEmbeddingWriteCommand,
+    apply_memory_table_fill_embedding_side_effects,
+};
 use crate::memory_table_fill_response_parser::{
     MemoryTableFillParseRequest, MemoryTableFillParseResponse,
     parse_memory_table_fill_apply_request,
@@ -462,6 +469,8 @@ pub enum CandidateWriteError {
     TextRuntime(#[from] TextRuntimeServiceError),
     #[error("table-fill apply runtime error: {0}")]
     TableFillApplyRuntime(#[from] MemoryTableFillApplyRuntimeError),
+    #[error("table-fill embedding runtime error: {0}")]
+    TableFillEmbeddingRuntime(#[from] MemoryTableFillEmbeddingRuntimeError),
     #[error("archive io error: {0}")]
     ArchiveIo(#[from] std::io::Error),
     #[error("archive path error: {0}")]
@@ -504,6 +513,7 @@ const RESTORE_START_MESSAGE: &str =
     "Restore job started. Your data will be read-only during restore.";
 pub const CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE: &str = "Memory table-fill parse through candidate_write is Phase D internal parser/assembler only: it parses legacy JSON/CoAT output and materializes a Rust apply request behind the candidate_write gate, but it does not execute SQL, call LLMs, enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python generate_fill_instructions/apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
 pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE: &str = "Memory table-fill apply through candidate_write is Phase D internal primitive only: it can execute Rust SQLx table-fill mutation/audit semantics when explicitly called through the candidate_write gate, but it does not enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
+pub const CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE: &str = "Memory table-fill embedding through candidate_write is Phase D internal primitive only: it can execute Rust provider/dim-lock/token-ledger/embedding-column side effects for vectorized table-fill rows when explicitly called through the candidate_write gate, but it does not enqueue table_fill/all rebuild jobs, change public /api/v1/memory routing, disable Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, or retire Python.";
 
 impl CandidateWriteConfig {
     pub fn from_api_shell_config(config: &ApiShellConfig) -> Result<Self, CandidateWriteError> {
@@ -1147,6 +1157,16 @@ pub trait CandidateWriteRepository: Send + Sync {
     ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
         Err(CandidateWriteError::InvalidInput(
             "memory table-fill apply runtime is not configured".to_string(),
+        ))
+    }
+
+    async fn apply_memory_table_fill_embedding(
+        &self,
+        _gateway: &dyn MemoryTableFillEmbeddingGateway,
+        _request: &MemoryTableFillEmbeddingRuntimeRequest,
+    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "memory table-fill embedding runtime is not configured".to_string(),
         ))
     }
 
@@ -2257,6 +2277,14 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         Ok(apply_memory_table_fill_runtime_instructions(&repository, request).await)
     }
 
+    async fn apply_memory_table_fill_embedding(
+        &self,
+        gateway: &dyn MemoryTableFillEmbeddingGateway,
+        request: &MemoryTableFillEmbeddingRuntimeRequest,
+    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+        Ok(apply_memory_table_fill_embedding_side_effects(self, gateway, request).await)
+    }
+
     async fn begin_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
@@ -2726,6 +2754,120 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .bind(error_message.chars().take(500).collect::<String>())
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+}
+
+struct TableFillCandidateEmbeddingGatewayAdapter<'a> {
+    inner: &'a dyn CandidateEmbeddingGateway,
+}
+
+#[async_trait]
+impl MemoryTableFillEmbeddingGateway for TableFillCandidateEmbeddingGatewayAdapter<'_> {
+    async fn embed_text(
+        &self,
+        request: &MemoryTableFillEmbeddingGatewayRequest,
+    ) -> Result<MemoryTableFillEmbeddingGatewayResponse, MemoryTableFillEmbeddingRuntimeError> {
+        let conversation_id = request.conversation_id.ok_or_else(|| {
+            MemoryTableFillEmbeddingRuntimeError::Gateway(
+                "table-fill embedding requires conversation_id for token usage attribution"
+                    .to_string(),
+            )
+        })?;
+        let execution = self
+            .inner
+            .embed_texts(&CandidateMemoryWritebackEmbedRequest {
+                user_id: request.user_id,
+                character_id: request.character_id,
+                conversation_id,
+                texts: vec![request.text.clone()],
+            })
+            .await
+            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Gateway(error.to_string()))?;
+        let vector = execution
+            .response
+            .vectors
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                MemoryTableFillEmbeddingRuntimeError::Gateway(
+                    "embedding response vectors cannot be empty".to_string(),
+                )
+            })?;
+        Ok(MemoryTableFillEmbeddingGatewayResponse {
+            provider: execution.response.provider,
+            model: execution.response.model,
+            model_preset_id: execution.token_usage.model_preset_id,
+            vector,
+            prompt_tokens: execution.response.prompt_tokens,
+            cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
+            cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
+            completion_tokens: execution.response.completion_tokens,
+            total_tokens: execution.response.total_tokens,
+            estimated_cost: execution.response.estimated_cost,
+        })
+    }
+}
+
+#[async_trait]
+impl MemoryTableFillEmbeddingRepository for SqlxCandidateWriteRepository {
+    async fn validate_and_lock_embedding_dim(
+        &self,
+        character_id: Uuid,
+        embedding_dim: usize,
+        embedding_model: &str,
+    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+        CandidateWriteRepository::validate_and_lock_embedding_dim(
+            self,
+            character_id,
+            embedding_dim,
+            embedding_model,
+        )
+        .await
+        .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))
+    }
+
+    async fn write_token_usage(
+        &self,
+        usage: &TokenUsageLedgerWrite,
+    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+        self.insert_token_usage_row(usage)
+            .await
+            .map(|_| ())
+            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))
+    }
+
+    async fn write_record_embedding(
+        &self,
+        command: MemoryTableFillEmbeddingWriteCommand,
+    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+        let table = match command.table.as_str() {
+            "characters" => "memory_characters",
+            "tasks" => "memory_tasks",
+            "events" => "memory_events",
+            _ => {
+                return Err(MemoryTableFillEmbeddingRuntimeError::Repository(format!(
+                    "table-fill embedding table {} is not vectorized",
+                    command.table
+                )));
+            }
+        };
+        let sql = format!(
+            "UPDATE {table} SET embedding = $4, updated_at = NOW() WHERE id = $1 AND user_id = $2 AND character_id = $3"
+        );
+        let result = sqlx::query(&sql)
+            .bind(command.record_id)
+            .bind(command.user_id)
+            .bind(command.character_id)
+            .bind(Vector::from(command.embedding))
+            .execute(&self.pool)
+            .await
+            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))?;
+        if result.rows_affected() != 1 {
+            return Err(MemoryTableFillEmbeddingRuntimeError::Repository(
+                "table-fill embedding target row was not found".to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -3202,6 +3344,11 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &MemoryTableFillApplyRuntimeRequest,
     ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError>;
+
+    async fn apply_memory_table_fill_embedding(
+        &self,
+        request: &MemoryTableFillEmbeddingRuntimeRequest,
+    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError>;
 
     async fn start_memory_rebuild_runtime(
         &self,
@@ -3892,6 +4039,24 @@ where
         Ok(response)
     }
 
+    pub async fn apply_memory_table_fill_embedding(
+        &self,
+        request: &MemoryTableFillEmbeddingRuntimeRequest,
+    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory table-fill embedding primitive")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let gateway = TableFillCandidateEmbeddingGatewayAdapter {
+            inner: self.embedding_gateway.as_ref(),
+        };
+        let mut response = self
+            .repo
+            .apply_memory_table_fill_embedding(&gateway, request)
+            .await?;
+        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE.to_string();
+        Ok(response)
+    }
+
     pub async fn start_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
@@ -4173,6 +4338,13 @@ where
         request: &MemoryTableFillApplyRuntimeRequest,
     ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
         CandidateWriteService::apply_memory_table_fill(self, request).await
+    }
+
+    async fn apply_memory_table_fill_embedding(
+        &self,
+        request: &MemoryTableFillEmbeddingRuntimeRequest,
+    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+        CandidateWriteService::apply_memory_table_fill_embedding(self, request).await
     }
 
     async fn start_memory_rebuild_runtime(
@@ -4634,6 +4806,7 @@ pub async fn run_memory_rebuild_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MemoryTableFillEmbeddingCandidate;
     use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
     use std::sync::{Arc, Mutex};
 
@@ -4708,6 +4881,49 @@ mod tests {
     #[derive(Clone, Default)]
     struct StubRepository {
         records: Arc<Mutex<Vec<String>>>,
+    }
+
+    struct StubTableFillEmbeddingRepository {
+        records: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[async_trait]
+    impl MemoryTableFillEmbeddingRepository for StubTableFillEmbeddingRepository {
+        async fn validate_and_lock_embedding_dim(
+            &self,
+            _character_id: Uuid,
+            embedding_dim: usize,
+            embedding_model: &str,
+        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("embedding_lock:{embedding_model}:{embedding_dim}"));
+            Ok(())
+        }
+
+        async fn write_token_usage(
+            &self,
+            usage: &TokenUsageLedgerWrite,
+        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+            self.records.lock().unwrap().push(format!(
+                "token_write:{}:{}",
+                usage.task_type, usage.total_tokens
+            ));
+            Ok(())
+        }
+
+        async fn write_record_embedding(
+            &self,
+            command: MemoryTableFillEmbeddingWriteCommand,
+        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
+            self.records.lock().unwrap().push(format!(
+                "table_fill_embedding:{}:{}",
+                command.table,
+                command.embedding.len()
+            ));
+            Ok(())
+        }
     }
 
     #[async_trait]
@@ -4847,6 +5063,21 @@ mod tests {
                 .unwrap()
                 .push(format!("embedding_lock:{embedding_model}:{embedding_dim}"));
             Ok(())
+        }
+
+        async fn apply_memory_table_fill_embedding(
+            &self,
+            gateway: &dyn MemoryTableFillEmbeddingGateway,
+            request: &MemoryTableFillEmbeddingRuntimeRequest,
+        ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+            Ok(apply_memory_table_fill_embedding_side_effects(
+                &StubTableFillEmbeddingRepository {
+                    records: self.records.clone(),
+                },
+                gateway,
+                request,
+            )
+            .await)
         }
 
         async fn begin_memory_rebuild_runtime(
@@ -6625,6 +6856,104 @@ mod tests {
             records
                 .iter()
                 .any(|item| item == "embedding_lock:text-embedding-3-small:2")
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_memory_table_fill_embedding_runs_candidate_gateway_dim_usage_and_column_write() {
+        let repo = StubRepository::default();
+        let execution = CandidateMemoryWritebackEmbedExecution {
+            response: CandidateMemoryWritebackEmbedResponse {
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                vectors: vec![vec![0.1, 0.2]],
+                prompt_tokens: 7,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 1,
+                completion_tokens: 0,
+                total_tokens: 7,
+                estimated_cost: 0.0007,
+            },
+            token_usage: TokenUsageLedgerWrite {
+                user_id: Uuid::new_v4(),
+                conversation_id: Some(Uuid::new_v4()),
+                model_preset_id: Some(Uuid::from_u128(99)),
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                task_type: "embedding".to_string(),
+                prompt_tokens: 7,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 1,
+                completion_tokens: 0,
+                total_tokens: 7,
+                estimated_cost: 0.0007,
+            },
+        };
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+            Arc::new(StubEmbeddingGateway { execution }),
+            Arc::new(StubTextGateway {
+                execution: CandidateTextGenerateExecution {
+                    response: CandidateTextGenerateResponse {
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        content: "generated".to_string(),
+                        prompt_tokens: 1,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                        estimated_cost: 0.0,
+                    },
+                    token_usage: TokenUsageLedgerWrite {
+                        user_id: Uuid::new_v4(),
+                        conversation_id: None,
+                        model_preset_id: None,
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        task_type: "main_chat".to_string(),
+                        prompt_tokens: 1,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                        estimated_cost: 0.0,
+                    },
+                },
+            }),
+        );
+
+        let response = service
+            .apply_memory_table_fill_embedding(&MemoryTableFillEmbeddingRuntimeRequest {
+                user_id: Uuid::from_u128(1),
+                character_id: Uuid::from_u128(2),
+                conversation_id: Some(Uuid::from_u128(3)),
+                candidates: vec![MemoryTableFillEmbeddingCandidate {
+                    index: 0,
+                    op: "insert".to_string(),
+                    table: "tasks".to_string(),
+                    record_id: Some(Uuid::from_u128(4)),
+                    typed_fields: json!({"title": "Call Alice", "status": "pending"})
+                        .as_object()
+                        .expect("object")
+                        .clone(),
+                }],
+            })
+            .await
+            .expect("table-fill embedding should succeed");
+
+        assert_eq!(response.results[0].status, "embedded");
+        assert!(response.stop_line.contains("internal primitive only"));
+        assert!(response.stop_line.contains("retire Python"));
+        assert_eq!(
+            repo.records.lock().unwrap().clone(),
+            vec![
+                "embedding_lock:text-embedding-3-small:2".to_string(),
+                "token_write:embedding:7".to_string(),
+                "table_fill_embedding:tasks:2".to_string(),
+            ]
         );
     }
 

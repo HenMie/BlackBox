@@ -125,7 +125,7 @@ pub async fn apply_memory_table_fill_embedding_side_effects<R, G>(
 ) -> MemoryTableFillEmbeddingRuntimeResponse
 where
     R: MemoryTableFillEmbeddingRepository,
-    G: MemoryTableFillEmbeddingGateway,
+    G: MemoryTableFillEmbeddingGateway + ?Sized,
 {
     let mut results = Vec::with_capacity(request.candidates.len());
 
@@ -153,7 +153,7 @@ async fn apply_memory_table_fill_embedding_candidate<R, G>(
 ) -> MemoryTableFillEmbeddingInstructionResult
 where
     R: MemoryTableFillEmbeddingRepository,
-    G: MemoryTableFillEmbeddingGateway,
+    G: MemoryTableFillEmbeddingGateway + ?Sized,
 {
     if !is_vectorized_table(&candidate.table) {
         return skipped(candidate, "table is not vectorized");

@@ -210,8 +210,9 @@ pub use calendar_contracts::{
     calendar_contracts,
 };
 pub use candidate_write::{
-    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CandidateBackupExecuteRequest,
-    CandidateBackupExecuteResponse, CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE,
+    CandidateBackupExecuteRequest, CandidateBackupExecuteResponse,
+    CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
     CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
@@ -324,6 +325,14 @@ pub use memory_table_fill_apply_runtime::{
     MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
     MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
+};
+pub use memory_table_fill_embedding_runtime::{
+    MEMORY_TABLE_FILL_EMBEDDING_RUNTIME_STOP_LINE, MemoryTableFillEmbeddingCandidate,
+    MemoryTableFillEmbeddingGateway, MemoryTableFillEmbeddingGatewayRequest,
+    MemoryTableFillEmbeddingGatewayResponse, MemoryTableFillEmbeddingInstructionResult,
+    MemoryTableFillEmbeddingRepository, MemoryTableFillEmbeddingRuntimeError,
+    MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
+    MemoryTableFillEmbeddingWriteCommand, apply_memory_table_fill_embedding_side_effects,
 };
 pub use memory_table_fill_finalize_plan::{
     MEMORY_TABLE_FILL_FINALIZE_PLAN_STOP_LINE, MemoryTableFillFinalizeInput,

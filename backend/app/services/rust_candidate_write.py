@@ -33,6 +33,7 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback-execute",
     "/_internal/candidate-write/memory-table-fill-parse",
     "/_internal/candidate-write/memory-table-fill-apply",
+    "/_internal/candidate-write/memory-table-fill-embedding",
 }
 _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
@@ -1287,6 +1288,24 @@ async def embed_candidate_memory_texts(
             "character_id": str(character_id),
             "conversation_id": str(conversation_id),
             "texts": texts,
+        },
+    )
+
+
+async def apply_candidate_memory_table_fill_embeddings(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    candidates: list[dict[str, Any]],
+    conversation_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/memory-table-fill-embedding",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "conversation_id": str(conversation_id) if conversation_id else None,
+            "candidates": candidates,
         },
     )
 

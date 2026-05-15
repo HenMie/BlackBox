@@ -356,6 +356,12 @@ def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
             "SqlxMemoryTableFillMutationRepository::new(self.pool.clone())",
             "async fn apply_memory_table_fill(",
             'forbid_production_write("memory table-fill apply primitive")',
+            "pub const CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE",
+            "Memory table-fill embedding through candidate_write is Phase D internal primitive only",
+            "TableFillCandidateEmbeddingGatewayAdapter",
+            "apply_memory_table_fill_embedding_side_effects",
+            "write_record_embedding",
+            'forbid_production_write("memory table-fill embedding primitive")',
             "does not enqueue table_fill/all rebuild jobs",
             "change public /api/v1/memory routing",
             "disable Python apply_fill_instructions/auto_fill_if_due",
@@ -384,9 +390,15 @@ def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
             "async fn candidate_write_memory_table_fill_apply(",
             "Json(request): Json<MemoryTableFillApplyRuntimeRequest>",
             ".apply_memory_table_fill(&request)",
+            '"/_internal/candidate-write/memory-table-fill-embedding"',
+            "post(candidate_write_memory_table_fill_embedding)",
+            "async fn candidate_write_memory_table_fill_embedding(",
+            "Json(request): Json<MemoryTableFillEmbeddingRuntimeRequest>",
+            ".apply_memory_table_fill_embedding(&request)",
         )
         and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
+        and '"/api/v1/memory/table-fill-embedding"' not in content
         and '"/api/v1/memory/table-fill/apply"' not in content,
     }
 
@@ -451,13 +463,16 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
             content,
             '"/_internal/candidate-write/memory-table-fill-parse"',
             '"/_internal/candidate-write/memory-table-fill-apply"',
+            '"/_internal/candidate-write/memory-table-fill-embedding"',
             "async def parse_candidate_memory_table_fill_response(",
             "async def apply_candidate_memory_table_fill_instructions(",
+            "async def apply_candidate_memory_table_fill_embeddings(",
             "source_message_ids",
             "chat_summary_metadata",
         )
         and '"/api/v1/memory/table-fill-parse"' not in content
-        and '"/api/v1/memory/table-fill-apply"' not in content,
+        and '"/api/v1/memory/table-fill-apply"' not in content
+        and '"/api/v1/memory/table-fill-embedding"' not in content,
     }
 
 
@@ -545,7 +560,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive only for embedding-safe instructions. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, and Rust now has a repository-neutral embedding side-effect runtime contract for provider calls, embedding dim lock, token ledger writes, and embedding column update commands, but vectorized characters/tasks/events still defer to Python apply until that embedding runtime is wired to live candidate_write/SQLx execution; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive only for embedding-safe instructions. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, and Rust now has a repository-neutral embedding side-effect runtime contract for provider calls, embedding dim lock, token ledger writes, and embedding column update commands, and that embedding runtime is now exposed through an internal candidate_write primitive, but vectorized characters/tasks/events still defer to Python apply until the primitive is integrated with table-fill apply result handling; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -555,7 +570,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
             "status": "partial",
-            "current_repo_truth": "Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write; Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
+            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, but Python still gates vectorized candidate apply; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write; Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
@@ -568,7 +583,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, and the internal candidate_write table-fill parse/apply/embedding primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
