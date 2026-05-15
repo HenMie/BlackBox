@@ -26,6 +26,9 @@ TABLE_FILL_RESPONSE_PARSER_RS = (
 TABLE_FILL_SQL_REPOSITORY_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
 )
+TABLE_FILL_EMBEDDING_RUNTIME_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
+)
 TABLE_FILL_FINALIZE_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
 )
@@ -268,6 +271,44 @@ def audit_table_fill_sql_repository_source(content: str) -> dict[str, bool]:
     }
 
 
+def audit_table_fill_embedding_runtime_source(content: str) -> dict[str, bool]:
+    return {
+        "embedding_runtime_materializes_provider_dim_ledger_and_column_contract_without_owner_flip": _has_all(
+            content,
+            "pub const MEMORY_TABLE_FILL_EMBEDDING_RUNTIME_STOP_LINE",
+            "pub trait MemoryTableFillEmbeddingGateway",
+            "pub trait MemoryTableFillEmbeddingRepository",
+            "pub async fn apply_memory_table_fill_embedding_side_effects",
+            "MemoryTableFillEmbeddingRuntimeRequest",
+            "MemoryTableFillEmbeddingCandidate",
+            "MemoryTableFillEmbeddingWriteCommand",
+            "MemoryTableFillEmbeddingInstructionResult",
+            "memory_table_fill_embedding_text",
+            "TokenUsageLedgerWrite",
+            "validate_and_lock_embedding_dim",
+            "write_token_usage",
+            "write_record_embedding",
+            "provider embedding calls through a gateway trait",
+            "embedding dimension lock",
+            "token_usage_ledger write",
+            "embedding column update commands",
+            "rust repository-neutral embedding side-effect service; Python production owner remains",
+            "replace Python create_record/user_update_record embedding hooks",
+            "migrate table_fill/all memory rebuild runtime ownership",
+            "retire Python",
+        ),
+        "embedding_runtime_stays_repository_neutral_not_live_wiring": (
+            "sqlx::" not in content
+            and "PgPool" not in content
+            and "redis::" not in content
+            and "axum::" not in content
+            and ".route(" not in content
+            and "execute_embedding_runtime" not in content
+            and "resolve_embedding_runtime_request" not in content
+        ),
+    }
+
+
 def audit_table_fill_finalize_plan_source(content: str) -> dict[str, bool]:
     return {
         "finalize_plan_materializes_token_and_progress_parity_without_runtime_claim": _has_all(
@@ -504,7 +545,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive only for embedding-safe instructions. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, but vectorized characters/tasks/events still defer to Python apply until live embedding/runtime integration is proven; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive only for embedding-safe instructions. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, and Rust now has a repository-neutral embedding side-effect runtime contract for provider calls, embedding dim lock, token ledger writes, and embedding column update commands, but vectorized characters/tasks/events still defer to Python apply until that embedding runtime is wired to live candidate_write/SQLx execution; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -527,7 +568,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, and the internal candidate_write table-fill parse/apply primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -549,6 +590,7 @@ def build_summary(
     table_fill_apply_runtime_rs: str,
     table_fill_response_parser_rs: str,
     table_fill_sql_repository_rs: str,
+    table_fill_embedding_runtime_rs: str,
     table_fill_finalize_plan_rs: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -566,6 +608,9 @@ def build_summary(
     )
     table_fill_sql_repository_checks = audit_table_fill_sql_repository_source(
         table_fill_sql_repository_rs
+    )
+    table_fill_embedding_runtime_checks = audit_table_fill_embedding_runtime_source(
+        table_fill_embedding_runtime_rs
     )
     table_fill_finalize_plan_checks = audit_table_fill_finalize_plan_source(
         table_fill_finalize_plan_rs
@@ -592,6 +637,7 @@ def build_summary(
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
         "table_fill_response_parser_source_ready": all(table_fill_response_parser_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
+        "table_fill_embedding_runtime_source_ready": all(table_fill_embedding_runtime_checks.values()),
         "table_fill_finalize_plan_source_ready": all(table_fill_finalize_plan_checks.values()),
         "candidate_table_fill_apply_source_ready": all(
             candidate_table_fill_apply_checks.values()
@@ -636,6 +682,7 @@ def build_summary(
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
             "table_fill_response_parser_rs": display_path(TABLE_FILL_RESPONSE_PARSER_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
+            "table_fill_embedding_runtime_rs": display_path(TABLE_FILL_EMBEDDING_RUNTIME_RS),
             "table_fill_finalize_plan_rs": display_path(TABLE_FILL_FINALIZE_PLAN_RS),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
@@ -655,6 +702,7 @@ def build_summary(
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
             "table_fill_response_parser_source": table_fill_response_parser_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
+            "table_fill_embedding_runtime_source": table_fill_embedding_runtime_checks,
             "table_fill_finalize_plan_source": table_fill_finalize_plan_checks,
             "candidate_table_fill_apply_source": candidate_table_fill_apply_checks,
             "app_internal_table_fill_apply_route": app_table_fill_apply_route_checks,
@@ -696,6 +744,7 @@ def main() -> int:
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
         table_fill_response_parser_rs=_read(TABLE_FILL_RESPONSE_PARSER_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
+        table_fill_embedding_runtime_rs=_read(TABLE_FILL_EMBEDDING_RUNTIME_RS),
         table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),

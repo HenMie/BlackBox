@@ -1566,7 +1566,11 @@ work:
     `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit
     repository coverage, `candidate_write.rs`/`app.rs` add an internal gated
     table-fill apply primitive, and Python candidate-write apply can call it
-    beneath the still-Python-owned default production runtime; `memory_table_fill_finalize_plan.rs` records prep-only
+    beneath the still-Python-owned default production runtime;
+    `memory_table_fill_embedding_runtime.rs` now adds a repository-neutral
+    provider/dim-lock/token-ledger/embedding-column side-effect contract for
+    vectorized table-fill rows, but it is not yet wired to live candidate_write
+    SQLx/provider execution; `memory_table_fill_finalize_plan.rs` records prep-only
     token/finalize parity,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all

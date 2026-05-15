@@ -47,6 +47,7 @@ pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
+pub mod memory_table_fill_embedding_runtime;
 pub mod memory_table_fill_finalize_plan;
 pub mod memory_table_fill_http_errors;
 pub mod memory_table_fill_response_parser;

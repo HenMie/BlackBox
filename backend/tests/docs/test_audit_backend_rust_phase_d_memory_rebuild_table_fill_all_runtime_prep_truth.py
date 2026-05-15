@@ -52,6 +52,9 @@ def _summary(module, **overrides):
         "table_fill_sql_repository_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
         ).read_text(),
+        "table_fill_embedding_runtime_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
+        ).read_text(),
         "table_fill_finalize_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
         ).read_text(),
@@ -97,6 +100,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "table_fill_apply_runtime_source_ready": True,
         "table_fill_response_parser_source_ready": True,
         "table_fill_sql_repository_source_ready": True,
+        "table_fill_embedding_runtime_source_ready": True,
         "table_fill_finalize_plan_source_ready": True,
         "candidate_table_fill_apply_source_ready": True,
         "app_internal_table_fill_apply_route_ready": True,
@@ -381,6 +385,46 @@ def test_table_fill_sql_repository_route_wiring_fails_audit():
         "sql_repository_stays_unmounted_not_owner_flip"
     ] is False
     assert summary["stop_line"]["table_fill_sql_repository_source_ready"] is False
+
+
+
+def test_table_fill_embedding_runtime_missing_gateway_trait_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        table_fill_embedding_runtime_rs=source.replace(
+            "pub trait MemoryTableFillEmbeddingGateway",
+            "pub trait RemovedMemoryTableFillEmbeddingGateway",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["table_fill_embedding_runtime_source_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_table_fill_embedding_runtime_live_provider_wiring_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        table_fill_embedding_runtime_rs=source + "\nexecute_embedding_runtime();\n",
+    )
+
+    assert summary["checks"]["table_fill_embedding_runtime_source"][
+        "embedding_runtime_stays_repository_neutral_not_live_wiring"
+    ] is False
+    assert summary["stop_line"]["table_fill_embedding_runtime_source_ready"] is False
 
 
 def test_table_fill_finalize_plan_missing_token_task_fails_audit():
