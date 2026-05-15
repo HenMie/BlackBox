@@ -52,6 +52,7 @@ use crate::memory_table_fill_response_parser::{
     parse_memory_table_fill_apply_request,
 };
 use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
+use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
@@ -2290,12 +2291,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         &self,
         request: &CandidateMemoryRebuildRuntimeStartRequest,
     ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-        if request.mode != "vectors" {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "memory rebuild runtime mode {mode} is not migrated to Rust yet",
-                mode = request.mode
-            )));
-        }
+        validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)
+            .map_err(CandidateWriteError::InvalidInput)?;
 
         self.ensure_memory_rebuild_character_exists(request.user_id, request.character_id)
             .await?;
@@ -4065,6 +4062,8 @@ where
         self.gate
             .forbid_production_write("memory rebuild runtime producer")
             .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)
+            .map_err(CandidateWriteError::InvalidInput)?;
         let response = self.repo.begin_memory_rebuild_runtime(request).await?;
         let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
             CandidateWriteError::InvalidInput(
@@ -5418,6 +5417,35 @@ mod tests {
         );
         assert!(response.warnings.is_empty());
         assert_eq!(queue.memory_rebuild_entries.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn start_memory_rebuild_runtime_rejects_table_fill_before_repo_or_queue() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service =
+            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
+
+        let err = service
+            .start_memory_rebuild_runtime(&CandidateMemoryRebuildRuntimeStartRequest {
+                user_id: Uuid::new_v4(),
+                character_id: Uuid::new_v4(),
+                mode: "table_fill".to_string(),
+                start_from: Some(0),
+            })
+            .await
+            .expect_err("table_fill runtime start should stay gated off Rust");
+
+        match err {
+            CandidateWriteError::InvalidInput(detail) => {
+                assert!(detail.contains("not migrated to Rust yet"));
+                assert!(detail.contains("old-emitter shutdown"));
+                assert!(detail.contains("rollback handling"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(repo.records.lock().unwrap().is_empty());
+        assert!(queue.memory_rebuild_entries.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

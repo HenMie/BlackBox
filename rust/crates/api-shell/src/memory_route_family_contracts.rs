@@ -41,6 +41,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs".to_string(),
+                "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs".to_string(),
                 "rust/crates/api-shell/src/public_api/memory.rs".to_string(),
                 "rust/crates/api-shell/src/public_api/mod.rs".to_string(),
             ],
@@ -59,6 +60,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "/_internal/memory/table-fill/error/block-not-found/materialize".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel".to_string(),
+                "/_internal/candidate-write/memory-rebuild-runtime/start-gate".to_string(),
                 "/_internal/candidate-write/memory-writeback".to_string(),
                 "/_internal/candidate-write/memory-writeback-execute".to_string(),
             ],
@@ -160,6 +162,16 @@ mod tests {
                 .non_claims
                 .iter()
                 .any(|claim| claim == "not full public /api/v1/memory route-family cutover")
+        );
+        assert!(surface.rust_contract_sources.iter().any(
+            |source| source == "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
+        ));
+        assert!(
+            surface
+                .rust_internal_helpers
+                .iter()
+                .any(|helper| helper
+                    == "/_internal/candidate-write/memory-rebuild-runtime/start-gate")
         );
         assert!(
             surface

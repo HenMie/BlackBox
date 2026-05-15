@@ -14,6 +14,7 @@
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs",
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
+                "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs",
                 "rust/crates/api-shell/src/public_api/memory.rs",
                 "rust/crates/api-shell/src/public_api/mod.rs"
             ],
@@ -32,6 +33,7 @@
                 "/_internal/memory/table-fill/error/block-not-found/materialize",
                 "/_internal/candidate-write/memory-rebuild-runtime/start",
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+                "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
                 "/_internal/candidate-write/memory-writeback",
                 "/_internal/candidate-write/memory-writeback-execute"
             ],

@@ -30,6 +30,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_rebuild_start_conflict_error,
     materialize_candidate_memory_rebuild_start_enqueue_failure_error,
     materialize_candidate_memory_rebuild_status_not_found_error,
+    materialize_candidate_memory_rebuild_runtime_start_gate,
     materialize_candidate_memory_table_fill_block_not_found_detail,
     materialize_candidate_memory_table_fill_scheme_not_found_detail,
     materialize_candidate_character_not_found_detail,
@@ -164,6 +165,10 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
         )
         assert (
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/start")
+            == "http://memory-switch.internal:38080"
+        )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/start-gate")
             == "http://memory-switch.internal:38080"
         )
         assert (
@@ -2048,6 +2053,91 @@ async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_up
             "mode": "vectors",
             "start_from": None,
         },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_start_orchestration_gates_table_fill_before_python_control_plane():
+    gate_response = MagicMock()
+    gate_response.is_success = True
+    gate_response.json.return_value = {
+        "mode": "table_fill",
+        "rust_runtime_start_allowed": False,
+        "python_control_plane_required": True,
+        "reason": "table_fill runtime start remains Python-owned",
+        "stop_line": "candidate_write may start the Rust runtime for vectors mode only",
+    }
+    start_response = MagicMock()
+    start_response.is_success = True
+    start_response.json.return_value = {
+        "character_id": str(CHAR_ID),
+        "mode": "table_fill",
+        "start_from": 0,
+    }
+    client = AsyncMock()
+    client.post = AsyncMock(side_effect=[gate_response, start_response])
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await orchestrate_candidate_memory_rebuild_start(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            mode="table_fill",
+            start_from=None,
+        )
+
+    assert payload == {
+        "character_id": str(CHAR_ID),
+        "mode": "table_fill",
+        "start_from": 0,
+    }
+    assert client.post.await_args_list[0].args == (
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start-gate",
+    )
+    assert client.post.await_args_list[0].kwargs == {"json": {"mode": "table_fill"}}
+    assert client.post.await_args_list[1].args == (
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/start-orchestration",
+    )
+    assert client.post.await_args_list[1].kwargs == {
+        "json": {
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "mode": "table_fill",
+            "start_from": None,
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_runtime_start_gate_materialize_calls_memory_upstream():
+    client = _successful_async_client(
+        {
+            "mode": "all",
+            "rust_runtime_start_allowed": False,
+            "python_control_plane_required": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080"),
+    ):
+        payload = await materialize_candidate_memory_rebuild_runtime_start_gate(mode="all")
+
+    assert payload["mode"] == "all"
+    client.post.assert_awaited_once_with(
+        "http://memory-switch.internal:38080/_internal/candidate-write/memory-rebuild-runtime/start-gate",
+        json={"mode": "all"},
     )
 
 

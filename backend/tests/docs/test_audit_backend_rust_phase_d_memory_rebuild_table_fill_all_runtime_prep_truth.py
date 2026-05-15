@@ -43,6 +43,9 @@ def _summary(module, **overrides):
         "queue_partition_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs"
         ).read_text(),
+        "runtime_start_gate_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
+        ).read_text(),
         "table_fill_apply_runtime_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
         ).read_text(),
@@ -100,6 +103,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "rust_candidate_write_service_ready": True,
         "table_fill_apply_plan_source_ready": True,
         "queue_partition_plan_source_ready": True,
+        "runtime_start_gate_source_ready": True,
         "table_fill_apply_runtime_source_ready": True,
         "table_fill_response_parser_source_ready": True,
         "table_fill_sql_repository_source_ready": True,
@@ -281,6 +285,45 @@ def test_queue_partition_plan_runtime_wiring_fails_audit():
         "queue_partition_plan_stays_pure_prep_not_runtime_wiring"
     ] is False
     assert summary["stop_line"]["queue_partition_plan_source_ready"] is False
+
+
+def test_runtime_start_gate_missing_table_fill_blocker_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_start_gate_rs=source.replace(
+            "table_fill runtime start remains Python-owned",
+            "table_fill can start elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_start_gate_source_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_runtime_start_gate_queue_cutover_claim_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_start_gate_rs=source + '\nconst QUEUE: &str = "rust-memory-rebuild-table-fill";\n',
+    )
+
+    assert summary["checks"]["runtime_start_gate_source"][
+        "runtime_start_gate_stays_prep_not_queue_cutover"
+    ] is False
+    assert summary["stop_line"]["runtime_start_gate_source_ready"] is False
 
 
 def test_table_fill_apply_runtime_missing_repository_trait_fails_audit():
@@ -498,6 +541,23 @@ def test_candidate_table_fill_apply_queue_cutover_claim_fails_audit():
 
     assert summary["checks"]["candidate_table_fill_apply_source"][
         "candidate_write_apply_primitive_does_not_add_table_fill_queue_cutover"
+    ] is False
+    assert summary["stop_line"]["candidate_table_fill_apply_source_ready"] is False
+
+
+def test_candidate_write_missing_runtime_start_gate_fails_audit():
+    module = _load_module()
+    source = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=source.replace(
+            "validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)",
+            "Ok::<(), String>(())",
+        ),
+    )
+
+    assert summary["checks"]["candidate_table_fill_apply_source"][
+        "candidate_write_runtime_start_validates_gate_before_enqueue"
     ] is False
     assert summary["stop_line"]["candidate_table_fill_apply_source_ready"] is False
 

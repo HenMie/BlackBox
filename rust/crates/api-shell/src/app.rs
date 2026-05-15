@@ -66,7 +66,8 @@ use crate::{
     MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
     MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
     MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
-    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildRuntimeStartGateDecision,
+    MemoryRebuildRuntimeStartGateRequest, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
     MemoryTableFillApplyRuntimeResponse, MemoryTableFillBatchPlan, MemoryTableFillBatchPlanRequest,
@@ -126,10 +127,10 @@ use crate::{
     materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
     materialize_restore_start_response, materialize_settings_model_preset_validation,
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
-    memory_route_family_contracts, memory_table_fill_http_error_contracts,
-    message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
-    model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
-    plan_restore_runtime_closeout, probe_media_file_visibility,
+    memory_rebuild_runtime_start_gate, memory_route_family_contracts,
+    memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
+    model_preset_http_error_contracts, model_preset_read_contracts, plan_memory_table_fill_batches,
+    plan_restore_archive_preflight, plan_restore_runtime_closeout, probe_media_file_visibility,
     prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
     provider_credential_read_contracts, provider_model_policy_contracts,
@@ -369,6 +370,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-rebuild-runtime/cancel",
             post(candidate_write_memory_rebuild_runtime_cancel),
+        )
+        .route(
+            "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
+            post(candidate_write_memory_rebuild_runtime_start_gate),
         )
         .route(
             "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
@@ -937,6 +942,21 @@ async fn candidate_write_memory_rebuild_runtime_cancel(
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_rebuild_runtime_start_gate(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildRuntimeStartGateRequest>,
+) -> Result<Json<MemoryRebuildRuntimeStartGateDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "memory rebuild runtime start gate is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    Ok(Json(memory_rebuild_runtime_start_gate(&request.mode)))
 }
 
 async fn candidate_write_backup_restore_vector_rebuilds_enqueue(
@@ -8653,6 +8673,41 @@ mod tests {
                 "ok": true,
                 "discard": true
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_candidate_memory_rebuild_runtime_start_gate() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "mode": "table_fill"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-rebuild-runtime/start-gate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["mode"], "table_fill");
+        assert_eq!(json["rust_runtime_start_allowed"], false);
+        assert_eq!(json["python_control_plane_required"], true);
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("old-emitter shutdown proof")
         );
     }
 

@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from app.config import get_settings
+from app.constants import MemoryRebuildMode
+
 if TYPE_CHECKING:
     from app.services.llm.base import UsageInfo
 
@@ -23,6 +25,7 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback",
     "/_internal/candidate-write/memory-rebuild-runtime/start",
     "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+    "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
     "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
     "/_internal/candidate-write/memory-writeback-prepare",
     "/_internal/candidate-write/memory-writeback-store",
@@ -998,7 +1001,7 @@ async def orchestrate_candidate_memory_rebuild_start(
     mode: str,
     start_from: int | None,
 ) -> dict[str, Any]:
-    if mode == "vectors":
+    if mode == MemoryRebuildMode.VECTORS:
         return await _post_internal_object_response(
             "/_internal/candidate-write/memory-rebuild-runtime/start",
             {
@@ -1009,6 +1012,21 @@ async def orchestrate_candidate_memory_rebuild_start(
             },
             "Rust memory rebuild runtime start endpoint returned non-object JSON",
         )
+    if mode in (MemoryRebuildMode.TABLE_FILL, MemoryRebuildMode.ALL):
+        try:
+            await materialize_candidate_memory_rebuild_runtime_start_gate(mode=mode)
+        except CandidateWriteClientError:
+            pass
+        return await _post_internal_object_response(
+            "/_internal/memory-rebuild/control-plane/start-orchestration",
+            {
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "mode": mode,
+                "start_from": start_from,
+            },
+            "Rust memory rebuild start-orchestration endpoint returned non-object JSON",
+        )
     return await _post_internal_object_response(
         "/_internal/memory-rebuild/control-plane/start-orchestration",
         {
@@ -1018,6 +1036,17 @@ async def orchestrate_candidate_memory_rebuild_start(
             "start_from": start_from,
         },
         "Rust memory rebuild start-orchestration endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_memory_rebuild_runtime_start_gate(
+    *,
+    mode: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
+        {"mode": mode},
+        "Rust memory rebuild runtime start gate endpoint returned non-object JSON",
     )
 
 

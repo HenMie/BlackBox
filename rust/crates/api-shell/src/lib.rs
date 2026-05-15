@@ -44,6 +44,7 @@ pub mod media_asset;
 pub mod media_storage_path;
 pub mod media_upload;
 pub mod memory_rebuild_queue_partition_plan;
+pub mod memory_rebuild_runtime_start_gate;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
@@ -308,6 +309,11 @@ pub use media_upload::{
 pub use memory_rebuild_queue_partition_plan::{
     MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE, MemoryRebuildQueueLanePlan,
     MemoryRebuildQueuePartitionPlan, memory_rebuild_queue_partition_plan,
+};
+pub use memory_rebuild_runtime_start_gate::{
+    MEMORY_REBUILD_RUNTIME_START_GATE_STOP_LINE, MemoryRebuildRuntimeStartGateDecision,
+    MemoryRebuildRuntimeStartGateRequest, memory_rebuild_runtime_start_gate,
+    validate_candidate_memory_rebuild_runtime_start_mode,
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,

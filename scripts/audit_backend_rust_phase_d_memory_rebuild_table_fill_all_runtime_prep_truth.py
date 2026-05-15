@@ -17,6 +17,9 @@ TABLE_FILL_APPLY_PLAN_RS = (
 QUEUE_PARTITION_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs"
 )
+RUNTIME_START_GATE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
+)
 TABLE_FILL_APPLY_RUNTIME_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
 )
@@ -165,6 +168,40 @@ def audit_queue_partition_plan_source(content: str) -> dict[str, bool]:
             and "sqlx::" not in content
             and "PgPool" not in content
             and ".lpush(" not in content
+        ),
+    }
+
+
+def audit_runtime_start_gate_source(content: str) -> dict[str, bool]:
+    return {
+        "runtime_start_gate_blocks_remaining_modes_before_rust_enqueue": _has_all(
+            content,
+            "pub const MEMORY_REBUILD_RUNTIME_START_GATE_STOP_LINE",
+            "pub struct MemoryRebuildRuntimeStartGateRequest",
+            "pub struct MemoryRebuildRuntimeStartGateDecision",
+            "pub fn memory_rebuild_runtime_start_gate(",
+            "pub fn validate_candidate_memory_rebuild_runtime_start_mode(",
+            '"vectors"',
+            "rust_runtime_start_allowed: true",
+            "python_control_plane_required: false",
+            '"table_fill"',
+            "rust_runtime_start_allowed: false",
+            "python_control_plane_required: true",
+            '"all"',
+            "table_fill runtime start remains Python-owned",
+            "all mode includes the still-Python-owned table_fill runtime lane",
+            "not migrated to Rust yet",
+            "old-emitter shutdown proof",
+            "no-dual-consumer evidence",
+            "rollback handling",
+        ),
+        "runtime_start_gate_stays_prep_not_queue_cutover": (
+            "redis::" not in content
+            and "sqlx::" not in content
+            and "PgPool" not in content
+            and ".lpush(" not in content
+            and "rust-memory-rebuild-table-fill" not in content
+            and "rust-memory-rebuild-all" not in content
         ),
     }
 
@@ -412,6 +449,13 @@ def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
             and "rust-memory-rebuild-table-fill" not in content
             and "rust.memory_rebuild.table_fill.execute" not in content
         ),
+        "candidate_write_runtime_start_validates_gate_before_enqueue": _has_all(
+            content,
+            "use crate::validate_candidate_memory_rebuild_runtime_start_mode;",
+            "validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)",
+            "let response = self.repo.begin_memory_rebuild_runtime(request).await?",
+            ".queue.enqueue_memory_rebuild(request, job_id)",
+        ),
     }
 
 
@@ -419,6 +463,11 @@ def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
     return {
         "app_exposes_internal_candidate_write_table_fill_parse_and_apply_routes_only": _has_all(
             content,
+            '"/_internal/candidate-write/memory-rebuild-runtime/start-gate"',
+            "post(candidate_write_memory_rebuild_runtime_start_gate)",
+            "async fn candidate_write_memory_rebuild_runtime_start_gate(",
+            "Json(request): Json<MemoryRebuildRuntimeStartGateRequest>",
+            "memory_rebuild_runtime_start_gate(&request.mode)",
             '"/_internal/candidate-write/memory-table-fill-parse"',
             "post(candidate_write_memory_table_fill_parse)",
             "async fn candidate_write_memory_table_fill_parse(",
@@ -534,6 +583,18 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
         and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
         and '"/api/v1/memory/table-fill-embedding"' not in content,
+        "python_candidate_client_gates_remaining_runtime_modes_to_control_plane": _has_all(
+            content,
+            "from app.constants import MemoryRebuildMode",
+            '"/_internal/candidate-write/memory-rebuild-runtime/start"',
+            '"/_internal/candidate-write/memory-rebuild-runtime/start-gate"',
+            '"/_internal/memory-rebuild/control-plane/start-orchestration"',
+            "if mode == MemoryRebuildMode.VECTORS:",
+            "if mode in (MemoryRebuildMode.TABLE_FILL, MemoryRebuildMode.ALL):",
+            "async def materialize_candidate_memory_rebuild_runtime_start_gate(",
+            "await materialize_candidate_memory_rebuild_runtime_start_gate(mode=mode)",
+            "except CandidateWriteClientError:",
+        ),
     }
 
 
@@ -650,7 +711,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
             "status": "missing",
-            "current_repo_truth": "A prep-only queue partition plan now names future table_fill/all Rust queues and rollback targets, but live queue/runtime partitioning, old-emitter shutdown proof, no-dual-consumer evidence, and in-flight rollback handling remain missing.",
+            "current_repo_truth": "A prep-only queue partition plan now names future table_fill/all Rust queues and rollback targets, and Rust/Python now expose an internal candidate runtime-start gate that keeps table_fill/all on the Python control-plane/TaskIQ lane instead of trying to enqueue Rust runtime jobs. Live queue/runtime partitioning, old-emitter shutdown proof, no-dual-consumer evidence, and in-flight rollback handling remain missing.",
         },
     ]
 
@@ -660,7 +721,7 @@ def build_ready_now_next_steps() -> list[str]:
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
         "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, `memory_table_fill_batch_plan.rs`, and the internal candidate_write table-fill parse/apply/embedding/batch-plan primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use the internal candidate_write finalize-plan primitive plus `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
-        "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
+        "Use `memory_rebuild_runtime_start_gate.rs` and `memory_rebuild_queue_partition_plan.rs` as the shape sources for the vectors-only Rust start lane, the table_fill/all Python fallback lane, live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
 
 
@@ -677,6 +738,7 @@ def build_summary(
     phase_d_prep_doc: str,
     table_fill_apply_plan_rs: str,
     queue_partition_plan_rs: str,
+    runtime_start_gate_rs: str,
     table_fill_apply_runtime_rs: str,
     table_fill_response_parser_rs: str,
     table_fill_sql_repository_rs: str,
@@ -691,6 +753,7 @@ def build_summary(
     rust_candidate_write_checks = audit_rust_candidate_write_service(rust_candidate_write_service)
     table_fill_apply_plan_checks = audit_table_fill_apply_plan_source(table_fill_apply_plan_rs)
     queue_partition_plan_checks = audit_queue_partition_plan_source(queue_partition_plan_rs)
+    runtime_start_gate_checks = audit_runtime_start_gate_source(runtime_start_gate_rs)
     table_fill_apply_runtime_checks = audit_table_fill_apply_runtime_source(
         table_fill_apply_runtime_rs
     )
@@ -728,6 +791,7 @@ def build_summary(
         "rust_candidate_write_service_ready": all(rust_candidate_write_checks.values()),
         "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
         "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
+        "runtime_start_gate_source_ready": all(runtime_start_gate_checks.values()),
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
         "table_fill_response_parser_source_ready": all(table_fill_response_parser_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
@@ -774,6 +838,7 @@ def build_summary(
             "rust_candidate_write_service": display_path(RUST_CANDIDATE_WRITE_SERVICE),
             "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
             "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
+            "runtime_start_gate_rs": display_path(RUNTIME_START_GATE_RS),
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
             "table_fill_response_parser_rs": display_path(TABLE_FILL_RESPONSE_PARSER_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
@@ -795,6 +860,7 @@ def build_summary(
             "rust_candidate_write_service": rust_candidate_write_checks,
             "table_fill_apply_plan_source": table_fill_apply_plan_checks,
             "queue_partition_plan_source": queue_partition_plan_checks,
+            "runtime_start_gate_source": runtime_start_gate_checks,
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
             "table_fill_response_parser_source": table_fill_response_parser_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
@@ -838,6 +904,7 @@ def main() -> int:
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
         table_fill_apply_plan_rs=_read(TABLE_FILL_APPLY_PLAN_RS),
         queue_partition_plan_rs=_read(QUEUE_PARTITION_PLAN_RS),
+        runtime_start_gate_rs=_read(RUNTIME_START_GATE_RS),
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
         table_fill_response_parser_rs=_read(TABLE_FILL_RESPONSE_PARSER_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
