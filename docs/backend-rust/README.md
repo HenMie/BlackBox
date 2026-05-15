@@ -1548,7 +1548,10 @@ work:
   - table-fill application / auto-fill orchestration; `memory_table_fill_apply_plan.rs`
     now records typed-field extraction, chat-summary metadata merge, source-message
     union, and per-instruction mutation/audit action planning as prep-only Rust
-    contracts beneath the still-Python-owned runtime
+    contracts beneath the still-Python-owned runtime, while
+    `memory_rebuild_queue_partition_plan.rs` records the future table_fill/all
+    queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target
+    evidence shape without changing producers or consumers
   - broader job runtime / scheduler ownership
 - Therefore the current state is:
   - the approved narrow Phase 3 candidate-write slice is materially implemented

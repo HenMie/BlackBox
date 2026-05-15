@@ -43,6 +43,7 @@ pub mod hybrid_candidate_domain_owner_chain;
 pub mod media_asset;
 pub mod media_storage_path;
 pub mod media_upload;
+pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_http_errors;
@@ -296,6 +297,10 @@ pub use media_upload::{
     materialize_media_upload_public_route_candidate_validation,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_media_upload_public_route_candidate,
+};
+pub use memory_rebuild_queue_partition_plan::{
+    MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE, MemoryRebuildQueueLanePlan,
+    MemoryRebuildQueuePartitionPlan, memory_rebuild_queue_partition_plan,
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,

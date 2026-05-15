@@ -13,6 +13,9 @@ TABLE_FILL_SERVICE = REPO_ROOT / "backend/app/services/table_fill.py"
 TABLE_FILL_APPLY_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_plan.rs"
 )
+QUEUE_PARTITION_PLAN_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs"
+)
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 RUNTIME_DOMAIN_OWNERSHIP = (
@@ -108,6 +111,35 @@ def audit_table_fill_apply_plan_source(content: str) -> dict[str, bool]:
             and ".execute(" not in content
             and "generate_candidate_text" not in content
             and "safe_record_usage" not in content
+        ),
+    }
+
+
+def audit_queue_partition_plan_source(content: str) -> dict[str, bool]:
+    return {
+        "queue_partition_plan_keeps_modes_shutdown_and_rollback_explicit": _has_all(
+            content,
+            "pub const MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE",
+            "pub fn memory_rebuild_queue_partition_plan()",
+            'mode: "vectors"',
+            'current_queue: "rust-memory-rebuild"',
+            'mode: "table_fill"',
+            'future_rust_queue: Some("rust-memory-rebuild-table-fill")',
+            "missing: Python table_fill start/enqueue path must be unreachable",
+            'mode: "all"',
+            'future_rust_queue: Some("rust-memory-rebuild-all")',
+            "missing: Python all start/enqueue path must be unreachable",
+            "no simultaneous Python taskiq and Rust table_fill consumers",
+            "rollback target and in-flight job handling",
+            "does not change producers",
+            "table-fill runtime ownership",
+            "Python retirement",
+        ),
+        "queue_partition_plan_stays_pure_prep_not_runtime_wiring": (
+            "redis::" not in content
+            and "sqlx::" not in content
+            and "PgPool" not in content
+            and ".lpush(" not in content
         ),
     }
 
@@ -235,7 +267,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
             "status": "missing",
-            "current_repo_truth": "Vectors-only runtime ownership is landed, but `table_fill` / `all` still lack a dedicated Rust queue/runtime partition, old-emitter shutdown proof, and widened rollback target.",
+            "current_repo_truth": "A prep-only queue partition plan now names future table_fill/all Rust queues and rollback targets, but live queue/runtime partitioning, old-emitter shutdown proof, no-dual-consumer evidence, and in-flight rollback handling remain missing.",
         },
     ]
 
@@ -245,7 +277,7 @@ def build_ready_now_next_steps() -> list[str]:
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
         "Use `memory_table_fill_apply_plan.rs` as the shape source for a future Rust DB-backed replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
         "Record how `table_fill` token usage and Python finalize-follow-up semantics would close under Rust rather than assuming the existing vectors lane already covers them.",
-        "Record a real queue/runtime partition, old-emitter shutdown plan, and rollback target for `table_fill` / `all` before any owner-flip claim is made.",
+        "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
 
 
@@ -260,10 +292,12 @@ def build_summary(
     job_semantics_adr: str,
     phase_d_prep_doc: str,
     table_fill_apply_plan_rs: str,
+    queue_partition_plan_rs: str,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
     table_fill_apply_plan_checks = audit_table_fill_apply_plan_source(table_fill_apply_plan_rs)
+    queue_partition_plan_checks = audit_queue_partition_plan_source(queue_partition_plan_rs)
     memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
     writeback_checks = audit_writeback_service(writeback_service)
     runtime_checks = audit_runtime_truth(
@@ -277,6 +311,7 @@ def build_summary(
         "phase_d_plan_ready": all(plan_checks.values()),
         "table_fill_service_ready": all(table_fill_checks.values()),
         "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
+        "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
         "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
         "writeback_service_ready": all(writeback_checks.values()),
         "runtime_truth_ready": all(runtime_checks.values()),
@@ -309,6 +344,7 @@ def build_summary(
             "phase_d_plan": display_path(PHASE_D_PLAN),
             "table_fill_service": display_path(TABLE_FILL_SERVICE),
             "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
+            "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
             "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
@@ -320,6 +356,7 @@ def build_summary(
             "phase_d_plan": plan_checks,
             "table_fill_service": table_fill_checks,
             "table_fill_apply_plan_source": table_fill_apply_plan_checks,
+            "queue_partition_plan_source": queue_partition_plan_checks,
             "memory_rebuild_service": memory_rebuild_checks,
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
@@ -353,6 +390,7 @@ def main() -> int:
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
         table_fill_apply_plan_rs=_read(TABLE_FILL_APPLY_PLAN_RS),
+        queue_partition_plan_rs=_read(QUEUE_PARTITION_PLAN_RS),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

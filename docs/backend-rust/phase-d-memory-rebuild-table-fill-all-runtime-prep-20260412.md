@@ -65,6 +65,13 @@ need table-fill semantics after the Rust execute core returns.
 keep the runtime handoff intentionally narrow: vectors-mode is Rust-owned, but
 `table_fill` / `all` remain Python-owned.
 
+`rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs` now records
+the prep-only queue partition shape for that boundary: vectors stays on the
+current `rust-memory-rebuild` lane, while future `table_fill` and `all` lanes
+must use dedicated Rust queue names, explicit Python old-emitter shutdown
+evidence, no-dual-consumer queue inspection, rollback targets, and in-flight job
+handling before any owner flip.
+
 ## Exact missing primitives before a truthful `table_fill` / `all` owner flip
 
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
@@ -84,11 +91,12 @@ keep the runtime handoff intentionally narrow: vectors-mode is Rust-owned, but
      `memory_writeback_finalize_task(...)` / `auto_fill_if_due(...)` follow-up
      that still closes table-fill-adjacent results.
 4. **Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`**
-   - The repo does not yet expose a dedicated Rust runtime topology,
-     queue-partition map, or old-emitter shutdown proof for the remaining
-     `table_fill` / `all` modes; `job-semantics-adr-template.md` still keeps
-     the broader `memory_rebuild_runtime` scope excluded and requires explicit
-     rollback/producer-shutdown evidence before any widened sign-off.
+   - The repo now has a prep-only queue-partition map, but it still does not
+     expose a live Rust runtime topology or old-emitter shutdown proof for the
+     remaining `table_fill` / `all` modes; `job-semantics-adr-template.md`
+     still keeps the broader `memory_rebuild_runtime` scope excluded and
+     requires explicit rollback/producer-shutdown evidence before any widened
+     sign-off.
 
 ## Narrowest truthful landing slice now
 
@@ -117,8 +125,9 @@ ownership.
    would close under Rust for the remaining modes instead of assuming the
    current vectors lane already covers them.
 4. Record a real queue/runtime partition, old-emitter shutdown plan, and
-   rollback target for `table_fill` / `all` before any owner-flip language is
-   used.
+   rollback evidence for `table_fill` / `all` using the prep-only
+   `memory_rebuild_queue_partition_plan.rs` contract before any owner-flip
+   language is used.
 
 ## Non-claims
 
