@@ -807,9 +807,11 @@ shaping, source-message union, audit commands, skipped-instruction results, and
 rollback hooks. The SQLx repository covers builtin/custom memory table
 insert/update/delete query shapes and memory audit-log writes.
 `backend/app/services/table_fill.py::apply_fill_instructions(...)` now has a
-candidate-write-only bridge to that Rust apply primitive and validates the Rust
-result shape instead of silently treating malformed responses as success; the
-default/non-candidate mutation loop remains Python-owned. `candidate_write.rs`
+candidate-write-only bridge to that Rust apply primitive for embedding-safe
+instructions and validates the Rust result shape instead of silently treating
+malformed responses as success; vectorized `characters` / `tasks` / `events`
+still defer to Python apply until live Rust embedding execution is proven, and
+the default/non-candidate mutation loop remains Python-owned. `candidate_write.rs`
 plus `app.rs` now expose internal
 `/_internal/candidate-write/memory-table-fill-parse` and
 `/_internal/candidate-write/memory-table-fill-apply` primitives behind the

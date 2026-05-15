@@ -1544,7 +1544,9 @@ work:
   - Python table-fill apply now has a candidate-write-only bridge to the Rust
     internal table-fill apply primitive and rejects malformed Rust apply
     results instead of silently reporting success; the default/non-candidate
-    apply loop remains Python-owned
+    apply loop remains Python-owned, and vectorized `characters` / `tasks` /
+    `events` still defer to Python until live Rust embedding execution is
+    proven
 - Within the currently approved **Phase 3 allowed domains**, Rust now covers:
   1. chat write-producing stream path
   2. token usage ledger write path

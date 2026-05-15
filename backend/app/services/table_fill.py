@@ -38,6 +38,7 @@ from app.services.memory import (
     BUILTIN_TABLE_NAMES,
     VALID_TABLE_NAMES,
     TABLE_TYPED_FIELDS,
+    VECTORIZED_TABLES,
     _write_audit_log,
     create_record,
     delete_record,
@@ -1096,6 +1097,12 @@ def _table_fill_apply_result_from_candidate_apply(
     )
 
 
+def _candidate_table_fill_apply_requires_python_embedding(
+    instructions: list[TableFillInstruction],
+) -> bool:
+    return any(instruction.table in VECTORIZED_TABLES for instruction in instructions)
+
+
 # ---------------------------------------------------------------------------
 # Response parsing — CoAT format
 # ---------------------------------------------------------------------------
@@ -1792,7 +1799,10 @@ async def apply_fill_instructions(
     results: list[InstructionResult] = []
     chat_summary_metadata = await _build_chat_summary_metadata(db, source_message_ids)
 
-    if rust_candidate_write_enabled():
+    if (
+        rust_candidate_write_enabled()
+        and not _candidate_table_fill_apply_requires_python_embedding(instructions)
+    ):
         payload = await apply_candidate_memory_table_fill_instructions(
             user_id=user_id,
             character_id=character_id,

@@ -104,10 +104,12 @@ handling before any owner flip.
      table-fill mutations and audit rows, and internal
      `/_internal/candidate-write/memory-table-fill-parse` plus
      `/_internal/candidate-write/memory-table-fill-apply` primitives, and the
-     Python candidate-write apply path can now invoke the Rust apply primitive.
+     Python candidate-write apply path can now invoke the Rust apply primitive
+     for embedding-safe instructions.
      Rust also has a prep-only embedding text parity contract for Python's
-     `characters` / `tasks` / `events` builders, but this remains candidate-only
-     and still lacks live embedding/runtime integration proof. Python
+     `characters` / `tasks` / `events` builders, but vectorized
+     `characters` / `tasks` / `events` still defer to Python apply in
+     candidate mode until live embedding/runtime integration is proven. Python
      `generate_fill_instructions(...)` remains orchestration owner and the default/non-candidate
      `apply_fill_instructions(...)` path remains mutation owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**

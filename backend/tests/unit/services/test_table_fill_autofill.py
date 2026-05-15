@@ -262,7 +262,7 @@ async def test_apply_fill_instructions_candidate_write_rejects_malformed_rust_ap
             [
                 TableFillInstruction(
                     op="insert",
-                    table="tasks",
+                    table="custom_notes",
                     data={"content": {"title": "Call Alice"}},
                 )
             ],
@@ -270,6 +270,46 @@ async def test_apply_fill_instructions_candidate_write_rejects_malformed_rust_ap
         )
 
     rust_apply.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_instructions_candidate_write_keeps_vectorized_tables_on_python_until_embedding_parity(
+    monkeypatch, mock_db
+):
+    record_id = uuid.uuid4()
+    created_record = MagicMock()
+    created_record.id = record_id
+    create_record = AsyncMock(return_value=created_record)
+    rust_apply = AsyncMock(
+        side_effect=AssertionError(
+            "Rust table-fill apply must not handle vectorized tables before embedding parity"
+        )
+    )
+
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
+    monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args, **_kwargs: object)
+    monkeypatch.setattr(table_fill_module, "create_record", create_record)
+    monkeypatch.setattr(table_fill_module, "_write_audit_log", AsyncMock(return_value=None))
+
+    result = await table_fill_module.apply_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [
+            TableFillInstruction(
+                op="insert",
+                table="tasks",
+                data={"content": {"task_code": "Call Alice", "status": "done"}},
+            )
+        ],
+        source_message_ids=None,
+    )
+
+    rust_apply.assert_not_awaited()
+    create_record.assert_awaited_once()
+    assert result.results[0].success is True
+    assert result.results[0].record_id == record_id
 
 
 @pytest.mark.asyncio
