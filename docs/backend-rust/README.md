@@ -1550,7 +1550,8 @@ work:
     union, and per-instruction mutation/audit action planning as prep-only Rust
     contracts; `memory_table_fill_response_parser.rs` adds a prep-only legacy
     JSON / CoAT `<tableEdit>` parser and apply-request assembler, now exposed
-    through internal `/_internal/candidate-write/memory-table-fill-parse`;
+    through internal `/_internal/candidate-write/memory-table-fill-parse` and
+    called by Python's candidate-write table-fill generate path;
     `memory_table_fill_apply_runtime.rs` adds a repository-neutral
     insert/update/delete/audit/rollback service foundation and
     `memory_table_fill_sql_repository.rs` adds SQLx mutation/audit

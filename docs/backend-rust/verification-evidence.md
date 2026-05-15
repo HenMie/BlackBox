@@ -792,8 +792,10 @@ skipped-instruction errors, and rollback-on-error expectations without executing
 or taking production runtime ownership. The response parser records legacy JSON
 and CoAT `<tableEdit>` parsing plus apply-request assembly, and
 `/_internal/candidate-write/memory-table-fill-parse` exposes that parser as an
-internal primitive without LLM calls, token writes, queue changes, public route
-registration, SQL execution, or production rebuild invocation. The repository-neutral apply runtime
+internal primitive and Python's candidate-write table-fill generate path now
+uses it after Rust text generation, without parser-side LLM calls, token
+writes, queue changes, public route registration, SQL execution, Rust apply
+execution, or production owner transfer. The repository-neutral apply runtime
 service executes insert/update/delete result shaping, source-message union, audit
 commands, skipped-instruction results, and rollback hooks. The SQLx repository
 covers builtin/custom memory table insert/update/delete query shapes and memory

@@ -161,6 +161,27 @@ def test_rust_candidate_write_service_missing_parse_client_fails_audit():
     )
 
 
+def test_table_fill_service_missing_candidate_parse_bridge_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/table_fill.py").read_text()
+    summary = _summary(
+        module,
+        table_fill_service=service.replace(
+            "parsed_payload = await parse_candidate_memory_table_fill_response(",
+            "parsed_payload = await removed_parse_candidate_memory_table_fill_response(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["table_fill_service_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
 def test_memory_rebuild_service_missing_python_apply_loop_fails_audit():
     module = _load_module()
     service = (REPO_ROOT / "backend/app/services/memory_rebuild.py").read_text()

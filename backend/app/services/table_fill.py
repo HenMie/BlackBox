@@ -28,6 +28,7 @@ from app.services.rust_candidate_write import (
     generate_candidate_text,
     materialize_candidate_character_not_found_detail,
     materialize_candidate_memory_table_fill_scheme_not_found_detail,
+    parse_candidate_memory_table_fill_response,
     rust_candidate_write_enabled,
 )
 from app.services.token_usage_runtime import safe_record_usage
@@ -1019,6 +1020,63 @@ def _candidate_text_usage_info(
     )
 
 
+def _candidate_table_fill_parse_context(
+    *,
+    valid_tables: set[str],
+    table_index_map: dict[int, str],
+    row_id_map: dict[str, list[uuid.UUID]],
+    column_maps: dict[str, list[dict]],
+) -> dict[str, object]:
+    """Build the JSON-safe context expected by Rust table-fill parser prep."""
+    return {
+        "valid_tables": sorted(valid_tables),
+        "builtin_tables": sorted(BUILTIN_TABLE_NAMES),
+        "table_index_map": {str(index): table for index, table in table_index_map.items()},
+        "row_id_map": {
+            table: [str(record_id) for record_id in record_ids]
+            for table, record_ids in row_id_map.items()
+        },
+        "column_maps": {
+            table: [
+                {
+                    "key": str(column.get("key", f"col_{index}")),
+                    "typed_field": (
+                        str(column["typed_field"])
+                        if column.get("typed_field") is not None
+                        else None
+                    ),
+                }
+                for index, column in enumerate(columns)
+                if isinstance(column, dict)
+            ]
+            for table, columns in column_maps.items()
+        },
+    }
+
+
+def _table_fill_response_from_candidate_parse(payload: dict[str, object]) -> TableFillResponse:
+    parsed = payload.get("parsed")
+    if not isinstance(parsed, dict):
+        raise CandidateWriteClientError(
+            "Rust table-fill parse endpoint returned missing parsed payload",
+            status_code=502,
+            body=payload,
+        )
+
+    raw_instructions = parsed.get("instructions", [])
+    if not isinstance(raw_instructions, list):
+        raise CandidateWriteClientError(
+            "Rust table-fill parse endpoint returned invalid instructions",
+            status_code=502,
+            body=payload,
+        )
+
+    return TableFillResponse(
+        thought=parsed.get("thought") if isinstance(parsed.get("thought"), str) else None,
+        instructions=[TableFillInstruction.model_validate(item) for item in raw_instructions],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Response parsing — CoAT format
 # ---------------------------------------------------------------------------
@@ -1461,7 +1519,8 @@ async def generate_fill_instructions(
         ),
     )
 
-    if rust_candidate_write_enabled():
+    use_candidate_write = rust_candidate_write_enabled()
+    if use_candidate_write:
         response = await generate_candidate_text(
             user_id=user_id,
             conversation_id=conversation_id,
@@ -1501,6 +1560,22 @@ async def generate_fill_instructions(
             uuid.UUID(rec["id"]) for rec in memory_data.get(tn, []) if "id" in rec
         ]
     column_maps: dict[str, list[dict]] = column_defs_for_table
+
+    if use_candidate_write:
+        parsed_payload = await parse_candidate_memory_table_fill_response(
+            user_id=user_id,
+            character_id=character_id,
+            content=response_content,
+            context=_candidate_table_fill_parse_context(
+                valid_tables=valid_names,
+                table_index_map=table_index_map,
+                row_id_map=row_id_map,
+                column_maps=column_maps,
+            ),
+            source_message_ids=[],
+            chat_summary_metadata={},
+        )
+        return _table_fill_response_from_candidate_parse(parsed_payload)
 
     return _parse_llm_response(
         response_content,

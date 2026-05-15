@@ -181,13 +181,38 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
         return_value={
             "provider": "openai",
             "model": "gpt-5-mini",
-            "content": '{"thought":"sync","instructions":[{"op":"insert","table":"tasks","data":{"title":"补记事项","status":"todo","content":{}}}]}',
+            "content": '<tableEdit>insertRow(0, {"0":"补记事项","1":"todo"})</tableEdit>',
             "prompt_tokens": 10,
             "cache_write_prompt_tokens": 0,
             "cache_read_prompt_tokens": 0,
             "completion_tokens": 12,
             "total_tokens": 22,
             "estimated_cost": 0.0,
+        }
+    )
+    rust_parse = AsyncMock(
+        return_value={
+            "parsed": {
+                "thought": "sync",
+                "response_format": "coat",
+                "instructions": [
+                    {
+                        "op": "insert",
+                        "table": "tasks",
+                        "record_id": None,
+                        "data": {
+                            "title": "补记事项",
+                            "status": "todo",
+                            "content": {},
+                        },
+                    }
+                ],
+                "skipped": [],
+                "stop_line": "parser stop-line",
+            },
+            "apply_request": {"instructions": []},
+            "runtime_owner": "rust parser/assembler only; Python production owner remains",
+            "stop_line": "candidate parse stop-line",
         }
     )
     safe_record_usage = AsyncMock()
@@ -208,6 +233,7 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
     )
     monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(table_fill_module, "generate_candidate_text", rust_generate)
+    monkeypatch.setattr(table_fill_module, "parse_candidate_memory_table_fill_response", rust_parse)
     monkeypatch.setattr(table_fill_module, "safe_record_usage", safe_record_usage)
     monkeypatch.setattr(table_fill_module.ModelPolicy, "resolve", resolve_model)
 
@@ -230,6 +256,19 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
     assert rust_call["max_tokens"] == table_fill_module.DEFAULT_TABLE_FILL_MAX_TOKENS
     assert "[system]" in rust_call["prompt"]
     assert "[user]" in rust_call["prompt"]
+
+    rust_parse.assert_awaited_once()
+    parse_call = rust_parse.await_args.kwargs
+    assert parse_call["user_id"] == USER_ID
+    assert parse_call["character_id"] == CHAR_ID
+    assert parse_call["content"] == rust_generate.return_value["content"]
+    assert "tasks" in parse_call["context"]["valid_tables"]
+    assert "events" in parse_call["context"]["valid_tables"]
+    assert parse_call["context"]["table_index_map"] == {"0": "tasks"}
+    assert parse_call["context"]["column_maps"]["tasks"] == [
+        {"key": "title", "typed_field": "title"},
+        {"key": "status", "typed_field": "status"},
+    ]
 
     safe_record_usage.assert_awaited_once()
     usage = safe_record_usage.await_args.args[2]
