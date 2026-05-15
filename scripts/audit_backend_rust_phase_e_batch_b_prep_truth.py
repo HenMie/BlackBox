@@ -230,6 +230,13 @@ def audit_sources(
     normalized_rust_public_api_backup = _normalize(rust_public_api_backup)
     normalized_rust_public_api_mod = _normalize(rust_public_api_mod)
     normalized_rust_restore_archive = _normalize(rust_restore_archive)
+    normalized_restore_from_backup = _normalize(
+        _between(
+            backup_restore,
+            "async def restore_from_backup(",
+            "\n\nasync def import_user_data(",
+        )
+    )
     stage_restore_upload_files = _between(
         rust_restore_archive,
         "pub fn stage_restore_upload_files(",
@@ -337,6 +344,21 @@ def audit_sources(
             normalized_rust_candidate_write,
             "async def plan_candidate_restore_archive_preflight(",
             '"/_internal/candidate-write/restore/archive-preflight"',
+        )
+        and _has_all(
+            normalized_backup_restore,
+            "plan_candidate_restore_archive_preflight",
+            "def _validate_restore_archive_preflight_payload(",
+            "Rust restore archive preflight response validation failed",
+            "async def _candidate_restore_archive_preflight_or_none(",
+            "if not rust_candidate_write_enabled():",
+            "preflight = await plan_candidate_restore_archive_preflight(",
+            "falling back to Python restore archive handling",
+        )
+        and _has_all(
+            normalized_restore_from_backup,
+            "await _candidate_restore_archive_preflight_or_none(",
+            'user.status = "restoring"',
         )
         and _has_all(
             normalized_rust_api_app,

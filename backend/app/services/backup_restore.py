@@ -46,6 +46,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     enqueue_candidate_backup_restore_vector_rebuilds,
     materialize_candidate_restore_backup_not_found_detail,
+    plan_candidate_restore_archive_preflight,
     rust_candidate_write_enabled,
 )
 
@@ -53,6 +54,9 @@ from .backup_catalog import RESTORABLE_USER_FIELDS, _backup_dir, _uploads_dir
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+_RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR = (
+    "Rust restore archive preflight response validation failed"
+)
 
 
 @dataclass(slots=True)
@@ -205,6 +209,128 @@ async def _materialize_restore_backup_not_found_detail() -> str:
         expected_status_code=404,
         expected_detail="Backup not found",
     )
+
+
+def _validate_restore_archive_preflight_payload(
+    payload: object,
+) -> dict[str, object]:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+
+    if not isinstance(payload, dict):
+        raise invalid_payload()
+    if set(payload.keys()) != {
+        "data_json_tables",
+        "upload_file_entries",
+        "import_table_rows",
+        "rebuild_character_ids",
+        "has_user_metadata",
+        "has_user_profiles",
+        "keep_existing_user_profiles",
+        "normalization",
+        "upload_stage_would_replace_existing",
+    }:
+        raise invalid_payload()
+    if not isinstance(payload["data_json_tables"], list) or not all(
+        isinstance(item, str) for item in payload["data_json_tables"]
+    ):
+        raise invalid_payload()
+    if not isinstance(payload["upload_file_entries"], list) or not all(
+        isinstance(item, str) for item in payload["upload_file_entries"]
+    ):
+        raise invalid_payload()
+    if not isinstance(payload["import_table_rows"], list):
+        raise invalid_payload()
+    for item in payload["import_table_rows"]:
+        if not isinstance(item, dict):
+            raise invalid_payload()
+        if set(item.keys()) != {"table_name", "row_count"}:
+            raise invalid_payload()
+        if not isinstance(item["table_name"], str) or type(item["row_count"]) is not int:
+            raise invalid_payload()
+        if item["row_count"] < 0:
+            raise invalid_payload()
+    if not isinstance(payload["rebuild_character_ids"], list) or not all(
+        isinstance(item, str) for item in payload["rebuild_character_ids"]
+    ):
+        raise invalid_payload()
+    for raw_character_id in payload["rebuild_character_ids"]:
+        try:
+            character_id = uuid.UUID(raw_character_id)
+        except ValueError as exc:
+            raise invalid_payload() from exc
+        if character_id.int == 0:
+            raise invalid_payload()
+    for key in (
+        "has_user_metadata",
+        "has_user_profiles",
+        "keep_existing_user_profiles",
+        "upload_stage_would_replace_existing",
+    ):
+        if type(payload[key]) is not bool:
+            raise invalid_payload()
+
+    normalization = payload["normalization"]
+    if not isinstance(normalization, dict):
+        raise invalid_payload()
+    if set(normalization.keys()) != {
+        "restorable_user_metadata_fields",
+        "sticker_legacy_field_cleanup_rows",
+        "sticker_tag_migrations",
+        "ai_character_profile_fields_to_clear",
+        "conversation_rows_needing_default_profile",
+    }:
+        raise invalid_payload()
+    if not isinstance(normalization["restorable_user_metadata_fields"], list) or not all(
+        isinstance(item, str) for item in normalization["restorable_user_metadata_fields"]
+    ):
+        raise invalid_payload()
+    if not isinstance(normalization["sticker_tag_migrations"], list):
+        raise invalid_payload()
+    for item in normalization["sticker_tag_migrations"]:
+        if not isinstance(item, dict):
+            raise invalid_payload()
+        if set(item.keys()) != {"row_id", "planned_tags"}:
+            raise invalid_payload()
+        if item["row_id"] is not None and not isinstance(item["row_id"], str):
+            raise invalid_payload()
+        if not isinstance(item["planned_tags"], str):
+            raise invalid_payload()
+    for key in (
+        "sticker_legacy_field_cleanup_rows",
+        "ai_character_profile_fields_to_clear",
+        "conversation_rows_needing_default_profile",
+    ):
+        if type(normalization[key]) is not int or normalization[key] < 0:
+            raise invalid_payload()
+
+    return payload
+
+
+async def _candidate_restore_archive_preflight_or_none(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, object] | None:
+    if not rust_candidate_write_enabled():
+        return None
+
+    try:
+        preflight = await plan_candidate_restore_archive_preflight(
+            user_id=user_id,
+            filename=filename,
+        )
+        return _validate_restore_archive_preflight_payload(preflight)
+    except CandidateWriteClientError as exc:
+        logger.warning(
+            "Rust restore archive preflight failed; falling back to Python restore archive handling: %s",
+            exc,
+        )
+        return None
 
 
 _IMPORT_ORDER = [
@@ -554,6 +680,11 @@ async def restore_from_backup(
     user = user_result.scalar_one_or_none()
     if not user:
         return {"status": "error", "error": "User not found"}
+
+    await _candidate_restore_archive_preflight_or_none(
+        user_id=user_id,
+        filename=filename,
+    )
 
     user.status = "restoring"
     await db.commit()

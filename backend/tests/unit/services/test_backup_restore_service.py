@@ -1,12 +1,53 @@
+import io
+import json
+import tarfile
 from pathlib import Path
 import uuid
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.backup_restore import enqueue_vector_rebuilds, restore_from_backup
+from app.services.backup_restore import (
+    RebuildQueueResult,
+    enqueue_vector_rebuilds,
+    restore_from_backup,
+)
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
+
+
+def _write_restore_archive(path: Path, payload: dict[str, object]) -> None:
+    with tarfile.open(path, "w:gz") as tar:
+        encoded = json.dumps(payload).encode("utf-8")
+        info = tarfile.TarInfo(name="data.json")
+        info.size = len(encoded)
+        tar.addfile(info, io.BytesIO(encoded))
+
+
+def _restore_archive_preflight_payload() -> dict[str, object]:
+    return {
+        "data_json_tables": ["ai_characters", "user"],
+        "upload_file_entries": [],
+        "import_table_rows": [
+            {
+                "table_name": "ai_characters",
+                "row_count": 1,
+            }
+        ],
+        "rebuild_character_ids": ["00000000-0000-0000-0000-000000000010"],
+        "has_user_metadata": True,
+        "has_user_profiles": False,
+        "keep_existing_user_profiles": True,
+        "normalization": {
+            "restorable_user_metadata_fields": ["username"],
+            "sticker_legacy_field_cleanup_rows": 0,
+            "sticker_tag_migrations": [],
+            "ai_character_profile_fields_to_clear": 0,
+            "conversation_rows_needing_default_profile": 0,
+        },
+        "upload_stage_would_replace_existing": False,
+    }
 
 
 @pytest.mark.asyncio
@@ -259,6 +300,127 @@ async def test_restore_from_backup_missing_file_rejects_unexpected_extra_key_rus
         match="Rust restore backup-not-found response validation failed",
     ):
         await restore_from_backup(mock_db, USER_ID, "missing.tar.gz")
+
+
+@pytest.mark.asyncio
+async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_shape_guard(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    backup_root = tmp_path / "backups"
+    backup_dir = backup_root / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "2026-04-18.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        },
+    )
+    user = SimpleNamespace(status="active", username="Old")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db.execute = AsyncMock(return_value=result)
+    preflight = AsyncMock(return_value=_restore_archive_preflight_payload())
+    wipe_and_import = AsyncMock()
+    enqueue = AsyncMock(
+        return_value=RebuildQueueResult(
+            queued_jobs=[
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000010",
+                    "job_id": "00000000-0000-0000-0000-000000000110",
+                }
+            ],
+            warnings=[],
+        )
+    )
+
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.plan_candidate_restore_archive_preflight",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+    monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+
+    response = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert response == {
+        "status": "ok",
+        "message": "Restore completed successfully",
+        "queued_rebuild_jobs": [
+            {
+                "character_id": "00000000-0000-0000-0000-000000000010",
+                "job_id": "00000000-0000-0000-0000-000000000110",
+            }
+        ],
+    }
+    preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    wipe_and_import.assert_awaited_once()
+    enqueue.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+    )
+    assert user.status == "active"
+    assert user.username == "Recovered"
+    mock_db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_from_backup_candidate_write_falls_back_when_rust_archive_preflight_invalid(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    backup_root = tmp_path / "backups"
+    backup_dir = backup_root / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "2026-04-18.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        },
+    )
+    user = SimpleNamespace(status="active", username="Old")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db.execute = AsyncMock(return_value=result)
+    preflight = AsyncMock(return_value={"unexpected": "shape"})
+    wipe_and_import = AsyncMock()
+    enqueue = AsyncMock(return_value=RebuildQueueResult(queued_jobs=[], warnings=[]))
+
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.plan_candidate_restore_archive_preflight",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+    monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+
+    response = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert response == {
+        "status": "ok",
+        "message": "Restore completed successfully",
+        "queued_rebuild_jobs": [],
+    }
+    preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    wipe_and_import.assert_awaited_once()
+    enqueue.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+    )
+    assert user.status == "active"
+    assert user.username == "Recovered"
+    mock_db.rollback.assert_not_awaited()
 
 
 @pytest.mark.asyncio

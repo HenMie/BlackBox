@@ -824,6 +824,38 @@ def test_python_restore_archive_preflight_wrapper_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_restore_from_backup_missing_candidate_archive_preflight_usage_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "await _candidate_restore_archive_preflight_or_none(",
+            "await _python_restore_archive_preflight_or_none(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_restore_from_backup_missing_candidate_archive_preflight_validation_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "def _validate_restore_archive_preflight_payload(",
+            "def _validate_restore_archive_preflight_payload_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_python_restore_closeout_plan_wrapper_missing_fails_audit():
     module = _load_module()
     rust_candidate_write = (
