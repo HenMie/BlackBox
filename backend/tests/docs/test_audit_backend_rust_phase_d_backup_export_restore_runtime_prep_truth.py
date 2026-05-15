@@ -70,6 +70,21 @@ def test_repo_phase_d_backup_export_restore_runtime_prep_truth_is_ready():
     ].lower()
 
 
+def test_repo_phase_d_backup_export_restore_runtime_prep_truth_file_map_is_explicit():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["files"] == {
+        "backup_router": "backend/app/routers/backup.py",
+        "backup_service": "backend/app/services/backup.py",
+        "backup_restore": "backend/app/services/backup_restore.py",
+        "backup_catalog": "backend/app/services/backup_catalog.py",
+        "rust_candidate_write": "backend/app/services/rust_candidate_write.py",
+        "runtime_domain_ownership": "rust/crates/api-shell/src/runtime_domain_ownership.rs",
+        "phase_d_prep_doc": "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md",
+    }
+
+
 def test_router_missing_export_enqueue_fails_audit():
     module = _load_module()
     router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()

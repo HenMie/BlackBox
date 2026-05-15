@@ -64,6 +64,21 @@ def test_repo_export_restore_owner_truth_audit_is_ready():
     ].lower()
 
 
+def test_repo_export_restore_owner_truth_audit_file_map_is_explicit():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["files"] == {
+        "backup_service": "backend/app/services/backup.py",
+        "backup_catalog": "backend/app/services/backup_catalog.py",
+        "backup_restore": "backend/app/services/backup_restore.py",
+        "phase5_blockers": "docs/backend-rust/phase5-decommission-blockers-20260329.md",
+        "route_owner_manifest": "docs/backend-rust/route-owner-manifest-v0.md",
+        "backend_rust_readme": "docs/backend-rust/README.md",
+        "verification_evidence": "docs/backend-rust/verification-evidence.md",
+    }
+
+
 def test_backup_service_missing_export_cleanup_call_fails_audit():
     module = _load_module()
     backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
