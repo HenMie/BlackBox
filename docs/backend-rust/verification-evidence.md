@@ -773,6 +773,30 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
+## Phase D memory_rebuild table_fill/all apply-plan prep evidence
+
+Run
+`python3 scripts/audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py --artifacts-dir .omx/artifacts/phase-d-memory-rebuild-table-fill-all-runtime-prep-truth-audit`
+to confirm `memory_table_fill_apply_plan.rs`, `backend/app/services/table_fill.py`,
+`backend/app/services/memory_rebuild.py`, `backend/app/services/rag/writeback.py`,
+`runtime_domain_ownership.rs`, `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
+`job-semantics-adr-template.md`, and
+`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` still keep the
+remaining `table_fill` / `all` lane as prep-only. The Rust apply plan records
+typed-field extraction, chat-summary metadata merge, source-message union,
+per-instruction create/update/delete action planning, audit patch shape,
+skipped-instruction errors, and rollback-on-error expectations without executing SQL
+or taking production runtime ownership.
+
+This verification maps table-fill/all apply-plan prep only:
+
+- it does **not** prove Rust table-fill application runtime integration
+- it does **not** prove Rust auto-fill orchestration migration
+- it does **not** prove table_fill/all memory rebuild runtime migration
+- it does **not** prove queue partition, old-emitter shutdown, or rollback proof
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Phase D memory route-family contract truth audit
 
 Run

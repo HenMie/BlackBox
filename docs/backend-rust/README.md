@@ -1545,7 +1545,10 @@ work:
   3. memory writeback producer / narrow consumer primitives
 - What still remains explicitly Python-owned is now mostly **outside this
   approved Phase 3 narrow scope**:
-  - table-fill application / auto-fill orchestration
+  - table-fill application / auto-fill orchestration; `memory_table_fill_apply_plan.rs`
+    now records typed-field extraction, chat-summary metadata merge, source-message
+    union, and per-instruction mutation/audit action planning as prep-only Rust
+    contracts beneath the still-Python-owned runtime
   - broader job runtime / scheduler ownership
 - Therefore the current state is:
   - the approved narrow Phase 3 candidate-write slice is materially implemented

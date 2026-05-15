@@ -44,6 +44,7 @@ pub mod media_asset;
 pub mod media_storage_path;
 pub mod media_upload;
 pub mod memory_route_family_contracts;
+pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_http_errors;
 pub mod message_history_read_contracts;
 pub mod message_media;
@@ -298,6 +299,12 @@ pub use media_upload::{
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
+};
+pub use memory_table_fill_apply_plan::{
+    MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MemoryTableFillApplyPlan, MemoryTableFillApplyStepPlan,
+    MemoryTableFillInstructionPlan, build_memory_table_fill_apply_plan,
+    build_memory_table_fill_apply_step_plan, extract_memory_table_fill_typed_fields,
+    merge_memory_table_fill_chat_summary_metadata, merge_memory_table_fill_source_message_ids,
 };
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,

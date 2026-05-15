@@ -10,6 +10,9 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PHASE_D_PLAN = REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
 TABLE_FILL_SERVICE = REPO_ROOT / "backend/app/services/table_fill.py"
+TABLE_FILL_APPLY_PLAN_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_plan.rs"
+)
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 RUNTIME_DOMAIN_OWNERSHIP = (
@@ -73,6 +76,38 @@ def audit_phase_d_plan(content: str) -> dict[str, bool]:
             "per-instruction commit + rollback 语义 Rust 实现",
             "token usage attribution 在 Rust 中对齐",
             "vectors-only -> full 模式的 queue partition / naming 策略",
+        ),
+    }
+
+
+def audit_table_fill_apply_plan_source(content: str) -> dict[str, bool]:
+    return {
+        "rust_apply_plan_materializes_python_apply_semantics_without_runtime_claim": _has_all(
+            content,
+            "pub const MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE",
+            "pub fn build_memory_table_fill_apply_plan(",
+            "pub fn build_memory_table_fill_apply_step_plan(",
+            "pub fn extract_memory_table_fill_typed_fields(",
+            "pub fn merge_memory_table_fill_chat_summary_metadata(",
+            "pub fn merge_memory_table_fill_source_message_ids(",
+            "create_record",
+            "user_update_record",
+            "delete_record",
+            "ai_table_fill",
+            "user_manual via current Python user_update_record delegate",
+            "one instruction per",
+            "does not execute SQL",
+            "replace Python apply_fill_instructions/auto_fill_if_due",
+            "migrate table_fill/all memory rebuild runtime ownership",
+            "retire Python",
+        ),
+        "rust_apply_plan_stays_pure_prep_not_db_runtime": (
+            "sqlx::" not in content
+            and "redis::" not in content
+            and "PgPool" not in content
+            and ".execute(" not in content
+            and "generate_candidate_text" not in content
+            and "safe_record_usage" not in content
         ),
     }
 
@@ -185,12 +220,12 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "missing",
-            "current_repo_truth": "Python `apply_fill_instructions(...)` still owns create/update/delete mutation, typed-field extraction, source-message propagation, and audit-log writes.",
+            "current_repo_truth": "A Rust prep-only apply plan now records create/update/delete, typed-field extraction, source-message propagation, and audit-log shape, but Python `apply_fill_instructions(...)` still owns the production DB mutation/audit runtime.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
             "status": "missing",
-            "current_repo_truth": "The remaining table-fill apply loop still uses Python rollback handling and partial-result semantics; no Rust equivalent runtime path exists yet.",
+            "current_repo_truth": "The Rust prep plan records the intended per-instruction boundary, but the remaining table-fill apply loop still uses Python commit/rollback handling and partial-result runtime semantics.",
         },
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
@@ -208,7 +243,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Design a Rust-side replacement for the current Python `apply_fill_instructions(...)` mutation/audit contract before describing any D1 implementation slice as a runtime handoff.",
+        "Use `memory_table_fill_apply_plan.rs` as the shape source for a future Rust DB-backed replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
         "Record how `table_fill` token usage and Python finalize-follow-up semantics would close under Rust rather than assuming the existing vectors lane already covers them.",
         "Record a real queue/runtime partition, old-emitter shutdown plan, and rollback target for `table_fill` / `all` before any owner-flip claim is made.",
     ]
@@ -224,9 +259,11 @@ def build_summary(
     phase_c_blockers: str,
     job_semantics_adr: str,
     phase_d_prep_doc: str,
+    table_fill_apply_plan_rs: str,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
+    table_fill_apply_plan_checks = audit_table_fill_apply_plan_source(table_fill_apply_plan_rs)
     memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
     writeback_checks = audit_writeback_service(writeback_service)
     runtime_checks = audit_runtime_truth(
@@ -239,6 +276,7 @@ def build_summary(
     stop_line = {
         "phase_d_plan_ready": all(plan_checks.values()),
         "table_fill_service_ready": all(table_fill_checks.values()),
+        "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
         "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
         "writeback_service_ready": all(writeback_checks.values()),
         "runtime_truth_ready": all(runtime_checks.values()),
@@ -270,6 +308,7 @@ def build_summary(
         "files": {
             "phase_d_plan": display_path(PHASE_D_PLAN),
             "table_fill_service": display_path(TABLE_FILL_SERVICE),
+            "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
             "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
@@ -280,6 +319,7 @@ def build_summary(
         "checks": {
             "phase_d_plan": plan_checks,
             "table_fill_service": table_fill_checks,
+            "table_fill_apply_plan_source": table_fill_apply_plan_checks,
             "memory_rebuild_service": memory_rebuild_checks,
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
@@ -312,6 +352,7 @@ def main() -> int:
         phase_c_blockers=_read(PHASE_C_BLOCKERS),
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
+        table_fill_apply_plan_rs=_read(TABLE_FILL_APPLY_PLAN_RS),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

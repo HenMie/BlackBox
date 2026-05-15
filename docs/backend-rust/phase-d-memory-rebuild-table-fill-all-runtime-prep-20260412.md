@@ -35,6 +35,14 @@ the live create/update/delete mutation path, typed-field extraction, chat
 summary metadata merge, source-message propagation, and `_write_audit_log(...)`
 calls for the table-fill lane.
 
+`rust/crates/api-shell/src/memory_table_fill_apply_plan.rs` now mirrors those
+semantics as a Rust **plan contract** only: typed-field extraction, chat-summary
+metadata merge, source-message union, per-instruction create/update/delete
+action planning, audit patch shape, skipped-instruction errors, and
+rollback-on-error expectations. It deliberately does not execute SQL, call
+LLMs, generate embeddings, commit transactions, enqueue work, or replace the
+Python runtime owner.
+
 ### 3. The remaining rebuild runtime loop is still Python-owned
 
 `backend/app/services/memory_rebuild.py::rebuild_table_fill(...)` still runs
@@ -60,14 +68,16 @@ keep the runtime handoff intentionally narrow: vectors-mode is Rust-owned, but
 ## Exact missing primitives before a truthful `table_fill` / `all` owner flip
 
 1. **Rust mutation/audit equivalent for table-fill apply semantics**
-   - The repo does not yet have a Rust replacement for
-     `apply_fill_instructions(...)` that preserves mutation shape, typed-field
-     extraction, chat-summary metadata injection, source-message propagation,
-     and audit-log writes.
+   - The repo now has a Rust prep-only apply-plan contract, but it still does
+     not have a production Rust replacement for `apply_fill_instructions(...)`
+     that executes mutations, typed-field persistence, chat-summary metadata
+     writes, source-message propagation, embedding updates, and audit-log
+     writes against the database.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
-   - The repo does not yet have a Rust runtime path that matches the current
-     per-instruction rollback behavior and partial-result semantics used by the
-     Python table-fill apply loop.
+   - The Rust plan records the intended per-instruction boundary, but the repo
+     does not yet have a Rust runtime path that matches the current
+     per-instruction commit/rollback behavior and partial-result semantics used
+     by the Python table-fill apply loop.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
    - The repo does not yet have a Rust-owned replacement for the Python
      `safe_record_usage(...)` attribution plus the Python-owned
@@ -100,8 +110,9 @@ ownership.
 1. Keep `memory_rebuild_runtime` sign-off scoped to the landed vectors-only
    lane; do not widen review scope to `table_fill` / `all` yet.
 2. Design and land a Rust-side replacement for the current
-   `apply_fill_instructions(...)` mutation/audit contract before attempting any
-   `table_fill` / `all` runtime handoff claim.
+   `apply_fill_instructions(...)` mutation/audit runtime path, using the
+   prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,
+   before attempting any `table_fill` / `all` runtime handoff claim.
 3. Record how token-usage attribution and Python finalize-follow-up semantics
    would close under Rust for the remaining modes instead of assuming the
    current vectors lane already covers them.
