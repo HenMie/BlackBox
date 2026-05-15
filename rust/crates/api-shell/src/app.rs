@@ -2281,6 +2281,10 @@ mod tests {
                             )
                         }),
                         error: None,
+                        typed_fields: crate::memory_table_fill_apply_plan::extract_memory_table_fill_typed_fields(
+                            &instruction.table,
+                            &instruction.data,
+                        ),
                     })
                     .collect(),
                 runtime_owner:

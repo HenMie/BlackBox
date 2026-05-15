@@ -34,6 +34,8 @@ pub struct MemoryTableFillExistingRecord {
     #[serde(default)]
     pub content: Map<String, Value>,
     #[serde(default)]
+    pub typed_fields: Map<String, Value>,
+    #[serde(default)]
     pub source_message_ids: Vec<Uuid>,
 }
 
@@ -77,15 +79,17 @@ pub struct MemoryTableFillAuditCommand {
     pub source_message_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryTableFillInstructionResult {
     pub index: usize,
     pub success: bool,
     pub record_id: Option<Uuid>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub typed_fields: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryTableFillApplyRuntimeResponse {
     pub results: Vec<MemoryTableFillInstructionResult>,
     pub runtime_owner: String,
@@ -153,6 +157,7 @@ where
                 success: false,
                 record_id: step.record_id,
                 error: Some(error),
+                typed_fields: Map::new(),
             });
             continue;
         }
@@ -166,6 +171,7 @@ where
                 success: false,
                 record_id: step.record_id,
                 error: Some(format!("Unknown action: {}", step.action)),
+                typed_fields: Map::new(),
             }),
         };
 
@@ -178,6 +184,7 @@ where
                     success: false,
                     record_id: step.record_id,
                     error: Some(error.to_string()),
+                    typed_fields: Map::new(),
                 });
             }
         }
@@ -201,13 +208,14 @@ where
     R: MemoryTableFillMutationRepository,
 {
     let content = value_object_or_empty(&step.content);
+    let typed_fields = materialize_insert_typed_fields(&step.table, &step.typed_fields);
     let record_id = repository
         .create_record(MemoryTableFillCreateRecordCommand {
             user_id: request.user_id,
             character_id: request.character_id,
             table: step.table.clone(),
             content,
-            typed_fields: step.typed_fields.clone(),
+            typed_fields: typed_fields.clone(),
             source_message_ids: request.source_message_ids.clone(),
         })
         .await?;
@@ -229,6 +237,7 @@ where
         success: true,
         record_id: Some(record_id),
         error: None,
+        typed_fields,
     })
 }
 
@@ -247,6 +256,7 @@ where
             success: false,
             record_id: None,
             error: Some("record_id required for update".to_string()),
+            typed_fields: Map::new(),
         });
     };
 
@@ -259,6 +269,7 @@ where
             success: false,
             record_id: Some(record_id),
             error: Some("Record not found".to_string()),
+            typed_fields: Map::new(),
         });
     };
 
@@ -270,6 +281,10 @@ where
         &existing.source_message_ids,
         &request.source_message_ids,
     );
+    let mut merged_typed_fields = existing.typed_fields.clone();
+    for (key, value) in &step.typed_fields {
+        merged_typed_fields.insert(key.clone(), value.clone());
+    }
 
     let updated = repository
         .update_record(MemoryTableFillUpdateRecordCommand {
@@ -289,6 +304,7 @@ where
             success: false,
             record_id: Some(record_id),
             error: Some("Record not found".to_string()),
+            typed_fields: Map::new(),
         });
     }
 
@@ -312,6 +328,7 @@ where
         success: true,
         record_id: Some(record_id),
         error: None,
+        typed_fields: merged_typed_fields,
     })
 }
 
@@ -330,6 +347,7 @@ where
             success: false,
             record_id: None,
             error: Some("record_id required for delete".to_string()),
+            typed_fields: Map::new(),
         });
     };
 
@@ -348,6 +366,7 @@ where
             success: false,
             record_id: Some(record_id),
             error: Some("Record not found".to_string()),
+            typed_fields: Map::new(),
         });
     }
 
@@ -368,11 +387,20 @@ where
         success: true,
         record_id: Some(record_id),
         error: None,
+        typed_fields: Map::new(),
     })
 }
 
 fn value_object_or_empty(value: &Value) -> Map<String, Value> {
     value.as_object().cloned().unwrap_or_default()
+}
+
+fn materialize_insert_typed_fields(table: &str, fields: &Map<String, Value>) -> Map<String, Value> {
+    let mut typed_fields = fields.clone();
+    if table == "tasks" && !typed_fields.contains_key("status") {
+        typed_fields.insert("status".to_string(), Value::String("pending".to_string()));
+    }
+    typed_fields
 }
 
 #[cfg(test)]
@@ -394,6 +422,7 @@ mod tests {
     #[derive(Debug, Clone)]
     struct StoredRecord {
         content: Map<String, Value>,
+        typed_fields: Map<String, Value>,
         source_message_ids: Vec<Uuid>,
     }
 
@@ -410,12 +439,14 @@ mod tests {
             table: &str,
             id: Uuid,
             content: Map<String, Value>,
+            typed_fields: Map<String, Value>,
             source_message_ids: Vec<Uuid>,
         ) {
             self.records.lock().unwrap().insert(
                 (table.to_string(), id),
                 StoredRecord {
                     content,
+                    typed_fields,
                     source_message_ids,
                 },
             );
@@ -446,6 +477,7 @@ mod tests {
                 &command.table,
                 id,
                 command.content,
+                command.typed_fields,
                 command.source_message_ids,
             );
             Ok(id)
@@ -463,6 +495,7 @@ mod tests {
                 .map(|record| MemoryTableFillExistingRecord {
                     id: record_id,
                     content: record.content,
+                    typed_fields: record.typed_fields,
                     source_message_ids: record.source_message_ids,
                 }))
         }
@@ -476,6 +509,9 @@ mod tests {
                 return Ok(false);
             };
             record.content = command.content;
+            for (key, value) in command.typed_fields {
+                record.typed_fields.insert(key, value);
+            }
             record.source_message_ids = command.source_message_ids;
             Ok(true)
         }
@@ -534,9 +570,16 @@ mod tests {
             "tasks",
             task_id,
             object(json!({"keep": "old", "status": "pending"})),
+            object(json!({"title": "Existing title", "status": "pending"})),
             vec![source_one],
         );
-        repository.insert_existing("events", event_id, object(json!({"title": "old"})), vec![]);
+        repository.insert_existing(
+            "events",
+            event_id,
+            object(json!({"title": "old"})),
+            object(json!({"title": "old"})),
+            vec![],
+        );
 
         let response = apply_memory_table_fill_instructions(
             &repository,
@@ -592,6 +635,11 @@ mod tests {
             updated_task.source_message_ids,
             vec![source_one, source_two]
         );
+        assert_eq!(
+            response.results[1].typed_fields["title"],
+            json!("Call Alice")
+        );
+        assert_eq!(response.results[1].typed_fields["status"], json!("done"));
         assert!(repository.stored("events", event_id).is_none());
         assert_eq!(
             *repository.audit_sources.lock().unwrap(),
@@ -649,6 +697,7 @@ mod tests {
                 .is_some_and(|error| error.contains("create failed"))
         );
         assert!(response.results[2].success);
+        assert_eq!(response.results[2].typed_fields["status"], json!("pending"));
         assert_eq!(repository.rollbacks.lock().unwrap().len(), 1);
     }
 

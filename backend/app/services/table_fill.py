@@ -26,6 +26,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    apply_candidate_memory_table_fill_embeddings,
     apply_candidate_memory_table_fill_instructions,
     generate_candidate_text,
     materialize_candidate_character_not_found_detail,
@@ -1097,10 +1098,107 @@ def _table_fill_apply_result_from_candidate_apply(
     )
 
 
-def _candidate_table_fill_apply_requires_python_embedding(
+def _candidate_apply_typed_fields_by_index(
+    payload: dict[str, object],
+) -> dict[int, dict[str, Any]]:
+    raw_results = payload.get("results")
+    if not isinstance(raw_results, list):
+        return {}
+
+    typed_by_index: dict[int, dict[str, Any]] = {}
+    for item in raw_results:
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        typed_fields = item.get("typed_fields")
+        if isinstance(index, int) and isinstance(typed_fields, dict):
+            typed_by_index[index] = typed_fields
+    return typed_by_index
+
+
+def _candidate_table_fill_embedding_candidates(
+    instructions: list[TableFillInstruction],
+    apply_result: TableFillApplyResult,
+    result_typed_fields_by_index: dict[int, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    result_by_index = {result.index: result for result in apply_result.results}
+    for index, instruction in enumerate(instructions):
+        result = result_by_index.get(index)
+        if (
+            instruction.table not in VECTORIZED_TABLES
+            or instruction.op not in {"insert", "update"}
+            or result is None
+            or not result.success
+            or result.record_id is None
+        ):
+            continue
+
+        data = instruction.data or {}
+        typed_fields = (result_typed_fields_by_index or {}).get(index)
+        if typed_fields is None:
+            typed_fields = _extract_typed_fields(instruction.table, data)
+        candidates.append({
+            "index": index,
+            "op": instruction.op,
+            "table": instruction.table,
+            "record_id": result.record_id,
+            "typed_fields": typed_fields,
+        })
+    return candidates
+
+
+def _candidate_table_fill_apply_needs_embedding_context(
     instructions: list[TableFillInstruction],
 ) -> bool:
-    return any(instruction.table in VECTORIZED_TABLES for instruction in instructions)
+    return any(
+        instruction.table in VECTORIZED_TABLES and instruction.op in {"insert", "update"}
+        for instruction in instructions
+    )
+
+
+def _candidate_table_fill_apply_can_use_rust(
+    instructions: list[TableFillInstruction],
+    chat_summary_metadata: dict,
+) -> bool:
+    return (
+        not _candidate_table_fill_apply_needs_embedding_context(instructions)
+        or chat_summary_metadata.get("conversation_id") is not None
+    )
+
+
+async def _apply_candidate_table_fill_with_embeddings(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    instructions: list[TableFillInstruction],
+    source_message_ids: list[str] | None,
+    chat_summary_metadata: dict,
+) -> TableFillApplyResult:
+    payload = await apply_candidate_memory_table_fill_instructions(
+        user_id=user_id,
+        character_id=character_id,
+        instructions=_candidate_table_fill_apply_instructions(instructions),
+        source_message_ids=_candidate_source_message_ids(source_message_ids),
+        chat_summary_metadata=chat_summary_metadata,
+    )
+    apply_result = _table_fill_apply_result_from_candidate_apply(payload)
+    embedding_candidates = _candidate_table_fill_embedding_candidates(
+        instructions,
+        apply_result,
+        _candidate_apply_typed_fields_by_index(payload),
+    )
+    if embedding_candidates:
+        try:
+            await apply_candidate_memory_table_fill_embeddings(
+                user_id=user_id,
+                character_id=character_id,
+                conversation_id=chat_summary_metadata.get("conversation_id"),
+                candidates=embedding_candidates,
+            )
+        except Exception as exc:  # pragma: no cover - defensive parity with Python auto-embed
+            logger.warning("Rust table-fill embedding side effects failed (non-fatal): %s", exc)
+    return apply_result
 
 
 # ---------------------------------------------------------------------------
@@ -1799,18 +1897,17 @@ async def apply_fill_instructions(
     results: list[InstructionResult] = []
     chat_summary_metadata = await _build_chat_summary_metadata(db, source_message_ids)
 
-    if (
-        rust_candidate_write_enabled()
-        and not _candidate_table_fill_apply_requires_python_embedding(instructions)
+    if rust_candidate_write_enabled() and _candidate_table_fill_apply_can_use_rust(
+        instructions,
+        chat_summary_metadata,
     ):
-        payload = await apply_candidate_memory_table_fill_instructions(
+        return await _apply_candidate_table_fill_with_embeddings(
             user_id=user_id,
             character_id=character_id,
-            instructions=_candidate_table_fill_apply_instructions(instructions),
-            source_message_ids=_candidate_source_message_ids(source_message_ids),
+            instructions=instructions,
+            source_message_ids=source_message_ids,
             chat_summary_metadata=chat_summary_metadata,
         )
-        return _table_fill_apply_result_from_candidate_apply(payload)
 
     for i, inst in enumerate(instructions):
         try:

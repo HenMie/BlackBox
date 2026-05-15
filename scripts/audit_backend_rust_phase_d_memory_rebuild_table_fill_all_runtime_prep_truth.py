@@ -422,22 +422,27 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
         ),
         "table_fill_candidate_parse_apply_bridge_stays_internal_not_owner_flip": _has_all(
             normalized,
-            "from app.services.rust_candidate_write import ( CandidateWriteClientError, apply_candidate_memory_table_fill_instructions, generate_candidate_text, materialize_candidate_character_not_found_detail, materialize_candidate_memory_table_fill_scheme_not_found_detail, parse_candidate_memory_table_fill_response, rust_candidate_write_enabled, )",
+            "apply_candidate_memory_table_fill_embeddings",
+            "apply_candidate_memory_table_fill_instructions",
             "def _table_fill_response_from_candidate_parse(",
             "Rust table-fill parse endpoint returned missing parsed payload",
             "TableFillInstruction.model_validate(item)",
             "def _table_fill_apply_result_from_candidate_apply(",
             "Rust table-fill apply endpoint returned invalid results",
-            "def _candidate_table_fill_apply_requires_python_embedding(",
-            "instruction.table in VECTORIZED_TABLES",
+            "def _candidate_apply_typed_fields_by_index(",
+            "def _candidate_table_fill_embedding_candidates(",
             "payload = await apply_candidate_memory_table_fill_instructions(",
-            "return _table_fill_apply_result_from_candidate_apply(payload)",
+            "apply_result = _table_fill_apply_result_from_candidate_apply(payload)",
+            "await apply_candidate_memory_table_fill_embeddings(",
         ),
-        "table_fill_candidate_apply_defers_vectorized_tables_to_python_until_embedding_parity": _has_all(
+        "table_fill_candidate_apply_uses_rust_embedding_when_attributed_and_keeps_python_fallback": _has_all(
             normalized,
-            "rust_candidate_write_enabled() and not _candidate_table_fill_apply_requires_python_embedding(instructions)",
-            "instruction.table in VECTORIZED_TABLES",
-            "typed_fields = _extract_typed_fields(table_name, data)",
+            "def _candidate_table_fill_apply_needs_embedding_context(",
+            'instruction.table in VECTORIZED_TABLES and instruction.op in {"insert", "update"}',
+            "def _candidate_table_fill_apply_can_use_rust(",
+            "not _candidate_table_fill_apply_needs_embedding_context(instructions)",
+            'chat_summary_metadata.get("conversation_id") is not None',
+            "rust_candidate_write_enabled() and _candidate_table_fill_apply_can_use_rust(",
             "await create_record(",
         ),
         "table_fill_candidate_text_generate_uses_rust_token_ledger_not_python_double_write": (
@@ -467,6 +472,7 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
             "async def parse_candidate_memory_table_fill_response(",
             "async def apply_candidate_memory_table_fill_instructions(",
             "async def apply_candidate_memory_table_fill_embeddings(",
+            '"candidates": _candidate_json_safe(candidates)',
             "source_message_ids",
             "chat_summary_metadata",
         )
@@ -560,7 +566,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive only for embedding-safe instructions. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, and Rust now has a repository-neutral embedding side-effect runtime contract for provider calls, embedding dim lock, token ledger writes, and embedding column update commands, and that embedding runtime is now exposed through an internal candidate_write primitive, but vectorized characters/tasks/events still defer to Python apply until the primitive is integrated with table-fill apply result handling; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -570,7 +576,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
             "status": "partial",
-            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, but Python still gates vectorized candidate apply; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write; Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
+            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, and Python candidate apply can invoke it after Rust apply when conversation attribution exists; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write. Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",

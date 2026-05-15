@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,6 +10,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     _candidate_write_base_url_for_path,
     apply_candidate_character_memory_toggle_patch,
+    apply_candidate_memory_table_fill_embeddings,
     build_candidate_character_memory_recall_create_payload,
     build_candidate_character_memory_recall_response_payload,
     build_candidate_character_memory_recall_update_payload,
@@ -1727,6 +1729,54 @@ async def test_memory_table_fill_block_not_found_materialize_calls_generic_contr
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/memory/table-fill/error/block-not-found/materialize",
         json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_embedding_posts_json_safe_candidate_payload():
+    record_id = uuid.UUID("00000000-0000-0000-0000-000000000011")
+    event_date = datetime(2026, 5, 16, 12, 30, tzinfo=timezone.utc)
+    client = _successful_async_client({"results": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await apply_candidate_memory_table_fill_embeddings(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            conversation_id=uuid.UUID("00000000-0000-0000-0000-000000000012"),
+            candidates=[
+                {
+                    "index": 0,
+                    "op": "insert",
+                    "table": "events",
+                    "record_id": record_id,
+                    "typed_fields": {"title": "Demo", "event_date": event_date},
+                }
+            ],
+        )
+
+    assert payload == {"results": []}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-embedding",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "conversation_id": "00000000-0000-0000-0000-000000000012",
+            "candidates": [
+                {
+                    "index": 0,
+                    "op": "insert",
+                    "table": "events",
+                    "record_id": str(record_id),
+                    "typed_fields": {"title": "Demo", "event_date": event_date.isoformat()},
+                }
+            ],
+        },
     )
 
 

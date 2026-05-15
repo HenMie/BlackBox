@@ -814,11 +814,14 @@ Python: provider embedding gateway calls, embedding dimension lock,
 `/api/v1/memory` routing, table_fill/all queue cutover, and production owner
 transfer.
 `backend/app/services/table_fill.py::apply_fill_instructions(...)` now has a
-candidate-write-only bridge to that Rust apply primitive for embedding-safe
-instructions and validates the Rust result shape instead of silently treating
-malformed responses as success; vectorized `characters` / `tasks` / `events`
-still defer to Python apply until live Rust embedding execution is proven, and
-the default/non-candidate mutation loop remains Python-owned. `candidate_write.rs`
+candidate-write-only bridge to the Rust apply primitive for non-vectorized
+instructions and for vectorized `characters` / `tasks` / `events` when
+source-message metadata gives the embedding call conversation attribution. Rust
+apply responses return write-side `typed_fields`, and Python passes those values
+to the internal Rust embedding primitive before returning the apply result. When
+vectorized candidate apply lacks attribution context, Python still falls back to
+its existing auto-embedding path; the default/non-candidate mutation loop remains
+Python-owned. `candidate_write.rs`
 plus `app.rs` now expose internal
 `/_internal/candidate-write/memory-table-fill-parse` and
 `/_internal/candidate-write/memory-table-fill-apply` primitives behind the
@@ -835,7 +838,7 @@ consumers.
 This verification maps table-fill/all apply-plan prep only:
 
 - it does **not** prove production memory_rebuild table_fill/all application runtime integration
-- it does **not** prove live Rust embedding execution for table-fill apply; the current Rust embedding runtime is exposed only as an internal candidate_write primitive and is not integrated into Python vectorized table-fill apply result handling
+- it does **not** prove production table-fill/all owner transfer; Rust embedding execution is only integrated behind candidate_write when vectorized apply has conversation attribution, and Python fallback remains required for unattributed/default paths
 - it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof

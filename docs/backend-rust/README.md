@@ -1544,9 +1544,10 @@ work:
   - Python table-fill apply now has a candidate-write-only bridge to the Rust
     internal table-fill apply primitive and rejects malformed Rust apply
     results instead of silently reporting success; the default/non-candidate
-    apply loop remains Python-owned, and vectorized `characters` / `tasks` /
-    `events` still defer to Python until live Rust embedding execution is
-    proven
+    apply loop remains Python-owned. Vectorized `characters` / `tasks` /
+    `events` can call the Rust embedding primitive in candidate mode only when
+    source-message metadata provides conversation attribution; unattributed rows
+    still fall back to Python.
 - Within the currently approved **Phase 3 allowed domains**, Rust now covers:
   1. chat write-producing stream path
   2. token usage ledger write path
@@ -1569,15 +1570,17 @@ work:
     beneath the still-Python-owned default production runtime;
     `memory_table_fill_embedding_runtime.rs` now adds a repository-neutral
     provider/dim-lock/token-ledger/embedding-column side-effect contract for
-    vectorized table-fill rows, and `candidate_write.rs`/`app.rs` now expose it through an
-    internal candidate-write primitive; Python still gates vectorized candidate
-    apply until that primitive is integrated with table-fill apply result handling; `memory_table_fill_finalize_plan.rs` records prep-only
+    vectorized table-fill rows, and `candidate_write.rs` / `app.rs` expose it
+    through an internal candidate-write primitive. Python candidate apply invokes
+    that primitive after Rust apply when conversation attribution exists, using
+    write-side `typed_fields` returned by Rust apply; unattributed vectorized
+    rows still fall back to Python. `memory_table_fill_finalize_plan.rs` records prep-only
     token/finalize parity,
     while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target
     evidence shape without changing producers or consumers
-    and without claiming live Rust embedding execution for table-fill apply
+    and without claiming production table_fill/all runtime ownership
   - broader job runtime / scheduler ownership
 - Therefore the current state is:
   - the approved narrow Phase 3 candidate-write slice is materially implemented

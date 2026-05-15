@@ -1305,7 +1305,7 @@ async def apply_candidate_memory_table_fill_embeddings(
             "user_id": str(user_id),
             "character_id": str(character_id),
             "conversation_id": str(conversation_id) if conversation_id else None,
-            "candidates": candidates,
+            "candidates": _candidate_json_safe(candidates),
         },
     )
 

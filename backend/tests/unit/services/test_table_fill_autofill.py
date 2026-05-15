@@ -273,7 +273,106 @@ async def test_apply_fill_instructions_candidate_write_rejects_malformed_rust_ap
 
 
 @pytest.mark.asyncio
-async def test_apply_fill_instructions_candidate_write_keeps_vectorized_tables_on_python_until_embedding_parity(
+async def test_apply_fill_instructions_candidate_write_runs_rust_embedding_for_vectorized_tables(
+    monkeypatch, mock_db
+):
+    msg_start = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        created_at=datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc),
+    )
+    msg_end = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="assistant",
+        created_at=datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc),
+    )
+    record_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([msg_start, msg_end]),
+        _make_scalar_result(3),
+        _make_scalar_result(4),
+    ])
+    rust_apply = AsyncMock(
+        return_value={
+            "results": [
+                {
+                    "index": 0,
+                    "success": True,
+                    "record_id": str(record_id),
+                    "error": None,
+                    "typed_fields": {"title": "Call Alice", "status": "done"},
+                }
+            ],
+            "runtime_owner": "rust candidate primitive only",
+            "stop_line": "production owner remains Python",
+        }
+    )
+    rust_embedding = AsyncMock(
+        return_value={
+            "results": [
+                {
+                    "index": 0,
+                    "table": "tasks",
+                    "record_id": str(record_id),
+                    "status": "embedded",
+                    "embedding_dim": 2,
+                    "token_usage_recorded": True,
+                    "embedding_written": True,
+                    "error": None,
+                    "warnings": [],
+                }
+            ],
+            "runtime_owner": "rust candidate primitive only",
+            "stop_line": "production owner remains Python",
+        }
+    )
+
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_embeddings", rust_embedding)
+    monkeypatch.setattr(
+        table_fill_module,
+        "create_record",
+        AsyncMock(side_effect=AssertionError("Python create_record should not run in candidate mode")),
+    )
+
+    result = await table_fill_module.apply_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [
+            TableFillInstruction(
+                op="insert",
+                table="tasks",
+                data={"content": {"task_code": "Call Alice", "status": "done"}},
+            )
+        ],
+        source_message_ids=[str(msg_start.id), str(msg_end.id)],
+    )
+
+    rust_apply.assert_awaited_once()
+    rust_embedding.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        candidates=[
+            {
+                "index": 0,
+                "op": "insert",
+                "table": "tasks",
+                "record_id": record_id,
+                "typed_fields": {"title": "Call Alice", "status": "done"},
+            }
+        ],
+    )
+    assert result.results[0].success is True
+    assert result.results[0].record_id == record_id
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_instructions_candidate_write_keeps_vectorized_tables_on_python_without_embedding_context(
     monkeypatch, mock_db
 ):
     record_id = uuid.uuid4()
@@ -281,13 +380,15 @@ async def test_apply_fill_instructions_candidate_write_keeps_vectorized_tables_o
     created_record.id = record_id
     create_record = AsyncMock(return_value=created_record)
     rust_apply = AsyncMock(
-        side_effect=AssertionError(
-            "Rust table-fill apply must not handle vectorized tables before embedding parity"
-        )
+        side_effect=AssertionError("Rust apply should wait for embedding attribution context")
+    )
+    rust_embedding = AsyncMock(
+        side_effect=AssertionError("Rust embedding should wait for embedding attribution context")
     )
 
     monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_instructions", rust_apply)
+    monkeypatch.setattr(table_fill_module, "apply_candidate_memory_table_fill_embeddings", rust_embedding)
     monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args, **_kwargs: object)
     monkeypatch.setattr(table_fill_module, "create_record", create_record)
     monkeypatch.setattr(table_fill_module, "_write_audit_log", AsyncMock(return_value=None))
@@ -307,6 +408,7 @@ async def test_apply_fill_instructions_candidate_write_keeps_vectorized_tables_o
     )
 
     rust_apply.assert_not_awaited()
+    rust_embedding.assert_not_awaited()
     create_record.assert_awaited_once()
     assert result.results[0].success is True
     assert result.results[0].record_id == record_id

@@ -182,6 +182,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
         Ok(row.map(|row| MemoryTableFillExistingRecord {
             id: record_id,
             content: row_content_map(&row),
+            typed_fields: row_typed_fields(table, &row),
             source_message_ids: row_source_message_ids(&row),
         }))
     }
@@ -427,6 +428,69 @@ fn row_content_map(row: &sqlx::postgres::PgRow) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+fn row_typed_fields(table: &str, row: &sqlx::postgres::PgRow) -> Map<String, Value> {
+    let mut typed_fields = Map::new();
+    match table_kind(table) {
+        MemoryTableKind::WorldAnchor => {
+            insert_optional_string(&mut typed_fields, "recent_life_track", row);
+        }
+        MemoryTableKind::MentalState | MemoryTableKind::Generic => {}
+        MemoryTableKind::Characters => {
+            insert_optional_string(&mut typed_fields, "name", row);
+            insert_optional_string(&mut typed_fields, "relationship", row);
+            insert_optional_string(&mut typed_fields, "description", row);
+            insert_optional_string(&mut typed_fields, "recent_dynamics", row);
+        }
+        MemoryTableKind::Tasks => {
+            insert_optional_string(&mut typed_fields, "title", row);
+            insert_optional_string(&mut typed_fields, "status", row);
+        }
+        MemoryTableKind::ChatSummaries => {
+            insert_optional_string(&mut typed_fields, "summary", row);
+            insert_optional_datetime(&mut typed_fields, "source_date", row);
+            insert_optional_uuid(&mut typed_fields, "conversation_id", row);
+            insert_optional_uuid(&mut typed_fields, "message_id_start", row);
+            insert_optional_uuid(&mut typed_fields, "message_id_end", row);
+            insert_optional_i32(&mut typed_fields, "turn_start", row);
+            insert_optional_i32(&mut typed_fields, "turn_end", row);
+        }
+        MemoryTableKind::Events => {
+            insert_optional_string(&mut typed_fields, "title", row);
+            insert_optional_datetime(&mut typed_fields, "event_date", row);
+            insert_optional_string(&mut typed_fields, "description", row);
+        }
+    }
+    typed_fields
+}
+
+fn insert_optional_string(fields: &mut Map<String, Value>, key: &str, row: &sqlx::postgres::PgRow) {
+    if let Ok(Some(value)) = row.try_get::<Option<String>, _>(key) {
+        fields.insert(key.to_string(), Value::String(value));
+    }
+}
+
+fn insert_optional_datetime(
+    fields: &mut Map<String, Value>,
+    key: &str,
+    row: &sqlx::postgres::PgRow,
+) {
+    if let Ok(Some(value)) = row.try_get::<Option<DateTime<Utc>>, _>(key) {
+        fields.insert(key.to_string(), Value::String(value.to_rfc3339()));
+    }
+}
+
+fn insert_optional_uuid(fields: &mut Map<String, Value>, key: &str, row: &sqlx::postgres::PgRow) {
+    if let Ok(Some(value)) = row.try_get::<Option<Uuid>, _>(key) {
+        fields.insert(key.to_string(), Value::String(value.to_string()));
+    }
+}
+
+fn insert_optional_i32(fields: &mut Map<String, Value>, key: &str, row: &sqlx::postgres::PgRow) {
+    if let Ok(Some(value)) = row.try_get::<Option<i32>, _>(key) {
+        fields.insert(key.to_string(), json!(value));
+    }
+}
+
 fn row_source_message_ids(row: &sqlx::postgres::PgRow) -> Vec<Uuid> {
     row.try_get::<Option<Value>, _>("source_message_ids")
         .ok()
@@ -494,22 +558,22 @@ fn generic_insert_sql() -> &'static str {
 fn builtin_get_sql(kind: MemoryTableKind) -> &'static str {
     match kind {
         MemoryTableKind::WorldAnchor => {
-            "SELECT content, NULL::jsonb AS source_message_ids FROM memory_world_anchor WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, recent_life_track, NULL::jsonb AS source_message_ids FROM memory_world_anchor WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::MentalState => {
             "SELECT content, NULL::jsonb AS source_message_ids FROM memory_mental_state WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::Characters => {
-            "SELECT content, source_message_ids FROM memory_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, name, relationship, description, recent_dynamics, source_message_ids FROM memory_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::Tasks => {
-            "SELECT content, source_message_ids FROM memory_tasks WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, title, status, source_message_ids FROM memory_tasks WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::ChatSummaries => {
-            "SELECT content, source_message_ids FROM memory_chat_summaries WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, summary, source_date, conversation_id, message_id_start, message_id_end, turn_start, turn_end, source_message_ids FROM memory_chat_summaries WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::Events => {
-            "SELECT content, source_message_ids FROM memory_events WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, title, event_date, description, source_message_ids FROM memory_events WHERE id = $1 AND user_id = $2 LIMIT 1"
         }
         MemoryTableKind::Generic => generic_get_sql(),
     }

@@ -105,16 +105,19 @@ handling before any owner flip.
      `/_internal/candidate-write/memory-table-fill-parse` plus
      `/_internal/candidate-write/memory-table-fill-apply` primitives, and the
      Python candidate-write apply path can now invoke the Rust apply primitive
-     for embedding-safe instructions.
-     Rust also has a prep-only embedding text parity contract for Python's
-     `characters` / `tasks` / `events` builders plus a repository-neutral
+     for non-vectorized instructions and for vectorized `characters` / `tasks` /
+     `events` when source-message metadata provides conversation attribution for
+     the follow-up embedding call. Rust also has a prep-only embedding text
+     parity contract for Python's vectorized builders plus a repository-neutral
      `memory_table_fill_embedding_runtime.rs` side-effect service for provider
      embedding calls, embedding dimension lock, `token_usage_ledger` writes, and
-     embedding column update commands, and `candidate_write.rs`/`app.rs` now expose it through an internal
-     candidate-write primitive, but vectorized `characters` / `tasks` /
-     `events` still defer to Python apply in candidate mode until that primitive
-     is integrated with table-fill apply result handling. Python
-     `generate_fill_instructions(...)` remains orchestration owner and the default/non-candidate
+     embedding column update commands; `candidate_write.rs` / `app.rs` expose it
+     through an internal candidate-write primitive. Rust apply responses now
+     return write-side `typed_fields`, so Python can pass post-write field values
+     to the embedding primitive. When vectorized apply lacks conversation
+     attribution, Python still falls back to the existing `create_record(...)` /
+     `user_update_record(...)` path. Python `generate_fill_instructions(...)`
+     remains orchestration owner and the default/non-candidate
      `apply_fill_instructions(...)` path remains mutation owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
