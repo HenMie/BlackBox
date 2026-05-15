@@ -257,11 +257,7 @@ def test_route_owner_manifest_media_storage_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/media` media/image pipeline | Python | production with "
-            "candidate_write internal helpers | hybrid (Rust candidate_write "
-            "MediaAsset upload/delete helpers plus list/lookup truth; Python fallback/generated-image "
-            "runtime) | Python | n/a | Python (Rust candidate_write file "
-            "write/delete/visibility prep only; no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff) | Python |",
             "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match → Rust) | "
             "production | Rust | Rust | n/a | Rust | Python |",
             1,
@@ -838,6 +834,38 @@ def test_python_restore_closeout_plan_wrapper_missing_fails_audit():
         rust_candidate_write=rust_candidate_write.replace(
             "async def plan_candidate_restore_closeout(",
             "async def plan_candidate_restore_closeout_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_restore_user_task_missing_candidate_closeout_plan_usage_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "closeout_plan = await _candidate_restore_closeout_plan_or_none(result)",
+            "closeout_plan = None",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_restore_user_task_missing_candidate_closeout_plan_validation_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "def _validate_candidate_restore_closeout_plan(",
+            "def _validate_candidate_restore_closeout_plan_removed(",
             1,
         ),
     )

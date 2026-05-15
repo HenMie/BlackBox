@@ -328,6 +328,8 @@ def audit_sources(
             "async def restore_user_task(",
             'job.status = "running"',
             "result = await restore_from_backup(db, uid, filename)",
+            "closeout_plan = await _candidate_restore_closeout_plan_or_none(result)",
+            "_apply_restore_job_closeout(job, result, closeout_plan=closeout_plan)",
             'job.status = "completed"',
             'job.status = "failed"',
         ),
@@ -432,6 +434,23 @@ def audit_sources(
             normalized_rust_candidate_write,
             "async def plan_candidate_restore_closeout(",
             '"/_internal/candidate-write/restore/closeout-plan"',
+        )
+        and _has_all(
+            normalized_backup_service,
+            "from app.services.rust_candidate_write import (",
+            "plan_candidate_restore_closeout",
+            "def _validate_candidate_restore_closeout_plan(",
+            "user_status_during_execution",
+            "user_status_after_closeout",
+            "job_closeout",
+            "Rust restore closeout plan response validation failed",
+            "async def _candidate_restore_closeout_plan_or_none(",
+            "if not rust_candidate_write_enabled():",
+            "plan = await plan_candidate_restore_closeout(result=result)",
+            "falling back to Python restore closeout",
+            "def _apply_restore_job_closeout(",
+            "closeout_plan: dict[str, object] | None = None",
+            "job.result = job_result if isinstance(job_result, dict) else None",
         )
         and _has_all(
             normalized_rust_api_app,
@@ -917,14 +936,16 @@ def audit_route_owner_manifest_boundary(content: str) -> dict[str, bool]:
         ),
         "media_route_family_stays_python_owned_below_candidate_write_prep": _has_all(
             normalized,
-            "| `/api/v1/media` media/image pipeline | Python | production with "
-            "candidate_write internal helpers | hybrid (Rust candidate_write "
-            "MediaAsset upload/delete helpers plus list/lookup truth; Python fallback/generated-image "
-            "runtime) | Python | n/a | Python (Rust candidate_write file "
-            "write/delete/visibility prep only; no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
+            "GET/OPTIONS → Rust) | production metadata-list exception with "
+            "candidate_write internal helpers | hybrid (Rust metadata-list read "
+            "plus candidate_write MediaAsset upload/delete helpers and list/lookup "
+            "truth; Python public writes/file-serving/generated-image runtime) | "
+            "Python | n/a | Python (Rust candidate_write file write/delete/visibility "
+            "prep only; no storage handoff) | Python |",
             "backend/app/routers/media.py",
             "rust/crates/api-shell/src/media_storage_path.rs",
-            "direct sidecar GET `/api/v1/media` list and GET `/api/v1/media/{media_id}` lookup metadata route registration",
+            "Rust also has GET `/api/v1/media/{media_id}` lookup metadata route registration, but there is no nginx exception for that lookup/file-serving path and no Rust upload/delete/file-serving route owner",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
             "no nginx exception",

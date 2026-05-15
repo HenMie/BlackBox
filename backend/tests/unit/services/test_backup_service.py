@@ -806,6 +806,65 @@ class TestRestoreUserTaskCloseout:
         async_session_factory.assert_called_once_with()
 
     @pytest.mark.asyncio
+    async def test_restore_user_task_uses_rust_closeout_plan_as_candidate_write_shape_guard(
+        self,
+    ):
+        from app.services import backup as backup_module
+
+        job = SimpleNamespace(
+            status="pending",
+            attempts=0,
+            result=None,
+            error_message="previous failure",
+        )
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=_ExecuteScalarResult(job))
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))
+        restore_result = {
+            "status": "ok",
+            "message": "Restore completed successfully",
+            "queued_rebuild_jobs": [],
+        }
+        closeout_plan = {
+            "user_status_during_execution": "restoring",
+            "user_status_after_closeout": "active",
+            "job_closeout": {
+                "job_status": "completed",
+                "job_result": restore_result,
+                "error_message": None,
+            },
+        }
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.backup.restore_from_backup",
+                new_callable=AsyncMock,
+                return_value=restore_result,
+            ) as mock_restore,
+            patch(
+                "app.services.backup.plan_candidate_restore_closeout",
+                new_callable=AsyncMock,
+                return_value=closeout_plan,
+            ) as mock_plan,
+        ):
+            result = await backup_module.restore_user_task.original_func(
+                str(USER_ID),
+                "2026-04-18.tar.gz",
+            )
+
+        assert result == restore_result
+        assert job.status == "completed"
+        assert job.attempts == 1
+        assert job.result == restore_result
+        assert job.error_message is None
+        mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
+        mock_plan.assert_awaited_once_with(result=restore_result)
+        assert session.commit.await_count == 2
+        async_session_factory.assert_called_once_with()
+
+    @pytest.mark.asyncio
     async def test_restore_user_task_keeps_python_failed_closeout_owner(self):
         from app.services import backup as backup_module
 
@@ -840,6 +899,61 @@ class TestRestoreUserTaskCloseout:
         assert job.result == {"previous": "result"}
         assert job.error_message == long_error[:500]
         mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
+        assert session.commit.await_count == 2
+        async_session_factory.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_restore_user_task_falls_back_to_python_closeout_when_rust_plan_invalid(
+        self,
+    ):
+        from app.services import backup as backup_module
+
+        long_error = "restore boom " * 80
+        job = SimpleNamespace(
+            status="pending",
+            attempts=2,
+            result={"previous": "result"},
+            error_message=None,
+        )
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=_ExecuteScalarResult(job))
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))
+        restore_result = {"status": "error", "error": long_error}
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.backup.restore_from_backup",
+                new_callable=AsyncMock,
+                return_value=restore_result,
+            ) as mock_restore,
+            patch(
+                "app.services.backup.plan_candidate_restore_closeout",
+                new_callable=AsyncMock,
+                return_value={
+                    "user_status_during_execution": "restoring",
+                    "user_status_after_closeout": "active",
+                    "job_closeout": {
+                        "job_status": "failed",
+                        "job_result": None,
+                        "error_message": "wrong error",
+                    },
+                },
+            ) as mock_plan,
+        ):
+            result = await backup_module.restore_user_task.original_func(
+                str(USER_ID),
+                "2026-04-18.tar.gz",
+            )
+
+        assert result == restore_result
+        assert job.status == "failed"
+        assert job.attempts == 3
+        assert job.result == {"previous": "result"}
+        assert job.error_message == long_error[:500]
+        mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
+        mock_plan.assert_awaited_once_with(result=restore_result)
         assert session.commit.await_count == 2
         async_session_factory.assert_called_once_with()
 
@@ -1170,7 +1284,7 @@ class TestImportUserData:
                         "job_id": "00000000-0000-0000-0000-000000000111",
                     },
                 ],
-                "warnings": ["warn"],
+                "warnings": [],
             },
         ) as rust_enqueue:
             response = await import_user_data(mock_db, USER_ID, str(tar_path), mode="replace")
@@ -1195,7 +1309,6 @@ class TestImportUserData:
                     "job_id": "00000000-0000-0000-0000-000000000111",
                 },
             ],
-            "warnings": ["warn"],
         }
 
     @pytest.mark.asyncio

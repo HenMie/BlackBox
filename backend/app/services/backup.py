@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import date
+from typing import Any
 
 from sqlalchemy import select
 
@@ -14,7 +15,9 @@ from app.models.token_usage import AsyncJob
 from app.models.user import User
 from app.taskiq_broker import broker
 from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
     create_candidate_backup_start,
+    plan_candidate_restore_closeout,
     rust_candidate_write_enabled,
 )
 
@@ -22,6 +25,10 @@ from . import backup_catalog as _backup_catalog
 from . import backup_restore as _backup_restore
 
 logger = logging.getLogger(__name__)
+
+_RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR = (
+    "Rust restore closeout plan response validation failed"
+)
 
 BACKUP_RETENTION_DAYS = _backup_catalog.BACKUP_RETENTION_DAYS
 EXPORT_FAILURE_MESSAGE = _backup_catalog.EXPORT_FAILURE_MESSAGE
@@ -157,6 +164,98 @@ def _validate_candidate_backup_cron_start_payload(
     }
 
 
+def _restore_error_message(result: dict[str, Any]) -> str:
+    error = result.get("error", "")
+    if not isinstance(error, str):
+        return ""
+    return error[:500]
+
+
+def _validate_candidate_restore_closeout_plan(
+    payload: dict[str, object],
+    *,
+    result: dict[str, Any],
+) -> dict[str, object]:
+    def invalid_payload() -> ValueError:
+        return ValueError(_RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR)
+
+    if not isinstance(payload, dict):
+        raise invalid_payload()
+    if set(payload.keys()) != {
+        "user_status_during_execution",
+        "user_status_after_closeout",
+        "job_closeout",
+    }:
+        raise invalid_payload()
+    if payload["user_status_during_execution"] != "restoring":
+        raise invalid_payload()
+    if payload["user_status_after_closeout"] != "active":
+        raise invalid_payload()
+
+    job_closeout = payload["job_closeout"]
+    if not isinstance(job_closeout, dict):
+        raise invalid_payload()
+    if set(job_closeout.keys()) != {"job_status", "job_result", "error_message"}:
+        raise invalid_payload()
+
+    if result.get("status") == "ok":
+        if job_closeout["job_status"] != "completed":
+            raise invalid_payload()
+        if job_closeout["job_result"] != result:
+            raise invalid_payload()
+        if job_closeout["error_message"] is not None:
+            raise invalid_payload()
+    else:
+        if job_closeout["job_status"] != "failed":
+            raise invalid_payload()
+        if job_closeout["job_result"] is not None:
+            raise invalid_payload()
+        if job_closeout["error_message"] != _restore_error_message(result):
+            raise invalid_payload()
+
+    return job_closeout
+
+
+async def _candidate_restore_closeout_plan_or_none(
+    result: dict[str, Any],
+) -> dict[str, object] | None:
+    if not rust_candidate_write_enabled():
+        return None
+
+    try:
+        plan = await plan_candidate_restore_closeout(result=result)
+        return _validate_candidate_restore_closeout_plan(plan, result=result)
+    except (CandidateWriteClientError, ValueError) as exc:
+        logger.warning(
+            "Rust restore closeout plan failed; falling back to Python restore closeout: %s",
+            exc,
+        )
+        return None
+
+
+def _apply_restore_job_closeout(
+    job: AsyncJob,
+    result: dict[str, Any],
+    *,
+    closeout_plan: dict[str, object] | None = None,
+) -> None:
+    if closeout_plan is None:
+        if result.get("status") == "ok":
+            job.status = "completed"
+            job.result = result
+            job.error_message = None
+        else:
+            job.status = "failed"
+            job.error_message = _restore_error_message(result)
+        return
+
+    job.status = str(closeout_plan["job_status"])
+    job_result = closeout_plan["job_result"]
+    job.result = job_result if isinstance(job_result, dict) else None
+    error_message = closeout_plan["error_message"]
+    job.error_message = error_message if isinstance(error_message, str) else None
+
+
 @broker.task
 async def backup_user_task(user_id: str, target_date: str) -> dict:
     uid = uuid.UUID(user_id)
@@ -253,13 +352,8 @@ async def restore_user_task(user_id: str, filename: str) -> dict:
         if job is None:
             return result
 
-        if result.get("status") == "ok":
-            job.status = "completed"
-            job.result = result
-            job.error_message = None
-        else:
-            job.status = "failed"
-            job.error_message = result.get("error", "")[:500]
+        closeout_plan = await _candidate_restore_closeout_plan_or_none(result)
+        _apply_restore_job_closeout(job, result, closeout_plan=closeout_plan)
         await db.commit()
         return result
 
