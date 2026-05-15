@@ -789,8 +789,10 @@ remaining `table_fill` / `all` lane as prep-only. The Rust apply plan records
 typed-field extraction, chat-summary metadata merge, source-message union,
 per-instruction create/update/delete action planning, audit patch shape,
 skipped-instruction errors, and rollback-on-error expectations without executing SQL
-or taking production runtime ownership. The response parser records legacy JSON
-and CoAT `<tableEdit>` parsing plus apply-request assembly, and
+or taking production runtime ownership. It also records a prep-only embedding
+text parity contract for the Python vectorized table builders (`characters`,
+`tasks`, `events`) without calling an embedding provider or writing embedding
+columns. The response parser records legacy JSON and CoAT `<tableEdit>` parsing plus apply-request assembly, and
 `/_internal/candidate-write/memory-table-fill-parse` exposes that parser as an
 internal primitive and Python's candidate-write table-fill generate path now
 uses it after Rust text generation. Rust text generation writes the
@@ -824,6 +826,7 @@ consumers.
 This verification maps table-fill/all apply-plan prep only:
 
 - it does **not** prove production memory_rebuild table_fill/all application runtime integration
+- it does **not** prove live Rust embedding execution for table-fill apply
 - it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof

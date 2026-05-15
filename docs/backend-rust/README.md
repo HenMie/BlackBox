@@ -1553,7 +1553,8 @@ work:
   approved Phase 3 narrow scope**:
   - table-fill application / auto-fill orchestration; `memory_table_fill_apply_plan.rs`
     now records typed-field extraction, chat-summary metadata merge, source-message
-    union, and per-instruction mutation/audit action planning as prep-only Rust
+    union, per-instruction mutation/audit action planning, and Python
+    vectorized-table embedding text builder parity as prep-only Rust
     contracts; `memory_table_fill_response_parser.rs` adds a prep-only legacy
     JSON / CoAT `<tableEdit>` parser and apply-request assembler, now exposed
     through internal `/_internal/candidate-write/memory-table-fill-parse` and
@@ -1569,6 +1570,7 @@ work:
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target
     evidence shape without changing producers or consumers
+    and without claiming live Rust embedding execution for table-fill apply
   - broader job runtime / scheduler ownership
 - Therefore the current state is:
   - the approved narrow Phase 3 candidate-write slice is materially implemented

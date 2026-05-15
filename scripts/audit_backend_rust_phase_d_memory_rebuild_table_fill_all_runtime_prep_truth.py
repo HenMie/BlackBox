@@ -103,11 +103,14 @@ def audit_table_fill_apply_plan_source(content: str) -> dict[str, bool]:
         "rust_apply_plan_materializes_python_apply_semantics_without_runtime_claim": _has_all(
             content,
             "pub const MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE",
+            "pub const MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE",
             "pub fn build_memory_table_fill_apply_plan(",
             "pub fn build_memory_table_fill_apply_step_plan(",
             "pub fn extract_memory_table_fill_typed_fields(",
+            "pub fn memory_table_fill_embedding_text(",
             "pub fn merge_memory_table_fill_chat_summary_metadata(",
             "pub fn merge_memory_table_fill_source_message_ids(",
+            "mirrors Python _EMBED_TEXT_BUILDERS for characters/tasks/events",
             "create_record",
             "user_update_record",
             "delete_record",
@@ -115,6 +118,7 @@ def audit_table_fill_apply_plan_source(content: str) -> dict[str, bool]:
             "user_manual via current Python user_update_record delegate",
             "one instruction per",
             "does not execute SQL",
+            "does not call an embedding provider",
             "replace Python apply_fill_instructions/auto_fill_if_due",
             "migrate table_fill/all memory rebuild runtime ownership",
             "retire Python",
@@ -491,7 +495,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can also call the internal candidate_write-gated Rust apply primitive. Rust has a repository-neutral apply service and a SQLx repository for builtin/custom table-fill mutations and audit rows, but the production owner flip is still not complete and still lacks embedding/runtime integration proof; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can also call the internal candidate_write-gated Rust apply primitive. Rust has a repository-neutral apply service, SQLx repository for builtin/custom table-fill mutations and audit rows, and an embedding text parity contract for Python's characters/tasks/events builders, but the production owner flip is still not complete and still lacks live embedding/runtime integration proof; Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",

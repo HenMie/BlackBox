@@ -310,9 +310,10 @@ pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
 };
 pub use memory_table_fill_apply_plan::{
-    MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MemoryTableFillApplyPlan, MemoryTableFillApplyStepPlan,
-    MemoryTableFillInstructionPlan, build_memory_table_fill_apply_plan,
-    build_memory_table_fill_apply_step_plan, extract_memory_table_fill_typed_fields,
+    MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE,
+    MemoryTableFillApplyPlan, MemoryTableFillApplyStepPlan, MemoryTableFillInstructionPlan,
+    build_memory_table_fill_apply_plan, build_memory_table_fill_apply_step_plan,
+    extract_memory_table_fill_typed_fields, memory_table_fill_embedding_text,
     merge_memory_table_fill_chat_summary_metadata, merge_memory_table_fill_source_message_ids,
 };
 pub use memory_table_fill_apply_runtime::{

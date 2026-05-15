@@ -3,6 +3,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 pub const MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE: &str = "Memory table-fill apply plan is Phase D prep only: it materializes Rust-side typed-field extraction, chat-summary metadata merge, source-message union, per-instruction mutation/audit action planning, and failure result semantics, but it does not execute SQL, call LLMs, generate embeddings, commit transactions, enqueue work, replace Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all memory rebuild runtime ownership, or retire Python.";
+pub const MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE: &str = "Memory table-fill embedding text plan is Phase D parity prep only: it mirrors Python _EMBED_TEXT_BUILDERS for characters/tasks/events from Rust typed fields, but it does not call an embedding provider, write embedding columns, validate embedding dimensions, write token usage, replace Python create_record/user_update_record embedding hooks, migrate table_fill/all runtime ownership, or retire Python.";
 
 const CHAT_SUMMARY_REQUIRED_FIELDS: [&str; 5] = [
     "conversation_id",
@@ -265,6 +266,44 @@ pub fn merge_memory_table_fill_source_message_ids(
     merged
 }
 
+pub fn memory_table_fill_embedding_text(
+    table_name: &str,
+    typed_fields: &Map<String, Value>,
+) -> Option<String> {
+    let field_order: &[&str] = match table_name {
+        "characters" => &["name", "relationship", "description", "recent_dynamics"],
+        "tasks" => &["title", "status"],
+        "events" => &["title", "description", "event_date"],
+        _ => return None,
+    };
+
+    let text = field_order
+        .iter()
+        .filter_map(|field| embedding_text_part(typed_fields.get(*field)))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_string();
+
+    if text.is_empty() { None } else { Some(text) }
+}
+
+fn embedding_text_part(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
 fn skipped_step(
     index: usize,
     instruction: &MemoryTableFillInstructionPlan,
@@ -332,8 +371,9 @@ fn memory_table_fill_content_alias(table_name: &str, content_key: &str) -> Optio
 #[cfg(test)]
 mod tests {
     use super::{
-        MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MemoryTableFillInstructionPlan,
-        build_memory_table_fill_apply_plan, extract_memory_table_fill_typed_fields,
+        MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE,
+        MemoryTableFillInstructionPlan, build_memory_table_fill_apply_plan,
+        extract_memory_table_fill_typed_fields, memory_table_fill_embedding_text,
         merge_memory_table_fill_chat_summary_metadata, merge_memory_table_fill_source_message_ids,
     };
     use serde_json::{Map, Value, json};
@@ -396,6 +436,47 @@ mod tests {
         assert_eq!(
             merge_memory_table_fill_source_message_ids(&[first, second], &[second, third]),
             vec![first, second, third]
+        );
+    }
+
+    #[test]
+    fn embedding_text_matches_python_vectorized_table_builders() {
+        assert_eq!(
+            memory_table_fill_embedding_text(
+                "characters",
+                &object(json!({
+                    "name": "Ava",
+                    "relationship": "friend",
+                    "description": "warm",
+                    "recent_dynamics": "called yesterday"
+                })),
+            ),
+            Some("Ava friend warm called yesterday".to_string())
+        );
+        assert_eq!(
+            memory_table_fill_embedding_text(
+                "tasks",
+                &object(json!({
+                    "title": "Call Alice",
+                    "status": "done"
+                })),
+            ),
+            Some("Call Alice done".to_string())
+        );
+        assert_eq!(
+            memory_table_fill_embedding_text(
+                "events",
+                &object(json!({
+                    "title": "Dinner",
+                    "description": "with Alice",
+                    "event_date": "2026-05-15T00:00:00Z"
+                })),
+            ),
+            Some("Dinner with Alice 2026-05-15T00:00:00Z".to_string())
+        );
+        assert_eq!(
+            memory_table_fill_embedding_text("chat_summaries", &object(json!({"summary": "skip"}))),
+            None
         );
     }
 
@@ -485,5 +566,11 @@ mod tests {
                 .contains("migrate table_fill/all memory rebuild runtime ownership")
         );
         assert!(MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE.contains("retire Python"));
+        assert!(MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE.contains("Phase D parity prep only"));
+        assert!(MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE.contains("characters/tasks/events"));
+        assert!(
+            MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE
+                .contains("does not call an embedding provider")
+        );
     }
 }

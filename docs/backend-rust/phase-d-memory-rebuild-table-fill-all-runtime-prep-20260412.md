@@ -43,7 +43,10 @@ calls for the table-fill lane.
 semantics as a Rust **plan contract** only: typed-field extraction, chat-summary
 metadata merge, source-message union, per-instruction create/update/delete
 action planning, audit patch shape, skipped-instruction errors, and
-rollback-on-error expectations. `rust/crates/api-shell/src/memory_table_fill_response_parser.rs`
+rollback-on-error expectations. It also records a prep-only embedding text
+parity contract for the Python vectorized table builders (`characters`,
+`tasks`, `events`) so a later Rust embedding hook has the same input text shape
+as Python's current `_EMBED_TEXT_BUILDERS`. `rust/crates/api-shell/src/memory_table_fill_response_parser.rs`
 adds a prep-only legacy JSON / CoAT `<tableEdit>` response parser and
 apply-request assembler for that contract; `candidate_write.rs` / `app.rs` now
 expose the same parser as an internal
@@ -101,10 +104,11 @@ handling before any owner flip.
      table-fill mutations and audit rows, and internal
      `/_internal/candidate-write/memory-table-fill-parse` plus
      `/_internal/candidate-write/memory-table-fill-apply` primitives, and the
-     Python candidate-write apply path can now invoke the Rust apply primitive,
-     but this remains candidate-only and still lacks embedding/runtime
-     integration proof. Python `generate_fill_instructions(...)` remains
-     orchestration owner and the default/non-candidate
+     Python candidate-write apply path can now invoke the Rust apply primitive.
+     Rust also has a prep-only embedding text parity contract for Python's
+     `characters` / `tasks` / `events` builders, but this remains candidate-only
+     and still lacks live embedding/runtime integration proof. Python
+     `generate_fill_instructions(...)` remains orchestration owner and the default/non-candidate
      `apply_fill_instructions(...)` path remains mutation owner.
 2. **Rust per-instruction commit / rollback / partial-failure semantics**
    - The Rust service records per-instruction continuation, rollback hooks, SQL
