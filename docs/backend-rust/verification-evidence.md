@@ -778,8 +778,8 @@ This verification maps runtime job queue contract truth only:
 Run
 `python3 scripts/audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py --artifacts-dir .omx/artifacts/phase-d-memory-rebuild-table-fill-all-runtime-prep-truth-audit`
 to confirm `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`,
-`memory_table_fill_sql_repository.rs`, `memory_rebuild_queue_partition_plan.rs`,
-`backend/app/services/table_fill.py`,
+`memory_table_fill_sql_repository.rs`, `memory_table_fill_finalize_plan.rs`,
+`memory_rebuild_queue_partition_plan.rs`, `backend/app/services/table_fill.py`,
 `backend/app/services/memory_rebuild.py`, `backend/app/services/rag/writeback.py`,
 `runtime_domain_ownership.rs`, `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
 `job-semantics-adr-template.md`, and
@@ -793,7 +793,10 @@ service executes insert/update/delete result shaping, source-message union, audi
 commands, skipped-instruction results, and rollback hooks. The unmounted SQLx
 repository covers builtin/custom memory table insert/update/delete query shapes
 and memory audit-log writes without registering an Axum route, Redis queue, or
-production owner flip. The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
+production owner flip. The finalize plan records `table_fill` token attribution
+and writeback-finalize/auto-fill progress/result semantics without calling LLMs,
+writing token usage, running auto-fill, or replacing Python follow-up ownership.
+The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
 required old-emitter shutdown evidence, no-dual-consumer checks, rollback
 targets, and in-flight handling requirements without changing live producers or
 consumers.
@@ -801,7 +804,7 @@ consumers.
 This verification maps table-fill/all apply-plan prep only:
 
 - it does **not** prove mounted DB-backed Rust table-fill application runtime integration
-- it does **not** prove Rust auto-fill orchestration migration
+- it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof
 - it does **not** prove broad public `/api` cutover
@@ -1481,7 +1484,7 @@ This verification maps table-fill / auto-fill orchestration owner-boundary
 truth only:
 
 - it does **not** prove Rust table-fill application migration
-- it does **not** prove Rust auto-fill orchestration migration
+- it does **not** prove Rust token usage write or auto-fill orchestration migration
 - it does **not** prove public table-fill / auto-fill route cutover
 - it does **not** prove scheduler, schema, or storage owner handoff
 - it does **not** prove Phase 5 decommission

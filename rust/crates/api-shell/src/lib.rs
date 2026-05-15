@@ -47,6 +47,7 @@ pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
+pub mod memory_table_fill_finalize_plan;
 pub mod memory_table_fill_http_errors;
 pub mod memory_table_fill_sql_repository;
 pub mod message_history_read_contracts;
@@ -320,6 +321,11 @@ pub use memory_table_fill_apply_runtime::{
     MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
     MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
+};
+pub use memory_table_fill_finalize_plan::{
+    MEMORY_TABLE_FILL_FINALIZE_PLAN_STOP_LINE, MemoryTableFillFinalizeInput,
+    MemoryTableFillFinalizePlan, MemoryTableFillUsageInput, table_fill_finalize_plan,
+    table_fill_token_usage_write,
 };
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,

@@ -88,10 +88,12 @@ handling before any owner flip.
      commit/rollback behavior and partial-result semantics used by the Python
      table-fill apply loop.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
-   - The repo does not yet have a Rust-owned replacement for the Python
-     `safe_record_usage(...)` attribution plus the Python-owned
-     `memory_writeback_finalize_task(...)` / `auto_fill_if_due(...)` follow-up
-     that still closes table-fill-adjacent results.
+   - The repo now has a prep-only `memory_table_fill_finalize_plan.rs` contract
+     for `table_fill` token attribution and writeback-finalize/auto-fill
+     progress/result shape, but it does not write `token_usage_ledger`, run
+     `auto_fill_if_due(...)`, or replace Python
+     `memory_writeback_finalize_task(...)`; Python remains production owner for
+     table-fill-adjacent follow-up semantics.
 4. **Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`**
    - The repo now has a prep-only queue-partition map, but it still does not
      expose a live Rust runtime topology or old-emitter shutdown proof for the
@@ -125,9 +127,9 @@ ownership.
    `apply_fill_instructions(...)` mutation/audit runtime path, using the
    prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,
    before attempting any `table_fill` / `all` runtime handoff claim.
-3. Record how token-usage attribution and Python finalize-follow-up semantics
-   would close under Rust for the remaining modes instead of assuming the
-   current vectors lane already covers them.
+3. Continue from `memory_table_fill_finalize_plan.rs` toward mounted Rust
+   token-usage attribution and finalize-follow-up execution for the remaining
+   modes instead of assuming the current vectors lane already covers them.
 4. Record a real queue/runtime partition, old-emitter shutdown plan, and
    rollback evidence for `table_fill` / `all` using the prep-only
    `memory_rebuild_queue_partition_plan.rs` contract before any owner-flip

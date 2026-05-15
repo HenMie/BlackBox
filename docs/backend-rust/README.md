@@ -1551,8 +1551,9 @@ work:
     contracts; `memory_table_fill_apply_runtime.rs` adds a repository-neutral
     insert/update/delete/audit/rollback service foundation and
     `memory_table_fill_sql_repository.rs` adds unmounted SQLx mutation/audit
-    repository coverage beneath the still-Python-owned runtime, while
-    `memory_rebuild_queue_partition_plan.rs`
+    repository coverage, and `memory_table_fill_finalize_plan.rs` records
+    prep-only token/finalize parity beneath the still-Python-owned runtime,
+    while `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target
     evidence shape without changing producers or consumers

@@ -22,6 +22,9 @@ TABLE_FILL_APPLY_RUNTIME_RS = (
 TABLE_FILL_SQL_REPOSITORY_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
 )
+TABLE_FILL_FINALIZE_PLAN_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
+)
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 RUNTIME_DOMAIN_OWNERSHIP = (
@@ -213,6 +216,38 @@ def audit_table_fill_sql_repository_source(content: str) -> dict[str, bool]:
     }
 
 
+def audit_table_fill_finalize_plan_source(content: str) -> dict[str, bool]:
+    return {
+        "finalize_plan_materializes_token_and_progress_parity_without_runtime_claim": _has_all(
+            content,
+            "pub const MEMORY_TABLE_FILL_FINALIZE_PLAN_STOP_LINE",
+            "pub fn table_fill_token_usage_write",
+            "TokenUsageLedgerWrite",
+            'task_type: "table_fill".to_string()',
+            "pub fn table_fill_finalize_plan",
+            "auto_fill_step_status",
+            "done_status",
+            "result_status",
+            "auto_fill_failed",
+            "writeback-finalize/auto-fill progress result semantics",
+            "does not call LLMs",
+            "write token_usage_ledger",
+            "run auto_fill_if_due",
+            "migrate table_fill/all runtime ownership",
+            "retire Python",
+        ),
+        "finalize_plan_stays_pure_plan_not_live_followup_runtime": (
+            "sqlx::" not in content
+            and "PgPool" not in content
+            and "redis::" not in content
+            and "axum::" not in content
+            and ".route(" not in content
+            and ".lpush(" not in content
+            and "execute_text_runtime" not in content
+        ),
+    }
+
+
 def audit_table_fill_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -330,8 +365,8 @@ def build_missing_primitives() -> list[dict[str, str]]:
         },
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
-            "status": "missing",
-            "current_repo_truth": "Python still records `table_fill` token usage and still owns `memory_writeback_finalize_task(...)` / `auto_fill_if_due(...)` follow-up semantics for table-fill-adjacent results.",
+            "status": "partial",
+            "current_repo_truth": "Rust now has a prep-only token usage and finalize progress/result parity plan for table_fill, but it does not write token_usage_ledger, run auto_fill_if_due, or replace Python memory_writeback_finalize_task; Python remains production owner for table-fill-adjacent follow-up semantics.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
@@ -345,7 +380,7 @@ def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
         "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`, and `memory_table_fill_sql_repository.rs` as the shape/service/SQL sources for a future mounted Rust replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
-        "Record how `table_fill` token usage and Python finalize-follow-up semantics would close under Rust rather than assuming the existing vectors lane already covers them.",
+        "Use `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
 
@@ -364,6 +399,7 @@ def build_summary(
     queue_partition_plan_rs: str,
     table_fill_apply_runtime_rs: str,
     table_fill_sql_repository_rs: str,
+    table_fill_finalize_plan_rs: str,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
@@ -374,6 +410,9 @@ def build_summary(
     )
     table_fill_sql_repository_checks = audit_table_fill_sql_repository_source(
         table_fill_sql_repository_rs
+    )
+    table_fill_finalize_plan_checks = audit_table_fill_finalize_plan_source(
+        table_fill_finalize_plan_rs
     )
     memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
     writeback_checks = audit_writeback_service(writeback_service)
@@ -391,6 +430,7 @@ def build_summary(
         "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
+        "table_fill_finalize_plan_source_ready": all(table_fill_finalize_plan_checks.values()),
         "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
         "writeback_service_ready": all(writeback_checks.values()),
         "runtime_truth_ready": all(runtime_checks.values()),
@@ -426,6 +466,7 @@ def build_summary(
             "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
+            "table_fill_finalize_plan_rs": display_path(TABLE_FILL_FINALIZE_PLAN_RS),
             "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
@@ -440,6 +481,7 @@ def build_summary(
             "queue_partition_plan_source": queue_partition_plan_checks,
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
+            "table_fill_finalize_plan_source": table_fill_finalize_plan_checks,
             "memory_rebuild_service": memory_rebuild_checks,
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
@@ -476,6 +518,7 @@ def main() -> int:
         queue_partition_plan_rs=_read(QUEUE_PARTITION_PLAN_RS),
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
+        table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
