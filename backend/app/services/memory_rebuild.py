@@ -19,7 +19,10 @@ from app.services.memory import clear_character_vectors, delete_all_character_me
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.compressor import run_compression
 from app.services.rag.embedding import embed_texts
-from app.services.rust_candidate_write import rust_candidate_write_enabled
+from app.services.rust_candidate_write import (
+    plan_candidate_memory_table_fill_batches,
+    rust_candidate_write_enabled,
+)
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -187,6 +190,80 @@ def _build_table_fill_batches(
         start = max(0, end - window)
         batches.append((start, end))
     return batches
+
+
+def _candidate_table_fill_batch_ranges_from_payload(
+    payload: dict,
+) -> list[tuple[int, int]] | None:
+    raw_batches = payload.get("batches") if isinstance(payload, dict) else None
+    if not isinstance(raw_batches, list):
+        return None
+
+    ranges: list[tuple[int, int]] = []
+    for item in raw_batches:
+        if not isinstance(item, dict):
+            return None
+        start = item.get("start")
+        end = item.get("end")
+        if (
+            not isinstance(start, int)
+            or isinstance(start, bool)
+            or not isinstance(end, int)
+            or isinstance(end, bool)
+            or start < 0
+            or end < start
+        ):
+            return None
+        ranges.append((start, end))
+
+    total_batches = payload.get("total_batches")
+    if (
+        total_batches is not None
+        and (
+            not isinstance(total_batches, int)
+            or isinstance(total_batches, bool)
+            or total_batches != len(ranges)
+        )
+    ):
+        return None
+
+    return ranges
+
+
+async def _plan_table_fill_batches(
+    total_messages: int,
+    window: int,
+    step: int,
+) -> list[tuple[int, int]]:
+    """Plan table-fill rebuild batches, using Rust candidate parity only when safe.
+
+    The local Python batch builder remains the source of fallback semantics. In
+    candidate_write mode, Rust may mirror the cadence as an internal primitive,
+    but malformed or drifted payloads fall back to Python so the production
+    table_fill/all owner boundary does not change silently.
+    """
+    fallback = _build_table_fill_batches(total_messages, window, step)
+    if not rust_candidate_write_enabled():
+        return fallback
+
+    try:
+        payload = await plan_candidate_memory_table_fill_batches(
+            total_messages=total_messages,
+            window=window,
+            step=step,
+        )
+    except Exception as exc:
+        logger.warning("Rust table-fill batch plan failed (non-fatal): %s", exc)
+        return fallback
+
+    candidate_batches = _candidate_table_fill_batch_ranges_from_payload(payload)
+    if candidate_batches is None:
+        logger.warning("Rust table-fill batch plan returned malformed payload (non-fatal)")
+        return fallback
+    if candidate_batches != fallback:
+        logger.warning("Rust table-fill batch plan drifted from Python cadence (non-fatal)")
+        return fallback
+    return candidate_batches
 
 
 def _table_fill_batch_source_message_ids(messages: list[Message]) -> list[str]:
@@ -460,7 +537,7 @@ async def rebuild_table_fill(
 
     # 4. Calculate batches using the same cadence as auto_fill_if_due.
     N = len(all_messages)
-    batches = _build_table_fill_batches(N, window, step)
+    batches = await _plan_table_fill_batches(N, window, step)
 
     total_batches = len(batches)
     applied_count = 0
@@ -631,7 +708,7 @@ async def get_rebuild_estimate(
     step = max(2, update_frequency * 2)
 
     msg_count = msg_count_result.scalar() or 0
-    table_fill_batches = len(_build_table_fill_batches(msg_count, window, step))
+    table_fill_batches = len(await _plan_table_fill_batches(msg_count, window, step))
 
     return {
         "conversation_count": conv_count_result.scalar() or 0,

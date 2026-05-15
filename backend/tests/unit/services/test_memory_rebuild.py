@@ -9,6 +9,7 @@ from app.constants import JobStatus
 from app.services.memory_rebuild import (
     get_rebuild_estimate,
     _build_table_fill_batches,
+    _plan_table_fill_batches,
     _table_fill_batch_source_message_ids,
     _load_all_messages,
     _check_cancelled,
@@ -99,6 +100,49 @@ class TestBuildTableFillBatches:
 
         assert batches[-1] == (8, 14)
         assert len(batches) == 7
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_batch_plan_uses_rust_when_payload_matches_python(self):
+        with (
+            patch("app.services.memory_rebuild.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.memory_rebuild.plan_candidate_memory_table_fill_batches",
+                new_callable=AsyncMock,
+            ) as mock_plan,
+        ):
+            mock_plan.return_value = {
+                "batches": [
+                    {"start": 0, "end": 2},
+                    {"start": 0, "end": 4},
+                    {"start": 0, "end": 6},
+                    {"start": 2, "end": 8},
+                ],
+                "total_batches": 4,
+                "stop_line": "candidate planning only",
+            }
+
+            batches = await _plan_table_fill_batches(8, 6, 2)
+
+        assert batches == [(0, 2), (0, 4), (0, 6), (2, 8)]
+        mock_plan.assert_awaited_once_with(total_messages=8, window=6, step=2)
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_batch_plan_falls_back_on_malformed_payload(self):
+        with (
+            patch("app.services.memory_rebuild.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.memory_rebuild.plan_candidate_memory_table_fill_batches",
+                new_callable=AsyncMock,
+            ) as mock_plan,
+        ):
+            mock_plan.return_value = {
+                "batches": [{"start": 99, "end": 100}],
+                "total_batches": 1,
+            }
+
+            batches = await _plan_table_fill_batches(8, 6, 2)
+
+        assert batches == _build_table_fill_batches(8, 6, 2)
 
 
 class TestTableFillBatchSourceMessageIds:
@@ -375,6 +419,10 @@ class TestBatchedRebuildTableFill:
             ),
             patch("app.services.memory_rebuild.rust_candidate_write_enabled", return_value=True),
             patch(
+                "app.services.memory_rebuild.plan_candidate_memory_table_fill_batches",
+                new_callable=AsyncMock,
+            ) as mock_plan,
+            patch(
                 "app.services.memory_rebuild.delete_all_character_memory",
                 new_callable=AsyncMock,
             ) as mock_delete,
@@ -399,6 +447,19 @@ class TestBatchedRebuildTableFill:
             mock_apply.return_value = apply_res
             mock_delete.return_value = 5
             mock_compress.return_value = {}
+            mock_plan.return_value = {
+                "batches": [
+                    {"start": 0, "end": 2},
+                    {"start": 0, "end": 4},
+                    {"start": 0, "end": 6},
+                    {"start": 2, "end": 8},
+                    {"start": 4, "end": 10},
+                    {"start": 6, "end": 12},
+                    {"start": 8, "end": 14},
+                    {"start": 10, "end": 16},
+                ],
+                "total_batches": 8,
+            }
 
             job_id = uuid.uuid4()
             result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)

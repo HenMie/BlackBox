@@ -74,6 +74,7 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_start,
     plan_candidate_restore_archive_preflight,
     plan_candidate_restore_closeout,
+    plan_candidate_memory_table_fill_batches,
     plan_candidate_memory_table_fill_finalize,
 )
 from tests.conftest import CHAR_ID, USER_ID
@@ -155,6 +156,10 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
         )
         assert (
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-compress")
+            == "http://memory-switch.internal:38080"
+        )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-table-fill-batch-plan")
             == "http://memory-switch.internal:38080"
         )
         assert (
@@ -1777,6 +1782,43 @@ async def test_memory_table_fill_embedding_posts_json_safe_candidate_payload():
                     "typed_fields": {"title": "Demo", "event_date": event_date.isoformat()},
                 }
             ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_batch_plan_posts_candidate_cadence_payload():
+    client = _successful_async_client(
+        {
+            "batches": [
+                {"start": 0, "end": 2},
+                {"start": 0, "end": 4},
+            ],
+            "total_batches": 2,
+            "stop_line": "candidate planning only",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await plan_candidate_memory_table_fill_batches(
+            total_messages=4,
+            window=6,
+            step=2,
+        )
+
+    assert payload["total_batches"] == 2
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-batch-plan",
+        json={
+            "total_messages": 4,
+            "window": 6,
+            "step": 2,
         },
     )
 

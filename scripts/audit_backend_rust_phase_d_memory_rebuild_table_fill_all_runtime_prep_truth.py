@@ -29,6 +29,9 @@ TABLE_FILL_SQL_REPOSITORY_RS = (
 TABLE_FILL_EMBEDDING_RUNTIME_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
 )
+TABLE_FILL_BATCH_PLAN_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_batch_plan.rs"
+)
 TABLE_FILL_FINALIZE_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
 )
@@ -341,6 +344,39 @@ def audit_table_fill_finalize_plan_source(content: str) -> dict[str, bool]:
     }
 
 
+def audit_table_fill_batch_plan_source(content: str) -> dict[str, bool]:
+    return {
+        "batch_plan_materializes_python_cadence_without_runtime_claim": _has_all(
+            content,
+            "pub const MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE",
+            "pub struct MemoryTableFillBatchPlanRequest",
+            "pub struct MemoryTableFillBatchRange",
+            "pub struct MemoryTableFillBatchPlan",
+            "pub fn build_memory_table_fill_batch_ranges",
+            "pub fn plan_memory_table_fill_batches",
+            "total_messages / step",
+            "end.saturating_sub(window)",
+            "mirrors Python _build_table_fill_batches cadence",
+            "does not load messages",
+            "call LLMs",
+            "apply instructions",
+            "enqueue TaskIQ/Redis work",
+            "change public /api/v1/memory routing",
+            "migrate table_fill/all runtime ownership",
+            "retire Python",
+        ),
+        "batch_plan_stays_pure_plan_not_runtime_wiring": (
+            "sqlx::" not in content
+            and "PgPool" not in content
+            and "redis::" not in content
+            and "axum::" not in content
+            and ".route(" not in content
+            and ".lpush(" not in content
+            and "execute_text_runtime" not in content
+        ),
+    }
+
+
 def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
     return {
         "candidate_write_exposes_gated_table_fill_parse_and_apply_primitives_without_owner_flip": _has_all(
@@ -362,6 +398,8 @@ def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
             "apply_memory_table_fill_embedding_side_effects",
             "write_record_embedding",
             'forbid_production_write("memory table-fill embedding primitive")',
+            "pub const CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE",
+            "Memory table-fill batch plan through candidate_write is Phase D internal cadence primitive only",
             "does not enqueue table_fill/all rebuild jobs",
             "change public /api/v1/memory routing",
             "disable Python apply_fill_instructions/auto_fill_if_due",
@@ -395,6 +433,11 @@ def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
             "async fn candidate_write_memory_table_fill_embedding(",
             "Json(request): Json<MemoryTableFillEmbeddingRuntimeRequest>",
             ".apply_memory_table_fill_embedding(&request)",
+            '"/_internal/candidate-write/memory-table-fill-batch-plan"',
+            "post(candidate_write_memory_table_fill_batch_plan)",
+            "async fn candidate_write_memory_table_fill_batch_plan(",
+            "Json(request): Json<MemoryTableFillBatchPlanRequest>",
+            "plan_memory_table_fill_batches(&request)",
             '"/_internal/candidate-write/memory-table-fill-finalize-plan"',
             "post(candidate_write_memory_table_fill_finalize_plan)",
             "async fn candidate_write_memory_table_fill_finalize_plan(",
@@ -404,6 +447,7 @@ def audit_app_internal_table_fill_apply_route(content: str) -> dict[str, bool]:
         and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
         and '"/api/v1/memory/table-fill-embedding"' not in content
+        and '"/api/v1/memory/table-fill-batch-plan"' not in content
         and '"/api/v1/memory/table-fill-finalize-plan"' not in content
         and '"/api/v1/memory/table-fill/apply"' not in content,
     }
@@ -475,10 +519,12 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
             '"/_internal/candidate-write/memory-table-fill-parse"',
             '"/_internal/candidate-write/memory-table-fill-apply"',
             '"/_internal/candidate-write/memory-table-fill-embedding"',
+            '"/_internal/candidate-write/memory-table-fill-batch-plan"',
             '"/_internal/candidate-write/memory-table-fill-finalize-plan"',
             "async def parse_candidate_memory_table_fill_response(",
             "async def apply_candidate_memory_table_fill_instructions(",
             "async def apply_candidate_memory_table_fill_embeddings(",
+            "async def plan_candidate_memory_table_fill_batches(",
             "async def plan_candidate_memory_table_fill_finalize(",
             '"candidates": _candidate_json_safe(candidates)',
             "source_message_ids",
@@ -496,11 +542,17 @@ def audit_memory_rebuild_service(content: str) -> dict[str, bool]:
         "memory_rebuild_runtime_loop_keeps_table_fill_all_on_python": _has_all(
             normalized,
             "async def rebuild_table_fill(",
-            "from app.services.rust_candidate_write import rust_candidate_write_enabled",
+            "plan_candidate_memory_table_fill_batches",
+            "rust_candidate_write_enabled",
+            "async def _plan_table_fill_batches(",
+            "fallback = _build_table_fill_batches(total_messages, window, step)",
+            "payload = await plan_candidate_memory_table_fill_batches(",
+            "Rust table-fill batch plan drifted from Python cadence (non-fatal)",
             "def _table_fill_batch_source_message_ids(",
             "from app.services.table_fill import apply_fill_instructions, generate_fill_instructions",
             'await _update_progress(db, job_id, "table_filling", batch_idx, total_batches)',
             "fill_response = await generate_fill_instructions(",
+            "batches = await _plan_table_fill_batches(N, window, step)",
             "batch_source_message_ids = (",
             "_table_fill_batch_source_message_ids(batch_messages)",
             "if rust_candidate_write_enabled()",
@@ -582,7 +634,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python memory_rebuild table-fill batches now forward source-message ids for single-conversation windows so attributed candidate batches can exercise that Rust apply + embedding path. Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python memory_rebuild table-fill batches now forward source-message ids for single-conversation windows so attributed candidate batches can exercise that Rust apply + embedding path. Rust also exposes an internal candidate_write-gated batch-plan primitive that mirrors Python _build_table_fill_batches cadence, and Python only uses it after validating the Rust ranges match the local fallback. Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
@@ -605,7 +657,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, and the internal candidate_write table-fill parse/apply/embedding primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
+        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, `memory_table_fill_batch_plan.rs`, and the internal candidate_write table-fill parse/apply/embedding/batch-plan primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
         "Use the internal candidate_write finalize-plan primitive plus `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -628,6 +680,7 @@ def build_summary(
     table_fill_response_parser_rs: str,
     table_fill_sql_repository_rs: str,
     table_fill_embedding_runtime_rs: str,
+    table_fill_batch_plan_rs: str,
     table_fill_finalize_plan_rs: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -648,6 +701,9 @@ def build_summary(
     )
     table_fill_embedding_runtime_checks = audit_table_fill_embedding_runtime_source(
         table_fill_embedding_runtime_rs
+    )
+    table_fill_batch_plan_checks = audit_table_fill_batch_plan_source(
+        table_fill_batch_plan_rs
     )
     table_fill_finalize_plan_checks = audit_table_fill_finalize_plan_source(
         table_fill_finalize_plan_rs
@@ -675,6 +731,7 @@ def build_summary(
         "table_fill_response_parser_source_ready": all(table_fill_response_parser_checks.values()),
         "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
         "table_fill_embedding_runtime_source_ready": all(table_fill_embedding_runtime_checks.values()),
+        "table_fill_batch_plan_source_ready": all(table_fill_batch_plan_checks.values()),
         "table_fill_finalize_plan_source_ready": all(table_fill_finalize_plan_checks.values()),
         "candidate_table_fill_apply_source_ready": all(
             candidate_table_fill_apply_checks.values()
@@ -720,6 +777,7 @@ def build_summary(
             "table_fill_response_parser_rs": display_path(TABLE_FILL_RESPONSE_PARSER_RS),
             "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
             "table_fill_embedding_runtime_rs": display_path(TABLE_FILL_EMBEDDING_RUNTIME_RS),
+            "table_fill_batch_plan_rs": display_path(TABLE_FILL_BATCH_PLAN_RS),
             "table_fill_finalize_plan_rs": display_path(TABLE_FILL_FINALIZE_PLAN_RS),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
@@ -740,6 +798,7 @@ def build_summary(
             "table_fill_response_parser_source": table_fill_response_parser_checks,
             "table_fill_sql_repository_source": table_fill_sql_repository_checks,
             "table_fill_embedding_runtime_source": table_fill_embedding_runtime_checks,
+            "table_fill_batch_plan_source": table_fill_batch_plan_checks,
             "table_fill_finalize_plan_source": table_fill_finalize_plan_checks,
             "candidate_table_fill_apply_source": candidate_table_fill_apply_checks,
             "app_internal_table_fill_apply_route": app_table_fill_apply_route_checks,
@@ -782,6 +841,7 @@ def main() -> int:
         table_fill_response_parser_rs=_read(TABLE_FILL_RESPONSE_PARSER_RS),
         table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
         table_fill_embedding_runtime_rs=_read(TABLE_FILL_EMBEDDING_RUNTIME_RS),
+        table_fill_batch_plan_rs=_read(TABLE_FILL_BATCH_PLAN_RS),
         table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),

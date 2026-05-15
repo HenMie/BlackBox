@@ -825,7 +825,11 @@ Python-owned. The Python memory rebuild table-fill loop now forwards
 source-message ids to `apply_fill_instructions(...)` for single-conversation
 batches only, so candidate-write rebuild batches with unambiguous attribution
 can exercise the same Rust apply + embedding path while mixed-conversation
-windows stay on Python. `candidate_write.rs`
+windows stay on Python. Rust now also exposes
+`/_internal/candidate-write/memory-table-fill-batch-plan`, backed by
+`memory_table_fill_batch_plan.rs`, to mirror Python warm-up/window batch
+cadence in candidate mode; Python validates the Rust ranges against its local
+fallback and falls back on malformed or drifted payloads. `candidate_write.rs`
 plus `app.rs` now expose internal
 `/_internal/candidate-write/memory-table-fill-parse` and
 `/_internal/candidate-write/memory-table-fill-apply` primitives behind the
@@ -2719,5 +2723,37 @@ This verification maps Phase 2 scheduler lock Redis adapter prep only:
 - it does **not** replace Python TaskIQ scheduler
 - it does **not** transfer diary/moments/full cron ownership
 - it does **not** prove full runtime/scheduler handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Rust table-fill batch-plan candidate primitive evidence
+
+Fresh verification on 2026-05-16:
+
+- `python3 -m py_compile backend/app/services/memory_rebuild.py backend/app/services/rust_candidate_write.py backend/tests/unit/services/test_memory_rebuild.py backend/tests/unit/services/test_rust_candidate_write.py scripts/audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py backend/tests/docs/test_audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py`
+- `uv run --with-requirements backend/requirements.txt --with-requirements backend/requirements-test.txt python -m pytest backend/tests/unit/services/test_memory_rebuild.py backend/tests/unit/services/test_rust_candidate_write.py backend/tests/docs/test_audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py -q`
+- `uv run --with-requirements backend/requirements.txt --with-requirements backend/requirements-test.txt python -m pytest backend/tests/docs/test_audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py -q`
+- `cargo fmt --manifest-path rust/Cargo.toml -p blackbox-api-shell --check`
+- `cargo check --manifest-path rust/Cargo.toml -p blackbox-api-shell`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib`
+- `python3 scripts/audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py --artifacts-dir .omx/artifacts/phase-d-memory-rebuild-table-fill-all-runtime-prep-truth-latest`
+- `git diff --check`
+
+Result:
+
+- PASS: `memory_table_fill_batch_plan.rs` mirrors Python `_build_table_fill_batches(...)`
+  warm-up/window cadence as a pure candidate planning primitive.
+- PASS: `/_internal/candidate-write/memory-table-fill-batch-plan` is gated to
+  candidate_write mode and returns batch ranges plus a non-owner-flip stop-line.
+- PASS: Python `memory_rebuild` validates the Rust batch ranges against its
+  local fallback before use, and falls back on unavailable, malformed, or
+  drifted Rust payloads.
+
+This verification maps table-fill batch planning only:
+
+- it does **not** enqueue table_fill/all rebuild jobs
+- it does **not** run LLM generation or table-fill apply in Rust
+- it does **not** prove production table_fill/all runtime ownership transfer
+- it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement

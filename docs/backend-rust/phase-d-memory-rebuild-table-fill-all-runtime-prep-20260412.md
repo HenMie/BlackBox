@@ -70,11 +70,18 @@ replace the Python runtime owner.
 the production batch loop for the remaining modes: it loads message batches,
 calls Python `generate_fill_instructions(...)`, then calls Python
 `apply_fill_instructions(...)`, and `rebuild_all(...)` still composes the
-vectors lane plus this Python-owned table-fill pass. The batch loop now passes
-source-message ids into `apply_fill_instructions(...)` only for
-single-conversation windows, which lets the existing candidate-write bridge use
-Rust apply + embedding side effects when attribution is unambiguous; mixed
-conversation windows still withhold ids and remain on the Python fallback.
+vectors lane plus this Python-owned table-fill pass. The batch cadence now has
+a candidate-write-only Rust mirror:
+`rust/crates/api-shell/src/memory_table_fill_batch_plan.rs` and
+`/_internal/candidate-write/memory-table-fill-batch-plan` can materialize the
+same `_build_table_fill_batches(...)` warm-up/window ranges, while Python
+validates the Rust payload against its local fallback cadence before using it.
+Malformed, unavailable, or drifted Rust batch plans fall back to Python. The
+batch loop now passes source-message ids into `apply_fill_instructions(...)`
+only for single-conversation windows, which lets the existing candidate-write
+bridge use Rust apply + embedding side effects when attribution is
+unambiguous; mixed conversation windows still withhold ids and remain on the
+Python fallback.
 
 ### 4. Python still owns the follow-up auto-fill/result-shaping path
 
@@ -121,7 +128,10 @@ handling before any owner flip.
      to the embedding primitive. The Python memory rebuild table-fill loop now
      forwards source-message ids for single-conversation batches so that
      candidate-write mode can exercise this Rust apply + embedding path during
-     attributed table-fill rebuild batches. When vectorized apply lacks
+     attributed table-fill rebuild batches. Rust also exposes a candidate-write
+     batch-plan primitive that mirrors Python `_build_table_fill_batches(...)`
+     cadence, and Python only uses it after validating it matches the local
+     fallback. When vectorized apply lacks
      conversation attribution, Python still falls back to the existing
      `create_record(...)` / `user_update_record(...)` path. Python
      `generate_fill_instructions(...)` remains orchestration owner and the
@@ -181,8 +191,9 @@ ownership.
    candidate_write table-fill parse/apply primitives toward production
    `memory_rebuild` table_fill/all integration for the current
    `apply_fill_instructions(...)` mutation/audit runtime path, using the
-   prep-only `memory_table_fill_apply_plan.rs` contract as the shape source,
-   before attempting any `table_fill` / `all` runtime handoff claim.
+   prep-only `memory_table_fill_apply_plan.rs` contract plus
+   `memory_table_fill_batch_plan.rs` cadence primitive as shape sources before
+   attempting any `table_fill` / `all` runtime handoff claim.
 3. Continue from `memory_table_fill_finalize_plan.rs` toward mounted Rust
    token-usage attribution and finalize-follow-up execution for the remaining
    modes instead of assuming the current vectors lane already covers them.

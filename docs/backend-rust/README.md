@@ -1577,7 +1577,10 @@ work:
     rows still fall back to Python. Python memory rebuild table-fill batches now
     forward source-message ids only for single-conversation windows, allowing the
     same attributed Rust apply + embedding bridge to run in candidate mode while
-    mixed windows stay on Python. `memory_table_fill_finalize_plan.rs`
+    mixed windows stay on Python. `memory_table_fill_batch_plan.rs` now mirrors
+    Python `_build_table_fill_batches(...)` cadence behind the internal
+    candidate-write batch-plan route, and Python validates that Rust plan
+    against its local fallback before using it. `memory_table_fill_finalize_plan.rs`
     records token/finalize parity, `candidate_write.rs` / `app.rs` expose it as
     an internal finalize-plan primitive, and Python finalize can use that plan
     after Python-owned auto-fill runs without transferring follow-up ownership,

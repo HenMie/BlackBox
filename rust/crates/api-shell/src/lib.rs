@@ -47,6 +47,7 @@ pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
+pub mod memory_table_fill_batch_plan;
 pub mod memory_table_fill_embedding_runtime;
 pub mod memory_table_fill_finalize_plan;
 pub mod memory_table_fill_http_errors;
@@ -210,9 +211,9 @@ pub use calendar_contracts::{
     calendar_contracts,
 };
 pub use candidate_write::{
-    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE,
-    CandidateBackupExecuteRequest, CandidateBackupExecuteResponse,
-    CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
+    CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE, CandidateBackupExecuteRequest,
+    CandidateBackupExecuteResponse, CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
     CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
@@ -325,6 +326,11 @@ pub use memory_table_fill_apply_runtime::{
     MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
     MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
+};
+pub use memory_table_fill_batch_plan::{
+    MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE, MemoryTableFillBatchPlan,
+    MemoryTableFillBatchPlanRequest, MemoryTableFillBatchRange,
+    build_memory_table_fill_batch_ranges, plan_memory_table_fill_batches,
 };
 pub use memory_table_fill_embedding_runtime::{
     MEMORY_TABLE_FILL_EMBEDDING_RUNTIME_STOP_LINE, MemoryTableFillEmbeddingCandidate,

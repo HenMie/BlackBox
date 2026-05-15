@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
+    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
@@ -68,19 +69,20 @@ use crate::{
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
-    MemoryTableFillApplyRuntimeResponse, MemoryTableFillEmbeddingRuntimeRequest,
-    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
-    MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts, MemoryTableFillParseRequest,
-    MemoryTableFillParseResponse, MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
-    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
-    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
-    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
-    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
-    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
-    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
-    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
-    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
+    MemoryTableFillApplyRuntimeResponse, MemoryTableFillBatchPlan, MemoryTableFillBatchPlanRequest,
+    MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
+    MemoryTableFillFinalizeInput, MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts,
+    MemoryTableFillParseRequest, MemoryTableFillParseResponse, MessageHistoryPageContract,
+    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
+    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
+    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
+    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
+    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
+    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
+    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
+    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
@@ -126,15 +128,15 @@ use crate::{
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
     memory_route_family_contracts, memory_table_fill_http_error_contracts,
     message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
-    model_preset_read_contracts, plan_restore_archive_preflight, plan_restore_runtime_closeout,
-    probe_media_file_visibility, prompt_default_scaffolding_contracts, prompt_http_error_contracts,
-    prompt_read_contracts, prompt_variable_catalog_contracts,
-    provider_credential_http_error_contracts, provider_credential_read_contracts,
-    provider_model_policy_contracts, provider_model_prompt_contracts,
-    provider_validation_contracts, public_route_family_migration_contracts,
-    restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload,
-    settings_model_preset_validation_contracts, sticker_contracts,
+    model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
+    plan_restore_runtime_closeout, probe_media_file_visibility,
+    prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
+    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
+    provider_credential_read_contracts, provider_model_policy_contracts,
+    provider_model_prompt_contracts, provider_validation_contracts,
+    public_route_family_migration_contracts, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_job_queue_contracts, runtime_metrics_payload,
+    runtime_state_payload, settings_model_preset_validation_contracts, sticker_contracts,
     storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
@@ -411,6 +413,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-table-fill-embedding",
             post(candidate_write_memory_table_fill_embedding),
+        )
+        .route(
+            "/_internal/candidate-write/memory-table-fill-batch-plan",
+            post(candidate_write_memory_table_fill_batch_plan),
         )
         .route(
             "/_internal/candidate-write/memory-table-fill-finalize-plan",
@@ -1099,6 +1105,22 @@ async fn candidate_write_memory_table_fill_embedding(
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_table_fill_batch_plan(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillBatchPlanRequest>,
+) -> Result<Json<MemoryTableFillBatchPlan>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "memory table-fill batch plan is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    let mut plan = plan_memory_table_fill_batches(&request);
+    plan.stop_line = CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE.to_string();
+    Ok(Json(plan))
 }
 
 async fn candidate_write_memory_table_fill_finalize_plan(
@@ -9222,6 +9244,42 @@ mod tests {
                 .as_str()
                 .expect("stop line")
                 .contains("production owner remains Python")
+        );
+
+        let table_fill_batch_plan_body = serde_json::json!({
+            "total_messages": 16,
+            "window": 6,
+            "step": 2
+        });
+        let table_fill_batch_plan_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-table-fill-batch-plan")
+                    .header("content-type", "application/json")
+                    .body(Body::from(table_fill_batch_plan_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(table_fill_batch_plan_response.status(), StatusCode::OK);
+        let table_fill_batch_plan_json: Value = serde_json::from_slice(
+            &to_bytes(table_fill_batch_plan_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(table_fill_batch_plan_json["total_batches"], 8);
+        assert_eq!(table_fill_batch_plan_json["batches"][0]["start"], 0);
+        assert_eq!(table_fill_batch_plan_json["batches"][0]["end"], 2);
+        assert_eq!(table_fill_batch_plan_json["batches"][7]["start"], 10);
+        assert_eq!(table_fill_batch_plan_json["batches"][7]["end"], 16);
+        assert!(
+            table_fill_batch_plan_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not enqueue table_fill/all rebuild jobs")
         );
 
         let table_fill_finalize_plan_body = serde_json::to_string(&MemoryTableFillFinalizeInput {

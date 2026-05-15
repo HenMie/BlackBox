@@ -55,6 +55,9 @@ def _summary(module, **overrides):
         "table_fill_embedding_runtime_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_embedding_runtime.rs"
         ).read_text(),
+        "table_fill_batch_plan_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_batch_plan.rs"
+        ).read_text(),
         "table_fill_finalize_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_finalize_plan.rs"
         ).read_text(),
@@ -101,6 +104,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "table_fill_response_parser_source_ready": True,
         "table_fill_sql_repository_source_ready": True,
         "table_fill_embedding_runtime_source_ready": True,
+        "table_fill_batch_plan_source_ready": True,
         "table_fill_finalize_plan_source_ready": True,
         "candidate_table_fill_apply_source_ready": True,
         "app_internal_table_fill_apply_route_ready": True,
