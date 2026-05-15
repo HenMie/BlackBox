@@ -19,6 +19,9 @@ QUEUE_PARTITION_PLAN_RS = (
 TABLE_FILL_APPLY_RUNTIME_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_apply_runtime.rs"
 )
+TABLE_FILL_SQL_REPOSITORY_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_sql_repository.rs"
+)
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 RUNTIME_DOMAIN_OWNERSHIP = (
@@ -178,6 +181,38 @@ def audit_table_fill_apply_runtime_source(content: str) -> dict[str, bool]:
     }
 
 
+def audit_table_fill_sql_repository_source(content: str) -> dict[str, bool]:
+    production_source = content.split("#[cfg(test)]", 1)[0]
+    return {
+        "sql_repository_covers_builtin_custom_and_audit_shapes": _has_all(
+            production_source,
+            "pub const MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE",
+            "pub struct SqlxMemoryTableFillMutationRepository",
+            "impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository",
+            "INSERT INTO memory_tasks",
+            "UPDATE memory_tasks SET",
+            "DELETE FROM memory_tasks",
+            "INSERT INTO memory_chat_summaries",
+            "UPDATE memory_chat_summaries SET",
+            "INSERT INTO memory_events",
+            "INSERT INTO memory_generic",
+            "INSERT INTO memory_audit_log",
+            "source_message_ids",
+            "change_patch",
+            "table_fill SQL repository requires typed field",
+        ),
+        "sql_repository_stays_unmounted_not_owner_flip": (
+            "axum::" not in content
+            and "Router" not in content
+            and ".route(" not in content
+            and "redis::" not in content
+            and ".lpush(" not in content
+            and "safe_record_usage" not in content
+            and "memory_writeback_finalize_task" not in content
+        ),
+    }
+
+
 def audit_table_fill_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -285,13 +320,13 @@ def build_missing_primitives() -> list[dict[str, str]]:
     return [
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
-            "status": "missing",
-            "current_repo_truth": "A Rust repository-neutral apply service now executes insert/update/delete result shaping, source-message union, audit commands, and rollback hooks, but DB-backed SQLx mutation/audit runtime and production ownership remain missing; Python `apply_fill_instructions(...)` still owns production.",
+            "status": "partial",
+            "current_repo_truth": "Rust now has a repository-neutral apply service plus an unmounted SQLx repository for builtin/custom table-fill mutations and audit rows, but it is not routed or invoked by production and still lacks embedding parity proof; Python `apply_fill_instructions(...)` remains production owner.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
-            "status": "missing",
-            "current_repo_truth": "The Rust repository-neutral apply service records per-instruction continuation and rollback-hook semantics, but live SQL transaction commit/rollback parity remains missing; the production table-fill apply loop still uses Python commit/rollback handling.",
+            "status": "partial",
+            "current_repo_truth": "Rust now records per-instruction continuation, rollback hooks, and SQL query shapes, but live transaction/commit/rollback parity is not proven in an integrated runtime; the production table-fill apply loop still uses Python commit/rollback handling.",
         },
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
@@ -309,7 +344,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use `memory_table_fill_apply_plan.rs` and `memory_table_fill_apply_runtime.rs` as the shape/service sources for a future Rust DB-backed replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
+        "Use `memory_table_fill_apply_plan.rs`, `memory_table_fill_apply_runtime.rs`, and `memory_table_fill_sql_repository.rs` as the shape/service/SQL sources for a future mounted Rust replacement of the current Python `apply_fill_instructions(...)` runtime before describing any D1 implementation slice as a runtime handoff.",
         "Record how `table_fill` token usage and Python finalize-follow-up semantics would close under Rust rather than assuming the existing vectors lane already covers them.",
         "Use `memory_rebuild_queue_partition_plan.rs` as the shape source for live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, and rollback handling before any owner-flip claim is made.",
     ]
@@ -328,6 +363,7 @@ def build_summary(
     table_fill_apply_plan_rs: str,
     queue_partition_plan_rs: str,
     table_fill_apply_runtime_rs: str,
+    table_fill_sql_repository_rs: str,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
@@ -335,6 +371,9 @@ def build_summary(
     queue_partition_plan_checks = audit_queue_partition_plan_source(queue_partition_plan_rs)
     table_fill_apply_runtime_checks = audit_table_fill_apply_runtime_source(
         table_fill_apply_runtime_rs
+    )
+    table_fill_sql_repository_checks = audit_table_fill_sql_repository_source(
+        table_fill_sql_repository_rs
     )
     memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
     writeback_checks = audit_writeback_service(writeback_service)
@@ -351,6 +390,7 @@ def build_summary(
         "table_fill_apply_plan_source_ready": all(table_fill_apply_plan_checks.values()),
         "queue_partition_plan_source_ready": all(queue_partition_plan_checks.values()),
         "table_fill_apply_runtime_source_ready": all(table_fill_apply_runtime_checks.values()),
+        "table_fill_sql_repository_source_ready": all(table_fill_sql_repository_checks.values()),
         "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
         "writeback_service_ready": all(writeback_checks.values()),
         "runtime_truth_ready": all(runtime_checks.values()),
@@ -369,7 +409,7 @@ def build_summary(
         conclusion = (
             "Phase D memory_rebuild table_fill/all runtime prep truth is now explicit and executable. "
             "The repo-backed record keeps vectors-only runtime ownership landed on Rust while freezing "
-            "the exact four missing primitives that still block a truthful table_fill/all owner flip."
+            "the exact four blocker primitives that still prevent a truthful table_fill/all owner flip."
         )
     else:
         conclusion = (
@@ -385,6 +425,7 @@ def build_summary(
             "table_fill_apply_plan_rs": display_path(TABLE_FILL_APPLY_PLAN_RS),
             "queue_partition_plan_rs": display_path(QUEUE_PARTITION_PLAN_RS),
             "table_fill_apply_runtime_rs": display_path(TABLE_FILL_APPLY_RUNTIME_RS),
+            "table_fill_sql_repository_rs": display_path(TABLE_FILL_SQL_REPOSITORY_RS),
             "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
@@ -398,6 +439,7 @@ def build_summary(
             "table_fill_apply_plan_source": table_fill_apply_plan_checks,
             "queue_partition_plan_source": queue_partition_plan_checks,
             "table_fill_apply_runtime_source": table_fill_apply_runtime_checks,
+            "table_fill_sql_repository_source": table_fill_sql_repository_checks,
             "memory_rebuild_service": memory_rebuild_checks,
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
@@ -433,6 +475,7 @@ def main() -> int:
         table_fill_apply_plan_rs=_read(TABLE_FILL_APPLY_PLAN_RS),
         queue_partition_plan_rs=_read(QUEUE_PARTITION_PLAN_RS),
         table_fill_apply_runtime_rs=_read(TABLE_FILL_APPLY_RUNTIME_RS),
+        table_fill_sql_repository_rs=_read(TABLE_FILL_SQL_REPOSITORY_RS),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

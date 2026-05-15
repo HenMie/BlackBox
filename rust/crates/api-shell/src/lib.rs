@@ -48,6 +48,7 @@ pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
 pub mod memory_table_fill_http_errors;
+pub mod memory_table_fill_sql_repository;
 pub mod message_history_read_contracts;
 pub mod message_media;
 pub mod model_preset_contracts;
@@ -324,6 +325,9 @@ pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
     materialize_memory_table_fill_block_not_found_error,
     materialize_memory_table_fill_scheme_not_found_error, memory_table_fill_http_error_contracts,
+};
+pub use memory_table_fill_sql_repository::{
+    MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, SqlxMemoryTableFillMutationRepository,
 };
 pub use message_history_read_contracts::{
     MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,

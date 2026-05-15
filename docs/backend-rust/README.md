@@ -1549,8 +1549,10 @@ work:
     now records typed-field extraction, chat-summary metadata merge, source-message
     union, and per-instruction mutation/audit action planning as prep-only Rust
     contracts; `memory_table_fill_apply_runtime.rs` adds a repository-neutral
-    insert/update/delete/audit/rollback service foundation beneath the
-    still-Python-owned runtime, while `memory_rebuild_queue_partition_plan.rs`
+    insert/update/delete/audit/rollback service foundation and
+    `memory_table_fill_sql_repository.rs` adds unmounted SQLx mutation/audit
+    repository coverage beneath the still-Python-owned runtime, while
+    `memory_rebuild_queue_partition_plan.rs`
     records the future table_fill/all
     queue partition, old-emitter shutdown, no-dual-consumer, and rollback-target
     evidence shape without changing producers or consumers
