@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import tarfile
 from pathlib import Path
 import uuid
@@ -368,6 +369,62 @@ async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_s
     assert user.status == "active"
     assert user.username == "Recovered"
     mock_db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_from_backup_candidate_write_warns_when_rust_preflight_drifts_from_python_plan(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+    caplog,
+):
+    backup_root = tmp_path / "backups"
+    backup_dir = backup_root / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "2026-04-18.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        },
+    )
+    user = SimpleNamespace(status="active", username="Old")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db.execute = AsyncMock(return_value=result)
+    drifted_payload = _restore_archive_preflight_payload()
+    drifted_payload["import_table_rows"] = [
+        {
+            "table_name": "ai_characters",
+            "row_count": 2,
+        }
+    ]
+    preflight = AsyncMock(return_value=drifted_payload)
+    wipe_and_import = AsyncMock()
+    enqueue = AsyncMock(return_value=RebuildQueueResult(queued_jobs=[], warnings=[]))
+
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.plan_candidate_restore_archive_preflight",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+    monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    response = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert response == {
+        "status": "ok",
+        "message": "Restore completed successfully",
+        "queued_rebuild_jobs": [],
+    }
+    preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    wipe_and_import.assert_awaited_once()
+    assert user.status == "active"
+    assert "Rust restore archive preflight drifted from Python restore import plan" in caplog.text
 
 
 @pytest.mark.asyncio

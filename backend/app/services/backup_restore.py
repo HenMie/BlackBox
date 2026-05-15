@@ -311,6 +311,171 @@ def _validate_restore_archive_preflight_payload(
     return payload
 
 
+def _archive_upload_file_entries(tar: tarfile.TarFile) -> list[str]:
+    upload_file_entries: list[str] = []
+    for member in tar.getmembers():
+        normalized = member.name.replace("\\", "/")
+        if normalized.startswith("uploads/") and member.isfile():
+            upload_file_entries.append(normalized)
+    upload_file_entries.sort()
+    return upload_file_entries
+
+
+def _python_truthy_import_value(value: object) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool | int | float | str | list | dict):
+        return bool(value)
+    return True
+
+
+def _import_rows_from_backup_data(backup_data: dict) -> list[dict[str, object]]:
+    table_rows: list[dict[str, object]] = []
+    for _, table_name in _IMPORT_ORDER:
+        rows = backup_data.get(table_name)
+        if not isinstance(rows, list) or not rows:
+            continue
+        table_rows.append(
+            {
+                "table_name": table_name,
+                "row_count": len(rows),
+            }
+        )
+    return table_rows
+
+
+def _normalization_plan_from_backup_data(backup_data: dict) -> dict[str, object]:
+    user_metadata = backup_data.get("user")
+    restorable_user_metadata_fields = (
+        [
+            field_name
+            for field_name in sorted(RESTORABLE_USER_FIELDS)
+            if isinstance(user_metadata.get(field_name), str)
+            and user_metadata[field_name].strip()
+        ]
+        if isinstance(user_metadata, dict)
+        else []
+    )
+
+    sticker_rows = backup_data.get("stickers")
+    if not isinstance(sticker_rows, list):
+        sticker_rows = []
+    sticker_legacy_field_cleanup_rows = 0
+    sticker_tag_migrations: list[dict[str, object]] = []
+    for row in sticker_rows:
+        if not isinstance(row, dict):
+            continue
+        if any(field_name in row for field_name in ("label", "trigger_keywords", "emotion_tags")):
+            sticker_legacy_field_cleanup_rows += 1
+        if "label" in row and "tags" not in row:
+            parts = [
+                value
+                for field_name in ("label", "trigger_keywords", "emotion_tags")
+                if isinstance((value := row.get(field_name)), str) and value
+            ]
+            row_id = row.get("id")
+            sticker_tag_migrations.append(
+                {
+                    "row_id": row_id if isinstance(row_id, str) else None,
+                    "planned_tags": ", ".join(parts),
+                }
+            )
+
+    ai_character_rows = backup_data.get("ai_characters")
+    if not isinstance(ai_character_rows, list):
+        ai_character_rows = []
+    ai_character_profile_fields_to_clear = sum(
+        int("user_profile_id" in row) + int("diary_profile_id" in row)
+        for row in ai_character_rows
+        if isinstance(row, dict)
+    )
+
+    conversation_rows = backup_data.get("conversations")
+    if not isinstance(conversation_rows, list):
+        conversation_rows = []
+    conversation_rows_needing_default_profile = sum(
+        1
+        for row in conversation_rows
+        if isinstance(row, dict) and not _python_truthy_import_value(row.get("user_profile_id"))
+    )
+
+    return {
+        "restorable_user_metadata_fields": restorable_user_metadata_fields,
+        "sticker_legacy_field_cleanup_rows": sticker_legacy_field_cleanup_rows,
+        "sticker_tag_migrations": sticker_tag_migrations,
+        "ai_character_profile_fields_to_clear": ai_character_profile_fields_to_clear,
+        "conversation_rows_needing_default_profile": conversation_rows_needing_default_profile,
+    }
+
+
+def _expected_restore_archive_preflight_payload(
+    *,
+    backup_data: dict,
+    upload_file_entries: list[str],
+    uploads_dir_exists: bool,
+) -> dict[str, object]:
+    user_profiles = backup_data.get("user_profiles")
+    has_user_profiles = isinstance(user_profiles, list) and bool(user_profiles)
+    return {
+        "data_json_tables": sorted(backup_data.keys()),
+        "upload_file_entries": upload_file_entries,
+        "import_table_rows": _import_rows_from_backup_data(backup_data),
+        "rebuild_character_ids": [
+            str(character_id) for character_id in _character_ids_from_backup(backup_data)
+        ],
+        "has_user_metadata": isinstance(backup_data.get("user"), dict),
+        "has_user_profiles": has_user_profiles,
+        "keep_existing_user_profiles": not has_user_profiles,
+        "normalization": _normalization_plan_from_backup_data(backup_data),
+        "upload_stage_would_replace_existing": bool(upload_file_entries) and uploads_dir_exists,
+    }
+
+
+def _candidate_restore_archive_preflight_matches_python_plan(
+    preflight: dict[str, object],
+    *,
+    backup_data: dict,
+    upload_file_entries: list[str],
+    uploads_dir_exists: bool,
+) -> bool:
+    expected = _expected_restore_archive_preflight_payload(
+        backup_data=backup_data,
+        upload_file_entries=upload_file_entries,
+        uploads_dir_exists=uploads_dir_exists,
+    )
+    if preflight == expected:
+        return True
+    logger.warning(
+        "Rust restore archive preflight drifted from Python restore import plan; "
+        "falling back to Python restore archive handling"
+    )
+    return False
+
+
+async def _candidate_restore_archive_preflight_matches_python_plan_or_none(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    backup_data: dict,
+    upload_file_entries: list[str],
+    uploads_dir_exists: bool,
+) -> dict[str, object] | None:
+    preflight = await _candidate_restore_archive_preflight_or_none(
+        user_id=user_id,
+        filename=filename,
+    )
+    if preflight is None:
+        return None
+    if _candidate_restore_archive_preflight_matches_python_plan(
+        preflight,
+        backup_data=backup_data,
+        upload_file_entries=upload_file_entries,
+        uploads_dir_exists=uploads_dir_exists,
+    ):
+        return preflight
+    return None
+
+
 async def _candidate_restore_archive_preflight_or_none(
     *,
     user_id: uuid.UUID,
@@ -681,14 +846,6 @@ async def restore_from_backup(
     if not user:
         return {"status": "error", "error": "User not found"}
 
-    await _candidate_restore_archive_preflight_or_none(
-        user_id=user_id,
-        filename=filename,
-    )
-
-    user.status = "restoring"
-    await db.commit()
-
     try:
         with tarfile.open(str(backup_path), "r:gz") as tar:
             data_file = tar.extractfile("data.json")
@@ -698,6 +855,18 @@ async def restore_from_backup(
                 backup_data = json.loads(data_file.read().decode("utf-8"))
             finally:
                 data_file.close()
+            upload_file_entries = _archive_upload_file_entries(tar)
+
+        await _candidate_restore_archive_preflight_matches_python_plan_or_none(
+            user_id=user_id,
+            filename=filename,
+            backup_data=backup_data,
+            upload_file_entries=upload_file_entries,
+            uploads_dir_exists=_uploads_dir(user_id).exists(),
+        )
+
+        user.status = "restoring"
+        await db.commit()
 
         def tar_opener():
             return tarfile.open(str(backup_path), "r:gz")

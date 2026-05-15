@@ -350,14 +350,20 @@ def audit_sources(
             "plan_candidate_restore_archive_preflight",
             "def _validate_restore_archive_preflight_payload(",
             "Rust restore archive preflight response validation failed",
+            "def _candidate_restore_archive_preflight_matches_python_plan(",
+            "async def _candidate_restore_archive_preflight_matches_python_plan_or_none(",
+            "preflight = await _candidate_restore_archive_preflight_or_none(",
             "async def _candidate_restore_archive_preflight_or_none(",
             "if not rust_candidate_write_enabled():",
             "preflight = await plan_candidate_restore_archive_preflight(",
+            "Rust restore archive preflight drifted from Python restore import plan",
             "falling back to Python restore archive handling",
         )
         and _has_all(
             normalized_restore_from_backup,
-            "await _candidate_restore_archive_preflight_or_none(",
+            "upload_file_entries = _archive_upload_file_entries(tar)",
+            "await _candidate_restore_archive_preflight_matches_python_plan_or_none(",
+            "uploads_dir_exists=_uploads_dir(user_id).exists()",
             'user.status = "restoring"',
         )
         and _has_all(
@@ -913,7 +919,7 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "当前 landed Rust slice 已扩展为 internal `backup_restore_vector_rebuild_followup` helper + candidate_write restore-start job-emitter prep helper（会在 service lookup / ownership gate / enqueue 前拒绝非 basename `.tar.gz` archive filename） + internal `/_internal/candidate-write/restore/archive-preflight` adapter + internal `/_internal/candidate-write/restore/closeout-plan` adapter + Rust public restore trigger exact-match ingress/job-emitter helper（会在 backup-list lookup / restore-start service lookup 前拒绝非 basename `.tar.gz` archive filename） + restore_archive readability/import/profile/normalization/preflight/stage prep + restore_closeout_plan completed/failed closeout shape plus user-status reset prep；仍低于 restore execution/runtime handoff",
             "Rust public `/api/v1/data/restore` handler 现在是 exact-match ingress/job-emitter helper",
             "会先拒绝非 basename `.tar.gz` archive filename，再用 Rust backup-list truth 验证存在性，然后调用 candidate_write restore-start",
-            "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap，并且会在触碰 stage/backup/uploads 目录前复用 archive inspection 验证 `data.json` 与 upload entry safety",
+            "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Python `restore_from_backup(...)` 现在会把该 Rust preflight 与 Python 实际解析出的 archive/import/upload plan 做非破坏性 parity guard，drift 只记录 warning 并继续 Python restore runtime；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 也可在未接入 runtime 的前提下通过 stage/backup 目录预演 upload stage-and-swap，并且会在触碰 stage/backup/uploads 目录前复用 archive inspection 验证 `data.json` 与 upload entry safety",
             "nginx / route-owner manifest 现在只把 exact `POST /api/v1/data/restore` trigger ingress / job emitter 交给 Rust；`POST /import`、restore worker/runtime、archive/import closeout、upload extraction 与 storage/artifact rollback 仍未交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、import/restore closeout handoff、或 storage/artifact owner handoff",
         ),
