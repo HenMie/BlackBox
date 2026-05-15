@@ -22,7 +22,7 @@ from app.schemas.table_fill import (
     TableFillInstruction,
     TableFillResponse,
 )
-from app.services.llm.base import LLMMessage, UsageInfo
+from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
@@ -1004,24 +1004,6 @@ def _render_candidate_text_prompt(messages: list[LLMMessage]) -> str:
     return "\n\n".join(rendered_parts)
 
 
-def _candidate_text_usage_info(
-    response: dict[str, object],
-    *,
-    task_type: str,
-) -> UsageInfo:
-    return UsageInfo(
-        provider=str(response["provider"]),
-        model=str(response["model"]),
-        task_type=task_type,
-        prompt_tokens=int(response.get("prompt_tokens", 0)),
-        cache_write_prompt_tokens=int(response.get("cache_write_prompt_tokens", 0)),
-        cache_read_prompt_tokens=int(response.get("cache_read_prompt_tokens", 0)),
-        completion_tokens=int(response.get("completion_tokens", 0)),
-        total_tokens=int(response.get("total_tokens", 0)),
-        estimated_cost=float(response.get("estimated_cost", 0.0)),
-    )
-
-
 def _candidate_table_fill_parse_context(
     *,
     valid_tables: set[str],
@@ -1567,13 +1549,6 @@ async def generate_fill_instructions(
             temperature=temperature,
         )
         response_content = str(response["content"])
-        usage = _candidate_text_usage_info(response, task_type="table_fill")
-        await safe_record_usage(
-            db,
-            user_id,
-            usage,
-            task_type="table_fill",
-        )
     else:
         adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
         response = await adapter.generate(

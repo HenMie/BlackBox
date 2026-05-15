@@ -24,9 +24,13 @@ handoff, Phase 5 decommission, or Python retirement.
 ### 1. Generate-adjacent transport is narrow and does not move runtime ownership
 
 `backend/app/services/table_fill.py` still keeps prompt construction, user
-context loading, response parsing, and `safe_record_usage(...)` on the Python
-side even when `candidate_write` is enabled. Rust only supplies the narrow
-`generate_candidate_text(...)` primitive for `task_type="table_fill"`.
+context loading, and response parsing on the Python side even when
+`candidate_write` is enabled. Rust supplies the narrow
+`generate_candidate_text(...)` primitive for `task_type="table_fill"` and that
+Rust primitive writes the candidate-mode `table_fill` token-usage ledger entry;
+Python no longer performs a duplicate `safe_record_usage(...)` call in this
+candidate path. The default/non-candidate table-fill generate path still records
+usage through Python.
 
 ### 2. Table-fill mutation and audit semantics still live in Python
 
@@ -112,10 +116,13 @@ handling before any owner flip.
 3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
    - The repo now has a prep-only `memory_table_fill_finalize_plan.rs` contract
      for `table_fill` token attribution and writeback-finalize/auto-fill
-     progress/result shape, but it does not write `token_usage_ledger`, run
-     `auto_fill_if_due(...)`, or replace Python
+     progress/result shape. Rust candidate text generation now writes the
+     candidate-mode `table_fill` `token_usage_ledger` entry and Python avoids a
+     duplicate candidate-path write, but Rust does not run
+     `auto_fill_if_due(...)` or replace Python
      `memory_writeback_finalize_task(...)`; Python remains production owner for
-     table-fill-adjacent follow-up semantics.
+     table-fill-adjacent follow-up semantics outside the candidate text ledger
+     write.
 4. **Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`**
    - The repo now has a prep-only queue-partition map, but it still does not
      expose a live Rust runtime topology or old-emitter shutdown proof for the

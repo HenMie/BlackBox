@@ -354,6 +354,7 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
             "response = await generate_candidate_text(",
             'task_type="table_fill"',
             "await safe_record_usage(",
+            "response_content = str(response[\"content\"])",
             "parsed_payload = await parse_candidate_memory_table_fill_response(",
             "_candidate_table_fill_parse_context(",
             "return _table_fill_response_from_candidate_parse(parsed_payload)",
@@ -372,6 +373,12 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
             "Rust table-fill apply endpoint returned invalid results",
             "payload = await apply_candidate_memory_table_fill_instructions(",
             "return _table_fill_apply_result_from_candidate_apply(payload)",
+        ),
+        "table_fill_candidate_text_generate_uses_rust_token_ledger_not_python_double_write": (
+            "if use_candidate_write: response = await generate_candidate_text(" in normalized
+            and "else: adapter = await ModelPolicy.resolve(db, user_id, \"table_fill\")" in normalized
+            and "response_content = str(response[\"content\"]) usage = _candidate_text_usage_info" not in normalized
+            and "response_content = str(response[\"content\"]) await safe_record_usage(" not in normalized
         ),
         "table_fill_auto_fill_gate_stays_python_owned": _has_all(
             normalized,
@@ -494,7 +501,7 @@ def build_missing_primitives() -> list[dict[str, str]]:
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
             "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only token usage and finalize progress/result parity plan for table_fill, but it does not write token_usage_ledger, run auto_fill_if_due, or replace Python memory_writeback_finalize_task; Python remains production owner for table-fill-adjacent follow-up semantics.",
+            "current_repo_truth": "Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write; Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",

@@ -793,9 +793,13 @@ or taking production runtime ownership. The response parser records legacy JSON
 and CoAT `<tableEdit>` parsing plus apply-request assembly, and
 `/_internal/candidate-write/memory-table-fill-parse` exposes that parser as an
 internal primitive and Python's candidate-write table-fill generate path now
-uses it after Rust text generation, without parser-side LLM calls, token
-writes, queue changes, public route registration, SQL execution, Rust apply
-execution from the parser itself, or production owner transfer. The
+uses it after Rust text generation. Rust text generation writes the
+candidate-mode `table_fill` token-usage ledger entry, and Python no longer does
+a duplicate candidate-path `safe_record_usage(...)` write; the default
+non-candidate table-fill generate path still records usage through Python. The
+parser itself still avoids LLM calls, token writes, queue changes, public route
+registration, SQL execution, Rust apply execution, or production owner
+transfer. The
 repository-neutral apply runtime service executes insert/update/delete result
 shaping, source-message union, audit commands, skipped-instruction results, and
 rollback hooks. The SQLx repository covers builtin/custom memory table
@@ -810,8 +814,8 @@ plus `app.rs` now expose internal
 candidate_write ownership gate, without adding a Redis queue, public
 `/api/v1/memory` route, broad production rebuild owner flip, or Python
 retirement. The finalize plan records `table_fill` token attribution
-and writeback-finalize/auto-fill progress/result semantics without calling LLMs,
-writing token usage, running auto-fill, or replacing Python follow-up ownership.
+and writeback-finalize/auto-fill progress/result semantics without running
+auto-fill or replacing Python follow-up ownership.
 The queue partition plan records the vectors-only Rust lane, future dedicated `table_fill` / `all` Rust queue names,
 required old-emitter shutdown evidence, no-dual-consumer checks, rollback
 targets, and in-flight handling requirements without changing live producers or

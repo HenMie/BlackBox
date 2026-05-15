@@ -340,7 +340,11 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
             "stop_line": "candidate parse stop-line",
         }
     )
-    safe_record_usage = AsyncMock()
+    safe_record_usage = AsyncMock(
+        side_effect=AssertionError(
+            "Rust text-generate records table_fill token usage in candidate_write mode"
+        )
+    )
 
     mock_db.execute = AsyncMock(
         side_effect=[
@@ -395,11 +399,7 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
         {"key": "status", "typed_field": "status"},
     ]
 
-    safe_record_usage.assert_awaited_once()
-    usage = safe_record_usage.await_args.args[2]
-    assert usage.task_type == "table_fill"
-    assert usage.provider == "openai"
-    assert usage.model == "gpt-5-mini"
+    safe_record_usage.assert_not_awaited()
     assert result.thought == "sync"
     assert len(result.instructions) == 1
     assert result.instructions[0].table == "tasks"

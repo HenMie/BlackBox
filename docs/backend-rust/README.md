@@ -1538,7 +1538,9 @@ work:
   - Python compression helper now calls Rust text-generate when
     `RUST_RUNTIME_MODE=candidate_write`
   - Python table-fill / auto-fill generate path now calls Rust text-generate
-    when `RUST_RUNTIME_MODE=candidate_write`
+    when `RUST_RUNTIME_MODE=candidate_write`, and Rust text-generate owns the
+    candidate-mode `table_fill` token-usage ledger write so Python no longer
+    performs a duplicate candidate-path `safe_record_usage(...)` write
   - Python table-fill apply now has a candidate-write-only bridge to the Rust
     internal table-fill apply primitive and rejects malformed Rust apply
     results instead of silently reporting success; the default/non-candidate
