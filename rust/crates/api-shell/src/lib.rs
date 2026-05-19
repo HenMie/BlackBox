@@ -29,6 +29,7 @@ pub mod backup_list_lookup;
 pub mod calendar_contracts;
 pub mod candidate_write;
 pub mod character_conversation_contracts;
+pub mod character_delete_preflight;
 pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
@@ -243,6 +244,12 @@ pub use candidate_write::{
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
     CharacterDeleteBoundaryContract, character_conversation_contracts,
+};
+pub use character_delete_preflight::{
+    CHARACTER_DELETE_MUTATION_SQL_SHAPE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
+    CHARACTER_DELETE_PREFLIGHT_SELECT_SQL, CHARACTER_DELETE_PREFLIGHT_STOP_LINE,
+    CharacterDeletePreflightError, CharacterDeletePreflightRequest,
+    CharacterDeletePreflightResponse, preflight_character_delete,
 };
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,

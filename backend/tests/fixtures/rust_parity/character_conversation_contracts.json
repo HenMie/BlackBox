@@ -28,6 +28,7 @@
       "rust_internal_helpers": [
         "/_internal/characters/read-contracts",
         "/_internal/characters/error/not-found/materialize",
+        "/_internal/characters/delete-boundary/preflight",
         "/_internal/character-memory/recall/create-payload",
         "/_internal/character-memory/recall/update-payload",
         "/_internal/character-memory/recall/response-payload"
@@ -78,6 +79,9 @@
       "await db.delete(character)",
       "await db.commit()"
     ],
+    "rust_internal_preflight_helper": "POST /_internal/characters/delete-boundary/preflight in rust/crates/api-shell/src/app.rs",
+    "rust_preflight_query": "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists",
+    "rust_preflight_stop_line": "Rust preflight is non-mutating internal prep only: it validates owned-character existence only and returns delete/cascade metadata; it must not execute DELETE or issue downstream cleanup deletes.",
     "rust_public_sidecar": "rust/crates/api-shell/src/public_api/characters.rs::delete_character",
     "rust_sidecar_query": "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
     "gateway_surface": "DELETE /api/v1/characters/{character_id} is not gateway-routed to Rust; nginx character detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM",

@@ -125,6 +125,15 @@ def test_character_conversation_contracts_lock_character_delete_boundary():
         "await db.delete(character)",
         "await db.commit()",
     ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/characters/delete-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) "
+        "AS owned_character_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert boundary["rust_sidecar_query"] == (
         "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
     )

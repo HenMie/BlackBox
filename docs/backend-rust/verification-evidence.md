@@ -2538,6 +2538,7 @@ conversation list/detail/messages/branches GET/OPTIONS read exceptions are gatew
 This verification maps character/conversation F-C contract truth only:
 
 - it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, direct Rust DELETE sidecar prep that is not gateway-routed, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
+- it now also records the non-mutating internal `/_internal/characters/delete-boundary/preflight` helper contract as prep-only evidence; that helper validates owned-character existence and delete/cascade metadata, but does not execute DELETE, does not issue downstream cleanup deletes, does not add a gateway DELETE exception, and does not transfer character CRUD ownership
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove character create/update or gateway-routed DELETE ownership transfer beyond memory toggles
 - it does **not** prove manual downstream delete ownership beyond DB-level cascade inventory

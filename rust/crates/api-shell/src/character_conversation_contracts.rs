@@ -23,6 +23,9 @@ pub struct CharacterDeleteBoundaryContract {
     pub python_route: String,
     pub python_permission_gate: String,
     pub python_delete_shape: Vec<String>,
+    pub rust_internal_preflight_helper: String,
+    pub rust_preflight_query: String,
+    pub rust_preflight_stop_line: String,
     pub rust_public_sidecar: String,
     pub rust_sidecar_query: String,
     pub gateway_surface: String,
@@ -70,6 +73,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 rust_internal_helpers: vec![
                     "/_internal/characters/read-contracts".to_string(),
                     "/_internal/characters/error/not-found/materialize".to_string(),
+                    "/_internal/characters/delete-boundary/preflight".to_string(),
                     "/_internal/character-memory/recall/create-payload".to_string(),
                     "/_internal/character-memory/recall/update-payload".to_string(),
                     "/_internal/character-memory/recall/response-payload".to_string(),
@@ -136,6 +140,12 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 "await db.delete(character)".to_string(),
                 "await db.commit()".to_string(),
             ],
+            rust_internal_preflight_helper:
+                "POST /_internal/characters/delete-boundary/preflight in rust/crates/api-shell/src/app.rs".to_string(),
+            rust_preflight_query: "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists".to_string(),
+            rust_preflight_stop_line:
+                "Rust preflight is non-mutating internal prep only: it validates owned-character existence only and returns delete/cascade metadata; it must not execute DELETE or issue downstream cleanup deletes."
+                    .to_string(),
             rust_public_sidecar: "rust/crates/api-shell/src/public_api/characters.rs::delete_character".to_string(),
             rust_sidecar_query: "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2".to_string(),
             gateway_surface: "DELETE /api/v1/characters/{character_id} is not gateway-routed to Rust; nginx character detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM".to_string(),
@@ -287,6 +297,18 @@ mod tests {
             contracts.character_delete_boundary.rust_sidecar_query,
             "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
         );
+        assert_eq!(
+            contracts
+                .character_delete_boundary
+                .rust_internal_preflight_helper,
+            "POST /_internal/characters/delete-boundary/preflight in rust/crates/api-shell/src/app.rs"
+        );
+        assert!(
+            contracts
+                .character_delete_boundary
+                .rust_preflight_stop_line
+                .contains("non-mutating")
+        );
         assert!(
             contracts
                 .character_delete_boundary
@@ -313,6 +335,16 @@ mod tests {
             "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete"
         );
         assert_eq!(boundary.python_delete_shape.len(), 3);
+        assert_eq!(
+            boundary.rust_preflight_query,
+            "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists"
+        );
+        assert!(boundary.rust_preflight_query.starts_with("SELECT EXISTS"));
+        assert!(
+            boundary
+                .rust_preflight_stop_line
+                .contains("must not execute DELETE")
+        );
         assert_eq!(boundary.cascade_tables.len(), 16);
         assert!(
             boundary

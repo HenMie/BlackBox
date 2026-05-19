@@ -30,6 +30,9 @@ def _summary(module, **overrides):
         "contracts_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/character_conversation_contracts.rs"
         ).read_text(),
+        "character_delete_preflight_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/character_delete_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -103,6 +106,9 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["character_delete_boundary"][
         "db_cascade_inventory_keeps_character_dependents_explicit"
+    ] is True
+    assert summary["checks"]["character_delete_boundary"][
+        "rust_delete_preflight_helper_is_internal_non_mutating_owned_gate"
     ] is True
 
 
@@ -295,6 +301,24 @@ def test_character_conversation_contract_truth_rejects_delete_cascade_inventory_
 
     assert summary["checks"]["character_delete_boundary"][
         "db_cascade_inventory_keeps_character_dependents_explicit"
+    ] is False
+    assert summary["stop_line"]["character_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_delete_preflight_helper_drift():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "post(character_delete_boundary_preflight)",
+            "post(character_delete_boundary_preflight_removed)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["character_delete_boundary"][
+        "rust_delete_preflight_helper_is_internal_non_mutating_owned_gate"
     ] is False
     assert summary["stop_line"]["character_delete_boundary_ready"] is False
 

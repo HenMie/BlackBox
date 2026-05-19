@@ -9,6 +9,9 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_conversation_contracts.rs"
+CHARACTER_DELETE_PREFLIGHT_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/character_delete_preflight.rs"
+)
 CONTRACT_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/character_conversation_contracts.json"
 )
@@ -72,6 +75,14 @@ EXPECTED_CHARACTER_DELETE_CASCADE_TABLES = [
 CHARACTER_DELETE_PERMISSION_GATE = (
     "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where "
     "id == character_id and user_id == user_id before delete"
+)
+CHARACTER_DELETE_PREFLIGHT_ROUTE = "/_internal/characters/delete-boundary/preflight"
+CHARACTER_DELETE_PREFLIGHT_HELPER = (
+    "POST /_internal/characters/delete-boundary/preflight in rust/crates/api-shell/src/app.rs"
+)
+CHARACTER_DELETE_PREFLIGHT_QUERY = (
+    "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) "
+    "AS owned_character_exists"
 )
 CHARACTER_DELETE_SIDECAR_QUERY = "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
 CHARACTER_DETAIL_NGINX_LOCATION = (
@@ -308,6 +319,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "\n".join(character_remaining.get("rust_internal_helpers", [])),
             "/_internal/characters/read-contracts",
             "/_internal/characters/error/not-found/materialize",
+            CHARACTER_DELETE_PREFLIGHT_ROUTE,
             "/_internal/character-memory/recall/create-payload",
         )
         and _has_all(
@@ -357,6 +369,16 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "await db.delete(character)",
             "await db.commit()",
         ]
+        and delete_boundary.get("rust_internal_preflight_helper")
+        == CHARACTER_DELETE_PREFLIGHT_HELPER
+        and delete_boundary.get("rust_preflight_query") == CHARACTER_DELETE_PREFLIGHT_QUERY
+        and _has_all(
+            delete_boundary.get("rust_preflight_stop_line", ""),
+            "validates owned-character existence only",
+            "non-mutating",
+            "must not execute DELETE",
+            "issue downstream cleanup deletes",
+        )
         and delete_boundary.get("rust_public_sidecar")
         == "rust/crates/api-shell/src/public_api/characters.rs::delete_character"
         and delete_boundary.get("rust_sidecar_query") == CHARACTER_DELETE_SIDECAR_QUERY
@@ -388,7 +410,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
 
 
 def audit_rust_contract_surface(
-    *, contracts_rs: str, app_rs: str, lib_rs: str
+    *, contracts_rs: str, character_delete_preflight_rs: str, app_rs: str, lib_rs: str
 ) -> dict[str, bool]:
     return {
         "rust_contract_module_matches_fixture_and_stop_lines": _has_all(
@@ -396,29 +418,69 @@ def audit_rust_contract_surface(
             "pub struct CharacterConversationSurfaceContract",
             "pub struct CharacterConversationContracts",
             "pub struct CharacterDeleteBoundaryContract",
+            "pub rust_internal_preflight_helper: String",
+            "pub rust_preflight_query: String",
+            "pub rust_preflight_stop_line: String",
             "pub fn character_conversation_contracts() -> CharacterConversationContracts",
             "character_conversation_contracts_match_shared_truth_source",
             "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
             "character_conversation_contracts_anchor_existing_helper_truth",
             "character_conversation_contracts_lock_character_delete_boundary",
             "/api/v1/characters memory-toggle writes",
+            CHARACTER_DELETE_PREFLIGHT_ROUTE,
             "not conversation/message write/regeneration or SSE ownership transfer",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
         ),
+        "rust_delete_preflight_module_is_non_mutating_owned_gate": _has_all(
+            character_delete_preflight_rs,
+            "pub const CHARACTER_DELETE_PREFLIGHT_ROUTE",
+            CHARACTER_DELETE_PREFLIGHT_ROUTE,
+            "pub const CHARACTER_DELETE_PREFLIGHT_SELECT_SQL",
+            CHARACTER_DELETE_PREFLIGHT_QUERY,
+            "pub const CHARACTER_DELETE_MUTATION_SQL_SHAPE",
+            CHARACTER_DELETE_SIDECAR_QUERY,
+            "pub const CHARACTER_DELETE_PREFLIGHT_STOP_LINE",
+            "non-mutating internal prep only",
+            "does not execute DELETE",
+            "does not add a gateway DELETE exception",
+            "pub struct CharacterDeletePreflightRequest",
+            "pub struct CharacterDeletePreflightResponse",
+            "pub async fn preflight_character_delete(",
+            "sqlx::query(CHARACTER_DELETE_PREFLIGHT_SELECT_SQL)",
+            "owned_character_exists",
+            "CharacterDeletePreflightError::NotFound",
+            "character_conversation_delete_preflight_uses_non_mutating_owned_select",
+            "character_conversation_delete_preflight_response_keeps_stop_line_below_cutover",
+        )
+        and "sqlx::query(CHARACTER_DELETE_MUTATION_SQL_SHAPE)" not in character_delete_preflight_rs
+        and character_delete_preflight_rs.count("DELETE FROM ai_characters") == 1
+        and "DELETE FROM prompt_templates" not in character_delete_preflight_rs
+        and "DELETE FROM conversations" not in character_delete_preflight_rs
+        and "DELETE FROM memory_" not in character_delete_preflight_rs
+        and "DELETE FROM chat_memory_vectors" not in character_delete_preflight_rs
+        and "DELETE FROM auto_fill_configs" not in character_delete_preflight_rs,
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
             "pub character_conversation_contracts: CharacterConversationContracts",
             "character_conversation_contracts: character_conversation_contracts()",
+            "CHARACTER_DELETE_PREFLIGHT_ROUTE",
+            "post(character_delete_boundary_preflight)",
             '"/_internal/character-conversations/contracts"',
             "Json(character_conversation_contracts())",
+            "async fn character_delete_boundary_preflight(",
+            "preflight_character_delete(pool, &request)",
+            "router_rejects_internal_character_delete_preflight_without_db_pool",
             "router_serves_internal_character_conversation_contracts",
         )
         and _has_all(
             lib_rs,
             "pub mod character_conversation_contracts;",
+            "pub mod character_delete_preflight;",
             "CharacterConversationContracts",
             "CharacterConversationSurfaceContract",
             "CharacterDeleteBoundaryContract",
+            "CharacterDeletePreflightRequest",
+            "preflight_character_delete",
             "character_conversation_contracts",
         ),
     }
@@ -629,6 +691,8 @@ def audit_character_conversation_public_handler_prep(
 
 def audit_character_delete_boundary(
     *,
+    app_rs: str,
+    character_delete_preflight_rs: str,
     characters_router: str,
     characters_public_api_rs: str,
     nginx_conf: str,
@@ -669,6 +733,33 @@ def audit_character_delete_boundary(
         and "DELETE FROM ai_moments" not in characters_public_api_rs
         and "DELETE FROM chat_memory_vectors" not in characters_public_api_rs
         and "DELETE FROM auto_fill_configs" not in characters_public_api_rs,
+        "rust_delete_preflight_helper_is_internal_non_mutating_owned_gate": _has_all(
+            character_delete_preflight_rs,
+            "pub async fn preflight_character_delete(",
+            "sqlx::query(CHARACTER_DELETE_PREFLIGHT_SELECT_SQL)",
+            CHARACTER_DELETE_PREFLIGHT_QUERY,
+            "owned_character_exists",
+            "delete_allowed: true",
+            "non_mutating: true",
+            "delete_sql_shape: CHARACTER_DELETE_MUTATION_SQL_SHAPE",
+            "DB-level ondelete=CASCADE remains the downstream cleanup contract",
+            "must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself",
+            "character_conversation_delete_preflight_uses_non_mutating_owned_select",
+            "character_conversation_delete_preflight_response_keeps_stop_line_below_cutover",
+        )
+        and _has_all(
+            app_rs,
+            "CHARACTER_DELETE_PREFLIGHT_ROUTE",
+            "post(character_delete_boundary_preflight)",
+            "async fn character_delete_boundary_preflight(",
+            "Json(request): Json<CharacterDeletePreflightRequest>",
+            "preflight_character_delete(pool, &request)",
+            "map_character_delete_preflight_error",
+            "router_rejects_internal_character_delete_preflight_without_db_pool",
+        )
+        and "sqlx::query(CHARACTER_DELETE_MUTATION_SQL_SHAPE)" not in character_delete_preflight_rs
+        and character_delete_preflight_rs.count("DELETE FROM ai_characters") == 1
+        and "delete(characters::delete_character).post" not in app_rs,
         "gateway_delete_still_falls_back_to_python_default_lane": _has_all(
             detail_block,
             "error_page 418 = @default_api_upstream;",
@@ -695,6 +786,8 @@ def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> d
     return {
         "python_candidate_client_calls_only_internal_character_conversation_helpers": _has_all(
             normalized_candidate,
+            "async def preflight_candidate_character_delete(",
+            '"/_internal/characters/delete-boundary/preflight"',
             '"/_internal/characters/error/not-found/materialize"',
             '"/_internal/conversations/error/not-found/materialize"',
             '"/_internal/conversations/error/message-not-found/materialize"',
@@ -705,6 +798,8 @@ def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> d
         "rust_internal_routes_are_helper_contracts_not_public_routes": _has_all(
             normalized_app,
             '"/_internal/characters/read-contracts"',
+            "CHARACTER_DELETE_PREFLIGHT_ROUTE",
+            "post(character_delete_boundary_preflight)",
             '"/_internal/character-memory/recall/create-payload"',
             '"/_internal/character-memory/toggles/apply"',
             '"/_internal/conversations/read-contracts"',
@@ -910,6 +1005,7 @@ def build_summary(
     *,
     fixture: dict[str, Any],
     contracts_rs: str,
+    character_delete_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
     rust_public_api_mod: str,
@@ -933,6 +1029,7 @@ def build_summary(
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
         contracts_rs=contracts_rs,
+        character_delete_preflight_rs=character_delete_preflight_rs,
         app_rs=app_rs,
         lib_rs=lib_rs,
     )
@@ -952,6 +1049,8 @@ def build_summary(
         nginx_conf=nginx_conf,
     )
     character_delete_boundary_checks = audit_character_delete_boundary(
+        app_rs=app_rs,
+        character_delete_preflight_rs=character_delete_preflight_rs,
         characters_router=characters_router,
         characters_public_api_rs=characters_public_api_rs,
         nginx_conf=nginx_conf,
@@ -1013,6 +1112,7 @@ def build_summary(
         "files": {
             "fixture": display_path(CONTRACT_FIXTURE),
             "contracts_rs": display_path(CONTRACTS_RS),
+            "character_delete_preflight_rs": display_path(CHARACTER_DELETE_PREFLIGHT_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
@@ -1064,6 +1164,7 @@ def main() -> int:
     summary = build_summary(
         fixture=_read_json(CONTRACT_FIXTURE),
         contracts_rs=_read(CONTRACTS_RS),
+        character_delete_preflight_rs=_read(CHARACTER_DELETE_PREFLIGHT_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),

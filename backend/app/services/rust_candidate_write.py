@@ -1008,6 +1008,21 @@ async def apply_candidate_character_memory_toggle_patch(
     )
 
 
+async def preflight_candidate_character_delete(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/characters/delete-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+        },
+        "Rust character delete preflight endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_character_not_found_detail() -> dict[str, Any]:
     return await _post_internal_object_response(
         "/_internal/characters/error/not-found/materialize",
