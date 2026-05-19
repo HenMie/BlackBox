@@ -42,6 +42,7 @@ pub mod config;
 pub mod conversation_delete_preflight;
 pub mod conversation_http_errors;
 pub mod conversation_read_contracts;
+pub mod conversation_update_preflight;
 pub mod error_log_cleanup_plan;
 pub mod error_report_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
@@ -247,7 +248,7 @@ pub use candidate_write::{
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
     CharacterDeleteBoundaryContract, ConversationDeleteBoundaryContract,
-    character_conversation_contracts,
+    ConversationUpdateBoundaryContract, character_conversation_contracts,
 };
 pub use character_create_preflight::{
     CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_ROUTE,
@@ -299,6 +300,12 @@ pub use conversation_http_errors::{
 };
 pub use conversation_read_contracts::{
     ConversationReadContracts, ConversationReadResponseContract, conversation_read_contracts,
+};
+pub use conversation_update_preflight::{
+    CONVERSATION_UPDATE_ALLOWED_FIELDS, CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
+    CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL, CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE,
+    ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
+    ConversationUpdatePreflightResponse, preflight_conversation_update,
 };
 pub use error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,

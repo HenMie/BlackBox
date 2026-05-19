@@ -39,6 +39,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_conversation_not_found_detail,
     materialize_candidate_message_not_found_detail,
     preflight_candidate_conversation_delete,
+    preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
 )
 
@@ -440,9 +441,8 @@ async def update_conversation(
         conversation_id=conversation_id,
         user_id=user.id,
     )
+    request_payload = body.model_dump(exclude_unset=True)
     update_data = body.model_dump(exclude_unset=True, exclude={"user_profile_id"})
-    for key, value in update_data.items():
-        setattr(conv, key, value)
 
     if "user_profile_id" in body.model_fields_set:
         if body.user_profile_id is None:
@@ -450,6 +450,21 @@ async def update_conversation(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="user_profile_id cannot be null",
             )
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_update(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                update_fields=list(request_payload.keys()),
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
+
+    for key, value in update_data.items():
+        setattr(conv, key, value)
+
+    if "user_profile_id" in body.model_fields_set:
         profile = await _resolve_user_profile_for_conversation(
             db, user, body.user_profile_id
         )

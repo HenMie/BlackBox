@@ -183,17 +183,20 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/delete-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/update-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation DELETE preflight" in conversation_surface[
+    assert "internal non-mutating conversation DELETE/UPDATE preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only"
+        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE/UPDATE preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
@@ -235,12 +238,53 @@ def test_character_conversation_contracts_lock_conversation_delete_boundary():
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
+def test_character_conversation_contracts_lock_conversation_update_boundary():
+    boundary = CONTRACTS["conversation_update_boundary"]
+
+    assert boundary["route"] == "PATCH /api/v1/conversations/{conversation_id}"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:update_conversation"
+    assert "Conversation where id == conversation_id and user_id == user_id" in boundary[
+        "python_permission_gate"
+    ]
+    assert boundary["python_update_shape"] == [
+        "_get_owned_conversation_or_404(...) before update",
+        "if user_profile_id in body.model_fields_set and body.user_profile_id is None: raise HTTPException",
+        "if candidate_write: await preflight_candidate_conversation_update(user.id, conversation_id, update_fields=list(request_payload.keys()))",
+        "for key, value in update_data.items(): setattr(conv, key, value)",
+        "await _resolve_user_profile_for_conversation(db, user, body.user_profile_id)",
+        "conv.user_profile_id = profile.id",
+        "await db.commit()",
+        "await db.refresh(conv)",
+        "await _get_message_count(db, conv.id)",
+        "await db.execute(select(UserProfile.username).where(UserProfile.id == conv.user_profile_id, UserProfile.user_id == user.id))",
+        "ConversationResponse",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/update-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
+        "AS owned_conversation_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "must not execute UPDATE" in boundary["rust_preflight_stop_line"]
+    assert "validate user_profile_id ownership" in boundary["rust_preflight_stop_line"]
+    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of user_profile_id null rejection" in boundary["update_contract"]
+    assert "not gateway-routed PATCH ownership" in boundary["stop_line"]
+    assert "not chat import/SSE/message write/regeneration ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not full public /api/v1/characters cutover",
         "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
         "not memory-write ownership transfer beyond memory toggles",
         "not full public /api/v1/conversations or chat import cutover",
+        "not gateway-routed conversation PATCH ownership transfer",
         "not gateway-routed conversation DELETE ownership transfer",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",

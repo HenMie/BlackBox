@@ -36,6 +36,9 @@ def _summary(module, **overrides):
         "conversation_delete_preflight_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/conversation_delete_preflight.rs"
         ).read_text(),
+        "conversation_update_preflight_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/conversation_update_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -91,6 +94,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "character_public_handler_prep_ready": True,
         "character_delete_boundary_ready": True,
         "conversation_delete_boundary_ready": True,
+        "conversation_update_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -125,6 +129,15 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["conversation_delete_boundary"][
         "python_candidate_write_conversation_delete_invokes_rust_preflight_before_python_delete"
+    ] is True
+    assert summary["checks"]["conversation_update_boundary"][
+        "python_conversation_update_keeps_owned_permission_gate_before_update"
+    ] is True
+    assert summary["checks"]["conversation_update_boundary"][
+        "rust_conversation_update_preflight_helper_is_internal_non_mutating_owned_gate"
+    ] is True
+    assert summary["checks"]["conversation_update_boundary"][
+        "python_candidate_write_conversation_update_invokes_rust_preflight_before_python_commit"
     ] is True
 
 

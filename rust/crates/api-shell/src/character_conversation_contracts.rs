@@ -49,10 +49,25 @@ pub struct ConversationDeleteBoundaryContract {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationUpdateBoundaryContract {
+    pub route: String,
+    pub python_route: String,
+    pub python_permission_gate: String,
+    pub python_update_shape: Vec<String>,
+    pub rust_internal_preflight_helper: String,
+    pub rust_preflight_query: String,
+    pub rust_preflight_stop_line: String,
+    pub gateway_surface: String,
+    pub update_contract: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CharacterConversationContracts {
     pub surfaces: Vec<CharacterConversationSurfaceContract>,
     pub character_delete_boundary: CharacterDeleteBoundaryContract,
     pub conversation_delete_boundary: ConversationDeleteBoundaryContract,
+    pub conversation_update_boundary: ConversationUpdateBoundaryContract,
     pub non_claims: Vec<String>,
 }
 
@@ -122,6 +137,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/conversations/read-contracts".to_string(),
                     "/_internal/conversations/message-history/read-contracts".to_string(),
                     "/_internal/conversations/delete-boundary/preflight".to_string(),
+                    "/_internal/conversations/update-boundary/preflight".to_string(),
                     "/_internal/conversations/error/not-found/materialize".to_string(),
                     "/_internal/conversations/error/message-not-found/materialize".to_string(),
                     "/_internal/candidate-write/message-start".to_string(),
@@ -134,16 +150,16 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 gateway_surface: "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
                 traffic_owner: "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)".to_string(),
                 db_write_owner:
-                    "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only"
+                    "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE/UPDATE preflights only"
                         .to_string(),
                 job_emitter_owner: "Python public route for SSE/chat generation".to_string(),
                 rollback_target: "Python via removing the conversation read nginx exceptions".to_string(),
                 parity_status:
-                    "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and an internal non-mutating conversation DELETE preflight exist; chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python"
+                    "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and internal non-mutating conversation DELETE/UPDATE preflights exist; chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Conversation read-only hybrid plus internal DELETE preflight is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement."
+                    "Conversation read-only hybrid plus internal DELETE/UPDATE preflights is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement."
                         .to_string(),
             },
         ],
@@ -209,11 +225,39 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
             cleanup_contract: "Python remains owner of message-id inventory, db.delete/commit, best-effort mark_memory_health_stale, delete_vectors_by_message_ids, and cleanup_table_memory_by_message_ids after successful commit".to_string(),
             stop_line: "Conversation DELETE boundary prep proves owned delete preflight shape and Python candidate_write preflight invocation only; Python still collects message IDs, executes db.delete/commit, and runs best-effort memory/vector cleanup, and this is not gateway-routed DELETE ownership, not message write/regeneration or SSE ownership, not broad /api cutover, and not Python retirement.".to_string(),
         },
+        conversation_update_boundary: ConversationUpdateBoundaryContract {
+            route: "PATCH /api/v1/conversations/{conversation_id}".to_string(),
+            python_route: "backend/app/routers/conversations.py:update_conversation".to_string(),
+            python_permission_gate: "_get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id) selects Conversation where id == conversation_id and user_id == user_id before update".to_string(),
+            python_update_shape: vec![
+                "_get_owned_conversation_or_404(...) before update".to_string(),
+                "if user_profile_id in body.model_fields_set and body.user_profile_id is None: raise HTTPException".to_string(),
+                "if candidate_write: await preflight_candidate_conversation_update(user.id, conversation_id, update_fields=list(request_payload.keys()))".to_string(),
+                "for key, value in update_data.items(): setattr(conv, key, value)".to_string(),
+                "await _resolve_user_profile_for_conversation(db, user, body.user_profile_id)".to_string(),
+                "conv.user_profile_id = profile.id".to_string(),
+                "await db.commit()".to_string(),
+                "await db.refresh(conv)".to_string(),
+                "await _get_message_count(db, conv.id)".to_string(),
+                "await db.execute(select(UserProfile.username).where(UserProfile.id == conv.user_profile_id, UserProfile.user_id == user.id))".to_string(),
+                "ConversationResponse".to_string(),
+            ],
+            rust_internal_preflight_helper:
+                "POST /_internal/conversations/update-boundary/preflight in rust/crates/api-shell/src/app.rs".to_string(),
+            rust_preflight_query: "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists".to_string(),
+            rust_preflight_stop_line:
+                "Rust preflight is non-mutating internal prep only: it validates owned-conversation existence only and returns sparse update metadata; it must not execute UPDATE, validate user_profile_id ownership, set title/status/profile bindings, commit or refresh, or add a gateway PATCH exception."
+                    .to_string(),
+            gateway_surface: "PATCH /api/v1/conversations/{conversation_id} is not gateway-routed to Rust; nginx conversation detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM".to_string(),
+            update_contract: "Python remains owner of user_profile_id null rejection and validation, title/status/profile mutation, db.commit/db.refresh, message count lookup, profile-name lookup, and ConversationResponse materialization after successful commit".to_string(),
+            stop_line: "Conversation UPDATE boundary prep proves owned update preflight shape and Python candidate_write preflight invocation only; Python still validates user_profile_id null/ownership, applies title/status/profile mutation, executes db.commit/db.refresh, message count/profile lookup, and response materialization, and this is not gateway-routed PATCH ownership, not chat import/SSE/message write/regeneration ownership, not broad /api cutover, and not Python retirement.".to_string(),
+        },
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
             "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles".to_string(),
             "not memory-write ownership transfer beyond memory toggles".to_string(),
             "not full public /api/v1/conversations or chat import cutover".to_string(),
+            "not gateway-routed conversation PATCH ownership transfer".to_string(),
             "not gateway-routed conversation DELETE ownership transfer".to_string(),
             "not conversation/message write/regeneration or SSE ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
@@ -325,8 +369,13 @@ mod tests {
         );
         assert!(
             conversation
+                .rust_internal_helpers
+                .contains(&"/_internal/conversations/update-boundary/preflight".to_string())
+        );
+        assert!(
+            conversation
                 .parity_status
-                .contains("internal non-mutating conversation DELETE preflight")
+                .contains("internal non-mutating conversation DELETE/UPDATE preflights")
         );
         assert!(
             contracts
@@ -478,6 +527,64 @@ mod tests {
             boundary
                 .stop_line
                 .contains("not gateway-routed DELETE ownership")
+        );
+        assert!(boundary.stop_line.contains("not broad /api cutover"));
+    }
+
+    #[test]
+    fn character_conversation_contracts_lock_conversation_update_boundary() {
+        let contracts = character_conversation_contracts();
+        let boundary = &contracts.conversation_update_boundary;
+
+        assert_eq!(
+            boundary.route,
+            "PATCH /api/v1/conversations/{conversation_id}"
+        );
+        assert_eq!(
+            boundary.python_route,
+            "backend/app/routers/conversations.py:update_conversation"
+        );
+        assert!(
+            boundary
+                .python_permission_gate
+                .contains("Conversation where id == conversation_id and user_id == user_id")
+        );
+        assert_eq!(boundary.python_update_shape.len(), 11);
+        assert!(
+            boundary
+                .python_update_shape
+                .iter()
+                .any(|shape| shape.contains("preflight_candidate_conversation_update"))
+        );
+        assert_eq!(
+            boundary.rust_preflight_query,
+            "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists"
+        );
+        assert!(boundary.rust_preflight_query.starts_with("SELECT EXISTS"));
+        assert!(
+            boundary
+                .rust_preflight_stop_line
+                .contains("must not execute UPDATE")
+        );
+        assert!(
+            boundary
+                .rust_preflight_stop_line
+                .contains("validate user_profile_id ownership")
+        );
+        assert!(
+            boundary
+                .update_contract
+                .contains("Python remains owner of user_profile_id null rejection")
+        );
+        assert!(
+            boundary
+                .gateway_surface
+                .contains("falls back to DEFAULT_API_UPSTREAM")
+        );
+        assert!(
+            boundary
+                .stop_line
+                .contains("not gateway-routed PATCH ownership")
         );
         assert!(boundary.stop_line.contains("not broad /api cutover"));
     }

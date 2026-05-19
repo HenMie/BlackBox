@@ -438,6 +438,110 @@ async def test_update_conversation(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_update_conversation_candidate_write_preflights_before_python_commit(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+
+    profile_name_result = MagicMock()
+    profile_name_result.scalar_one_or_none = MagicMock(return_value="Default Profile")
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        if events.count("execute") == 1:
+            return conv_result
+        if events.count("execute") == 2:
+            return count_result
+        return profile_name_result
+
+    async def _preflight_side_effect(*, user_id, conversation_id, update_fields):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == CONV_ID
+        assert update_fields == ["title"]
+        return {
+            "owned_conversation_exists": True,
+            "update_allowed": True,
+            "non_mutating": True,
+            "update_fields": update_fields,
+        }
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_update",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+    ):
+        resp = await client.patch(
+            f"/api/v1/conversations/{CONV_ID}",
+            json={"title": "Updated Title"},
+        )
+
+    assert resp.status_code == 200
+    assert conv.title == "Updated Title"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        update_fields=["title"],
+    )
+    assert events[:3] == ["execute", "preflight", "commit"]
+
+
+@pytest.mark.asyncio
+async def test_update_conversation_maps_candidate_preflight_error_before_python_commit(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(return_value=conv_result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_update",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "preflight failed",
+                    status_code=422,
+                    body={"error": "Invalid conversation update field"},
+                )
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.patch(
+            f"/api/v1/conversations/{CONV_ID}",
+            json={"title": "Updated Title"},
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Invalid conversation update field"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        update_fields=["title"],
+    )
+    assert conv.title != "Updated Title"
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_delete_conversation_calls_memory_health_and_cleanup(client, mock_db):
     conv = make_conversation()
 

@@ -2532,7 +2532,7 @@ parity payload wiring, `backend/app/main.py`,
 still keep F-C character/conversation/message-history as contract truth only
 beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, gateway-routed Rust GET/OPTIONS list/detail exceptions exist for
 `/api/v1/characters`, direct Rust DELETE sidecar prep exists but is not gateway-routed, and the DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating plus candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`, a single Rust sidecar `DELETE FROM ai_characters WHERE id = $1 AND user_id = $2` shape, and DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents. Public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned, and public
-`/api/v1/conversations` chat-import/SSE/message writes remain Python-owned while
+`/api/v1/conversations` chat-import/SSE/message writes and gateway-routed PATCH/DELETE remain Python-owned while
 conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust.
 
 This verification maps character/conversation F-C contract truth only:
@@ -2540,11 +2540,13 @@ This verification maps character/conversation F-C contract truth only:
 - it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, direct Rust DELETE sidecar prep that is not gateway-routed, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
 - it now also records the non-mutating internal `/_internal/characters/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`, while that helper validates owned-character existence and delete/cascade metadata, but does not execute DELETE, does not issue downstream cleanup deletes, does not add a gateway DELETE exception, and does not transfer character CRUD ownership
 - it now also records the non-mutating internal `/_internal/conversations/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/delete-boundary/preflight` before Python message-id inventory, `db.delete/commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned-conversation existence and cleanup metadata, but does not execute DELETE, does not collect message IDs, does not run memory/vector cleanup, does not add a gateway DELETE exception, and does not transfer conversation/chat/SSE ownership
+- it now also records the non-mutating internal `/_internal/conversations/update-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/update-boundary/preflight` after Python owned-conversation lookup and `user_profile_id` null rejection but before Python title/status/profile mutation, profile ownership validation, `db.commit/db.refresh`, message count/profile-name lookup, and `ConversationResponse` materialization, while that helper validates owned-conversation existence plus sparse update-field allowlist only, but does not execute UPDATE, does not validate `user_profile_id` ownership, does not add a gateway PATCH exception, and does not transfer conversation/chat/SSE ownership
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove character create/update or gateway-routed DELETE ownership transfer beyond memory toggles
 - it does **not** prove manual downstream delete ownership beyond DB-level cascade inventory
 - it does **not** prove memory-write ownership transfer beyond memory toggles
 - it does **not** prove full public `/api/v1/conversations` or chat-import cutover
+- it does **not** prove gateway-routed conversation PATCH ownership transfer
 - it does **not** prove gateway-routed conversation DELETE ownership transfer
 - it does **not** prove conversation/message write/regeneration or SSE ownership transfer
 - it does **not** prove broad public `/api` cutover
