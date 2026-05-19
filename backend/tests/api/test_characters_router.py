@@ -622,6 +622,11 @@ async def test_update_character_uses_rust_memory_recall_update_and_response_payl
             return_value=SPARSE_MEMORY_RECALL_CONFIG,
         ) as mock_update_bridge,
         patch(
+            "app.routers.characters.build_candidate_character_write_update_defaults_payload",
+            new_callable=AsyncMock,
+            return_value={},
+        ) as mock_write_defaults_bridge,
+        patch(
             "app.routers.characters.build_candidate_character_memory_recall_response_payload",
             new_callable=AsyncMock,
             return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
@@ -636,6 +641,9 @@ async def test_update_character_uses_rust_memory_recall_update_and_response_payl
     assert char.memory_recall_config == SPARSE_MEMORY_RECALL_CONFIG
     assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
     mock_update_bridge.assert_awaited_once_with(
+        request_payload={"memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG},
+    )
+    mock_write_defaults_bridge.assert_awaited_once_with(
         request_payload={"memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG},
     )
     mock_response_bridge.assert_awaited_once_with(
@@ -712,6 +720,24 @@ async def test_create_character_uses_rust_memory_recall_create_payload_when_cand
             new_callable=AsyncMock,
             return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
         ) as mock_create_bridge,
+        patch(
+            "app.routers.characters.build_candidate_character_write_create_defaults_payload",
+            new_callable=AsyncMock,
+            return_value={
+                "diary_auto_rule": {"time": "23:00"},
+                "moment_auto_rule": {
+                    "mode": "fixed_time",
+                    "daily_max_posts": 1,
+                    "fixed_time": {"time": "20:00"},
+                    "probability": {"interval_minutes": 60, "probability": 0.3},
+                    "random_window": {
+                        "start_time": "09:00",
+                        "end_time": "22:00",
+                        "posts_per_day": 1,
+                    },
+                },
+            },
+        ) as mock_write_defaults_bridge,
         patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
         patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
         patch("app.routers.characters.fill_default_scheme_ids", side_effect=_fill),
@@ -731,6 +757,7 @@ async def test_create_character_uses_rust_memory_recall_create_payload_when_cand
 
     assert resp.status_code == 201
     assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
+    mock_write_defaults_bridge.assert_awaited_once()
     mock_create_bridge.assert_awaited_once_with(
         memory_recall_config=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
     )

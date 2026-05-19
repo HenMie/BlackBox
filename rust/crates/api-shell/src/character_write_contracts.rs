@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CharacterWriteFieldContract {
@@ -95,6 +96,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 request_model: "backend/app/schemas/character.py:CharacterCreate".to_string(),
                 rust_internal_helpers: vec![
                     "/_internal/characters/write-contracts".to_string(),
+                    "/_internal/characters/write-defaults/create-payload".to_string(),
                     "/_internal/character-memory/recall/create-payload".to_string(),
                     "/_internal/character-memory/recall/response-payload".to_string(),
                 ],
@@ -123,6 +125,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                     "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create".to_string(),
                 ],
                 candidate_helpers: vec![
+                    "build_candidate_character_write_create_defaults_payload(request_payload=...) only patches diary_auto_rule and moment_auto_rule defaults".to_string(),
                     "build_candidate_character_memory_recall_create_payload(memory_recall_config=...) only normalizes memory_recall_config".to_string(),
                     "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape".to_string(),
                 ],
@@ -139,6 +142,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 request_model: "backend/app/schemas/character.py:CharacterUpdate".to_string(),
                 rust_internal_helpers: vec![
                     "/_internal/characters/write-contracts".to_string(),
+                    "/_internal/characters/write-defaults/update-payload".to_string(),
                     "/_internal/character-memory/recall/update-payload".to_string(),
                     "/_internal/character-memory/recall/response-payload".to_string(),
                 ],
@@ -165,6 +169,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                     "db.commit() and db.refresh(character)".to_string(),
                 ],
                 candidate_helpers: vec![
+                    "build_candidate_character_write_update_defaults_payload(request_payload=...) only patches explicit diary_auto_rule and moment_auto_rule nulls".to_string(),
                     "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config".to_string(),
                     "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape".to_string(),
                 ],
@@ -189,15 +194,91 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
     }
 }
 
+pub fn build_character_create_write_defaults_payload(raw: &Map<String, Value>) -> Value {
+    json!({
+        "diary_auto_rule": defaulted_rule(raw, "diary_auto_rule", default_diary_auto_rule()),
+        "moment_auto_rule": defaulted_rule(raw, "moment_auto_rule", default_moment_auto_rule()),
+    })
+}
+
+pub fn build_character_update_write_defaults_payload(raw: &Map<String, Value>) -> Value {
+    let mut payload = Map::new();
+    patch_explicit_rule_default(
+        raw,
+        &mut payload,
+        "diary_auto_rule",
+        default_diary_auto_rule(),
+    );
+    patch_explicit_rule_default(
+        raw,
+        &mut payload,
+        "moment_auto_rule",
+        default_moment_auto_rule(),
+    );
+    Value::Object(payload)
+}
+
+fn patch_explicit_rule_default(
+    raw: &Map<String, Value>,
+    payload: &mut Map<String, Value>,
+    key: &'static str,
+    default: Value,
+) {
+    if let Some(value) = raw.get(key) {
+        payload.insert(key.to_string(), defaulted_value(value, default));
+    }
+}
+
+fn defaulted_rule(raw: &Map<String, Value>, key: &'static str, default: Value) -> Value {
+    raw.get(key)
+        .map(|value| defaulted_value(value, default.clone()))
+        .unwrap_or(default)
+}
+
+fn defaulted_value(value: &Value, default: Value) -> Value {
+    if value.is_null() {
+        default
+    } else {
+        value.clone()
+    }
+}
+
+fn default_diary_auto_rule() -> Value {
+    json!({
+        "time": "23:00"
+    })
+}
+
+fn default_moment_auto_rule() -> Value {
+    json!({
+        "mode": "fixed_time",
+        "daily_max_posts": 1,
+        "fixed_time": {
+            "time": "20:00"
+        },
+        "probability": {
+            "interval_minutes": 60,
+            "probability": 0.3
+        },
+        "random_window": {
+            "start_time": "09:00",
+            "end_time": "22:00",
+            "posts_per_day": 1
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use serde_json::Value;
+    use serde_json::{Map, Value};
 
     use super::{CharacterWriteContracts, character_write_contracts};
     use crate::{
-        MemoryRecallFieldState, build_character_update_memory_recall_payload,
+        MemoryRecallFieldState, build_character_create_write_defaults_payload,
+        build_character_update_memory_recall_payload,
+        build_character_update_write_defaults_payload,
         default_character_memory_recall_config_payload,
     };
 
@@ -235,6 +316,10 @@ mod tests {
                     .python_side_effects
                     .iter()
                     .any(|effect| effect.contains("ensure_default_prompt_templates"))
+                && operation
+                    .candidate_helpers
+                    .iter()
+                    .any(|helper| helper.contains("write_create_defaults_payload"))
                 && operation.stop_line.contains("not a Rust POST handler")
         }));
         assert!(contracts.operations.iter().any(|operation| {
@@ -243,6 +328,10 @@ mod tests {
                     .request_shape
                     .iter()
                     .any(|shape| shape.contains("exclude_unset=True"))
+                && operation
+                    .candidate_helpers
+                    .iter()
+                    .any(|helper| helper.contains("write_update_defaults_payload"))
                 && operation
                     .stop_line
                     .contains("not a Rust PATCH handler beyond /memory-toggles")
@@ -272,6 +361,76 @@ mod tests {
                 .expect("omitted update should be valid"),
             None
         );
+    }
+
+    #[test]
+    fn character_write_create_defaults_payload_patches_missing_and_null_rules() {
+        let payload = build_character_create_write_defaults_payload(&Map::new());
+        assert_eq!(
+            payload["diary_auto_rule"],
+            serde_json::json!({"time": "23:00"})
+        );
+        assert_eq!(payload["moment_auto_rule"]["fixed_time"]["time"], "20:00");
+
+        let mut raw = Map::new();
+        raw.insert("diary_auto_rule".to_string(), Value::Null);
+        raw.insert(
+            "moment_auto_rule".to_string(),
+            serde_json::json!({
+                "mode": "probability",
+                "daily_max_posts": 2,
+                "fixed_time": {"time": "20:00"},
+                "probability": {"interval_minutes": 120, "probability": 0.5},
+                "random_window": {
+                    "start_time": "09:00",
+                    "end_time": "22:00",
+                    "posts_per_day": 1
+                }
+            }),
+        );
+
+        let payload = build_character_create_write_defaults_payload(&raw);
+        assert_eq!(
+            payload["diary_auto_rule"],
+            serde_json::json!({"time": "23:00"})
+        );
+        assert_eq!(payload["moment_auto_rule"]["mode"], "probability");
+        assert_eq!(
+            payload["moment_auto_rule"]["probability"]["interval_minutes"],
+            120
+        );
+    }
+
+    #[test]
+    fn character_write_update_defaults_payload_preserves_sparse_semantics() {
+        assert_eq!(
+            build_character_update_write_defaults_payload(&Map::new()),
+            serde_json::json!({})
+        );
+
+        let mut raw = Map::new();
+        raw.insert("diary_auto_rule".to_string(), Value::Null);
+        raw.insert(
+            "moment_auto_rule".to_string(),
+            serde_json::json!({
+                "mode": "fixed_time",
+                "daily_max_posts": 1,
+                "fixed_time": {"time": "21:00"},
+                "probability": {"interval_minutes": 60, "probability": 0.3},
+                "random_window": {
+                    "start_time": "09:00",
+                    "end_time": "22:00",
+                    "posts_per_day": 1
+                }
+            }),
+        );
+
+        let payload = build_character_update_write_defaults_payload(&raw);
+        assert_eq!(
+            payload["diary_auto_rule"],
+            serde_json::json!({"time": "23:00"})
+        );
+        assert_eq!(payload["moment_auto_rule"]["fixed_time"]["time"], "21:00");
     }
 
     #[test]

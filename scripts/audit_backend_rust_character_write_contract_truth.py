@@ -218,6 +218,10 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "character_write_contracts_match_shared_truth_source",
             "character_write_contracts_keep_create_update_below_public_cutover",
             "character_write_contracts_anchor_memory_recall_helper_truth",
+            "build_character_create_write_defaults_payload",
+            "build_character_update_write_defaults_payload",
+            "character_write_create_defaults_payload_patches_missing_and_null_rules",
+            "character_write_update_defaults_payload_preserves_sparse_semantics",
             "POST /api/v1/characters create",
             "PATCH /api/v1/characters/{character_id} update",
             "not character create/update Rust public route ownership",
@@ -228,8 +232,14 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "pub character_write_contracts: CharacterWriteContracts",
             "character_write_contracts: character_write_contracts()",
             '"/_internal/characters/write-contracts"',
+            '"/_internal/characters/write-defaults/create-payload"',
+            '"/_internal/characters/write-defaults/update-payload"',
             "Json(character_write_contracts())",
+            "character_write_defaults_create_payload",
+            "character_write_defaults_update_payload",
             "router_serves_internal_character_write_contracts",
+            "router_builds_internal_character_write_create_defaults_payload",
+            "router_builds_internal_character_write_update_defaults_payload",
         )
         and _has_all(
             lib_rs,
@@ -238,6 +248,8 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "CharacterWriteFieldContract",
             "CharacterWriteOperationContract",
             "character_write_contracts",
+            "build_character_create_write_defaults_payload",
+            "build_character_update_write_defaults_payload",
         ),
     }
 
@@ -261,17 +273,19 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
         ),
         "python_create_router_keeps_default_scaffolding_and_autofill_side_effects": _has_all(
             normalized_router,
-            "@router.post(\"\", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)",
+            '@router.post("", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)',
             "async def create_character(",
             "await ensure_default_prompt_templates(db, user.id)",
             "await ensure_default_prompt_schemes(db, user.id)",
-            "if create_data.get(\"diary_auto_rule\") is None:",
-            "create_data[\"diary_auto_rule\"] = DEFAULT_DIARY_AUTO_RULE",
-            "if create_data.get(\"moment_auto_rule\") is None:",
-            "create_data[\"moment_auto_rule\"] = DEFAULT_MOMENT_AUTO_RULE",
-            "build_candidate_character_memory_recall_create_payload( memory_recall_config=create_data.get(\"memory_recall_config\"), )",
-            "elif create_data.get(\"memory_recall_config\") is None:",
-            "create_data[\"memory_recall_config\"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}",
+            "build_candidate_character_write_create_defaults_payload( request_payload=create_data, )",
+            "create_data.update(",
+            'build_candidate_character_memory_recall_create_payload( memory_recall_config=create_data.get("memory_recall_config"), )',
+            'if create_data.get("diary_auto_rule") is None:',
+            'create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE',
+            'if create_data.get("moment_auto_rule") is None:',
+            'create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE',
+            'if create_data.get("memory_recall_config") is None:',
+            'create_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}',
             "await fill_default_scheme_ids(db, user.id, create_data)",
             "await validate_template_bindings(db, user.id, create_data)",
             "await validate_scheme_bindings(db, user.id, create_data)",
@@ -279,23 +293,29 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
         ),
         "python_update_router_keeps_sparse_null_and_validation_shape": _has_all(
             normalized_router,
-            "@router.patch(\"/{character_id}\", response_model=CharacterResponse)",
+            '@router.patch("/{character_id}", response_model=CharacterResponse)',
             "async def update_character(",
             "update_data = body.model_dump(exclude_unset=True)",
-            "if \"diary_auto_rule\" in update_data and update_data[\"diary_auto_rule\"] is None:",
-            "update_data[\"diary_auto_rule\"] = DEFAULT_DIARY_AUTO_RULE",
-            "if \"moment_auto_rule\" in update_data and update_data[\"moment_auto_rule\"] is None:",
-            "update_data[\"moment_auto_rule\"] = DEFAULT_MOMENT_AUTO_RULE",
+            "build_candidate_character_write_update_defaults_payload( request_payload=body.model_dump(exclude_unset=True), )",
+            "update_data.update(",
+            'if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:',
+            'update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE',
+            'if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:',
+            'update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE',
             "request_payload=body.model_dump(exclude_unset=True)",
-            "if \"memory_recall_config\" in update_data:",
-            "update_data.pop(\"memory_recall_config\", None)",
-            "elif \"memory_recall_config\" in update_data and update_data[\"memory_recall_config\"] is None:",
+            'if "memory_recall_config" in update_data:',
+            'update_data.pop("memory_recall_config", None)',
+            'if "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:',
             "await validate_template_bindings(db, user.id, update_data)",
             "await validate_scheme_bindings(db, user.id, update_data)",
             "for key, value in update_data.items(): setattr(character, key, value)",
         ),
-        "python_candidate_client_scopes_rust_helpers_to_memory_recall_only": _has_all(
+        "python_candidate_client_scopes_rust_helpers_to_default_and_memory_recall_only": _has_all(
             candidate_write,
+            "async def build_candidate_character_write_create_defaults_payload(",
+            '"/_internal/characters/write-defaults/create-payload"',
+            "async def build_candidate_character_write_update_defaults_payload(",
+            '"/_internal/characters/write-defaults/update-payload"',
             "async def build_candidate_character_memory_recall_create_payload(",
             '"/_internal/character-memory/recall/create-payload"',
             "async def build_candidate_character_memory_recall_update_payload(",
@@ -303,7 +323,6 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "async def build_candidate_character_memory_recall_response_payload(",
             '"/_internal/character-memory/recall/response-payload"',
         )
-        and "character-write" not in candidate_write
         and "create_character" not in candidate_write,
     }
 
@@ -462,7 +481,7 @@ def build_summary(
         conclusion = (
             "Character write contract truth is executable as request/default prep only: "
             "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
-            "memory-recall normalization helpers, while Python keeps POST/PATCH public route traffic, "
+            "write-default patch helpers plus memory-recall normalization helpers, while Python keeps POST/PATCH public route traffic, "
             "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
             "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
             "not gateway-routed DELETE ownership, not broad /api cutover, and not Python retirement."

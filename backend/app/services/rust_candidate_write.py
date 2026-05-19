@@ -947,6 +947,28 @@ async def build_candidate_character_memory_recall_create_payload(
     )
 
 
+async def build_candidate_character_write_create_defaults_payload(
+    *,
+    request_payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/characters/write-defaults/create-payload",
+        request_payload,
+        "Rust character write create defaults endpoint returned non-object JSON",
+    )
+
+
+async def build_candidate_character_write_update_defaults_payload(
+    *,
+    request_payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/characters/write-defaults/update-payload",
+        request_payload,
+        "Rust character write update defaults endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_update_payload(
     *,
     request_payload: dict[str, Any],

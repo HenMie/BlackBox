@@ -253,6 +253,7 @@ pub use character_read_contracts::{
 };
 pub use character_write_contracts::{
     CharacterWriteContracts, CharacterWriteFieldContract, CharacterWriteOperationContract,
+    build_character_create_write_defaults_payload, build_character_update_write_defaults_payload,
     character_write_contracts,
 };
 pub use cleanup_plan::{

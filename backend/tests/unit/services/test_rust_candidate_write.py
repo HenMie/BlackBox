@@ -14,6 +14,8 @@ from app.services.rust_candidate_write import (
     build_candidate_character_memory_recall_create_payload,
     build_candidate_character_memory_recall_response_payload,
     build_candidate_character_memory_recall_update_payload,
+    build_candidate_character_write_create_defaults_payload,
+    build_candidate_character_write_update_defaults_payload,
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
@@ -1076,6 +1078,58 @@ async def test_character_memory_recall_create_payload_calls_generic_control_plan
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/character-memory/recall/create-payload",
         json={"memory_recall_config": {"chat_recall_k": 7}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_write_create_defaults_payload_calls_generic_control_plane_upstream():
+    client = _successful_async_client(
+        {
+            "diary_auto_rule": {"time": "23:00"},
+            "moment_auto_rule": {"mode": "fixed_time"},
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await build_candidate_character_write_create_defaults_payload(
+            request_payload={"name": "Alice", "diary_auto_rule": None},
+        )
+
+    assert payload == {
+        "diary_auto_rule": {"time": "23:00"},
+        "moment_auto_rule": {"mode": "fixed_time"},
+    }
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/characters/write-defaults/create-payload",
+        json={"name": "Alice", "diary_auto_rule": None},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_write_update_defaults_payload_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"diary_auto_rule": {"time": "23:00"}})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await build_candidate_character_write_update_defaults_payload(
+            request_payload={"diary_auto_rule": None},
+        )
+
+    assert payload == {"diary_auto_rule": {"time": "23:00"}}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/characters/write-defaults/update-payload",
+        json={"diary_auto_rule": None},
     )
 
 

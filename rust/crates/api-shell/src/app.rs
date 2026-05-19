@@ -95,8 +95,9 @@ use crate::{
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_character_create_memory_recall_payload, build_character_create_write_defaults_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_character_update_write_defaults_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
     character_conversation_contracts, character_http_error_contracts, character_read_contracts,
     character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
@@ -184,6 +185,12 @@ struct CharacterMemoryRecallUpdateRequest {
 struct CharacterMemoryRecallResponseRequest {
     #[serde(default)]
     stored_memory_recall_config: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CharacterWriteDefaultsRequest {
+    #[serde(flatten)]
+    payload: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -710,6 +717,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/characters/write-contracts",
             get(|| async move { Json(character_write_contracts()) }),
+        )
+        .route(
+            "/_internal/characters/write-defaults/create-payload",
+            post(character_write_defaults_create_payload),
+        )
+        .route(
+            "/_internal/characters/write-defaults/update-payload",
+            post(character_write_defaults_update_payload),
         )
         .route(
             "/_internal/character-conversations/contracts",
@@ -1814,6 +1829,22 @@ async fn character_memory_recall_create_payload(
     build_character_create_memory_recall_payload(request.memory_recall_config.as_ref())
         .map(Json)
         .map_err(map_character_memory_recall_contract_error)
+}
+
+async fn character_write_defaults_create_payload(
+    Json(request): Json<CharacterWriteDefaultsRequest>,
+) -> Json<Value> {
+    Json(build_character_create_write_defaults_payload(
+        &request.payload,
+    ))
+}
+
+async fn character_write_defaults_update_payload(
+    Json(request): Json<CharacterWriteDefaultsRequest>,
+) -> Json<Value> {
+    Json(build_character_update_write_defaults_payload(
+        &request.payload,
+    ))
 }
 
 async fn character_memory_recall_update_payload(
@@ -4433,6 +4464,12 @@ mod tests {
                 .iter()
                 .any(|effect| effect.contains("ensure_default_prompt_templates"))
         );
+        assert!(
+            payload.character_write_contracts.operations[0]
+                .rust_internal_helpers
+                .iter()
+                .any(|helper| helper == "/_internal/characters/write-defaults/create-payload")
+        );
         assert_eq!(
             payload.character_write_contracts.operations[1].operation,
             "PATCH /api/v1/characters/{character_id} update"
@@ -4442,6 +4479,12 @@ mod tests {
                 .request_shape
                 .iter()
                 .any(|shape| shape.contains("exclude_unset=True"))
+        );
+        assert!(
+            payload.character_write_contracts.operations[1]
+                .rust_internal_helpers
+                .iter()
+                .any(|helper| helper == "/_internal/characters/write-defaults/update-payload")
         );
         assert!(
             payload
@@ -5794,6 +5837,84 @@ mod tests {
                 .expect("nonclaims")
                 .iter()
                 .any(|claim| claim == "not Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_character_write_create_defaults_payload() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "name": "Alice",
+            "diary_auto_rule": null,
+            "moment_auto_rule": {
+                "mode": "probability",
+                "daily_max_posts": 2,
+                "fixed_time": {"time": "20:00"},
+                "probability": {"interval_minutes": 120, "probability": 0.5},
+                "random_window": {
+                    "start_time": "09:00",
+                    "end_time": "22:00",
+                    "posts_per_day": 1
+                }
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/characters/write-defaults/create-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["diary_auto_rule"],
+            serde_json::json!({"time": "23:00"})
+        );
+        assert_eq!(json["moment_auto_rule"]["mode"], "probability");
+        assert_eq!(
+            json["moment_auto_rule"]["probability"]["interval_minutes"],
+            120
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_character_write_update_defaults_payload() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "name": "Alice",
+            "diary_auto_rule": null
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/characters/write-defaults/update-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"diary_auto_rule": {"time": "23:00"}})
         );
     }
 

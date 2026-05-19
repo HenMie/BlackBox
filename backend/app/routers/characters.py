@@ -24,6 +24,8 @@ from app.services.rust_candidate_write import (
     build_candidate_character_memory_recall_create_payload,
     build_candidate_character_memory_recall_response_payload,
     build_candidate_character_memory_recall_update_payload,
+    build_candidate_character_write_create_defaults_payload,
+    build_candidate_character_write_update_defaults_payload,
     materialize_candidate_character_not_found_detail,
     rust_candidate_write_enabled,
 )
@@ -135,19 +137,25 @@ async def create_character(
         _raise_character_control_plane_error(err)
 
     create_data = body.model_dump()
-    if create_data.get("diary_auto_rule") is None:
-        create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
-    if create_data.get("moment_auto_rule") is None:
-        create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     if rust_candidate_write_enabled():
         try:
+            create_data.update(
+                await build_candidate_character_write_create_defaults_payload(
+                    request_payload=create_data,
+                )
+            )
             create_data["memory_recall_config"] = await build_candidate_character_memory_recall_create_payload(
                 memory_recall_config=create_data.get("memory_recall_config"),
             )
         except CandidateWriteClientError as err:
             _raise_character_control_plane_error(err)
-    elif create_data.get("memory_recall_config") is None:
-        create_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
+    else:
+        if create_data.get("diary_auto_rule") is None:
+            create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
+        if create_data.get("moment_auto_rule") is None:
+            create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
+        if create_data.get("memory_recall_config") is None:
+            create_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await fill_default_scheme_ids(db, user.id, create_data)
     await validate_template_bindings(db, user.id, create_data)
     await validate_scheme_bindings(db, user.id, create_data)
@@ -242,12 +250,13 @@ async def update_character(
     )
 
     update_data = body.model_dump(exclude_unset=True)
-    if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:
-        update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
-    if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
-        update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     if rust_candidate_write_enabled():
         try:
+            update_data.update(
+                await build_candidate_character_write_update_defaults_payload(
+                    request_payload=body.model_dump(exclude_unset=True),
+                )
+            )
             recall_payload = await build_candidate_character_memory_recall_update_payload(
                 request_payload=body.model_dump(exclude_unset=True),
             )
@@ -258,8 +267,13 @@ async def update_character(
                 update_data.pop("memory_recall_config", None)
             else:
                 update_data["memory_recall_config"] = recall_payload
-    elif "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:
-        update_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
+    else:
+        if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:
+            update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
+        if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
+            update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
+        if "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:
+            update_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await validate_template_bindings(db, user.id, update_data)
     await validate_scheme_bindings(db, user.id, update_data)
 

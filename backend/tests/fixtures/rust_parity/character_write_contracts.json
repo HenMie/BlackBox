@@ -58,6 +58,7 @@
       "request_model": "backend/app/schemas/character.py:CharacterCreate",
       "rust_internal_helpers": [
         "/_internal/characters/write-contracts",
+        "/_internal/characters/write-defaults/create-payload",
         "/_internal/character-memory/recall/create-payload",
         "/_internal/character-memory/recall/response-payload"
       ],
@@ -86,6 +87,7 @@
         "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create"
       ],
       "candidate_helpers": [
+        "build_candidate_character_write_create_defaults_payload(request_payload=...) only patches diary_auto_rule and moment_auto_rule defaults",
         "build_candidate_character_memory_recall_create_payload(memory_recall_config=...) only normalizes memory_recall_config",
         "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
       ],
@@ -102,6 +104,7 @@
       "request_model": "backend/app/schemas/character.py:CharacterUpdate",
       "rust_internal_helpers": [
         "/_internal/characters/write-contracts",
+        "/_internal/characters/write-defaults/update-payload",
         "/_internal/character-memory/recall/update-payload",
         "/_internal/character-memory/recall/response-payload"
       ],
@@ -128,6 +131,7 @@
         "db.commit() and db.refresh(character)"
       ],
       "candidate_helpers": [
+        "build_candidate_character_write_update_defaults_payload(request_payload=...) only patches explicit diary_auto_rule and moment_auto_rule nulls",
         "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config",
         "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
       ],
