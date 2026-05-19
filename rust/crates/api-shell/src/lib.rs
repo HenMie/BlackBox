@@ -43,6 +43,7 @@ pub mod conversation_branch_switch_preflight;
 pub mod conversation_create_preflight;
 pub mod conversation_delete_preflight;
 pub mod conversation_http_errors;
+pub mod conversation_message_delete_preflight;
 pub mod conversation_message_edit_preflight;
 pub mod conversation_read_contracts;
 pub mod conversation_update_preflight;
@@ -252,8 +253,8 @@ pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
     CharacterDeleteBoundaryContract, ConversationBranchSwitchBoundaryContract,
     ConversationCreateBoundaryContract, ConversationDeleteBoundaryContract,
-    ConversationMessageEditBoundaryContract, ConversationUpdateBoundaryContract,
-    character_conversation_contracts,
+    ConversationMessageDeleteBoundaryContract, ConversationMessageEditBoundaryContract,
+    ConversationUpdateBoundaryContract, character_conversation_contracts,
 };
 pub use character_create_preflight::{
     CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_ROUTE,
@@ -314,6 +315,12 @@ pub use conversation_delete_preflight::{
 pub use conversation_http_errors::{
     ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
+};
+pub use conversation_message_delete_preflight::{
+    CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_DELETE_PREFLIGHT_SELECT_SQL,
+    CONVERSATION_MESSAGE_DELETE_PREFLIGHT_STOP_LINE, ConversationMessageDeletePreflightError,
+    ConversationMessageDeletePreflightRequest, ConversationMessageDeletePreflightResponse,
+    preflight_conversation_message_delete,
 };
 pub use conversation_message_edit_preflight::{
     CONVERSATION_MESSAGE_EDIT_ALLOWED_FIELDS, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,

@@ -41,6 +41,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_branch_switch,
     preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
+    preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
@@ -878,6 +879,16 @@ async def delete_message(
         conversation_id=msg.conversation_id,
         user_id=user.id,
     )
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_message_delete(
+                user_id=user.id,
+                conversation_id=msg.conversation_id,
+                message_id=message_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
+
     msg.is_deleted = True
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)

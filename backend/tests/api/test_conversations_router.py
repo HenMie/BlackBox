@@ -995,6 +995,59 @@ async def test_edit_message_maps_candidate_preflight_error_before_python_commit(
 
 
 @pytest.mark.asyncio
+async def test_delete_message_candidate_write_preflights_before_python_soft_delete(
+    client,
+    mock_db,
+):
+    msg = make_message()
+    conv = make_conversation()
+
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=msg)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    events: list[str] = []
+
+    async def _preflight_side_effect(*, user_id, conversation_id, message_id):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == conv.id
+        assert message_id == MSG_ID
+        return {
+            "owned_message_exists": True,
+            "delete_allowed": True,
+            "non_mutating": True,
+        }
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_delete",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]), \
+        patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0), \
+        patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}),
+    ):
+        mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+        resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=conv.id,
+        message_id=MSG_ID,
+    )
+    assert events[:2] == ["preflight", "commit"]
+    assert msg.is_deleted is True
+
+
+@pytest.mark.asyncio
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()
