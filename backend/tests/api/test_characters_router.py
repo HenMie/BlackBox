@@ -312,6 +312,71 @@ async def test_delete_character(client, mock_db):
     assert resp.status_code == 204
 
 
+
+
+@pytest.mark.asyncio
+async def test_delete_character_uses_rust_preflight_when_candidate_write_enabled(client, mock_db):
+    char = make_character()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.preflight_candidate_character_delete",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "character_id": str(CHAR_ID),
+                "owned_character_exists": True,
+                "delete_allowed": True,
+                "non_mutating": True,
+            },
+        ) as mock_preflight,
+    ):
+        resp = await client.delete(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+    )
+    mock_db.delete.assert_awaited_once_with(char)
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_delete_character_maps_rust_preflight_error_when_candidate_write_enabled(client, mock_db):
+    char = make_character()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.preflight_candidate_character_delete",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "preflight failed",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.delete(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+    )
+    mock_db.delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_delete_character_not_found_materializes_rust_helper_when_candidate_write_enabled(
     client,

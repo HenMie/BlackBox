@@ -27,6 +27,7 @@ from app.services.rust_candidate_write import (
     build_candidate_character_write_create_defaults_payload,
     build_candidate_character_write_update_defaults_payload,
     materialize_candidate_character_not_found_detail,
+    preflight_candidate_character_delete,
     rust_candidate_write_enabled,
 )
 from app.services.character import (
@@ -307,6 +308,14 @@ async def delete_character(
         character_id=character_id,
         user_id=user.id,
     )
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_character_delete(
+                user_id=user.id,
+                character_id=character_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
     await db.delete(character)
     await db.commit()
 

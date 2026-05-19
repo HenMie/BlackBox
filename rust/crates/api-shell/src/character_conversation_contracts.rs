@@ -137,6 +137,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
             python_permission_gate: "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete".to_string(),
             python_delete_shape: vec![
                 "_load_owned_character_or_404(...) before delete".to_string(),
+                "if candidate_write: await preflight_candidate_character_delete(user.id, character_id)".to_string(),
                 "await db.delete(character)".to_string(),
                 "await db.commit()".to_string(),
             ],
@@ -168,7 +169,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 "memory_generic".to_string(),
             ],
             cascade_contract: "DB-level ondelete=CASCADE is the downstream cleanup contract for character_id dependents; Rust sidecar must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself".to_string(),
-            stop_line: "Character DELETE boundary prep proves owned delete shape and cascade inventory only; it is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
+            stop_line: "Character DELETE boundary prep proves owned delete preflight shape, Python candidate_write preflight invocation, and cascade inventory only; Python still executes db.delete/commit, and this is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
         },
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
@@ -334,7 +335,7 @@ mod tests {
             boundary.python_permission_gate,
             "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete"
         );
-        assert_eq!(boundary.python_delete_shape.len(), 3);
+        assert_eq!(boundary.python_delete_shape.len(), 4);
         assert_eq!(
             boundary.rust_preflight_query,
             "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists"

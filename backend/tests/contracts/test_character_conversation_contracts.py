@@ -122,6 +122,7 @@ def test_character_conversation_contracts_lock_character_delete_boundary():
     )
     assert boundary["python_delete_shape"] == [
         "_load_owned_character_or_404(...) before delete",
+        "if candidate_write: await preflight_candidate_character_delete(user.id, character_id)",
         "await db.delete(character)",
         "await db.commit()",
     ]
@@ -134,6 +135,8 @@ def test_character_conversation_contracts_lock_character_delete_boundary():
         "AS owned_character_exists"
     )
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "preflight_candidate_character_delete" in "\n".join(boundary["python_delete_shape"])
+    assert "Python still executes db.delete/commit" in boundary["stop_line"]
     assert boundary["rust_sidecar_query"] == (
         "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
     )

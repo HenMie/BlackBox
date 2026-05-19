@@ -76,6 +76,7 @@
     "python_permission_gate": "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete",
     "python_delete_shape": [
       "_load_owned_character_or_404(...) before delete",
+      "if candidate_write: await preflight_candidate_character_delete(user.id, character_id)",
       "await db.delete(character)",
       "await db.commit()"
     ],
@@ -104,7 +105,7 @@
       "memory_generic"
     ],
     "cascade_contract": "DB-level ondelete=CASCADE is the downstream cleanup contract for character_id dependents; Rust sidecar must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself",
-    "stop_line": "Character DELETE boundary prep proves owned delete shape and cascade inventory only; it is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+    "stop_line": "Character DELETE boundary prep proves owned delete preflight shape, Python candidate_write preflight invocation, and cascade inventory only; Python still executes db.delete/commit, and this is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
   },
   "non_claims": [
     "not full public /api/v1/characters cutover",

@@ -110,6 +110,9 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["checks"]["character_delete_boundary"][
         "rust_delete_preflight_helper_is_internal_non_mutating_owned_gate"
     ] is True
+    assert summary["checks"]["character_delete_boundary"][
+        "python_candidate_write_delete_invokes_rust_preflight_before_python_delete"
+    ] is True
 
 
 def test_character_conversation_contract_truth_rejects_conversation_public_router_claim():
@@ -322,6 +325,24 @@ def test_character_conversation_contract_truth_rejects_delete_preflight_helper_d
     ] is False
     assert summary["stop_line"]["character_delete_boundary_ready"] is False
 
+
+
+def test_character_conversation_contract_truth_rejects_delete_candidate_preflight_drift():
+    module = _load_module()
+    characters_router = (REPO_ROOT / "backend/app/routers/characters.py").read_text()
+    summary = _summary(
+        module,
+        characters_router=characters_router.replace(
+            "await preflight_candidate_character_delete",
+            "await removed_preflight_candidate_character_delete",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["character_delete_boundary"][
+        "python_candidate_write_delete_invokes_rust_preflight_before_python_delete"
+    ] is False
+    assert summary["stop_line"]["character_delete_boundary_ready"] is False
 
 def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
     module = _load_module()

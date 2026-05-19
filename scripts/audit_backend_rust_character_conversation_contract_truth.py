@@ -84,6 +84,9 @@ CHARACTER_DELETE_PREFLIGHT_QUERY = (
     "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) "
     "AS owned_character_exists"
 )
+PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL = (
+    "await preflight_candidate_character_delete( user_id=user.id, character_id=character_id, )"
+)
 CHARACTER_DELETE_SIDECAR_QUERY = "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
 CHARACTER_DETAIL_NGINX_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
@@ -366,6 +369,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and delete_boundary.get("python_delete_shape")
         == [
             "_load_owned_character_or_404(...) before delete",
+            "if candidate_write: await preflight_candidate_character_delete(user.id, character_id)",
             "await db.delete(character)",
             "await db.commit()",
         ]
@@ -396,7 +400,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         )
         and _has_all(
             delete_boundary.get("stop_line", ""),
-            "owned delete shape and cascade inventory only",
+            "owned delete preflight shape",
+            "Python still executes db.delete/commit",
             "not gateway-routed DELETE ownership",
             "not create/update ownership",
             "not memory-write side-effect ownership",
@@ -710,9 +715,12 @@ def audit_character_delete_boundary(
             "select(AICharacter).where(AICharacter.id == character_id, AICharacter.user_id == user_id)",
             "async def delete_character(",
             "character = await _load_owned_character_or_404( db=db, character_id=character_id, user_id=user.id, )",
+            PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL,
             "await db.delete(character)",
             "await db.commit()",
-        ),
+        )
+        and normalized_router.index(PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL)
+        < normalized_router.index("await db.delete(character)"),
         "rust_delete_sidecar_is_single_owned_ai_character_delete_only": _has_all(
             characters_public_api_rs,
             "fn delete_character_query() -> &'static str",
@@ -760,6 +768,15 @@ def audit_character_delete_boundary(
         and "sqlx::query(CHARACTER_DELETE_MUTATION_SQL_SHAPE)" not in character_delete_preflight_rs
         and character_delete_preflight_rs.count("DELETE FROM ai_characters") == 1
         and "delete(characters::delete_character).post" not in app_rs,
+        "python_candidate_write_delete_invokes_rust_preflight_before_python_delete": _has_all(
+            normalized_router,
+            PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL,
+            "except CandidateWriteClientError as err: _raise_character_control_plane_error(err)",
+            "await db.delete(character)",
+            "await db.commit()",
+        )
+        and normalized_router.index(PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL)
+        < normalized_router.index("await db.delete(character)"),
         "gateway_delete_still_falls_back_to_python_default_lane": _has_all(
             detail_block,
             "error_page 418 = @default_api_upstream;",
@@ -985,6 +1002,7 @@ def audit_phase_c_and_docs(
             "gateway-routed Rust GET/OPTIONS list/detail exceptions",
             "direct Rust DELETE sidecar prep exists but is not gateway-routed",
             "DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating",
+            "candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`",
             "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
             "DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents",
             "Public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned",
@@ -1098,7 +1116,7 @@ def build_summary(
             "GET/OPTIONS read exceptions and narrow candidate_write internals for conversations. Python continues "
             "to own character create/update or gateway-routed DELETE beyond memory toggles, conversation writes, chat import, SSE, "
             "branch switching, and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
-            "The DELETE boundary is now frozen as an owned Python permission gate plus a single bounded Rust sidecar query and DB-level cascade inventory. "
+            "The DELETE boundary is now frozen as an owned Python permission gate plus candidate_write Rust preflight invocation before Python db.delete/commit, a single bounded Rust sidecar query, and DB-level cascade inventory. "
             "This is F-C prep only with a read/write split plus a non-gateway DELETE sidecar, not full /api/v1/characters CRUD cutover, "
             "broad /api cutover, storage/artifact handoff, or Python retirement."
         )
