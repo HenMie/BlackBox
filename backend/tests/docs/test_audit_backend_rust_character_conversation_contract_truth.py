@@ -42,6 +42,10 @@ def _summary(module, **overrides):
         "conversation_update_preflight_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/conversation_update_preflight.rs"
         ).read_text(),
+        "conversation_branch_switch_preflight_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/conversation_branch_switch_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -99,6 +103,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "conversation_create_boundary_ready": True,
         "conversation_delete_boundary_ready": True,
         "conversation_update_boundary_ready": True,
+        "conversation_branch_switch_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -151,6 +156,21 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["conversation_update_boundary"][
         "python_candidate_write_conversation_update_invokes_rust_preflight_before_python_commit"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "python_conversation_branch_switch_keeps_owned_message_gate_before_mutation"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "rust_conversation_branch_switch_preflight_helper_is_internal_non_mutating_owned_message_gate"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "python_candidate_write_conversation_branch_switch_invokes_rust_preflight_before_python_mutation"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "python_still_owns_conversation_branch_switch_mutation_and_response"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "gateway_conversation_branch_switch_post_still_falls_back_to_python_default_lane"
     ] is True
 
 

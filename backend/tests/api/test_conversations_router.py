@@ -786,6 +786,118 @@ async def test_delete_conversation_maps_candidate_preflight_error_before_python_
 
 
 @pytest.mark.asyncio
+async def test_switch_branch_candidate_write_preflights_before_python_mutation(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    msg = make_message(is_active=False, thinking=None)
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    msg_result = MagicMock()
+    msg_result.scalar_one_or_none = MagicMock(return_value=msg)
+    media_result = MagicMock()
+    media_result.all = MagicMock(return_value=[])
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return [conv_result, msg_result, media_result][events.count("execute") - 1]
+
+    async def _preflight_side_effect(*, user_id, conversation_id, message_id):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == CONV_ID
+        assert message_id == MSG_ID
+        return {
+            "owned_message_exists": True,
+            "switch_allowed": True,
+            "non_mutating": True,
+        }
+
+    async def _deactivate_side_effect(*_args, **_kwargs):
+        events.append("deactivate")
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_branch_switch",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch(
+            "app.routers.conversations.deactivate_siblings",
+            new=AsyncMock(side_effect=_deactivate_side_effect),
+        ) as mock_deactivate,
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/branches/switch",
+            json={"message_id": str(MSG_ID)},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == str(MSG_ID)
+    assert msg.is_active is True
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        message_id=MSG_ID,
+    )
+    mock_deactivate.assert_awaited_once_with(mock_db, msg.parent_id, CONV_ID, msg.id)
+    assert events[:5] == ["execute", "execute", "preflight", "deactivate", "commit"]
+
+
+@pytest.mark.asyncio
+async def test_switch_branch_maps_candidate_preflight_error_before_python_mutation(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    msg = make_message(is_active=False, thinking=None)
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    msg_result = MagicMock()
+    msg_result.scalar_one_or_none = MagicMock(return_value=msg)
+    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_branch_switch",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ) as mock_preflight,
+        patch("app.routers.conversations.deactivate_siblings", new_callable=AsyncMock) as mock_deactivate,
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/branches/switch",
+            json={"message_id": str(MSG_ID)},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        message_id=MSG_ID,
+    )
+    mock_deactivate.assert_not_awaited()
+    assert msg.is_active is False
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()

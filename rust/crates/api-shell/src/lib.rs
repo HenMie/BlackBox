@@ -39,6 +39,7 @@ pub mod character_update_preflight;
 pub mod character_write_contracts;
 pub mod cleanup_plan;
 pub mod config;
+pub mod conversation_branch_switch_preflight;
 pub mod conversation_create_preflight;
 pub mod conversation_delete_preflight;
 pub mod conversation_http_errors;
@@ -248,9 +249,9 @@ pub use candidate_write::{
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
-    CharacterDeleteBoundaryContract, ConversationCreateBoundaryContract,
-    ConversationDeleteBoundaryContract, ConversationUpdateBoundaryContract,
-    character_conversation_contracts,
+    CharacterDeleteBoundaryContract, ConversationBranchSwitchBoundaryContract,
+    ConversationCreateBoundaryContract, ConversationDeleteBoundaryContract,
+    ConversationUpdateBoundaryContract, character_conversation_contracts,
 };
 pub use character_create_preflight::{
     CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_ROUTE,
@@ -289,6 +290,12 @@ pub use cleanup_plan::{
 pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,
     RuntimeOwnershipMode,
+};
+pub use conversation_branch_switch_preflight::{
+    CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE, CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL,
+    CONVERSATION_BRANCH_SWITCH_PREFLIGHT_STOP_LINE, ConversationBranchSwitchPreflightError,
+    ConversationBranchSwitchPreflightRequest, ConversationBranchSwitchPreflightResponse,
+    preflight_conversation_branch_switch,
 };
 pub use conversation_create_preflight::{
     CONVERSATION_CREATE_ALLOWED_FIELDS, CONVERSATION_CREATE_PREFLIGHT_ROUTE,

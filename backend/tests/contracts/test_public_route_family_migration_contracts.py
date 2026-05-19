@@ -175,7 +175,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "GET/OPTIONS /api/v1/conversations" in conversation["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in conversation["gateway_surface"]
     assert "chat import, SSE" in conversation["parity_status"]
-    assert "branch-switch or conversation CRUD write transfer" in conversation["stop_line"]
+    assert "branch-switch mutation or conversation CRUD write transfer" in conversation["stop_line"]
     assert moments_diary["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/diary" in moments_diary["gateway_surface"]
     assert "/api/v1/moments/feed" in moments_diary["gateway_surface"]

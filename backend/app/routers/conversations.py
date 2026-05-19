@@ -38,6 +38,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
     materialize_candidate_message_not_found_detail,
+    preflight_candidate_conversation_branch_switch,
     preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
     preflight_candidate_conversation_update,
@@ -734,6 +735,16 @@ async def switch_branch(
 
     if msg.conversation_id != conversation_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message does not belong to this conversation")
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_branch_switch(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                message_id=body.message_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
 
     await deactivate_siblings(db, msg.parent_id, conversation_id, msg.id)
     msg.is_active = True

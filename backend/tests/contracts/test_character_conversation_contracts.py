@@ -189,17 +189,20 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/update-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/branch-switch-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE preflights only"
+        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
@@ -307,6 +310,42 @@ def test_character_conversation_contracts_lock_conversation_update_boundary():
     assert "Python remains owner of user_profile_id null rejection" in boundary["update_contract"]
     assert "not gateway-routed PATCH ownership" in boundary["stop_line"]
     assert "not chat import/SSE/message write/regeneration ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
+def test_character_conversation_contracts_lock_conversation_branch_switch_boundary():
+    boundary = CONTRACTS["conversation_branch_switch_boundary"]
+
+    assert boundary["route"] == "POST /api/v1/conversations/{conversation_id}/branches/switch"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:switch_branch"
+    assert "msg.conversation_id == conversation_id" in boundary["python_permission_gate"]
+    assert boundary["python_switch_shape"] == [
+        "_get_owned_conversation_or_404(...) before branch switch",
+        "msg = await _get_user_message(db, user.id, body.message_id)",
+        "if msg.conversation_id != conversation_id: raise HTTPException",
+        "if candidate_write: await preflight_candidate_conversation_branch_switch(user.id, conversation_id, body.message_id)",
+        "await deactivate_siblings(db, msg.parent_id, conversation_id, msg.id)",
+        "msg.is_active = True",
+        "await db.commit()",
+        "await db.refresh(msg)",
+        "enriched = await _enrich_messages(db, [msg])",
+        "return enriched[0]",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/branch-switch-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND "
+        "m.is_deleted = FALSE) AS owned_message_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "must not deactivate siblings" in boundary["rust_preflight_stop_line"]
+    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of _get_owned_conversation_or_404" in boundary["switch_contract"]
+    assert "not gateway-routed branch-switch POST ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
