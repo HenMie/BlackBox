@@ -2547,6 +2547,37 @@ This verification maps character/conversation F-C contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Character write contract truth audit
+
+Run
+`python3 scripts/audit_backend_rust_character_write_contract_truth.py --artifacts-dir .omx/artifacts/character-write-contract-truth-audit`
+to confirm `character_write_contracts.json`,
+`character_write_contracts.rs`, Rust parity payload wiring,
+`backend/app/schemas/character.py`, `backend/app/routers/characters.py`,
+`backend/app/services/rust_candidate_write.py`,
+`rust/crates/api-shell/src/public_api/characters.rs`,
+`rust/crates/api-shell/src/public_api/mod.rs`, `nginx.conf`,
+`docker-entrypoint.sh`, `route-owner-manifest-v0.md`, and the public
+route-family matrix still keep POST `/api/v1/characters` create and PATCH
+`/api/v1/characters/{character_id}` update as Python-owned write traffic. The
+audit records create default repair, update sparse/null semantics,
+memory-recall helper normalization, prompt default-template/default-scheme
+scaffolding, template/scheme validation, `AICharacter` writes, and auto-fill
+side effects as request/default prep only.
+
+This verification maps character write contract prep only:
+
+- it records POST `/api/v1/characters` create and PATCH `/api/v1/characters/{character_id}` update request/default semantics; it is not full production gateway-mounted Rust character write routing
+- it does **not** prove character create/update Rust public route ownership
+- it does **not** prove gateway-routed character POST/PATCH ownership
+- it does **not** prove gateway-routed character DELETE ownership
+- it does **not** prove prompt default-template/default-scheme scaffolding ownership
+- it does **not** prove auto-fill config side-effect ownership
+- it does **not** prove memory-write side-effect ownership
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+- it does **not** prove storage/artifact ownership handoff
+
 ## Full replacement current-plan truth audit
 
 Run

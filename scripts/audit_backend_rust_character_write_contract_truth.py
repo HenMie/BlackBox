@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_write_contracts.rs"
+CONTRACT_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/character_write_contracts.json"
+APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+CHARACTERS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs"
+PYTHON_SCHEMA = REPO_ROOT / "backend/app/schemas/character.py"
+PYTHON_ROUTER = REPO_ROOT / "backend/app/routers/characters.py"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+PUBLIC_ROUTE_FAMILY_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_OPERATIONS = [
+    "POST /api/v1/characters create",
+    "PATCH /api/v1/characters/{character_id} update",
+]
+EXPECTED_NON_CLAIMS = [
+    "not character create/update Rust public route ownership",
+    "not gateway-routed character POST/PATCH ownership",
+    "not gateway-routed character DELETE ownership",
+    "not prompt default-template/default-scheme scaffolding ownership",
+    "not auto-fill config side-effect ownership",
+    "not memory-write side-effect ownership",
+    "not broad public /api cutover",
+    "not Python retirement",
+]
+CHARACTER_DETAIL_LOCATION = (
+    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-"
+    "[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+)
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-character-write-contract-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _location_block(nginx_conf: str, location_line: str) -> str:
+    lines = nginx_conf.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip() != location_line:
+            continue
+        block_lines = [line]
+        depth = line.count("{") - line.count("}")
+        for block_line in lines[idx + 1 :]:
+            block_lines.append(block_line)
+            depth += block_line.count("{") - block_line.count("}")
+            if depth == 0:
+                break
+        return "\n".join(block_lines)
+    return ""
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _route_family_row(public_route_family_fixture: dict[str, Any], route_family: str) -> dict[str, Any]:
+    return next(
+        row
+        for row in public_route_family_fixture["contracts"]
+        if row["route_family"] == route_family
+    )
+
+
+def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
+    operations = fixture.get("operations", [])
+    create = operations[0] if operations else {}
+    update = operations[1] if len(operations) > 1 else {}
+    schema_fields = {row.get("field"): row for row in fixture.get("schema_fields", [])}
+    return {
+        "fixture_lists_create_update_contract_operations": [
+            operation.get("operation") for operation in operations
+        ]
+        == EXPECTED_OPERATIONS,
+        "fixture_freezes_schema_default_and_sparse_semantics": _has_all(
+            "\n".join(
+                f"{row.get('field')}: {row.get(kind)}"
+                for row in schema_fields.values()
+                for kind in ("create_request", "update_request")
+            ),
+            "name: required string, min_length=1, max_length=100",
+            "embedding_dim: integer default 4096",
+            "memory_recall_config: optional object; missing/null expands to full MEMORY_RECALL_CONFIG_DEFAULTS or Rust create-payload helper output",
+            "memory_recall_config: optional sparse object; omitted leaves existing value, explicit null resets defaults, object writes sparse normalized patch",
+            "diary_auto_rule: optional object; router replaces None with DEFAULT_DIARY_AUTO_RULE",
+            "moment_auto_rule: optional sparse object; explicit null resets to DEFAULT_MOMENT_AUTO_RULE",
+        ),
+        "fixture_keeps_operations_python_owned_and_not_ready": all(
+            operation.get("traffic_owner") == "Python"
+            and operation.get("db_write_owner") == "Python"
+            and operation.get("rust_public_router") is None
+            and operation.get("cutover_ready") is False
+            and "DEFAULT_API_UPSTREAM" in operation.get("gateway_surface", "")
+            for operation in operations
+        ),
+        "fixture_records_create_side_effects_and_nonclaims": _has_all(
+            "\n".join(create.get("python_side_effects", [])),
+            "ensure_default_prompt_templates(db, user.id)",
+            "ensure_default_prompt_schemes(db, user.id)",
+            "fill_default_scheme_ids(db, user.id, create_data)",
+            "validate_template_bindings(db, user.id, create_data)",
+            "validate_scheme_bindings(db, user.id, create_data)",
+            "upsert_auto_fill_config after create",
+        )
+        and _has_all(
+            create.get("stop_line", ""),
+            "not a Rust POST handler",
+            "not prompt/default-scheme or auto-fill side-effect ownership",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
+        "fixture_records_update_sparse_null_semantics_and_nonclaims": _has_all(
+            "\n".join(update.get("request_shape", []) + update.get("defaults_and_nulls", [])),
+            "CharacterUpdate.model_dump(exclude_unset=True) preserves sparse update semantics",
+            "omitted fields leave existing character columns unchanged",
+            "diary_auto_rule explicit null -> DEFAULT_DIARY_AUTO_RULE",
+            "memory_recall_config omitted -> no update_data field",
+            "memory_recall_config explicit null -> full MEMORY_RECALL_CONFIG_DEFAULTS or Rust update-payload helper equivalent",
+        )
+        and _has_all(
+            update.get("stop_line", ""),
+            "not a Rust PATCH handler beyond /memory-toggles",
+            "not memory-write side-effect ownership",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
+        "fixture_keeps_non_claims_explicit": fixture.get("non_claims") == EXPECTED_NON_CLAIMS,
+    }
+
+
+def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) -> dict[str, bool]:
+    return {
+        "rust_contract_module_matches_fixture_and_nonclaims": _has_all(
+            contracts_rs,
+            "pub struct CharacterWriteFieldContract",
+            "pub struct CharacterWriteOperationContract",
+            "pub struct CharacterWriteContracts",
+            "pub fn character_write_contracts() -> CharacterWriteContracts",
+            "character_write_contracts_match_shared_truth_source",
+            "character_write_contracts_keep_create_update_below_public_cutover",
+            "character_write_contracts_anchor_memory_recall_helper_truth",
+            "POST /api/v1/characters create",
+            "PATCH /api/v1/characters/{character_id} update",
+            "not character create/update Rust public route ownership",
+            "not gateway-routed character POST/PATCH ownership",
+        ),
+        "rust_parity_payload_and_endpoint_expose_write_contracts": _has_all(
+            app_rs,
+            "pub character_write_contracts: CharacterWriteContracts",
+            "character_write_contracts: character_write_contracts()",
+            '"/_internal/characters/write-contracts"',
+            "Json(character_write_contracts())",
+            "router_serves_internal_character_write_contracts",
+        )
+        and _has_all(
+            lib_rs,
+            "pub mod character_write_contracts;",
+            "CharacterWriteContracts",
+            "CharacterWriteFieldContract",
+            "CharacterWriteOperationContract",
+            "character_write_contracts",
+        ),
+    }
+
+
+def audit_python_router_schema_truth(*, schema: str, router: str, candidate_write: str) -> dict[str, bool]:
+    normalized_router = _normalize(router)
+    return {
+        "python_schema_keeps_character_create_update_shape": _has_all(
+            schema,
+            "class CharacterCreate(BaseModel):",
+            "name: str = Field(..., min_length=1, max_length=100)",
+            "embedding_dim: int = 4096",
+            "diary_enabled: bool = True",
+            "moment_enabled: bool = True",
+            "festivals_enabled: bool = True",
+            "memory_recall_config: MemoryRecallConfig | None = None",
+            "class CharacterUpdate(BaseModel):",
+            "name: str | None = Field(None, min_length=1, max_length=100)",
+            "diary_enabled: bool | None = None",
+            "memory_recall_config: MemoryRecallConfig | None = None",
+        ),
+        "python_create_router_keeps_default_scaffolding_and_autofill_side_effects": _has_all(
+            normalized_router,
+            "@router.post(\"\", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)",
+            "async def create_character(",
+            "await ensure_default_prompt_templates(db, user.id)",
+            "await ensure_default_prompt_schemes(db, user.id)",
+            "if create_data.get(\"diary_auto_rule\") is None:",
+            "create_data[\"diary_auto_rule\"] = DEFAULT_DIARY_AUTO_RULE",
+            "if create_data.get(\"moment_auto_rule\") is None:",
+            "create_data[\"moment_auto_rule\"] = DEFAULT_MOMENT_AUTO_RULE",
+            "build_candidate_character_memory_recall_create_payload( memory_recall_config=create_data.get(\"memory_recall_config\"), )",
+            "elif create_data.get(\"memory_recall_config\") is None:",
+            "create_data[\"memory_recall_config\"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}",
+            "await fill_default_scheme_ids(db, user.id, create_data)",
+            "await validate_template_bindings(db, user.id, create_data)",
+            "await validate_scheme_bindings(db, user.id, create_data)",
+            "await upsert_auto_fill_config(",
+        ),
+        "python_update_router_keeps_sparse_null_and_validation_shape": _has_all(
+            normalized_router,
+            "@router.patch(\"/{character_id}\", response_model=CharacterResponse)",
+            "async def update_character(",
+            "update_data = body.model_dump(exclude_unset=True)",
+            "if \"diary_auto_rule\" in update_data and update_data[\"diary_auto_rule\"] is None:",
+            "update_data[\"diary_auto_rule\"] = DEFAULT_DIARY_AUTO_RULE",
+            "if \"moment_auto_rule\" in update_data and update_data[\"moment_auto_rule\"] is None:",
+            "update_data[\"moment_auto_rule\"] = DEFAULT_MOMENT_AUTO_RULE",
+            "request_payload=body.model_dump(exclude_unset=True)",
+            "if \"memory_recall_config\" in update_data:",
+            "update_data.pop(\"memory_recall_config\", None)",
+            "elif \"memory_recall_config\" in update_data and update_data[\"memory_recall_config\"] is None:",
+            "await validate_template_bindings(db, user.id, update_data)",
+            "await validate_scheme_bindings(db, user.id, update_data)",
+            "for key, value in update_data.items(): setattr(character, key, value)",
+        ),
+        "python_candidate_client_scopes_rust_helpers_to_memory_recall_only": _has_all(
+            candidate_write,
+            "async def build_candidate_character_memory_recall_create_payload(",
+            '"/_internal/character-memory/recall/create-payload"',
+            "async def build_candidate_character_memory_recall_update_payload(",
+            '"/_internal/character-memory/recall/update-payload"',
+            "async def build_candidate_character_memory_recall_response_payload(",
+            '"/_internal/character-memory/recall/response-payload"',
+        )
+        and "character-write" not in candidate_write
+        and "create_character" not in candidate_write,
+    }
+
+
+def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, characters_public_api_rs: str, nginx_conf: str, entrypoint: str) -> dict[str, bool]:
+    normalized_nginx = _normalize(nginx_conf)
+    detail_block = _location_block(nginx_conf, CHARACTER_DETAIL_LOCATION)
+    return {
+        "rust_public_api_has_no_character_create_update_route_owner": _has_all(
+            rust_public_api_mod,
+            '.route("/api/v1/characters", get(characters::list_characters))',
+            '"/api/v1/characters/{character_id}"',
+            "get(characters::get_character)",
+            "delete(characters::delete_character)",
+            '"/api/v1/characters/{character_id}/memory-toggles"',
+            "patch(characters::update_memory_toggles)",
+        )
+        and "post(characters::" not in rust_public_api_mod
+        and rust_public_api_mod.count("patch(characters::") == 1,
+        "rust_character_public_handler_has_no_create_update_handler": _has_all(
+            characters_public_api_rs,
+            "pub async fn list_characters(",
+            "pub async fn get_character(",
+            "pub async fn delete_character(",
+            "pub async fn update_memory_toggles(",
+        )
+        and "pub async fn create_character(" not in characters_public_api_rs
+        and "pub async fn update_character(" not in characters_public_api_rs,
+        "nginx_keeps_character_post_patch_delete_on_default_lane": _has_all(
+            normalized_nginx,
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "location = /api/v1/characters {",
+            CHARACTER_DETAIL_LOCATION,
+        )
+        and _has_all(
+            detail_block,
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and "location ^~ /api/v1/characters" not in nginx_conf,
+        "entrypoint_has_no_character_write_upstream_split": _has_all(
+            entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
+        )
+        and "CHARACTERS_API_UPSTREAM" not in entrypoint,
+    }
+
+
+def audit_route_matrix_and_docs(*, public_route_family_fixture: dict[str, Any], route_owner_manifest: str, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    remaining_row = _route_family_row(public_route_family_fixture, "/api/v1/characters CRUD except memory toggles")
+    read_row = _route_family_row(public_route_family_fixture, "/api/v1/characters list/detail read-only catalog")
+    rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
+    long_tail_manifest = next(
+        row
+        for row in rows
+        if "/api/v1/characters` CRUD except memory toggles" in row["Route prefix / domain"]
+    )
+    readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    evidence_section = _normalize(_section(verification_evidence, "## Character write contract truth audit"))
+    command = "audit_backend_rust_character_write_contract_truth.py"
+    return {
+        "route_matrix_keeps_character_write_owner_python": remaining_row.get("traffic_owner") == "Python"
+        and remaining_row.get("db_write_owner") == "Python"
+        and remaining_row.get("cutover_ready") is False
+        and "character create/update writes" in remaining_row.get("stop_line", "")
+        and "no Rust character create/update gateway route owner" in read_row.get("rust_public_surface", ""),
+        "manifest_keeps_character_write_owner_python": long_tail_manifest["Traffic owner"] == "Python"
+        and long_tail_manifest["DB write owner"] == "Python"
+        and "no character create/update gateway owner" in long_tail_manifest["Evidence"],
+        "readme_indexes_character_write_contract_nonclaim": _has_all(
+            readme_addendum,
+            "`character_write_contracts.rs`",
+            "`character_write_contracts.json`",
+            f"`{command}`",
+            "Character create/update request/default contract prep",
+            "POST/PATCH public Rust route owner",
+            "prompt default-template/default-scheme scaffolding or auto-fill side-effect ownership",
+            "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+        ),
+        "verification_evidence_indexes_character_write_contract_nonclaim": _has_all(
+            evidence_section,
+            f"python3 scripts/{command} --artifacts-dir .omx/artifacts/character-write-contract-truth-audit",
+            "character_write_contracts.json",
+            "character_write_contracts.rs",
+            "POST `/api/v1/characters` create",
+            "PATCH `/api/v1/characters/{character_id}` update",
+            "does **not** prove character create/update Rust public route ownership",
+            "does **not** prove gateway-routed character POST/PATCH ownership",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    fixture: dict[str, Any],
+    contracts_rs: str,
+    app_rs: str,
+    lib_rs: str,
+    rust_public_api_mod: str,
+    characters_public_api_rs: str,
+    python_schema: str,
+    python_router: str,
+    rust_candidate_write: str,
+    nginx_conf: str,
+    entrypoint: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    contract_checks = audit_contract_fixture(fixture)
+    rust_checks = audit_rust_contract_surface(
+        contracts_rs=contracts_rs,
+        app_rs=app_rs,
+        lib_rs=lib_rs,
+    )
+    python_checks = audit_python_router_schema_truth(
+        schema=python_schema,
+        router=python_router,
+        candidate_write=rust_candidate_write,
+    )
+    gateway_checks = audit_gateway_and_public_route_boundary(
+        rust_public_api_mod=rust_public_api_mod,
+        characters_public_api_rs=characters_public_api_rs,
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+    )
+    route_docs_checks = audit_route_matrix_and_docs(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "contract_fixture_ready": all(contract_checks.values()),
+        "rust_contract_surface_ready": all(rust_checks.values()),
+        "python_router_schema_ready": all(python_checks.values()),
+        "gateway_public_route_boundary_ready": all(gateway_checks.values()),
+        "route_matrix_docs_ready": all(route_docs_checks.values()),
+    }
+    stop_line["character_write_contract_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "character_write_contract_truth_ready" and not ok
+    ]
+    if stop_line["character_write_contract_truth_ready"]:
+        conclusion = (
+            "Character write contract truth is executable as request/default prep only: "
+            "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
+            "memory-recall normalization helpers, while Python keeps POST/PATCH public route traffic, "
+            "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
+            "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
+            "not gateway-routed DELETE ownership, not broad /api cutover, and not Python retirement."
+        )
+    else:
+        conclusion = "Character write contract truth still drifts: " + ", ".join(failing_checks) + "."
+
+    return {
+        "files": {
+            "fixture": display_path(CONTRACT_FIXTURE),
+            "contracts_rs": display_path(CONTRACTS_RS),
+            "app_rs": display_path(APP_RS),
+            "lib_rs": display_path(LIB_RS),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "characters_public_api_rs": display_path(CHARACTERS_PUBLIC_API_RS),
+            "python_schema": display_path(PYTHON_SCHEMA),
+            "python_router": display_path(PYTHON_ROUTER),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "contract_fixture": contract_checks,
+            "rust_contract_surface": rust_checks,
+            "python_router_schema": python_checks,
+            "gateway_public_route_boundary": gateway_checks,
+            "route_matrix_docs": route_docs_checks,
+        },
+        "stop_line": stop_line,
+        "non_claims": EXPECTED_NON_CLAIMS,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether character create/update write contract prep stays executable, "
+            "Python-owned, and non-overclaiming."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        fixture=_read_json(CONTRACT_FIXTURE),
+        contracts_rs=_read(CONTRACTS_RS),
+        app_rs=_read(APP_RS),
+        lib_rs=_read(LIB_RS),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        characters_public_api_rs=_read(CHARACTERS_PUBLIC_API_RS),
+        python_schema=_read(PYTHON_SCHEMA),
+        python_router=_read(PYTHON_ROUTER),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[character-write-contract-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["character_write_contract_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

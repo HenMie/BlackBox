@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_character_write_contract_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_character_write_contract_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "fixture": module._read_json(module.CONTRACT_FIXTURE),
+        "contracts_rs": (REPO_ROOT / "rust/crates/api-shell/src/character_write_contracts.rs").read_text(),
+        "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
+        "rust_public_api_mod": (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text(),
+        "characters_public_api_rs": (REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs").read_text(),
+        "python_schema": (REPO_ROOT / "backend/app/schemas/character.py").read_text(),
+        "python_router": (REPO_ROOT / "backend/app/routers/characters.py").read_text(),
+        "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "public_route_family_fixture": module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE),
+        "route_owner_manifest": (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_character_write_contract_truth_audit_is_ready_and_nonclaim():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "contract_fixture_ready": True,
+        "rust_contract_surface_ready": True,
+        "python_router_schema_ready": True,
+        "gateway_public_route_boundary_ready": True,
+        "route_matrix_docs_ready": True,
+        "character_write_contract_truth_ready": True,
+    }
+    assert "not gateway-routed character POST/PATCH ownership" in summary["non_claims"]
+    assert "not character create/update Rust public route ownership" in summary["conclusion"]
+    assert summary["checks"]["contract_fixture"][
+        "fixture_records_create_side_effects_and_nonclaims"
+    ] is True
+    assert summary["checks"]["contract_fixture"][
+        "fixture_records_update_sparse_null_semantics_and_nonclaims"
+    ] is True
+
+
+def test_character_write_contract_truth_rejects_rust_owner_claim():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["operations"][0]["traffic_owner"] = "Rust"
+    fixture["operations"][0]["rust_public_router"] = "POST /api/v1/characters"
+
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_keeps_operations_python_owned_and_not_ready"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_missing_create_side_effect():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["operations"][0]["python_side_effects"] = [
+        effect
+        for effect in fixture["operations"][0]["python_side_effects"]
+        if "ensure_default_prompt_templates" not in effect
+    ]
+
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_records_create_side_effects_and_nonclaims"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_update_sparse_semantics_drift():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["operations"][1]["request_shape"][0] = "CharacterUpdate writes a full payload"
+
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_records_update_sparse_null_semantics_and_nonclaims"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_public_post_route():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/characters", post(characters::create_character))\n',
+    )
+
+    assert summary["checks"]["gateway_public_route_boundary"][
+        "rust_public_api_has_no_character_create_update_route_owner"
+    ] is False
+    assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_public_update_handler():
+    module = _load_module()
+    characters_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs").read_text()
+    summary = _summary(
+        module,
+        characters_public_api_rs=characters_rs
+        + "\npub async fn update_character() {}\n",
+    )
+
+    assert summary["checks"]["gateway_public_route_boundary"][
+        "rust_character_public_handler_has_no_create_update_handler"
+    ] is False
+    assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_broad_character_gateway_exception():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    injected = nginx_conf.replace(
+        "        location /api/ {",
+        "        location ^~ /api/v1/characters { proxy_pass http://${RUST_API_UPSTREAM}; }\n"
+        "        location /api/ {",
+        1,
+    )
+
+    summary = _summary(module, nginx_conf=injected)
+
+    assert summary["checks"]["gateway_public_route_boundary"][
+        "nginx_keeps_character_post_patch_delete_on_default_lane"
+    ] is False
+    assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False

@@ -1441,6 +1441,20 @@ work:
    slice.
    Character memory-toggle writes now land on Rust as a rollback-scoped regex
    exception; direct character DELETE exists only as Rust sidecar prep and is not gateway-routed; character create/update and gateway-routed DELETE beyond memory toggles remain below route-family ownership boundaries; character list/detail and conversation list/detail/messages/branches GET/OPTIONS reads are tracked as rollback-scoped read-only hybrid exceptions.
+39c6a. `character_write_contracts.rs`,
+   `character_write_contracts.json`, and
+   `audit_backend_rust_character_write_contract_truth.py` now freeze the
+   Character create/update request/default contract before any write owner
+   transfer. Character create/update request/default contract prep records
+   Python `CharacterCreate` / `CharacterUpdate` field shape, create default
+   repair, update sparse/null semantics, memory-recall helper behavior,
+   prompt default-template/default-scheme scaffolding, template/scheme
+   validation, `AICharacter` create/update writes, and auto-fill config
+   side effects while POST/PATCH public Rust route owner, gateway-routed
+   character POST/PATCH ownership, gateway-routed character DELETE ownership,
+   prompt default-template/default-scheme scaffolding or auto-fill side-effect
+   ownership, broad public `/api`, storage/artifact handoff, and Python
+   retirement remain outside this slice.
 39c7. `memory_route_family_contracts.rs`,
    `memory_route_family_contracts.json`,
    `backend/tests/contracts/test_memory_route_family_contracts.py`, and

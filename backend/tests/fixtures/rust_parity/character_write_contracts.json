@@ -1,0 +1,152 @@
+{
+  "schema_fields": [
+    {
+      "field": "name",
+      "create_request": "required string, min_length=1, max_length=100",
+      "update_request": "optional sparse string, min_length=1, max_length=100"
+    },
+    {
+      "field": "avatar_url",
+      "create_request": "optional nullable string, default None",
+      "update_request": "optional sparse nullable string"
+    },
+    {
+      "field": "embedding_model",
+      "create_request": "optional nullable string, default None",
+      "update_request": "not accepted by CharacterUpdate"
+    },
+    {
+      "field": "embedding_dim",
+      "create_request": "integer default 4096",
+      "update_request": "not accepted by CharacterUpdate"
+    },
+    {
+      "field": "prompt_template_id/diary_template_id/moment_template_id",
+      "create_request": "optional nullable UUIDs validated by validate_template_bindings",
+      "update_request": "optional sparse nullable UUIDs validated by validate_template_bindings"
+    },
+    {
+      "field": "chat_scheme_id/diary_scheme_id/moment_scheme_id",
+      "create_request": "optional nullable UUIDs filled by fill_default_scheme_ids then validate_scheme_bindings",
+      "update_request": "optional sparse nullable UUIDs validated by validate_scheme_bindings; no default fill on update"
+    },
+    {
+      "field": "diary_enabled/moment_enabled/festivals_enabled",
+      "create_request": "booleans default True",
+      "update_request": "optional sparse booleans"
+    },
+    {
+      "field": "diary_auto_rule",
+      "create_request": "optional object; router replaces None with DEFAULT_DIARY_AUTO_RULE",
+      "update_request": "optional sparse object; explicit null resets to DEFAULT_DIARY_AUTO_RULE"
+    },
+    {
+      "field": "moment_auto_rule",
+      "create_request": "optional object; router replaces None with DEFAULT_MOMENT_AUTO_RULE",
+      "update_request": "optional sparse object; explicit null resets to DEFAULT_MOMENT_AUTO_RULE"
+    },
+    {
+      "field": "memory_recall_config",
+      "create_request": "optional object; missing/null expands to full MEMORY_RECALL_CONFIG_DEFAULTS or Rust create-payload helper output",
+      "update_request": "optional sparse object; omitted leaves existing value, explicit null resets defaults, object writes sparse normalized patch"
+    }
+  ],
+  "operations": [
+    {
+      "operation": "POST /api/v1/characters create",
+      "python_route": "backend/app/routers/characters.py:create_character",
+      "request_model": "backend/app/schemas/character.py:CharacterCreate",
+      "rust_internal_helpers": [
+        "/_internal/characters/write-contracts",
+        "/_internal/character-memory/recall/create-payload",
+        "/_internal/character-memory/recall/response-payload"
+      ],
+      "rust_public_router": null,
+      "gateway_surface": "POST /api/v1/characters remains DEFAULT_API_UPSTREAM; no nginx exception and no Rust public POST route owner",
+      "request_shape": [
+        "CharacterCreate.model_dump() includes create defaults before router-side default repair",
+        "name is required and bounded to 1..100 characters",
+        "embedding_dim defaults to 4096 and is create-only",
+        "template and scheme ids are nullable UUID bindings",
+        "memory_recall_config accepts modern and legacy alias shape through MemoryRecallConfig normalization"
+      ],
+      "defaults_and_nulls": [
+        "diary_auto_rule None -> DEFAULT_DIARY_AUTO_RULE",
+        "moment_auto_rule None -> DEFAULT_MOMENT_AUTO_RULE",
+        "memory_recall_config missing/null -> full MEMORY_RECALL_CONFIG_DEFAULTS unless Rust candidate helper supplies equivalent payload",
+        "diary_enabled, moment_enabled, festivals_enabled default true"
+      ],
+      "python_side_effects": [
+        "ensure_default_prompt_templates(db, user.id)",
+        "ensure_default_prompt_schemes(db, user.id)",
+        "fill_default_scheme_ids(db, user.id, create_data)",
+        "validate_template_bindings(db, user.id, create_data)",
+        "validate_scheme_bindings(db, user.id, create_data)",
+        "AICharacter row insert plus db.commit() and db.refresh(character)",
+        "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create"
+      ],
+      "candidate_helpers": [
+        "build_candidate_character_memory_recall_create_payload(memory_recall_config=...) only normalizes memory_recall_config",
+        "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
+      ],
+      "traffic_owner": "Python",
+      "db_write_owner": "Python",
+      "job_emitter_owner": "Python where write side effects exist",
+      "rollback_target": "Python",
+      "cutover_ready": false,
+      "stop_line": "Create request contract prep freezes Python request/default/side-effect shape only; it is not a Rust POST handler, not gateway ownership, not prompt/default-scheme or auto-fill side-effect ownership, not broad /api cutover, and not Python retirement."
+    },
+    {
+      "operation": "PATCH /api/v1/characters/{character_id} update",
+      "python_route": "backend/app/routers/characters.py:update_character",
+      "request_model": "backend/app/schemas/character.py:CharacterUpdate",
+      "rust_internal_helpers": [
+        "/_internal/characters/write-contracts",
+        "/_internal/character-memory/recall/update-payload",
+        "/_internal/character-memory/recall/response-payload"
+      ],
+      "rust_public_router": null,
+      "gateway_surface": "PATCH /api/v1/characters/{character_id} remains DEFAULT_API_UPSTREAM; no nginx exception and no Rust public PATCH route owner except /memory-toggles",
+      "request_shape": [
+        "CharacterUpdate.model_dump(exclude_unset=True) preserves sparse update semantics",
+        "omitted fields leave existing character columns unchanged",
+        "explicit null resets only diary_auto_rule, moment_auto_rule, and memory_recall_config defaults where router handles them",
+        "template and scheme ids are nullable UUID bindings validated before setattr",
+        "memory_recall_config object writes a sparse normalized patch, not a full create payload"
+      ],
+      "defaults_and_nulls": [
+        "diary_auto_rule explicit null -> DEFAULT_DIARY_AUTO_RULE",
+        "moment_auto_rule explicit null -> DEFAULT_MOMENT_AUTO_RULE",
+        "memory_recall_config omitted -> no update_data field",
+        "memory_recall_config explicit null -> full MEMORY_RECALL_CONFIG_DEFAULTS or Rust update-payload helper equivalent"
+      ],
+      "python_side_effects": [
+        "_load_owned_character_or_404(db, character_id, user.id)",
+        "validate_template_bindings(db, user.id, update_data)",
+        "validate_scheme_bindings(db, user.id, update_data)",
+        "for key, value in update_data.items(): setattr(character, key, value)",
+        "db.commit() and db.refresh(character)"
+      ],
+      "candidate_helpers": [
+        "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config",
+        "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
+      ],
+      "traffic_owner": "Python",
+      "db_write_owner": "Python",
+      "job_emitter_owner": "Python where write side effects exist",
+      "rollback_target": "Python",
+      "cutover_ready": false,
+      "stop_line": "Update request contract prep freezes Python sparse/null/default and validation behavior only; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+    }
+  ],
+  "non_claims": [
+    "not character create/update Rust public route ownership",
+    "not gateway-routed character POST/PATCH ownership",
+    "not gateway-routed character DELETE ownership",
+    "not prompt default-template/default-scheme scaffolding ownership",
+    "not auto-fill config side-effect ownership",
+    "not memory-write side-effect ownership",
+    "not broad public /api cutover",
+    "not Python retirement"
+  ]
+}

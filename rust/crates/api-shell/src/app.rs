@@ -47,9 +47,9 @@ use crate::{
     BackupStartMaterializeRequest, CalendarContracts, CharacterConversationContracts,
     CharacterHttpErrorCase, CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
-    ConversationHttpErrorContracts, ConversationReadContracts, ErrorReportContracts,
-    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
+    CharacterMemoryToggleState, CharacterReadContracts, CharacterWriteContracts,
+    ConversationHttpErrorCase, ConversationHttpErrorContracts, ConversationReadContracts,
+    ErrorReportContracts, ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
     ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
     ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
     ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
@@ -99,9 +99,9 @@ use crate::{
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
     character_conversation_contracts, character_http_error_contracts, character_read_contracts,
-    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
-    error_report_contracts, export_download_missing_file_contracts,
+    character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
+    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
+    delete_media_upload, error_report_contracts, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
@@ -239,6 +239,7 @@ pub struct ParityContractsPayload {
     pub error_report_contracts: ErrorReportContracts,
     pub user_profile_contracts: UserProfileContracts,
     pub character_read_contracts: CharacterReadContracts,
+    pub character_write_contracts: CharacterWriteContracts,
     pub character_conversation_contracts: CharacterConversationContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
@@ -302,6 +303,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         error_report_contracts: error_report_contracts(),
         user_profile_contracts: user_profile_contracts(),
         character_read_contracts: character_read_contracts(),
+        character_write_contracts: character_write_contracts(),
         character_conversation_contracts: character_conversation_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
@@ -704,6 +706,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/characters/read-contracts",
             get(|| async move { Json(character_read_contracts()) }),
+        )
+        .route(
+            "/_internal/characters/write-contracts",
+            get(|| async move { Json(character_write_contracts()) }),
         )
         .route(
             "/_internal/character-conversations/contracts",
@@ -4417,6 +4423,42 @@ mod tests {
             payload.character_conversation_contracts.surfaces[1].traffic_owner,
             "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
         );
+        assert_eq!(
+            payload.character_write_contracts.operations[0].operation,
+            "POST /api/v1/characters create"
+        );
+        assert!(
+            payload.character_write_contracts.operations[0]
+                .python_side_effects
+                .iter()
+                .any(|effect| effect.contains("ensure_default_prompt_templates"))
+        );
+        assert_eq!(
+            payload.character_write_contracts.operations[1].operation,
+            "PATCH /api/v1/characters/{character_id} update"
+        );
+        assert!(
+            payload.character_write_contracts.operations[1]
+                .request_shape
+                .iter()
+                .any(|shape| shape.contains("exclude_unset=True"))
+        );
+        assert!(
+            payload
+                .character_write_contracts
+                .operations
+                .iter()
+                .all(|operation| operation.traffic_owner == "Python"
+                    && operation.rust_public_router.is_none()
+                    && !operation.cutover_ready)
+        );
+        assert!(
+            payload
+                .character_write_contracts
+                .non_claims
+                .iter()
+                .any(|claim| claim == "not gateway-routed character POST/PATCH ownership")
+        );
         assert!(
             payload
                 .character_conversation_contracts
@@ -5714,6 +5756,44 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("exact-match frontend create exception only")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_character_write_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/characters/write-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["operations"][0]["operation"],
+            "POST /api/v1/characters create"
+        );
+        assert_eq!(json["operations"][0]["traffic_owner"], "Python");
+        assert_eq!(
+            json["operations"][1]["operation"],
+            "PATCH /api/v1/characters/{character_id} update"
+        );
+        assert!(json["operations"][1]["rust_public_router"].is_null());
+        assert!(
+            json["non_claims"]
+                .as_array()
+                .expect("nonclaims")
+                .iter()
+                .any(|claim| claim == "not Python retirement")
         );
     }
 
