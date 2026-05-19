@@ -678,6 +678,10 @@ async def test_memory_table_fill_missing_resource_materializes_rust_helper_when_
     with (
         patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
         patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_update",
+            new_callable=AsyncMock,
+        ),
+        patch(
             materialize_patch,
             new=AsyncMock(return_value={"status_code": 404, "detail": expected_detail}),
         ) as mock_materialize,
@@ -735,6 +739,10 @@ async def test_memory_table_fill_missing_resource_maps_rust_control_plane_error_
     with (
         patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
         patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_update",
+            new_callable=AsyncMock,
+        ),
+        patch(
             materialize_patch,
             new=AsyncMock(
                 side_effect=CandidateWriteClientError(
@@ -782,6 +790,61 @@ async def test_create_table_fill_scheme(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_table_fill_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_create",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.create_table_fill_scheme", new_callable=AsyncMock) as mock_create,
+    ):
+        scheme_id = uuid.uuid4()
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "My Scheme"
+        item.prompt_text = "prompt"
+        item.is_default = False
+        item.temperature = 0.3
+        item.blocks = []
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_create.return_value = item
+
+        resp = await client.post(
+            "/api/v1/memory/table-fill/schemes",
+            json={
+                "name": "My Scheme",
+                "prompt_text": "prompt",
+                "temperature": 0.3,
+                "blocks": [{"role": "system", "title": "Main", "content": "prompt"}],
+            },
+        )
+
+    assert resp.status_code == 201
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        name="My Scheme",
+        prompt_text="prompt",
+        temperature=0.3,
+        blocks=[
+            {
+                "role": "system",
+                "title": "Main",
+                "content": "prompt",
+                "enabled": True,
+                "order_no": 0,
+            }
+        ],
+    )
+    mock_create.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_update_table_fill_scheme_not_found(client, mock_db):
     """PATCH /api/v1/memory/table-fill/schemes/{id} returns 404 when missing."""
     with patch("app.routers.memory.update_table_fill_scheme", new_callable=AsyncMock) as mock_update:
@@ -793,6 +856,46 @@ async def test_update_table_fill_scheme_not_found(client, mock_db):
 
         assert resp.status_code == 404
         assert resp.json()["detail"] == "Scheme not found"
+
+
+@pytest.mark.asyncio
+async def test_update_table_fill_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_update",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.update_table_fill_scheme", new_callable=AsyncMock) as mock_update,
+    ):
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "updated"
+        item.prompt_text = "prompt"
+        item.is_default = False
+        item.temperature = 0.7
+        item.blocks = []
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_update.return_value = item
+
+        resp = await client.patch(
+            f"/api/v1/memory/table-fill/schemes/{scheme_id}",
+            json={"name": "updated", "temperature": 0.7},
+        )
+
+    assert resp.status_code == 200
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        scheme_id=scheme_id,
+        update_fields=["name", "temperature"],
+    )
+    mock_update.assert_awaited_once()
 
 
 @pytest.mark.asyncio

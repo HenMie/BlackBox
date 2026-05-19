@@ -67,6 +67,7 @@ pub mod memory_table_fill_embedding_runtime;
 pub mod memory_table_fill_finalize_plan;
 pub mod memory_table_fill_http_errors;
 pub mod memory_table_fill_response_parser;
+pub mod memory_table_fill_scheme_preflight;
 pub mod memory_table_fill_sql_repository;
 pub mod message_history_read_contracts;
 pub mod message_media;
@@ -469,6 +470,14 @@ pub use memory_table_fill_response_parser::{
     parse_memory_table_fill_apply_request, parse_memory_table_fill_apply_runtime_request,
     parse_memory_table_fill_coat_response, parse_memory_table_fill_json_response,
     parse_memory_table_fill_llm_response,
+};
+pub use memory_table_fill_scheme_preflight::{
+    MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE,
+    MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
+    MemoryTableFillSchemeBlockPreflightRequest, MemoryTableFillSchemeCreatePreflightRequest,
+    MemoryTableFillSchemeCreatePreflightResponse, MemoryTableFillSchemePreflightError,
+    MemoryTableFillSchemeUpdatePreflightRequest, MemoryTableFillSchemeUpdatePreflightResponse,
+    preflight_memory_table_fill_scheme_create, preflight_memory_table_fill_scheme_update,
 };
 pub use memory_table_fill_sql_repository::{
     MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, SqlxMemoryTableFillMutationRepository,

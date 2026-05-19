@@ -104,6 +104,8 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_rebuild_status_not_found_error,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
+    preflight_candidate_memory_table_fill_scheme_create,
+    preflight_candidate_memory_table_fill_scheme_update,
     rust_candidate_write_enabled,
 )
 
@@ -420,6 +422,17 @@ async def add_table_fill_scheme(
     blocks_data = None
     if body.blocks:
         blocks_data = [b.model_dump() for b in body.blocks]
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_create(
+                user_id=user.id,
+                name=body.name,
+                prompt_text=body.prompt_text,
+                temperature=body.temperature,
+                blocks=blocks_data,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     return await create_table_fill_scheme(
         db, user.id, body.name, body.prompt_text,
         temperature=body.temperature, blocks_data=blocks_data,
@@ -433,6 +446,16 @@ async def edit_table_fill_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    update_fields = list(body.model_dump(exclude_unset=True).keys())
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_update(
+                user_id=user.id,
+                scheme_id=scheme_id,
+                update_fields=update_fields,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     try:
         scheme = await update_table_fill_scheme(
             db,

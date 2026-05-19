@@ -29,8 +29,12 @@ RUNTIME_JOB_QUEUE_CONTRACTS = REPO_ROOT / "rust/crates/api-shell/src/runtime_job
 MEMORY_REBUILD_CONTRACT_CATALOG = (
     REPO_ROOT / "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs"
 )
+MEMORY_TABLE_FILL_SCHEME_PREFLIGHT = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs"
+)
 MEMORY_RAG = REPO_ROOT / "rust/crates/memory-rag/src/lib.rs"
 RUNTIME_KERNEL_TESTS = REPO_ROOT / "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
@@ -172,6 +176,9 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "memory_route_family_contracts_match_shared_truth_source",
             "memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover",
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
+            "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
+            "/_internal/memory/table-fill/schemes/create-boundary/preflight",
+            "/_internal/memory/table-fill/schemes/update-boundary/preflight",
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -192,6 +199,9 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "MemoryRouteFamilyContracts",
             "MemoryRouteFamilySurfaceContract",
             "memory_route_family_contracts",
+            "pub mod memory_table_fill_scheme_preflight;",
+            "MemoryTableFillSchemeCreatePreflightRequest",
+            "preflight_memory_table_fill_scheme_create",
         ),
     }
 
@@ -308,7 +318,7 @@ def audit_memory_public_read_gateway(
     }
 
 
-def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str) -> dict[str, bool]:
+def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str, memory_table_fill_scheme_preflight: str, rust_candidate_write: str) -> dict[str, bool]:
     memory_surface = retrieve_fixture
     public_memory_row = next(
         row
@@ -351,6 +361,37 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "table_fill/all",
             "memory read-only GET/OPTIONS gateway exceptions",
             "default table-fill scheme creation/legacy block patching",
+        ),
+        "table_fill_scheme_preflight_stays_internal_and_python_owned": _has_all(
+            memory_table_fill_scheme_preflight,
+            "MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE",
+            '"/_internal/memory/table-fill/schemes/create-boundary/preflight"',
+            "MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE",
+            '"/_internal/memory/table-fill/schemes/update-boundary/preflight"',
+            "MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL",
+            "SELECT is_default FROM table_fill_schemes WHERE id = $1 AND user_id = $2",
+            "does not insert or update table_fill_schemes",
+            "does not insert/update/delete table_fill_scheme_blocks",
+            "does not add gateway POST/PATCH/DELETE exceptions",
+            "does not migrate table_fill/all runtime ownership",
+            "does not retire Python",
+        )
+        and "INSERT INTO table_fill_schemes" not in memory_table_fill_scheme_preflight
+        and "UPDATE table_fill_schemes" not in memory_table_fill_scheme_preflight
+        and "DELETE FROM table_fill_schemes" not in memory_table_fill_scheme_preflight
+        and _has_all(
+            memory_router,
+            "preflight_candidate_memory_table_fill_scheme_create",
+            "preflight_candidate_memory_table_fill_scheme_update",
+            "await create_table_fill_scheme(",
+            "await update_table_fill_scheme(",
+        )
+        and _has_all(
+            rust_candidate_write,
+            "async def preflight_candidate_memory_table_fill_scheme_create(",
+            '"/_internal/memory/table-fill/schemes/create-boundary/preflight"',
+            "async def preflight_candidate_memory_table_fill_scheme_update(",
+            '"/_internal/memory/table-fill/schemes/update-boundary/preflight"',
         ),
         "runtime_truth_keeps_table_fill_all_and_memory_writes_python_owned": _has_all(
             normalized_runtime,
@@ -465,8 +506,10 @@ def build_summary(
     runtime_domain_ownership: str,
     runtime_job_queue_contracts: str,
     memory_rebuild_contract_catalog: str,
+    memory_table_fill_scheme_preflight: str,
     memory_rag: str,
     runtime_kernel_tests: str,
+    rust_candidate_write: str,
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -488,8 +531,10 @@ def build_summary(
         runtime_domain_ownership=runtime_domain_ownership,
         runtime_job_queue_contracts=runtime_job_queue_contracts,
         memory_rebuild_contract_catalog=memory_rebuild_contract_catalog,
+        memory_table_fill_scheme_preflight=memory_table_fill_scheme_preflight,
         memory_rag=memory_rag,
         runtime_kernel_tests=runtime_kernel_tests,
+        rust_candidate_write=rust_candidate_write,
     )
     docs_checks = audit_docs(
         route_owner_manifest=route_owner_manifest,
@@ -541,8 +586,10 @@ def build_summary(
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "runtime_job_queue_contracts": display_path(RUNTIME_JOB_QUEUE_CONTRACTS),
             "memory_rebuild_contract_catalog": display_path(MEMORY_REBUILD_CONTRACT_CATALOG),
+            "memory_table_fill_scheme_preflight": display_path(MEMORY_TABLE_FILL_SCHEME_PREFLIGHT),
             "memory_rag": display_path(MEMORY_RAG),
             "runtime_kernel_tests": display_path(RUNTIME_KERNEL_TESTS),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
@@ -593,8 +640,10 @@ def main() -> None:
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
         runtime_job_queue_contracts=_read(RUNTIME_JOB_QUEUE_CONTRACTS),
         memory_rebuild_contract_catalog=_read(MEMORY_REBUILD_CONTRACT_CATALOG),
+        memory_table_fill_scheme_preflight=_read(MEMORY_TABLE_FILL_SCHEME_PREFLIGHT),
         memory_rag=_read(MEMORY_RAG),
         runtime_kernel_tests=_read(RUNTIME_KERNEL_TESTS),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

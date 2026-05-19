@@ -39,6 +39,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs"
                     .to_string(),
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs".to_string(),
+                "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs".to_string(),
                 "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs".to_string(),
@@ -58,6 +59,8 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "/_internal/memory-rebuild/control-plane/cancel-orchestration".to_string(),
                 "/_internal/memory/table-fill/error/scheme-not-found/materialize".to_string(),
                 "/_internal/memory/table-fill/error/block-not-found/materialize".to_string(),
+                "/_internal/memory/table-fill/schemes/create-boundary/preflight".to_string(),
+                "/_internal/memory/table-fill/schemes/update-boundary/preflight".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start-gate".to_string(),
@@ -76,7 +79,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python via removing the memory read-only GET/OPTIONS nginx exceptions".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
+                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
@@ -185,6 +188,16 @@ mod tests {
                 .iter()
                 .any(|source| source == "rust/crates/api-shell/src/public_api/mod.rs")
         );
+        assert!(
+            surface.rust_contract_sources.iter().any(|source| source
+                == "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs")
+        );
+        assert!(surface.rust_internal_helpers.iter().any(
+            |helper| helper == "/_internal/memory/table-fill/schemes/create-boundary/preflight"
+        ));
+        assert!(surface.rust_internal_helpers.iter().any(
+            |helper| helper == "/_internal/memory/table-fill/schemes/update-boundary/preflight"
+        ));
         assert!(surface.stop_line.contains(
             "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list"
         ));

@@ -770,6 +770,46 @@ async def materialize_candidate_memory_table_fill_block_not_found_detail() -> di
     )
 
 
+async def preflight_candidate_memory_table_fill_scheme_create(
+    *,
+    user_id: uuid.UUID,
+    name: str,
+    prompt_text: str,
+    temperature: float,
+    blocks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    block_payload = _candidate_json_safe(blocks or [])
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/create-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "name": name,
+            "prompt_text": prompt_text,
+            "temperature": temperature,
+            "block_count": len(blocks or []),
+            "blocks": block_payload,
+        },
+        "Rust memory table-fill scheme create preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_fill_scheme_update(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+    update_fields: list[str],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/update-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+            "update_fields": update_fields,
+        },
+        "Rust memory table-fill scheme update preflight endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_provider_validation_plan(
     *,
     provider: str,

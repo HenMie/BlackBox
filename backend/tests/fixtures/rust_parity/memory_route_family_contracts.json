@@ -12,6 +12,7 @@
                 "rust/crates/memory-rag/src/lib.rs",
                 "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs",
                 "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
+                "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs",
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
                 "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs",
@@ -31,6 +32,8 @@
                 "/_internal/memory-rebuild/control-plane/cancel-orchestration",
                 "/_internal/memory/table-fill/error/scheme-not-found/materialize",
                 "/_internal/memory/table-fill/error/block-not-found/materialize",
+                "/_internal/memory/table-fill/schemes/create-boundary/preflight",
+                "/_internal/memory/table-fill/schemes/update-boundary/preflight",
                 "/_internal/candidate-write/memory-rebuild-runtime/start",
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel",
                 "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
@@ -44,7 +47,7 @@
             "job_emitter_owner": "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only",
             "scheduler_owner": "Python",
             "rollback_target": "Python via removing the memory read-only GET/OPTIONS nginx exceptions",
-            "parity_status": "memory retrieve contracts, table-fill error materializers, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
+            "parity_status": "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
             "cutover_ready": false,
             "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; they do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
         }
