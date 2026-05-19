@@ -109,9 +109,14 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         "gateway-routed Rust GET/OPTIONS vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers"
         in memory["rust_public_surface"]
     )
+    assert "internal table-fill scheme/block and auto-config upsert preflights" in memory[
+        "rust_public_surface"
+    ]
     assert memory["traffic_owner"].startswith("hybrid")
     assert "RUST_API_UPSTREAM" in memory["gateway_surface"]
     assert "memory writes/rebuild/status/runtime" in memory["gateway_surface"]
+    assert "auto-fill config PUT ownership" in memory["stop_line"]
+    assert "auto_fill_if_due orchestration" in memory["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert media["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM" in media["gateway_surface"]

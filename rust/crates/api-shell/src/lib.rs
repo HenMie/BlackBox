@@ -62,6 +62,7 @@ pub mod memory_rebuild_runtime_start_gate;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
+pub mod memory_table_fill_auto_config_preflight;
 pub mod memory_table_fill_batch_plan;
 pub mod memory_table_fill_embedding_runtime;
 pub mod memory_table_fill_finalize_plan;
@@ -438,6 +439,13 @@ pub use memory_table_fill_apply_runtime::{
     MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
     MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
+};
+pub use memory_table_fill_auto_config_preflight::{
+    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_STOP_LINE,
+    MemoryTableFillAutoConfigPreflightError, MemoryTableFillAutoConfigUpsertPreflightRequest,
+    MemoryTableFillAutoConfigUpsertPreflightResponse,
+    preflight_memory_table_fill_auto_config_upsert,
 };
 pub use memory_table_fill_batch_plan::{
     MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE, MemoryTableFillBatchPlan,

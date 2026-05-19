@@ -810,6 +810,33 @@ async def preflight_candidate_memory_table_fill_scheme_update(
     )
 
 
+async def preflight_candidate_memory_table_fill_auto_config_upsert(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    enabled: bool,
+    scheme_id: uuid.UUID | None,
+    table_scheme_id: uuid.UUID | None,
+    context_depth: int,
+    update_frequency: int,
+    table_configs: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "enabled": enabled,
+            "scheme_id": str(scheme_id) if scheme_id is not None else None,
+            "table_scheme_id": str(table_scheme_id) if table_scheme_id is not None else None,
+            "context_depth": context_depth,
+            "update_frequency": update_frequency,
+            "table_configs": _candidate_json_safe(table_configs),
+        },
+        "Rust memory table-fill auto-config upsert preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_memory_table_fill_scheme_block_create(
     *,
     user_id: uuid.UUID,

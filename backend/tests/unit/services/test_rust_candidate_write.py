@@ -52,6 +52,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
+    preflight_candidate_memory_table_fill_auto_config_upsert,
     preflight_candidate_memory_table_fill_scheme_block_create,
     preflight_candidate_memory_table_fill_scheme_block_delete,
     preflight_candidate_memory_table_fill_scheme_block_reorder,
@@ -2418,6 +2419,45 @@ async def test_memory_table_fill_scheme_update_preflight_posts_internal_boundary
             "user_id": str(USER_ID),
             "scheme_id": str(scheme_id),
             "update_fields": ["name", "temperature"],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_auto_config_upsert_preflight_posts_internal_boundary_payload():
+    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
+    client = _successful_async_client({"upsert_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_table_fill_auto_config_upsert(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            enabled=True,
+            scheme_id=scheme_id,
+            table_scheme_id=None,
+            context_depth=3,
+            update_frequency=1,
+            table_configs={"chat_summaries": {"enabled": True, "context_depth": 5}},
+        )
+
+    assert payload == {"upsert_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "enabled": True,
+            "scheme_id": str(scheme_id),
+            "table_scheme_id": None,
+            "context_depth": 3,
+            "update_frequency": 1,
+            "table_configs": {"chat_summaries": {"enabled": True, "context_depth": 5}},
         },
     )
 

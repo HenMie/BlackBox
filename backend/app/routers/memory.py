@@ -104,6 +104,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_rebuild_status_not_found_error,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
+    preflight_candidate_memory_table_fill_auto_config_upsert,
     preflight_candidate_memory_table_fill_scheme_block_create,
     preflight_candidate_memory_table_fill_scheme_block_delete,
     preflight_candidate_memory_table_fill_scheme_block_reorder,
@@ -612,6 +613,20 @@ async def upsert_auto_fill_config_endpoint(
     table_configs_raw = {
         k: v.model_dump() for k, v in body.table_configs.items()
     } if body.table_configs else {}
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_auto_config_upsert(
+                user_id=user.id,
+                character_id=character_id,
+                enabled=body.enabled,
+                scheme_id=body.scheme_id,
+                table_scheme_id=body.table_scheme_id,
+                context_depth=body.context_depth,
+                update_frequency=body.update_frequency,
+                table_configs=table_configs_raw,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     config = await upsert_auto_fill_config(
         db, user.id, character_id,
         enabled=body.enabled,

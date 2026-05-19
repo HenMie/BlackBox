@@ -74,6 +74,7 @@ use crate::{
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
     ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
     ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
+    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
@@ -95,11 +96,13 @@ use crate::{
     MemoryRebuildRuntimeStartGateRequest, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
-    MemoryTableFillApplyRuntimeResponse, MemoryTableFillBatchPlan, MemoryTableFillBatchPlanRequest,
-    MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-    MemoryTableFillFinalizeInput, MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts,
-    MemoryTableFillParseRequest, MemoryTableFillParseResponse,
-    MemoryTableFillSchemeBlockCreatePreflightRequest,
+    MemoryTableFillApplyRuntimeResponse, MemoryTableFillAutoConfigPreflightError,
+    MemoryTableFillAutoConfigUpsertPreflightRequest,
+    MemoryTableFillAutoConfigUpsertPreflightResponse, MemoryTableFillBatchPlan,
+    MemoryTableFillBatchPlanRequest, MemoryTableFillEmbeddingRuntimeRequest,
+    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
+    MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts, MemoryTableFillParseRequest,
+    MemoryTableFillParseResponse, MemoryTableFillSchemeBlockCreatePreflightRequest,
     MemoryTableFillSchemeBlockCreatePreflightResponse,
     MemoryTableFillSchemeBlockDeletePreflightRequest,
     MemoryTableFillSchemeBlockDeletePreflightResponse,
@@ -172,7 +175,8 @@ use crate::{
     preflight_conversation_delete, preflight_conversation_message_batch_delete,
     preflight_conversation_message_delete, preflight_conversation_message_edit,
     preflight_conversation_message_regenerate, preflight_conversation_message_send,
-    preflight_conversation_update, preflight_memory_table_fill_scheme_block_create,
+    preflight_conversation_update, preflight_memory_table_fill_auto_config_upsert,
+    preflight_memory_table_fill_scheme_block_create,
     preflight_memory_table_fill_scheme_block_delete,
     preflight_memory_table_fill_scheme_block_reorder,
     preflight_memory_table_fill_scheme_block_update, preflight_memory_table_fill_scheme_create,
@@ -480,6 +484,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-table-fill-finalize-plan",
             post(candidate_write_memory_table_fill_finalize_plan),
+        )
+        .route(
+            MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
+            post(memory_table_fill_auto_config_upsert_boundary_preflight),
         )
         .route(
             MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
@@ -1304,6 +1312,15 @@ async fn candidate_write_memory_table_fill_finalize_plan(
     let mut plan = table_fill_finalize_plan(&request);
     plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics for Python finalize follow-up, but it does not run auto_fill_if_due, enqueue table_fill/all rebuild jobs, replace Python memory_writeback_finalize_task, migrate table_fill/all runtime ownership, or retire Python.".to_string();
     Ok(Json(plan))
+}
+
+async fn memory_table_fill_auto_config_upsert_boundary_preflight(
+    Json(request): Json<MemoryTableFillAutoConfigUpsertPreflightRequest>,
+) -> Result<Json<MemoryTableFillAutoConfigUpsertPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    preflight_memory_table_fill_auto_config_upsert(&request)
+        .map(Json)
+        .map_err(map_memory_table_fill_auto_config_preflight_error)
 }
 
 async fn memory_table_fill_scheme_create_boundary_preflight(
@@ -2674,6 +2691,17 @@ fn map_character_update_preflight_error(
     )
 }
 
+fn map_memory_table_fill_auto_config_preflight_error(
+    err: MemoryTableFillAutoConfigPreflightError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorPayload {
+            error: err.public_message().to_string(),
+        }),
+    )
+}
+
 fn map_memory_table_fill_scheme_preflight_error(
     err: MemoryTableFillSchemePreflightError,
 ) -> (StatusCode, Json<ErrorPayload>) {
@@ -2811,7 +2839,8 @@ mod tests {
         CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
         CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
         CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
-        CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
+        CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
@@ -6672,6 +6701,50 @@ mod tests {
                 .as_str()
                 .expect("stop_line string")
                 .contains("does not add a gateway POST exception")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_memory_table_fill_auto_config_upsert_preflight_without_db_pool()
+    {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "enabled": true,
+            "scheme_id": "00000000-0000-0000-0000-000000000333",
+            "table_scheme_id": null,
+            "context_depth": 3,
+            "update_frequency": 1,
+            "table_configs": {"chat_summaries": {"enabled": true, "context_depth": 5}}
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["upsert_allowed"], serde_json::json!(true));
+        assert_eq!(json["non_mutating"], serde_json::json!(true));
+        assert_eq!(json["table_config_count"], serde_json::json!(1));
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop_line string")
+                .contains("does not insert or update auto_fill_configs")
         );
     }
 

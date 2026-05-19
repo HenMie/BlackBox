@@ -1068,6 +1068,120 @@ async def test_reorder_table_fill_blocks_preflights_rust_boundary_when_candidate
 
 
 @pytest.mark.asyncio
+async def test_upsert_auto_fill_config_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=MagicMock())
+    mock_db.execute = AsyncMock(return_value=result)
+
+    scheme_id = uuid.uuid4()
+    table_scheme_id = uuid.uuid4()
+    config_id = uuid.uuid4()
+    table_configs = {
+        "chat_summaries": {
+            "enabled": True,
+            "context_depth": 5,
+            "update_frequency": 2,
+        },
+        "custom_notes": {
+            "enabled": False,
+            "context_depth": 4,
+            "update_frequency": 3,
+        },
+    }
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_auto_config_upsert",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.upsert_auto_fill_config", new_callable=AsyncMock) as mock_upsert,
+    ):
+        config = MagicMock()
+        config.id = config_id
+        config.user_id = USER_ID
+        config.character_id = CHAR_ID
+        config.enabled = False
+        config.scheme_id = scheme_id
+        config.table_scheme_id = table_scheme_id
+        config.context_depth = 7
+        config.update_frequency = 2
+        config.table_configs = table_configs
+        config.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        config.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_upsert.return_value = config
+
+        resp = await client.put(
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            json={
+                "enabled": False,
+                "scheme_id": str(scheme_id),
+                "table_scheme_id": str(table_scheme_id),
+                "context_depth": 7,
+                "update_frequency": 2,
+                "table_configs": table_configs,
+            },
+        )
+
+    assert resp.status_code == 200
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        enabled=False,
+        scheme_id=scheme_id,
+        table_scheme_id=table_scheme_id,
+        context_depth=7,
+        update_frequency=2,
+        table_configs=table_configs,
+    )
+    mock_upsert.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        enabled=False,
+        scheme_id=scheme_id,
+        table_scheme_id=table_scheme_id,
+        context_depth=7,
+        update_frequency=2,
+        table_configs=table_configs,
+    )
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_does_not_preflight_when_character_guard_fails(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Ai Character not found"}),
+        ),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_auto_config_upsert",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.upsert_auto_fill_config", new_callable=AsyncMock) as mock_upsert,
+    ):
+        resp = await client.put(
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            json={"enabled": True, "context_depth": 3, "update_frequency": 1},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_preflight.assert_not_awaited()
+    mock_upsert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_update_table_fill_scheme_default_forbidden(client, mock_db):
     """PATCH /api/v1/memory/table-fill/schemes/{id} returns 403 for default scheme."""
     with patch("app.routers.memory.update_table_fill_scheme", new_callable=AsyncMock) as mock_update:
