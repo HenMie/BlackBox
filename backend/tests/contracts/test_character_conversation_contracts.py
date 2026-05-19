@@ -40,16 +40,19 @@ def test_character_conversation_contracts_keep_f_c_surfaces_owner_scoped():
         "Python router remains rollback/create-update-delete owner)"
     )
     assert character_surface["rollback_target"] == (
-        "Python via removing the character list/detail GET/OPTIONS exceptions"
+        "Python via removing the character list/detail GET/OPTIONS exceptions; "
+        "DELETE rollback remains Python because gateway DELETE already falls back"
     )
     assert character_surface["rust_public_router"] == (
-        "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
-        "in rust/crates/api-shell/src/public_api/mod.rs"
+        "GET /api/v1/characters plus GET and direct sidecar DELETE "
+        "/api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; "
+        "gateway still routes DELETE through DEFAULT_API_UPSTREAM"
     )
     assert character_surface["gateway_surface"] == (
         "GET/OPTIONS /api/v1/characters and GET/OPTIONS "
         "/api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex "
-        "exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM"
+        "exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; "
+        "direct Rust DELETE sidecar is not gateway-routed"
     )
 
     conversation_surface = CONTRACTS["surfaces"][2]
@@ -103,7 +106,8 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
         "rust_internal_helpers"
     ]
     assert "Character GET/OPTIONS hybrid" in character_surface["stop_line"]
-    assert "character CRUD create/update/delete writes beyond memory toggles" in character_surface["stop_line"]
+    assert "direct DELETE sidecar prep" in character_surface["stop_line"]
+    assert "gateway-routed DELETE ownership" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
 
@@ -134,7 +138,8 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not full public /api/v1/characters cutover",
-        "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
+        "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
+        "not memory-write ownership transfer beyond memory toggles",
         "not full public /api/v1/conversations or chat import cutover",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",

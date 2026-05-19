@@ -41,7 +41,8 @@ EXPECTED_ROUTE_FAMILIES = [
 
 EXPECTED_NON_CLAIMS = [
     "not full public /api/v1/characters cutover",
-    "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
+    "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
+    "not memory-write ownership transfer beyond memory toggles",
     "not full public /api/v1/conversations or chat import cutover",
     "not conversation/message write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",
@@ -61,13 +62,14 @@ CHARACTER_MEMORY_TOGGLE_GATEWAY_SURFACE = (
     "RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM"
 )
 CHARACTER_REMAINING_ROUTER = (
-    "GET /api/v1/characters and GET /api/v1/characters/{character_id} "
-    "in rust/crates/api-shell/src/public_api/mod.rs"
+    "GET /api/v1/characters plus GET and direct sidecar DELETE "
+    "/api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; "
+    "gateway still routes DELETE through DEFAULT_API_UPSTREAM"
 )
 CHARACTER_REMAINING_GATEWAY_SURFACE = (
     "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} "
     "-> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback "
-    "to DEFAULT_API_UPSTREAM"
+    "to DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed"
 )
 CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {"
@@ -216,6 +218,10 @@ def _route_family_row(
     )
 
 
+def _row_has_expected_pairs(row: dict[str, Any], expected: dict[str, Any]) -> bool:
+    return all(row.get(key) == value for key, value in expected.items())
+
+
 
 def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
     surfaces = fixture.get("surfaces", [])
@@ -243,7 +249,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and character_remaining.get("traffic_owner")
         == "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
         and character_remaining.get("rollback_target")
-        == "Python via removing the character list/detail GET/OPTIONS exceptions"
+        == "Python via removing the character list/detail GET/OPTIONS exceptions; DELETE rollback remains Python because gateway DELETE already falls back"
         and character_remaining.get("rust_public_router") == CHARACTER_REMAINING_ROUTER
         and character_remaining.get("gateway_surface") == CHARACTER_REMAINING_GATEWAY_SURFACE
         and conversation.get("traffic_owner") == "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)"
@@ -278,7 +284,9 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and _has_all(
             character_remaining.get("stop_line", ""),
             "Character GET/OPTIONS hybrid",
-            "character CRUD create/update/delete writes beyond memory toggles",
+            "direct DELETE sidecar prep",
+            "character create/update writes",
+            "gateway-routed DELETE ownership",
             "memory write side effects",
             "broad /api",
             "Python retirement",
@@ -420,11 +428,12 @@ def audit_python_gateway_boundary(
                 "CHAT_IMPORT_API_UPSTREAM",
             ]
         ),
-        "rust_public_api_limits_f_c_sidecars_to_character_toggle_and_conversation_gets": _has_all(
+        "rust_public_api_limits_f_c_sidecars_to_character_delete_toggle_and_conversation_gets": _has_all(
             rust_public_api_mod,
             '.route("/api/v1/characters", get(characters::list_characters))',
             '"/api/v1/characters/{character_id}"',
             "get(characters::get_character)",
+            "delete(characters::delete_character)",
             '"/api/v1/characters/{character_id}/memory-toggles"',
             "patch(characters::update_memory_toggles)",
             '"/api/v1/conversations"',
@@ -438,7 +447,7 @@ def audit_python_gateway_boundary(
         )
         and rust_public_api_mod.count('patch(characters::') == 1
         and 'post(characters::' not in rust_public_api_mod
-        and 'delete(characters::' not in rust_public_api_mod
+        and rust_public_api_mod.count('delete(characters::delete_character)') == 1
         and 'post(conversations::' not in rust_public_api_mod
         and 'patch(conversations::' not in rust_public_api_mod
         and 'delete(conversations::' not in rust_public_api_mod
@@ -454,10 +463,12 @@ def audit_character_conversation_public_handler_prep(
     nginx_conf: str,
 ) -> dict[str, bool]:
     return {
-        "rust_character_public_handler_sidecar_is_get_toggle_only_and_guarded": _has_all(
+        "rust_character_public_handler_sidecar_is_get_delete_toggle_only_and_guarded": _has_all(
             characters_public_api_rs,
             "pub async fn list_characters(",
             "pub async fn get_character(",
+            "pub async fn delete_character(",
+            "delete_character_query",
             "pub struct CharacterMemoryToggleRequest",
             "pub async fn update_memory_toggles(",
             "update_character_memory_toggles_query",
@@ -468,6 +479,8 @@ def audit_character_conversation_public_handler_prep(
             "character_public_handler_prep_normalizes_legacy_memory_recall_like_python",
             "list_characters_valid_request_reaches_db_pool_boundary",
             "get_character_valid_request_reaches_db_pool_boundary",
+            "character_delete_sidecar_prep_uses_bounded_owned_delete_shape",
+            "delete_character_valid_request_reaches_db_pool_boundary",
             "character_memory_toggle_sidecar_preserves_patch_write_shape",
             "memory_toggles_valid_request_reaches_db_pool_boundary",
         )
@@ -477,12 +490,13 @@ def audit_character_conversation_public_handler_prep(
             '.route("/api/v1/characters", get(characters::list_characters))',
             '"/api/v1/characters/{character_id}"',
             "get(characters::get_character)",
+            "delete(characters::delete_character)",
             '"/api/v1/characters/{character_id}/memory-toggles"',
             "patch(characters::update_memory_toggles)",
         )
         and rust_public_api_mod.count('patch(characters::') == 1
         and 'post(characters::' not in rust_public_api_mod
-        and 'delete(characters::' not in rust_public_api_mod
+        and rust_public_api_mod.count('delete(characters::delete_character)') == 1
         and CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION in nginx_conf
         and "location = /api/v1/characters" in nginx_conf
         and "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {" in nginx_conf
@@ -588,8 +602,9 @@ def audit_route_matrix_and_manifest(
         if "/api/v1/characters` CRUD except memory toggles" in row["Route prefix / domain"]
     )
     return {
-        "public_route_family_matrix_keeps_f_c_rows_owner_scoped": character_memory_toggle_row
-        == {
+        "public_route_family_matrix_keeps_f_c_rows_owner_scoped": _row_has_expected_pairs(
+            character_memory_toggle_row,
+            {
             "route_family": "/api/v1/characters memory-toggle writes",
             "phase_f_batch": "F-C character memory-toggle exact-path exception",
             "python_router": "backend/app/routers/characters.py",
@@ -604,43 +619,49 @@ def audit_route_matrix_and_manifest(
             "parity_status": "memory-toggle write exception only; character list/detail reads are tracked as a separate GET/OPTIONS hybrid exception; character CRUD beyond memory toggles remains Python",
             "cutover_ready": False,
             "stop_line": "Character memory-toggle hybrid is not character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement; character list/detail reads are tracked as their own GET/OPTIONS hybrid exception.",
-        }
-        and character_read_row
-        == {
+            },
+        )
+        and _row_has_expected_pairs(
+            character_read_row,
+            {
             "route_family": "/api/v1/characters list/detail read-only catalog",
             "phase_f_batch": "F-C character read-only catalog exception after contract parity and rollback proof",
             "python_router": "backend/app/routers/characters.py",
-            "rust_public_surface": "character read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail route registration in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; memory-toggle write is a separate hybrid exception; no Rust character CRUD create/update/delete route owner",
-            "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; character create/update/delete and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "rust_public_surface": "character read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail route registration and direct Rust DELETE sidecar prep in rust/crates/api-shell/src/public_api/characters.rs and rust/crates/api-shell/src/public_api/mod.rs; memory-toggle write is a separate hybrid exception; no Rust character create/update gateway route owner and no gateway-routed DELETE owner",
+            "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; character create/update/delete gateway traffic and broad location /api/ remain DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed",
             "traffic_owner": "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)",
-            "db_write_owner": "Python for writes; Rust read-only list/detail responses only",
+            "db_write_owner": "Python for gateway-routed writes; Rust read-only list/detail responses plus direct DELETE sidecar prep only",
             "job_emitter_owner": "n/a",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "n/a",
-            "rollback_target": "Python via removing the character list/detail GET/OPTIONS exceptions",
-            "parity_status": "read helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions exist; memory-toggle write is a separate hybrid exception; production CRUD beyond memory toggles remains Python",
+            "rollback_target": "Python via removing the character list/detail GET/OPTIONS exceptions; DELETE rollback remains Python because gateway DELETE already falls back",
+            "parity_status": "read helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions and direct Rust DELETE sidecar prep exist; memory-toggle write is a separate hybrid exception; production create/update and gateway-routed delete beyond memory toggles remain Python",
             "cutover_ready": False,
-            "stop_line": "Character GET/OPTIONS hybrid is not character CRUD create/update/delete write transfer beyond memory toggles, memory-write side effects, broad /api cutover, or Python retirement.",
-        }
-        and character_remaining_row
-        == {
+            "stop_line": "Character GET/OPTIONS hybrid plus direct DELETE sidecar prep is not character create/update transfer, not gateway-routed DELETE ownership, not memory-write side effects, not broad /api cutover, and not Python retirement.",
+            },
+        )
+        and _row_has_expected_pairs(
+            character_remaining_row,
+            {
             "route_family": "/api/v1/characters CRUD except memory toggles",
             "phase_f_batch": "F-C character writes after permission rollback and memory side-effect proof",
             "python_router": "backend/app/routers/characters.py",
-            "rust_public_surface": "character read-only GET/OPTIONS and memory-toggle PATCH routes are separate hybrid exceptions; no Rust character create/update/delete route owner",
-            "gateway_surface": "character create/update/delete -> broad location /api/ -> DEFAULT_API_UPSTREAM; GET/OPTIONS list/detail and memory-toggle writes have separate RUST_API_UPSTREAM exceptions",
+            "rust_public_surface": "character read-only GET/OPTIONS and memory-toggle PATCH routes are separate hybrid exceptions; direct Rust DELETE sidecar prep exists but is not gateway-routed; no Rust character create/update gateway route owner",
+            "gateway_surface": "character create/update/delete gateway traffic -> broad location /api/ or method fallback -> DEFAULT_API_UPSTREAM; GET/OPTIONS list/detail and memory-toggle writes have separate RUST_API_UPSTREAM exceptions; direct Rust DELETE sidecar is not gateway-routed",
             "traffic_owner": "Python",
             "db_write_owner": "Python",
             "job_emitter_owner": "Python where write side effects exist",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python",
-            "parity_status": "character create/update/delete writes and memory-write side effects remain Python-owned beyond the read-only and memory-toggle hybrid exceptions",
+            "parity_status": "character create/update writes, gateway-routed delete ownership, and memory-write side effects remain Python-owned beyond the read-only, memory-toggle, and direct DELETE sidecar prep exceptions",
             "cutover_ready": False,
-            "stop_line": "character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory-write side effects, broad /api cutover, and Python retirement remain Python-owned.",
-        }
-        and conversation_row
-        == {
+            "stop_line": "character create/update writes, gateway-routed DELETE ownership beyond the direct sidecar prep, permission-write behavior, memory-write side effects, broad /api cutover, and Python retirement remain Python-owned.",
+            },
+        )
+        and _row_has_expected_pairs(
+            conversation_row,
+            {
             "route_family": "/api/v1/conversations + chat import",
             "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
             "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
@@ -655,7 +676,8 @@ def audit_route_matrix_and_manifest(
             "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist; chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
             "cutover_ready": False,
             "stop_line": "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement.",
-        },
+            },
+        ),
         "manifest_keeps_character_and_conversations_scoped": conversations_manifest[
             "Traffic owner"
         ]
@@ -700,7 +722,7 @@ def audit_phase_c_and_docs(
             "F-C character/conversation/message-history contract truth executable",
             "character memory-toggle write hybrid exception plus gateway-routed Rust GET/OPTIONS list/detail exceptions",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
-            "public `/api/v1/characters` CRUD beyond memory toggles and public `/api/v1/conversations` chat-import/SSE/message writes remain on Python through `DEFAULT_API_UPSTREAM`",
+            "public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles plus public `/api/v1/conversations` chat-import/SSE/message writes remain on Python through `DEFAULT_API_UPSTREAM`",
             "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
         and _has_all(
@@ -725,7 +747,8 @@ def audit_phase_c_and_docs(
             "message_history_read_contracts.rs",
             "character memory-toggle write hybrid exception",
             "gateway-routed Rust GET/OPTIONS list/detail exceptions",
-            "public `/api/v1/characters` CRUD beyond memory toggles remains Python-owned",
+            "direct Rust DELETE sidecar prep exists but is not gateway-routed",
+            "public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned",
             "public `/api/v1/conversations` chat-import/SSE/message writes remain Python-owned",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "does **not** prove public `/api/v1/characters` cutover",
@@ -820,9 +843,9 @@ def build_summary(
             "GET/OPTIONS list/detail read exceptions for characters, and "
             "read/error/message-history plus gateway-routed Rust conversation list/detail/messages/branches "
             "GET/OPTIONS read exceptions and narrow candidate_write internals for conversations. Python continues "
-            "to own character CRUD beyond memory toggles, conversation writes, chat import, SSE, "
+            "to own character create/update or gateway-routed DELETE beyond memory toggles, conversation writes, chat import, SSE, "
             "branch switching, and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
-            "This is F-C prep only with a read/write split, not full /api/v1/characters CRUD cutover, "
+            "This is F-C prep only with a read/write split plus a non-gateway DELETE sidecar, not full /api/v1/characters CRUD cutover, "
             "broad /api cutover, storage/artifact handoff, or Python retirement."
         )
     else:

@@ -60,19 +60,19 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     "/_internal/character-memory/recall/response-payload".to_string(),
                 ],
                 rust_public_router: Some(
-                    "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs".to_string(),
+                    "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM".to_string(),
                 ),
-                gateway_surface: "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM".to_string(),
+                gateway_surface: "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed".to_string(),
                 traffic_owner: "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)".to_string(),
-                db_write_owner: "Python except character read-only and memory-toggle hybrid exceptions".to_string(),
+                db_write_owner: "Python except character read-only, memory-toggle hybrid exception, and direct Rust DELETE sidecar prep that is not gateway-routed".to_string(),
                 job_emitter_owner: "Python where write side effects exist".to_string(),
-                rollback_target: "Python via removing the character list/detail GET/OPTIONS exceptions".to_string(),
+                rollback_target: "Python via removing the character list/detail GET/OPTIONS exceptions; DELETE rollback remains Python because gateway DELETE already falls back".to_string(),
                 parity_status:
-                    "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions; memory-toggle write is a separate hybrid exception; production CRUD beyond memory toggles remains Python"
+                    "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions and a direct Rust DELETE sidecar prep; memory-toggle write is a separate hybrid exception; production create/update and gateway-routed delete beyond memory toggles remain Python"
                         .to_string(),
                 cutover_ready: false,
                 stop_line:
-                    "Character GET/OPTIONS hybrid and helper contracts do not migrate character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+                    "Character GET/OPTIONS hybrid, direct DELETE sidecar prep, and helper contracts do not migrate character create/update writes, gateway-routed DELETE ownership, permission-write behavior, memory write side effects, broad /api, or Python retirement."
                         .to_string(),
             },
             CharacterConversationSurfaceContract {
@@ -114,7 +114,8 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
         ],
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
-            "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles".to_string(),
+            "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles".to_string(),
+            "not memory-write ownership transfer beyond memory toggles".to_string(),
             "not full public /api/v1/conversations or chat import cutover".to_string(),
             "not conversation/message write/regeneration or SSE ownership transfer".to_string(),
             "not broad public /api cutover".to_string(),
@@ -193,12 +194,12 @@ mod tests {
         assert_eq!(
             character.rust_public_router.as_deref(),
             Some(
-                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
             )
         );
         assert_eq!(
             character.gateway_surface,
-            "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM"
+            "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed"
         );
         assert_eq!(
             character.traffic_owner,

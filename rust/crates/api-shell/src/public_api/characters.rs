@@ -1,6 +1,7 @@
 use axum::{
     Json,
     extract::{Path, State},
+    http::StatusCode,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -111,6 +112,10 @@ fn update_character_memory_toggles_query() -> &'static str {
      diary_enabled, diary_auto_rule, moment_enabled, moment_auto_rule, festivals_enabled, memory_recall_config"
 }
 
+fn delete_character_query() -> &'static str {
+    "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+}
+
 fn row_from_pg(row: sqlx::postgres::PgRow) -> CharacterRow {
     CharacterRow {
         id: row.get("id"),
@@ -218,6 +223,26 @@ pub async fn get_character(
     response_from_row(row_from_pg(row)).map(Json)
 }
 
+pub async fn delete_character(
+    Path(character_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let result = sqlx::query(delete_character_query())
+        .bind(character_id)
+        .bind(user.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete character"))?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::not_found("Ai Character not found"));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn update_memory_toggles(
     Path(character_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -273,9 +298,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CharacterMemoryToggleRequest, CharacterRow, get_character, list_characters,
-        response_from_row, select_character_columns, update_character_memory_toggles_query,
-        update_memory_toggles,
+        CharacterMemoryToggleRequest, CharacterRow, delete_character, delete_character_query,
+        get_character, list_characters, response_from_row, select_character_columns,
+        update_character_memory_toggles_query, update_memory_toggles,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -395,6 +420,19 @@ mod tests {
         assert!(!query.contains("DELETE"));
     }
 
+    #[test]
+    fn character_delete_sidecar_prep_uses_bounded_owned_delete_shape() {
+        let query = delete_character_query();
+
+        assert_eq!(
+            query,
+            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+        );
+        assert!(!query.contains("prompt_templates"));
+        assert!(!query.contains("prompt_schemes"));
+        assert!(!query.contains("conversations"));
+    }
+
     #[tokio::test]
     async fn list_characters_valid_request_reaches_db_pool_boundary() {
         let err = list_characters(
@@ -419,6 +457,24 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_character_valid_request_reaches_db_pool_boundary() {
+        let err = delete_character(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000002012").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err(
+            "valid delete should reach db pool boundary while gateway still falls back to Python",
+        );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

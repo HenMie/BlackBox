@@ -166,9 +166,11 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "GET/OPTIONS hybrids" in provider["stop_line"]
     assert "prompt template CRUD write ownership" in provider["stop_line"]
     assert "prompt-scheme write ownership" in provider["stop_line"]
-    assert "no Rust character create/update/delete route owner" in characters["rust_public_surface"]
+    assert "direct Rust DELETE sidecar prep exists but is not gateway-routed" in characters["rust_public_surface"]
+    assert "no Rust character create/update gateway route owner" in characters["rust_public_surface"]
     assert characters["traffic_owner"] == "Python"
-    assert "character CRUD create/update/delete writes beyond memory toggles" in characters["stop_line"]
+    assert "gateway-routed DELETE ownership" in characters["stop_line"]
+    assert "character create/update writes" in characters["stop_line"]
     assert conversation["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/conversations" in conversation["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in conversation["gateway_surface"]

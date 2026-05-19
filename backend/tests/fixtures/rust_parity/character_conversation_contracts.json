@@ -32,15 +32,15 @@
         "/_internal/character-memory/recall/update-payload",
         "/_internal/character-memory/recall/response-payload"
       ],
-      "rust_public_router": "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs",
-      "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM",
+      "rust_public_router": "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM",
+      "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed",
       "traffic_owner": "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)",
-      "db_write_owner": "Python except character read-only and memory-toggle hybrid exceptions",
+      "db_write_owner": "Python except character read-only, memory-toggle hybrid exception, and direct Rust DELETE sidecar prep that is not gateway-routed",
       "job_emitter_owner": "Python where write side effects exist",
-      "rollback_target": "Python via removing the character list/detail GET/OPTIONS exceptions",
-      "parity_status": "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions; memory-toggle write is a separate hybrid exception; production CRUD beyond memory toggles remains Python",
+      "rollback_target": "Python via removing the character list/detail GET/OPTIONS exceptions; DELETE rollback remains Python because gateway DELETE already falls back",
+      "parity_status": "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions and a direct Rust DELETE sidecar prep; memory-toggle write is a separate hybrid exception; production create/update and gateway-routed delete beyond memory toggles remain Python",
       "cutover_ready": false,
-      "stop_line": "Character GET/OPTIONS hybrid and helper contracts do not migrate character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+      "stop_line": "Character GET/OPTIONS hybrid, direct DELETE sidecar prep, and helper contracts do not migrate character create/update writes, gateway-routed DELETE ownership, permission-write behavior, memory write side effects, broad /api, or Python retirement."
     },
     {
       "route_family": "/api/v1/conversations + chat import",
@@ -71,7 +71,8 @@
   ],
   "non_claims": [
     "not full public /api/v1/characters cutover",
-    "not character CRUD create/update/delete or memory-write ownership transfer beyond memory toggles",
+    "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
+    "not memory-write ownership transfer beyond memory toggles",
     "not full public /api/v1/conversations or chat import cutover",
     "not conversation/message write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",

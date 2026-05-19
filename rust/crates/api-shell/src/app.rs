@@ -2967,7 +2967,7 @@ mod tests {
         assert!(
             character_remaining
                 .stop_line
-                .contains("character CRUD create/update/delete writes beyond memory toggles")
+                .contains("character create/update writes")
         );
         assert!(calendar_month_reads.traffic_owner.starts_with("hybrid"));
         assert_eq!(calendar_month_reads.storage_artifact_owner, "n/a");
@@ -3782,6 +3782,12 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/characters/{character_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::PATCH,
             &format!("/api/v1/characters/{character_id}/memory-toggles"),
             Body::from(r#"{"memory_recall_enabled":false}"#),
@@ -4397,7 +4403,7 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
             )
         );
         assert!(
@@ -4892,7 +4898,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
@@ -5779,7 +5785,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters and GET /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
         );
         assert_eq!(
             json["surfaces"][2]["rust_public_router"],

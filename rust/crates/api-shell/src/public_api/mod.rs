@@ -64,7 +64,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/characters", get(characters::list_characters))
         .route(
             "/api/v1/characters/{character_id}",
-            get(characters::get_character),
+            get(characters::get_character).delete(characters::delete_character),
         )
         .route(
             "/api/v1/characters/{character_id}/memory-toggles",

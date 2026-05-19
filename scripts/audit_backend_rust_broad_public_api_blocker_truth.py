@@ -1185,7 +1185,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
             "character create/update/delete",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into character CRUD create/update/delete write ownership, memory-write side effects, broad `/api` cutover, or Python retirement",
+            "without widening into character create/update ownership, gateway-routed DELETE ownership, memory-write side effects, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             calendar_month_row["Evidence"],
