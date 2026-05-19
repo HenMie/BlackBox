@@ -242,7 +242,7 @@ pub use candidate_write::{
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
-    character_conversation_contracts,
+    CharacterDeleteBoundaryContract, character_conversation_contracts,
 };
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,

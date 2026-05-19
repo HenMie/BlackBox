@@ -61,6 +61,14 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "app_models": {
+            str(path.relative_to(REPO_ROOT)): path.read_text()
+            for path in sorted((REPO_ROOT / "backend/app/models").glob("*.py"))
+        },
+        "alembic_versions": {
+            str(path.relative_to(REPO_ROOT)): path.read_text()
+            for path in sorted((REPO_ROOT / "backend/alembic/versions").glob("*.py"))
+        },
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -75,6 +83,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "rust_contract_surface_ready": True,
         "python_gateway_boundary_ready": True,
         "character_public_handler_prep_ready": True,
+        "character_delete_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -88,6 +97,12 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["character_public_handler_prep"][
         "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
+    ] is True
+    assert summary["checks"]["character_delete_boundary"][
+        "python_delete_keeps_owned_permission_gate_before_delete"
+    ] is True
+    assert summary["checks"]["character_delete_boundary"][
+        "db_cascade_inventory_keeps_character_dependents_explicit"
     ] is True
 
 
@@ -235,6 +250,76 @@ def test_character_conversation_contract_truth_rejects_docs_missing_nonclaim():
         "verification_evidence_indexes_f_c_contract_truth_nonclaim"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_delete_permission_gate_drift():
+    module = _load_module()
+    characters_router = (REPO_ROOT / "backend/app/routers/characters.py").read_text()
+    summary = _summary(
+        module,
+        characters_router=characters_router.replace(
+            "AICharacter.id == character_id, AICharacter.user_id == user_id",
+            "AICharacter.id == character_id",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["character_delete_boundary"][
+        "python_delete_keeps_owned_permission_gate_before_delete"
+    ] is False
+    assert summary["stop_line"]["character_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_delete_cascade_inventory_drift():
+    module = _load_module()
+    app_models = {
+        str(path.relative_to(REPO_ROOT)): path.read_text()
+        for path in sorted((REPO_ROOT / "backend/app/models").glob("*.py"))
+    }
+    alembic_versions = {
+        str(path.relative_to(REPO_ROOT)): path.read_text()
+        for path in sorted((REPO_ROOT / "backend/alembic/versions").glob("*.py"))
+    }
+    app_models["backend/app/models/memory.py"] = app_models[
+        "backend/app/models/memory.py"
+    ].replace("memory_generic", "generic_memory_without_character_fk")
+    alembic_versions["backend/alembic/versions/0008_memory_generic.py"] = alembic_versions[
+        "backend/alembic/versions/0008_memory_generic.py"
+    ].replace("memory_generic", "generic_memory_without_character_fk")
+    alembic_versions["backend/alembic/versions/0009_add_source_message_ids.py"] = (
+        alembic_versions["backend/alembic/versions/0009_add_source_message_ids.py"].replace(
+            "memory_generic", "generic_memory_without_character_fk"
+        )
+    )
+    summary = _summary(module, app_models=app_models, alembic_versions=alembic_versions)
+
+    assert summary["checks"]["character_delete_boundary"][
+        "db_cascade_inventory_keeps_character_dependents_explicit"
+    ] is False
+    assert summary["stop_line"]["character_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    detail_block = module._location_block(nginx_conf, module.CHARACTER_DETAIL_NGINX_LOCATION)
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            detail_block,
+            detail_block.replace(
+                "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                "if ($request_method !~ ^(GET|OPTIONS|DELETE)$) {",
+                1,
+            ),
+            1,
+        ),
+    )
+
+    assert summary["checks"]["character_delete_boundary"][
+        "gateway_delete_still_falls_back_to_python_default_lane"
+    ] is False
+    assert summary["stop_line"]["character_delete_boundary_ready"] is False
 
 
 def test_character_conversation_contract_truth_rejects_missing_character_db_boundary_guard():

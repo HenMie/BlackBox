@@ -69,6 +69,39 @@
       "stop_line": "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement."
     }
   ],
+  "character_delete_boundary": {
+    "route": "DELETE /api/v1/characters/{character_id}",
+    "python_route": "backend/app/routers/characters.py:delete_character",
+    "python_permission_gate": "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete",
+    "python_delete_shape": [
+      "_load_owned_character_or_404(...) before delete",
+      "await db.delete(character)",
+      "await db.commit()"
+    ],
+    "rust_public_sidecar": "rust/crates/api-shell/src/public_api/characters.rs::delete_character",
+    "rust_sidecar_query": "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
+    "gateway_surface": "DELETE /api/v1/characters/{character_id} is not gateway-routed to Rust; nginx character detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM",
+    "cascade_tables": [
+      "prompt_templates",
+      "memory_world_anchor",
+      "memory_mental_state",
+      "memory_characters",
+      "memory_tasks",
+      "memory_chat_summaries",
+      "memory_events",
+      "memory_visibility_config",
+      "memory_audit_log",
+      "conversations",
+      "ai_diary_entries",
+      "ai_moments",
+      "chat_memory_vectors",
+      "calendar_festival_preferences",
+      "auto_fill_configs",
+      "memory_generic"
+    ],
+    "cascade_contract": "DB-level ondelete=CASCADE is the downstream cleanup contract for character_id dependents; Rust sidecar must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself",
+    "stop_line": "Character DELETE boundary prep proves owned delete shape and cascade inventory only; it is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+  },
   "non_claims": [
     "not full public /api/v1/characters cutover",
     "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",

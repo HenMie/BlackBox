@@ -4455,6 +4455,20 @@ mod tests {
             "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
         );
         assert_eq!(
+            payload
+                .character_conversation_contracts
+                .character_delete_boundary
+                .rust_sidecar_query,
+            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+        );
+        assert!(
+            payload
+                .character_conversation_contracts
+                .character_delete_boundary
+                .gateway_surface
+                .contains("falls back to DEFAULT_API_UPSTREAM")
+        );
+        assert_eq!(
             payload.character_write_contracts.operations[0].operation,
             "POST /api/v1/characters create"
         );
@@ -4988,6 +5002,17 @@ mod tests {
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
             "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["character_delete_boundary"]["route"],
+            "DELETE /api/v1/characters/{character_id}"
+        );
+        assert_eq!(
+            json["character_conversation_contracts"]["character_delete_boundary"]["cascade_tables"]
+                .as_array()
+                .unwrap()
+                .len(),
+            16
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
@@ -5987,6 +6012,16 @@ mod tests {
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],
             "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
+        );
+        assert_eq!(
+            json["character_delete_boundary"]["rust_sidecar_query"],
+            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+        );
+        assert!(
+            json["character_delete_boundary"]["stop_line"]
+                .as_str()
+                .unwrap()
+                .contains("not gateway-routed DELETE ownership")
         );
         assert_eq!(
             json["surfaces"][2]["rust_public_router"],

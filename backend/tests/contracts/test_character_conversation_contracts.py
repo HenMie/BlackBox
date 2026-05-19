@@ -111,6 +111,52 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
     assert "memory write side effects" in character_surface["stop_line"]
 
 
+def test_character_conversation_contracts_lock_character_delete_boundary():
+    boundary = CONTRACTS["character_delete_boundary"]
+
+    assert boundary["route"] == "DELETE /api/v1/characters/{character_id}"
+    assert boundary["python_route"] == "backend/app/routers/characters.py:delete_character"
+    assert boundary["python_permission_gate"] == (
+        "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter "
+        "where id == character_id and user_id == user_id before delete"
+    )
+    assert boundary["python_delete_shape"] == [
+        "_load_owned_character_or_404(...) before delete",
+        "await db.delete(character)",
+        "await db.commit()",
+    ]
+    assert boundary["rust_sidecar_query"] == (
+        "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+    )
+    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert boundary["cascade_tables"] == [
+        "prompt_templates",
+        "memory_world_anchor",
+        "memory_mental_state",
+        "memory_characters",
+        "memory_tasks",
+        "memory_chat_summaries",
+        "memory_events",
+        "memory_visibility_config",
+        "memory_audit_log",
+        "conversations",
+        "ai_diary_entries",
+        "ai_moments",
+        "chat_memory_vectors",
+        "calendar_festival_preferences",
+        "auto_fill_configs",
+        "memory_generic",
+    ]
+    assert "DB-level ondelete=CASCADE" in boundary["cascade_contract"]
+    assert "must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes" in boundary[
+        "cascade_contract"
+    ]
+    assert "not gateway-routed DELETE ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
+
 def test_character_conversation_contracts_preserve_conversation_sse_stop_lines():
     conversation_surface = CONTRACTS["surfaces"][2]
 

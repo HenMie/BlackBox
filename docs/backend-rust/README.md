@@ -1440,7 +1440,7 @@ work:
    `/api`, storage/artifact handoff, and Python retirement remain outside this
    slice.
    Character memory-toggle writes now land on Rust as a rollback-scoped regex
-   exception; direct character DELETE exists only as Rust sidecar prep and is not gateway-routed; character create/update and gateway-routed DELETE beyond memory toggles remain below route-family ownership boundaries; character list/detail and conversation list/detail/messages/branches GET/OPTIONS reads are tracked as rollback-scoped read-only hybrid exceptions.
+   exception; direct character DELETE exists only as Rust sidecar prep and is not gateway-routed; the delete boundary is frozen as Python `_load_owned_character_or_404(...)` permission gating plus `db.delete(character)` / `db.commit()`, a single Rust sidecar `DELETE FROM ai_characters WHERE id = $1 AND user_id = $2` shape, and DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents; character create/update and gateway-routed DELETE beyond memory toggles remain below route-family ownership boundaries; character list/detail and conversation list/detail/messages/branches GET/OPTIONS reads are tracked as rollback-scoped read-only hybrid exceptions.
 39c6a. `character_write_contracts.rs`,
    `character_write_contracts.json`, and
    `audit_backend_rust_character_write_contract_truth.py` now freeze the
@@ -1976,7 +1976,7 @@ work:
   transfer, **not** broad public `/api` cutover, **not** storage/artifact
   ownership handoff, and **not** Python retirement.
 - The character/conversation F-C contract truth audit is **not** public
-  `/api/v1/characters` cutover, **not** character create/update or gateway-routed DELETE ownership transfer beyond memory toggles, **not** memory-write ownership transfer beyond memory toggles, **not** full `/api/v1/conversations` or chat-import cutover,
+  `/api/v1/characters` cutover, **not** character create/update or gateway-routed DELETE ownership transfer beyond memory toggles, **not** manual downstream delete ownership beyond DB-level cascade inventory, **not** memory-write ownership transfer beyond memory toggles, **not** full `/api/v1/conversations` or chat-import cutover,
   **not** conversation/message write/regeneration or SSE ownership transfer,
   **not** broad public `/api` cutover, **not** storage/artifact ownership
   handoff, and **not** Python retirement.

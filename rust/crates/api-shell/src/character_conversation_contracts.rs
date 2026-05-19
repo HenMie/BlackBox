@@ -18,8 +18,23 @@ pub struct CharacterConversationSurfaceContract {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterDeleteBoundaryContract {
+    pub route: String,
+    pub python_route: String,
+    pub python_permission_gate: String,
+    pub python_delete_shape: Vec<String>,
+    pub rust_public_sidecar: String,
+    pub rust_sidecar_query: String,
+    pub gateway_surface: String,
+    pub cascade_tables: Vec<String>,
+    pub cascade_contract: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CharacterConversationContracts {
     pub surfaces: Vec<CharacterConversationSurfaceContract>,
+    pub character_delete_boundary: CharacterDeleteBoundaryContract,
     pub non_claims: Vec<String>,
 }
 
@@ -112,6 +127,39 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                         .to_string(),
             },
         ],
+        character_delete_boundary: CharacterDeleteBoundaryContract {
+            route: "DELETE /api/v1/characters/{character_id}".to_string(),
+            python_route: "backend/app/routers/characters.py:delete_character".to_string(),
+            python_permission_gate: "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete".to_string(),
+            python_delete_shape: vec![
+                "_load_owned_character_or_404(...) before delete".to_string(),
+                "await db.delete(character)".to_string(),
+                "await db.commit()".to_string(),
+            ],
+            rust_public_sidecar: "rust/crates/api-shell/src/public_api/characters.rs::delete_character".to_string(),
+            rust_sidecar_query: "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2".to_string(),
+            gateway_surface: "DELETE /api/v1/characters/{character_id} is not gateway-routed to Rust; nginx character detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM".to_string(),
+            cascade_tables: vec![
+                "prompt_templates".to_string(),
+                "memory_world_anchor".to_string(),
+                "memory_mental_state".to_string(),
+                "memory_characters".to_string(),
+                "memory_tasks".to_string(),
+                "memory_chat_summaries".to_string(),
+                "memory_events".to_string(),
+                "memory_visibility_config".to_string(),
+                "memory_audit_log".to_string(),
+                "conversations".to_string(),
+                "ai_diary_entries".to_string(),
+                "ai_moments".to_string(),
+                "chat_memory_vectors".to_string(),
+                "calendar_festival_preferences".to_string(),
+                "auto_fill_configs".to_string(),
+                "memory_generic".to_string(),
+            ],
+            cascade_contract: "DB-level ondelete=CASCADE is the downstream cleanup contract for character_id dependents; Rust sidecar must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself".to_string(),
+            stop_line: "Character DELETE boundary prep proves owned delete shape and cascade inventory only; it is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
+        },
         non_claims: vec![
             "not full public /api/v1/characters cutover".to_string(),
             "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles".to_string(),
@@ -235,12 +283,63 @@ mod tests {
                 .iter()
                 .any(|claim| claim == "not broad public /api cutover")
         );
+        assert_eq!(
+            contracts.character_delete_boundary.rust_sidecar_query,
+            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+        );
         assert!(
             contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not Python retirement")
+                .character_delete_boundary
+                .gateway_surface
+                .contains("falls back to DEFAULT_API_UPSTREAM")
         );
+        assert!(
+            contracts
+                .character_delete_boundary
+                .cascade_tables
+                .iter()
+                .any(|table| table == "memory_generic")
+        );
+    }
+
+    #[test]
+    fn character_conversation_contracts_lock_character_delete_boundary() {
+        let contracts = character_conversation_contracts();
+        let boundary = &contracts.character_delete_boundary;
+
+        assert_eq!(boundary.route, "DELETE /api/v1/characters/{character_id}");
+        assert_eq!(
+            boundary.python_permission_gate,
+            "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where id == character_id and user_id == user_id before delete"
+        );
+        assert_eq!(boundary.python_delete_shape.len(), 3);
+        assert_eq!(boundary.cascade_tables.len(), 16);
+        assert!(
+            boundary
+                .cascade_tables
+                .contains(&"prompt_templates".to_string())
+        );
+        assert!(
+            boundary
+                .cascade_tables
+                .contains(&"auto_fill_configs".to_string())
+        );
+        assert!(
+            boundary
+                .cascade_tables
+                .contains(&"memory_generic".to_string())
+        );
+        assert!(
+            boundary
+                .cascade_contract
+                .contains("DB-level ondelete=CASCADE")
+        );
+        assert!(
+            boundary
+                .stop_line
+                .contains("not gateway-routed DELETE ownership")
+        );
+        assert!(boundary.stop_line.contains("not broad /api cutover"));
     }
 
     #[test]

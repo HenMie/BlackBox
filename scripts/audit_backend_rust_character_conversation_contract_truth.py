@@ -50,6 +50,34 @@ EXPECTED_NON_CLAIMS = [
     "not Python retirement",
 ]
 
+EXPECTED_CHARACTER_DELETE_CASCADE_TABLES = [
+    "prompt_templates",
+    "memory_world_anchor",
+    "memory_mental_state",
+    "memory_characters",
+    "memory_tasks",
+    "memory_chat_summaries",
+    "memory_events",
+    "memory_visibility_config",
+    "memory_audit_log",
+    "conversations",
+    "ai_diary_entries",
+    "ai_moments",
+    "chat_memory_vectors",
+    "calendar_festival_preferences",
+    "auto_fill_configs",
+    "memory_generic",
+]
+
+CHARACTER_DELETE_PERMISSION_GATE = (
+    "_load_owned_character_or_404(db, character_id, user.id) selects AICharacter where "
+    "id == character_id and user_id == user_id before delete"
+)
+CHARACTER_DELETE_SIDECAR_QUERY = "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
+CHARACTER_DETAIL_NGINX_LOCATION = (
+    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+)
+
 PUBLIC_PREFIXES = [
     "/api/v1/conversations",
 ]
@@ -228,6 +256,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
     character_memory_toggle = surfaces[0] if surfaces else {}
     character_remaining = surfaces[1] if len(surfaces) > 1 else {}
     conversation = surfaces[2] if len(surfaces) > 2 else {}
+    delete_boundary = fixture.get("character_delete_boundary", {})
     return {
         "fixture_lists_exact_f_c_surfaces": [
             surface.get("route_family") for surface in surfaces
@@ -317,6 +346,41 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "broad /api",
             "Python retirement",
         ),
+        "fixture_keeps_character_delete_boundary_explicit": delete_boundary.get("route")
+        == "DELETE /api/v1/characters/{character_id}"
+        and delete_boundary.get("python_route")
+        == "backend/app/routers/characters.py:delete_character"
+        and delete_boundary.get("python_permission_gate") == CHARACTER_DELETE_PERMISSION_GATE
+        and delete_boundary.get("python_delete_shape")
+        == [
+            "_load_owned_character_or_404(...) before delete",
+            "await db.delete(character)",
+            "await db.commit()",
+        ]
+        and delete_boundary.get("rust_public_sidecar")
+        == "rust/crates/api-shell/src/public_api/characters.rs::delete_character"
+        and delete_boundary.get("rust_sidecar_query") == CHARACTER_DELETE_SIDECAR_QUERY
+        and _has_all(
+            delete_boundary.get("gateway_surface", ""),
+            "not gateway-routed to Rust",
+            "GET/OPTIONS",
+            "falls back to DEFAULT_API_UPSTREAM",
+        )
+        and delete_boundary.get("cascade_tables") == EXPECTED_CHARACTER_DELETE_CASCADE_TABLES
+        and _has_all(
+            delete_boundary.get("cascade_contract", ""),
+            "DB-level ondelete=CASCADE",
+            "must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself",
+        )
+        and _has_all(
+            delete_boundary.get("stop_line", ""),
+            "owned delete shape and cascade inventory only",
+            "not gateway-routed DELETE ownership",
+            "not create/update ownership",
+            "not memory-write side-effect ownership",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
         == EXPECTED_NON_CLAIMS,
     }
@@ -331,10 +395,12 @@ def audit_rust_contract_surface(
             contracts_rs,
             "pub struct CharacterConversationSurfaceContract",
             "pub struct CharacterConversationContracts",
+            "pub struct CharacterDeleteBoundaryContract",
             "pub fn character_conversation_contracts() -> CharacterConversationContracts",
             "character_conversation_contracts_match_shared_truth_source",
             "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
             "character_conversation_contracts_anchor_existing_helper_truth",
+            "character_conversation_contracts_lock_character_delete_boundary",
             "/api/v1/characters memory-toggle writes",
             "not conversation/message write/regeneration or SSE ownership transfer",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
@@ -352,6 +418,7 @@ def audit_rust_contract_surface(
             "pub mod character_conversation_contracts;",
             "CharacterConversationContracts",
             "CharacterConversationSurfaceContract",
+            "CharacterDeleteBoundaryContract",
             "character_conversation_contracts",
         ),
     }
@@ -413,7 +480,13 @@ def audit_python_gateway_boundary(
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and "location = /api/v1/characters" in nginx_conf
-        and "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {" in nginx_conf
+        and CHARACTER_DETAIL_NGINX_LOCATION in nginx_conf
+        and _has_all(
+            _location_block(nginx_conf, CHARACTER_DETAIL_NGINX_LOCATION),
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
         and "location ^~ /api/v1/characters" not in nginx_conf,
         "entrypoint_does_not_create_f_c_rust_upstream_exception": _has_all(
             normalized_entrypoint,
@@ -499,7 +572,13 @@ def audit_character_conversation_public_handler_prep(
         and rust_public_api_mod.count('delete(characters::delete_character)') == 1
         and CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION in nginx_conf
         and "location = /api/v1/characters" in nginx_conf
-        and "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {" in nginx_conf
+        and CHARACTER_DETAIL_NGINX_LOCATION in nginx_conf
+        and _has_all(
+            _location_block(nginx_conf, CHARACTER_DETAIL_NGINX_LOCATION),
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
         and "location ^~ /api/v1/characters" not in nginx_conf,
         "rust_conversation_public_handler_sidecar_is_get_only_and_guarded": _has_all(
             conversations_public_api_rs,
@@ -546,6 +625,68 @@ def audit_character_conversation_public_handler_prep(
         ),
     }
 
+
+
+def audit_character_delete_boundary(
+    *,
+    characters_router: str,
+    characters_public_api_rs: str,
+    nginx_conf: str,
+    app_models: dict[str, str],
+    alembic_versions: dict[str, str],
+) -> dict[str, bool]:
+    normalized_router = _normalize(characters_router)
+    detail_block = _location_block(nginx_conf, CHARACTER_DETAIL_NGINX_LOCATION)
+    model_text = "\n".join(app_models.values())
+    alembic_text = "\n".join(alembic_versions.values())
+    return {
+        "python_delete_keeps_owned_permission_gate_before_delete": _has_all(
+            normalized_router,
+            "async def _load_owned_character_or_404(",
+            "select(AICharacter).where(AICharacter.id == character_id, AICharacter.user_id == user_id)",
+            "async def delete_character(",
+            "character = await _load_owned_character_or_404( db=db, character_id=character_id, user_id=user.id, )",
+            "await db.delete(character)",
+            "await db.commit()",
+        ),
+        "rust_delete_sidecar_is_single_owned_ai_character_delete_only": _has_all(
+            characters_public_api_rs,
+            "fn delete_character_query() -> &'static str",
+            CHARACTER_DELETE_SIDECAR_QUERY,
+            "pub async fn delete_character(",
+            ".bind(character_id)",
+            ".bind(user.id)",
+            "result.rows_affected() == 0",
+            'ApiError::not_found("Ai Character not found")',
+            "Ok(StatusCode::NO_CONTENT)",
+            "character_delete_sidecar_prep_uses_bounded_owned_delete_shape",
+            "delete_character_valid_request_reaches_db_pool_boundary",
+        )
+        and characters_public_api_rs.count("DELETE FROM ai_characters") == 2
+        and "DELETE FROM prompt_templates" not in characters_public_api_rs
+        and "DELETE FROM conversations" not in characters_public_api_rs
+        and "DELETE FROM memory_" not in characters_public_api_rs
+        and "DELETE FROM ai_moments" not in characters_public_api_rs
+        and "DELETE FROM chat_memory_vectors" not in characters_public_api_rs
+        and "DELETE FROM auto_fill_configs" not in characters_public_api_rs,
+        "gateway_delete_still_falls_back_to_python_default_lane": _has_all(
+            detail_block,
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "db_cascade_inventory_keeps_character_dependents_explicit": all(
+            table in model_text or table in alembic_text
+            for table in EXPECTED_CHARACTER_DELETE_CASCADE_TABLES
+        )
+        and model_text.count('ForeignKey("ai_characters.id", ondelete="CASCADE")') >= 10
+        and alembic_text.count('["ai_characters.id"], ondelete="CASCADE"') >= 14
+        and 'sa.ForeignKey("ai_characters.id", ondelete="CASCADE")' in alembic_text
+        and "prompt_templates" in alembic_text
+        and "auto_fill_configs" in alembic_text
+        and "memory_generic" in alembic_text,
+    }
 
 
 def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> dict[str, bool]:
@@ -748,7 +889,10 @@ def audit_phase_c_and_docs(
             "character memory-toggle write hybrid exception",
             "gateway-routed Rust GET/OPTIONS list/detail exceptions",
             "direct Rust DELETE sidecar prep exists but is not gateway-routed",
-            "public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned",
+            "DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating",
+            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
+            "DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents",
+            "Public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned",
             "public `/api/v1/conversations` chat-import/SSE/message writes remain Python-owned",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "does **not** prove public `/api/v1/characters` cutover",
@@ -783,6 +927,8 @@ def build_summary(
     phase_c_record: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    app_models: dict[str, str],
+    alembic_versions: dict[str, str],
 ) -> dict[str, Any]:
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
@@ -805,6 +951,13 @@ def build_summary(
         rust_public_api_mod=rust_public_api_mod,
         nginx_conf=nginx_conf,
     )
+    character_delete_boundary_checks = audit_character_delete_boundary(
+        characters_router=characters_router,
+        characters_public_api_rs=characters_public_api_rs,
+        nginx_conf=nginx_conf,
+        app_models=app_models,
+        alembic_versions=alembic_versions,
+    )
     helper_checks = audit_candidate_helper_truth(
         rust_candidate_write=rust_candidate_write,
         app_rs=app_rs,
@@ -824,6 +977,7 @@ def build_summary(
         "rust_contract_surface_ready": all(rust_checks.values()),
         "python_gateway_boundary_ready": all(python_gateway_checks.values()),
         "character_public_handler_prep_ready": all(character_public_handler_checks.values()),
+        "character_delete_boundary_ready": all(character_delete_boundary_checks.values()),
         "helper_truth_ready": all(helper_checks.values()),
         "route_matrix_manifest_ready": all(route_matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -845,6 +999,7 @@ def build_summary(
             "GET/OPTIONS read exceptions and narrow candidate_write internals for conversations. Python continues "
             "to own character create/update or gateway-routed DELETE beyond memory toggles, conversation writes, chat import, SSE, "
             "branch switching, and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
+            "The DELETE boundary is now frozen as an owned Python permission gate plus a single bounded Rust sidecar query and DB-level cascade inventory. "
             "This is F-C prep only with a read/write split plus a non-gateway DELETE sidecar, not full /api/v1/characters CRUD cutover, "
             "broad /api cutover, storage/artifact handoff, or Python retirement."
         )
@@ -875,12 +1030,15 @@ def build_summary(
             "phase_c_record": display_path(PHASE_C_RECORD),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "app_models": sorted(app_models),
+            "alembic_versions": sorted(alembic_versions),
         },
         "checks": {
             "contract_fixture": contract_checks,
             "rust_contract_surface": rust_checks,
             "python_gateway_boundary": python_gateway_checks,
             "character_public_handler_prep": character_public_handler_checks,
+            "character_delete_boundary": character_delete_boundary_checks,
             "helper_truth": helper_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
@@ -923,6 +1081,14 @@ def main() -> int:
         phase_c_record=_read(PHASE_C_RECORD),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        app_models={
+            display_path(path): _read(path)
+            for path in sorted((REPO_ROOT / "backend/app/models").glob("*.py"))
+        },
+        alembic_versions={
+            display_path(path): _read(path)
+            for path in sorted((REPO_ROOT / "backend/alembic/versions").glob("*.py"))
+        },
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

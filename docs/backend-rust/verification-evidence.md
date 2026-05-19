@@ -2531,15 +2531,16 @@ parity payload wiring, `backend/app/main.py`,
 `phase-c-read-internalization-20260411.md`, and the public route-family matrix
 still keep F-C character/conversation/message-history as contract truth only
 beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, gateway-routed Rust GET/OPTIONS list/detail exceptions exist for
-`/api/v1/characters`, direct Rust DELETE sidecar prep exists but is not gateway-routed, public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned, and public
+`/api/v1/characters`, direct Rust DELETE sidecar prep exists but is not gateway-routed, and the DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating plus `db.delete(character)` / `db.commit()`, a single Rust sidecar `DELETE FROM ai_characters WHERE id = $1 AND user_id = $2` shape, and DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents. Public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned, and public
 `/api/v1/conversations` chat-import/SSE/message writes remain Python-owned while
 conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust.
 
 This verification maps character/conversation F-C contract truth only:
 
-- it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, direct Rust DELETE sidecar prep that is not gateway-routed, and gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
+- it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, direct Rust DELETE sidecar prep that is not gateway-routed, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove character create/update or gateway-routed DELETE ownership transfer beyond memory toggles
+- it does **not** prove manual downstream delete ownership beyond DB-level cascade inventory
 - it does **not** prove memory-write ownership transfer beyond memory toggles
 - it does **not** prove full public `/api/v1/conversations` or chat-import cutover
 - it does **not** prove conversation/message write/regeneration or SSE ownership transfer
