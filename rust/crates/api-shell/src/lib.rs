@@ -47,6 +47,7 @@ pub mod conversation_message_batch_delete_preflight;
 pub mod conversation_message_delete_preflight;
 pub mod conversation_message_edit_preflight;
 pub mod conversation_message_regenerate_preflight;
+pub mod conversation_message_send_preflight;
 pub mod conversation_read_contracts;
 pub mod conversation_update_preflight;
 pub mod error_log_cleanup_plan;
@@ -257,7 +258,8 @@ pub use character_conversation_contracts::{
     ConversationCreateBoundaryContract, ConversationDeleteBoundaryContract,
     ConversationMessageBatchDeleteBoundaryContract, ConversationMessageDeleteBoundaryContract,
     ConversationMessageEditBoundaryContract, ConversationMessageRegenerateBoundaryContract,
-    ConversationUpdateBoundaryContract, character_conversation_contracts,
+    ConversationMessageSendBoundaryContract, ConversationUpdateBoundaryContract,
+    character_conversation_contracts,
 };
 pub use character_create_preflight::{
     CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_ROUTE,
@@ -344,6 +346,12 @@ pub use conversation_message_regenerate_preflight::{
     CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE,
     ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
     ConversationMessageRegeneratePreflightResponse, preflight_conversation_message_regenerate,
+};
+pub use conversation_message_send_preflight::{
+    CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL,
+    CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE, ConversationMessageSendPreflightError,
+    ConversationMessageSendPreflightRequest, ConversationMessageSendPreflightResponse,
+    preflight_conversation_message_send,
 };
 pub use conversation_read_contracts::{
     ConversationReadContracts, ConversationReadResponseContract, conversation_read_contracts,

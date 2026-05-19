@@ -89,6 +89,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
     preflight_candidate_conversation_message_regenerate,
+    preflight_candidate_conversation_message_send,
     preflight_candidate_conversation_update,
 )
 from tests.conftest import CHAR_ID, USER_ID
@@ -1627,6 +1628,64 @@ async def test_conversation_message_regenerate_preflight_posts_assistant_parent_
         json={
             "user_id": str(USER_ID),
             "message_id": str(message_id),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_message_send_preflight_posts_content_parent_sticker_media_boundary_payload_to_control_plane():
+    conversation_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+    parent_id = uuid.UUID("00000000-0000-0000-0000-000000000006")
+    sticker_id = uuid.UUID("00000000-0000-0000-0000-000000000007")
+    media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000008")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
+            "parent_id": str(parent_id),
+            "has_content": True,
+            "sticker_id": str(sticker_id),
+            "media_asset_ids": [str(media_asset_id)],
+            "owned_conversation_exists": True,
+            "parent_exists": True,
+            "sticker_exists": True,
+            "media_assets_owned": True,
+            "send_allowed": True,
+            "non_mutating": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_conversation_message_send(
+            user_id=USER_ID,
+            conversation_id=conversation_id,
+            parent_id=parent_id,
+            has_content=True,
+            sticker_id=sticker_id,
+            media_asset_ids=[media_asset_id],
+        )
+
+    assert payload["owned_conversation_exists"] is True
+    assert payload["parent_exists"] is True
+    assert payload["sticker_exists"] is True
+    assert payload["media_assets_owned"] is True
+    assert payload["send_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/message-send-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
+            "parent_id": str(parent_id),
+            "has_content": True,
+            "sticker_id": str(sticker_id),
+            "media_asset_ids": [str(media_asset_id)],
         },
     )
 

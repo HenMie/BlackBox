@@ -201,6 +201,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/message-edit-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/message-send-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/conversations/message-regenerate-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
@@ -210,14 +213,14 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-REGENERATE preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-REGENERATE preflights only"
+        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
-    assert "message write/regeneration ownership" in conversation_surface["stop_line"]
+    assert "message send/write/regeneration ownership" in conversation_surface["stop_line"]
     assert "cleanup ownership transfer" in conversation_surface["stop_line"]
 
 
@@ -281,7 +284,7 @@ def test_character_conversation_contracts_lock_conversation_delete_boundary():
     assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
     assert "Python remains owner of message-id inventory" in boundary["cleanup_contract"]
     assert "not gateway-routed DELETE ownership" in boundary["stop_line"]
-    assert "not message write/regeneration or SSE ownership" in boundary["stop_line"]
+    assert "not message send/write/regeneration or SSE ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -321,7 +324,7 @@ def test_character_conversation_contracts_lock_conversation_update_boundary():
     assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
     assert "Python remains owner of user_profile_id null rejection" in boundary["update_contract"]
     assert "not gateway-routed PATCH ownership" in boundary["stop_line"]
-    assert "not chat import/SSE/message write/regeneration ownership" in boundary["stop_line"]
+    assert "not chat import/SSE/message send/write/regeneration ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -464,6 +467,49 @@ def test_character_conversation_contracts_lock_conversation_message_edit_boundar
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
+def test_character_conversation_contracts_lock_conversation_message_send_boundary():
+    boundary = CONTRACTS["conversation_message_send_boundary"]
+
+    assert boundary["route"] == "POST /api/v1/conversations/{conversation_id}/messages"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:send_message"
+    assert "non-empty content/sticker/media check" in boundary["python_permission_gate"]
+    assert "user-owned MediaAsset lookup" in boundary["python_permission_gate"]
+    assert boundary["python_send_shape"] == [
+        "conv = await _get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id)",
+        "if not body.content and not body.sticker_id and not body.media_asset_ids: raise HTTPException",
+        "if body.parent_id is not None: await _validate_parent(db, conv.id, body.parent_id)",
+        "if body.media_asset_ids: validate MediaAsset.user_id == user.id",
+        "if body.sticker_id: validate Sticker joined through StickerPack.user_id == user.id",
+        "if candidate_write: await preflight_candidate_conversation_message_send(user.id, conversation_id, body.parent_id, body.content is not None, body.sticker_id, body.media_asset_ids or [])",
+        "user_msg = Message(...)",
+        "db.add(user_msg)",
+        "await db.commit()",
+        "await db.refresh(user_msg)",
+        "if sticker_media_asset_id or body.media_asset_ids: db.add(MessageMedia(...)); await db.commit()",
+        "if body.parent_id is not None: await deactivate_siblings(...); await db.commit()",
+        "return _streaming_response(stream_chat_response(...))",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/message-send-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert "AS owned_conversation_exists" in boundary["rust_preflight_query"]
+    assert "AS parent_exists" in boundary["rust_preflight_query"]
+    assert "AS sticker_exists" in boundary["rust_preflight_query"]
+    assert "AS media_assets_owned" in boundary["rust_preflight_query"]
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "must not insert Message rows" in boundary["rust_preflight_stop_line"]
+    assert "MessageMedia rows" in boundary["rust_preflight_stop_line"]
+    assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of _get_owned_conversation_or_404" in boundary["send_contract"]
+    assert "MessageMedia attachment" in boundary["send_contract"]
+    assert "stream_chat_response" in boundary["send_contract"]
+    assert "SSE emission" in boundary["send_contract"]
+    assert "not gateway-routed message send ownership" in boundary["stop_line"]
+    assert "not chat import/SSE/message send/write ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
 def test_character_conversation_contracts_lock_conversation_message_regenerate_boundary():
     boundary = CONTRACTS["conversation_message_regenerate_boundary"]
 
@@ -501,7 +547,7 @@ def test_character_conversation_contracts_lock_conversation_message_regenerate_b
     assert "stream_chat_response" in boundary["regenerate_contract"]
     assert "SSE emission" in boundary["regenerate_contract"]
     assert "not gateway-routed message regenerate ownership" in boundary["stop_line"]
-    assert "not chat import/SSE/message write ownership" in boundary["stop_line"]
+    assert "not chat import/SSE/message send/write ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -513,11 +559,12 @@ def test_character_conversation_contracts_remain_prep_not_public_cutover():
         "not full public /api/v1/conversations or chat import cutover",
         "not gateway-routed conversation PATCH ownership transfer",
         "not gateway-routed conversation DELETE ownership transfer",
+        "not gateway-routed message send ownership transfer",
         "not gateway-routed message PATCH ownership transfer",
         "not gateway-routed message DELETE ownership transfer",
         "not gateway-routed message delete-from ownership transfer",
         "not gateway-routed message regenerate ownership transfer",
-        "not conversation/message write/regeneration or SSE ownership transfer",
+        "not conversation/message send/write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",
         "not storage/artifact ownership handoff",
         "not Python retirement",

@@ -787,6 +787,137 @@ async def test_delete_conversation_maps_candidate_preflight_error_before_python_
 
 
 @pytest.mark.asyncio
+async def test_send_message_candidate_write_preflights_before_python_message_insert(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return conv_result
+
+    async def _preflight_side_effect(
+        *,
+        user_id,
+        conversation_id,
+        parent_id,
+        has_content,
+        sticker_id,
+        media_asset_ids,
+    ):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == CONV_ID
+        assert parent_id is None
+        assert has_content is True
+        assert sticker_id is None
+        assert media_asset_ids == []
+        return {
+            "owned_conversation_exists": True,
+            "parent_exists": True,
+            "sticker_exists": True,
+            "media_assets_owned": True,
+            "send_allowed": True,
+            "non_mutating": True,
+        }
+
+    def _add_side_effect(obj):
+        events.append("add")
+        obj.id = MSG_ID
+        obj.created_at = conv.created_at
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    async def _refresh_side_effect(_obj):
+        events.append("refresh")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.add = MagicMock(side_effect=_add_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_send",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch("app.routers.conversations.stream_chat_response", return_value=object()) as mock_stream,
+        patch(
+            "app.routers.conversations._streaming_response",
+            return_value=Response(status_code=202),
+        ) as mock_streaming_response,
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/messages",
+            json={"content": "hello"},
+        )
+
+    assert resp.status_code == 202
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        parent_id=None,
+        has_content=True,
+        sticker_id=None,
+        media_asset_ids=[],
+    )
+    assert events[:5] == ["execute", "preflight", "add", "commit", "refresh"]
+    mock_stream.assert_called_once()
+    mock_streaming_response.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_send_message_maps_candidate_preflight_error_before_python_message_insert(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(return_value=conv_result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_send",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ) as mock_preflight,
+        patch("app.routers.conversations.stream_chat_response") as mock_stream,
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/messages",
+            json={"content": "hello"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        parent_id=None,
+        has_content=True,
+        sticker_id=None,
+        media_asset_ids=[],
+    )
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_stream.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_switch_branch_candidate_write_preflights_before_python_mutation(
     client,
     mock_db,

@@ -1151,6 +1151,29 @@ async def preflight_candidate_conversation_message_regenerate(
     )
 
 
+async def preflight_candidate_conversation_message_send(
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    parent_id: uuid.UUID | None,
+    has_content: bool,
+    sticker_id: uuid.UUID | None,
+    media_asset_ids: list[uuid.UUID] | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/conversations/message-send-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "conversation_id": str(conversation_id),
+            "parent_id": str(parent_id) if parent_id else None,
+            "has_content": has_content,
+            "sticker_id": str(sticker_id) if sticker_id else None,
+            "media_asset_ids": [str(item) for item in (media_asset_ids or [])],
+        },
+        "Rust conversation message-send preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_conversation_message_batch_delete(
     *,
     user_id: uuid.UUID,

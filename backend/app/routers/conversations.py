@@ -45,6 +45,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
     preflight_candidate_conversation_message_regenerate,
+    preflight_candidate_conversation_message_send,
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
 )
@@ -674,6 +675,19 @@ async def send_message(
             "sticker_tags": sticker.tags,
         }
         sticker_media_asset_id = sticker.media_asset_id
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_message_send(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                parent_id=body.parent_id,
+                has_content=body.content is not None,
+                sticker_id=body.sticker_id,
+                media_asset_ids=body.media_asset_ids or [],
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
 
     # Persist user message
     user_msg = Message(

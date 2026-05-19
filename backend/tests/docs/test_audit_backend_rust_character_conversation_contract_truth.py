@@ -58,6 +58,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_message_edit_preflight.rs"
         ).read_text(),
+        "conversation_message_send_preflight_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/conversation_message_send_preflight.rs"
+        ).read_text(),
         "conversation_message_regenerate_preflight_rs": (
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_message_regenerate_preflight.rs"
@@ -123,6 +127,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "conversation_message_delete_boundary_ready": True,
         "conversation_message_batch_delete_boundary_ready": True,
         "conversation_message_edit_boundary_ready": True,
+        "conversation_message_send_boundary_ready": True,
         "conversation_message_regenerate_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
@@ -373,8 +378,8 @@ def test_character_conversation_contract_truth_rejects_docs_missing_nonclaim():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove conversation/message write/regeneration or SSE ownership transfer",
-            "proves conversation/message write/regeneration or SSE ownership transfer",
+            "does **not** prove conversation/message send/write/regeneration or SSE ownership transfer",
+            "proves conversation/message send/write/regeneration or SSE ownership transfer",
             1,
         ),
     )
