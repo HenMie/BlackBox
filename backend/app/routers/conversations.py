@@ -44,6 +44,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_message_batch_delete,
     preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
+    preflight_candidate_conversation_message_regenerate,
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
 )
@@ -802,6 +803,15 @@ async def regenerate_message(
         conversation_id=original.conversation_id,
         user_id=user.id,
     )
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_message_regenerate(
+                user_id=user.id,
+                message_id=message_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
 
     # Assign regen group
     regen_group = original.regen_group_id or uuid.uuid4()

@@ -88,6 +88,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_message_batch_delete,
     preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
+    preflight_candidate_conversation_message_regenerate,
     preflight_candidate_conversation_update,
 )
 from tests.conftest import CHAR_ID, USER_ID
@@ -1584,6 +1585,47 @@ async def test_conversation_message_delete_preflight_posts_owned_message_boundar
         json={
             "user_id": str(USER_ID),
             "conversation_id": str(conversation_id),
+            "message_id": str(message_id),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_message_regenerate_preflight_posts_assistant_parent_boundary_payload_to_control_plane():
+    message_id = uuid.UUID("00000000-0000-0000-0000-000000000004")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "message_id": str(message_id),
+            "owned_message_exists": True,
+            "assistant_message_exists": True,
+            "parent_message_exists": True,
+            "regenerate_allowed": True,
+            "non_mutating": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_conversation_message_regenerate(
+            user_id=USER_ID,
+            message_id=message_id,
+        )
+
+    assert payload["owned_message_exists"] is True
+    assert payload["assistant_message_exists"] is True
+    assert payload["parent_message_exists"] is True
+    assert payload["regenerate_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/message-regenerate-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
             "message_id": str(message_id),
         },
     )

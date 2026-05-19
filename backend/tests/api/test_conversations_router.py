@@ -4,6 +4,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from starlette.responses import Response
 
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import (
@@ -895,6 +896,117 @@ async def test_switch_branch_maps_candidate_preflight_error_before_python_mutati
     mock_deactivate.assert_not_awaited()
     assert msg.is_active is False
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_message_candidate_write_preflights_before_python_mutation(
+    client,
+    mock_db,
+):
+    parent_id = uuid.UUID("00000000-0000-0000-0000-000000000006")
+    original = make_message(role="assistant", parent_id=parent_id, regen_group_id=None, is_active=True)
+    conv = make_conversation()
+    parent = make_message(id=parent_id, role="user", thinking=None)
+
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=original)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    result_parent = MagicMock()
+    result_parent.scalar_one_or_none = MagicMock(return_value=parent)
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return [result_msg, result_conv, result_parent][events.count("execute") - 1]
+
+    async def _preflight_side_effect(*, user_id, message_id):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert message_id == MSG_ID
+        return {
+            "owned_message_exists": True,
+            "assistant_message_exists": True,
+            "parent_message_exists": True,
+            "regenerate_allowed": True,
+            "non_mutating": True,
+        }
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_regenerate",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch("app.routers.conversations.stream_chat_response", return_value=object()) as mock_stream,
+        patch(
+            "app.routers.conversations._streaming_response",
+            return_value=Response(status_code=202),
+        ) as mock_streaming_response,
+    ):
+        resp = await client.post(f"/api/v1/conversations/messages/{MSG_ID}/regenerate")
+
+    assert resp.status_code == 202
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, message_id=MSG_ID)
+    assert events == ["execute", "execute", "preflight", "commit", "execute"]
+    assert original.regen_group_id is not None
+    assert original.is_active is False
+    mock_stream.assert_called_once_with(
+        mock_db,
+        USER_ID,
+        conv,
+        parent,
+        regen_group_id=original.regen_group_id,
+        user_timezone="UTC",
+    )
+    mock_streaming_response.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_message_maps_candidate_preflight_error_before_python_mutation(
+    client,
+    mock_db,
+):
+    parent_id = uuid.UUID("00000000-0000-0000-0000-000000000006")
+    original = make_message(role="assistant", parent_id=parent_id, regen_group_id=None, is_active=True)
+    conv = make_conversation()
+
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=original)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_regenerate",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ) as mock_preflight,
+        patch("app.routers.conversations.stream_chat_response") as mock_stream,
+    ):
+        resp = await client.post(f"/api/v1/conversations/messages/{MSG_ID}/regenerate")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, message_id=MSG_ID)
+    assert original.regen_group_id is None
+    assert original.is_active is True
+    mock_db.commit.assert_not_awaited()
+    mock_stream.assert_not_called()
 
 
 @pytest.mark.asyncio

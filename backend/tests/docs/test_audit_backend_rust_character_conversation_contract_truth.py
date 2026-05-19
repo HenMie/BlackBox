@@ -58,6 +58,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_message_edit_preflight.rs"
         ).read_text(),
+        "conversation_message_regenerate_preflight_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/conversation_message_regenerate_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -119,6 +123,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "conversation_message_delete_boundary_ready": True,
         "conversation_message_batch_delete_boundary_ready": True,
         "conversation_message_edit_boundary_ready": True,
+        "conversation_message_regenerate_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
