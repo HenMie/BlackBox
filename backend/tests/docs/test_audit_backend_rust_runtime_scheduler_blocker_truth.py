@@ -150,7 +150,7 @@ def test_backup_creation_cron_audit_missing_split_producer_boundary_fails_audit(
     summary = _summary(
         module,
         backup_creation_cron_audit=audit.replace(
-            '"candidate_write cron producer delegation can land on Rust, the cron "',
+            '"exact-match public backup trigger plus candidate_write cron producer "',
             '"backup cron producer details are tracked elsewhere"',
             1,
         ),
@@ -168,7 +168,7 @@ def test_backup_creation_cron_audit_missing_python_gated_boundary_fails_audit():
     summary = _summary(
         module,
         backup_creation_cron_audit=audit.replace(
-            '"Python-owned / Python-gated until a later handoff."',
+            '"scope until a later handoff."',
             '"tracked until a later handoff."',
             1,
         ),

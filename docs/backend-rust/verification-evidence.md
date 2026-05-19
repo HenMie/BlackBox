@@ -922,6 +922,62 @@ This verification maps broad public `/api` blocker truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Route-family production flip gate truth audit
+
+Fresh verification on 2026-05-17:
+
+- `python3 scripts/audit_backend_rust_route_family_flip_gate_truth.py --artifacts-dir .omx/artifacts/route-family-flip-gate-truth-audit`
+
+Result:
+
+- PASS: every route-family row has a per-family flip gate that requires the
+  Phase 1 DB/migration gate, the Phase 3 G004 schema-only route-owner proof,
+  and the Phase 6 observability/security gate before `cutover_ready` may become
+  true.
+- PASS: job-dependent route-family rows require the Phase 2 runtime/scheduler
+  gate before any job or scheduler owner change.
+- PASS: all route-family rows remain `cutover_ready=false`, and broad public
+  `/api` remains on `DEFAULT_API_UPSTREAM`.
+
+This verification maps per-family flip gate truth only. Phase 6
+observability/security gate is still pending, so this does not flip production
+traffic or write ownership.
+
+- it does **not** prove route-family owner transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove Python retirement
+
+## Route-owner manifest schema truth audit
+
+Fresh verification on 2026-05-17:
+
+- `python3 scripts/audit_backend_rust_route_owner_manifest_schema_truth.py --artifacts-dir .omx/artifacts/route-owner-manifest-schema-truth-audit`
+
+Result:
+
+- PASS: `public_route_family_contracts.rs` and
+  `public_route_family_migration_contracts.json` expose machine-verifiable row
+  schema fields for `route_family`, `traffic_owner`, `db_owner`, `job_owner`,
+  `storage_owner`, `rollback_target`, `nginx_env_knob`, `audit_command`,
+  `phase_gate`, and `stop_line`.
+- PASS: `route-owner-manifest-v0.md` points to the machine-readable schema truth
+  and records the alias mapping from `db_owner` / `job_owner` / `storage_owner`
+  to the existing owner columns.
+- PASS: audit_command scripts exist, every row carries a concrete
+  `nginx_env_knob`, and observability/security rows keep row-level audit
+  commands plus stop-lines for auth, error-report, admin audit/error-log, and
+  provider validation boundaries.
+
+This verification maps schema-only G004 route-owner proof only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove route-family owner transfer
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove Python retirement
+
 ## Public route-family matrix truth audit
 
 Run
@@ -1062,6 +1118,64 @@ This verification maps storage/artifact handoff matrix truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove route-owner manifest storage flip
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Storage/artifact split-gate truth audit
+
+Run
+`python3 scripts/audit_backend_rust_storage_artifact_split_gate_truth.py --artifacts-dir .omx/artifacts/storage-artifact-split-gate-truth-audit`
+to confirm the G006 split gates stay independently machine-verifiable: export
+and backup have narrow stop-writing plus same-artifact rollback evidence below
+handoff; restore keeps restore worker/runtime/import closeout/uploads extraction
+Python-owned; media keeps public upload/list/serve/delete and generated-image
+storage Python-owned; cleanup authority and external storage sign-off remain
+missing.
+
+This verification maps storage/artifact split-gate truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove route-owner manifest storage flip
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Observability/security gate truth audit
+
+Run
+`python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit`
+to confirm the G007 observability/security gate stays independently
+machine-verifiable: request-id propagation and unhandled-error persistence stay
+machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, and exact
+error-report create contracts; admin audit/error-log surfaces remain bounded
+hybrid sidecars below cleanup runtime transfer; provider custom `base_url`
+validation stays public HTTPS-only, blocks localhost/private-network targets,
+rejects embedded credentials, and keeps trusted success semantics narrow; and
+credential crypto parity stays locked to AES-256-GCM with a 32-byte base64 key,
+12-byte nonce, base64(nonce+ciphertext+tag), and shared key-hint contracts.
+
+This verification maps observability/security gate truth only:
+
+- it does **not** prove production security sign-off
+- it does **not** prove full provider/model/prompt/settings cutover
+- it does **not** prove admin/error-log cleanup runtime transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## Broad API readiness gate truth audit
+
+Run
+`python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-gate-truth-audit`
+to confirm G008 broad `/api` readiness remains a gate proof rather than a
+traffic flip: Phase 1-6 prerequisite gate artifacts are present and
+machine-verifiable; all route-family rows keep rollback evidence, audit
+commands, stop-lines, and `cutover_ready=false`; the route-family matrix still
+passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` / Python.
+
+This verification maps broad API readiness gate truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove route-family owner transfer
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove runtime/scheduler handoff
 - it does **not** prove Python retirement
 
 ## Backup public-read shadow closeout verification
@@ -2781,3 +2895,28 @@ This verification maps apply-result shape parity only:
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
+
+
+## DB / migration ownership truth evidence
+
+Fresh verification on 2026-05-17:
+
+- `python3 scripts/audit_backend_rust_db_migration_ownership_truth.py --artifacts-dir .omx/artifacts/db-migration-ownership-truth-audit`
+- `cd backend && uv run --with-requirements requirements-test.txt python -m pytest tests/docs/test_audit_backend_rust_db_migration_ownership_truth.py -q`
+- `git diff --check`
+
+Result:
+
+- PASS: `db-migration-ownership-adr-20260517.md` records that Alembic + Python SQLAlchemy `Base.metadata` remains the current schema migration truth.
+- PASS: Rust SQLx direct-query usage is mapped as runtime query usage under route-owner/candidate-write gates, not migration ownership.
+- PASS: future Rust schema ownership is blocked on SQLx drift checks, rollback-compatible migration policy, and explicit migration-owner approval.
+
+This verification maps Phase 1 DB/migration ownership truth only:
+
+- it does **not** prove Rust schema migration ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove any new route-family production write ownership
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+- SQLx compile alone is not schema ownership

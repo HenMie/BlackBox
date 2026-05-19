@@ -21,6 +21,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   queue/runtime semantics before any Rust job ownership
 - `storage-migration-adr-template.md` — approval-ready draft ADR for
   storage/artifact ownership handoff
+- `db-migration-ownership-adr-20260517.md` — Phase 1 DB/migration ownership truth gate; keeps Alembic/Python model as schema truth until SQLx drift checks, rollback-compatible migration policy, and explicit migration-owner approval exist
 - `storage-mixed-old-new-artifact-drill-20260331.md` — recorded repo-backed
   mixed old/new artifact compatibility drill for backup/export/restore storage
   paths; does not approve owner transfer
@@ -207,6 +208,7 @@ work:
    and anchors deploy split work to current repo truth.
 3. job semantics + storage migration ADRs are now expanded from templates into
    approval-ready drafts grounded in current Python runtime/storage evidence.
+3a. `db-migration-ownership-adr-20260517.md` and `audit_backend_rust_db_migration_ownership_truth.py` now make Phase 1 DB/migration ownership explicit: Alembic/Python model remains schema truth, Rust SQLx direct queries require drift checks, and rollback-compatible migration policy is required before any Rust schema-owner claim.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.
@@ -1309,6 +1311,30 @@ work:
    runtime integration, **not** production scheduler lock integration,
    **not** live Redis duplicate-suppression proof under production cron,
    **not** broad public `/api` cutover, and **not** Python retirement.
+39b2. `audit_backend_rust_route_family_flip_gate_truth.py` now makes the G005
+   route-family production flip gate machine-verifiable without changing broad
+   `/api`. Every route-family row stays `cutover_ready=false` until its
+   per-family flip gate has Phase 1 DB/migration gate evidence, the Phase 3
+   G004 schema-only route-owner proof, and the Phase 6 observability/security
+   gate; job-dependent rows also require the Phase 2 runtime/scheduler gate
+   for job or scheduler owner changes. This is a gate proof only: broad public
+   `/api` remains on `DEFAULT_API_UPSTREAM`, and it is not route-family owner
+   transfer, not storage/artifact ownership handoff, not runtime/scheduler
+   handoff, and not Python retirement.
+39b1. `audit_backend_rust_route_owner_manifest_schema_truth.py` now makes the
+   route-owner manifest row schema machine-verifiable as a schema-only route-owner proof.
+   The shared `public_route_family_contracts.rs` /
+   `public_route_family_migration_contracts.json` truth source now exposes
+   `route_family`, `traffic_owner`, `db_owner`, `job_owner`, `storage_owner`,
+   `rollback_target`, `nginx_env_knob`, `audit_command`, `phase_gate`, and
+   `stop_line` for every route-family row, including observability/security
+   rows for auth, error-report, admin audit/error-log, and provider validation
+   boundaries. `db_owner`, `job_owner`, and `storage_owner` are schema aliases
+   for the existing `db_write_owner`, `job_emitter_owner`, and
+   `storage_artifact_owner` columns. This G004 proof is schema-only route-owner proof,
+   not broad public `/api` cutover, not route-family owner transfer, not
+   storage/artifact ownership handoff, not runtime/scheduler handoff, and not
+   Python retirement.
 39c. `public_route_family_contracts.rs`,
    `public_route_family_migration_contracts.json`, and
    `audit_backend_rust_public_route_family_matrix_truth.py` now make the Phase
@@ -1445,6 +1471,39 @@ work:
    only; the storage/artifact handoff matrix truth audit is **not** Phase E
    completion, **not** storage/artifact ownership handoff, **not** route-owner
    manifest storage flip, **not** broad public `/api` cutover, and **not**
+   Python retirement.
+39e. `audit_backend_rust_storage_artifact_split_gate_truth.py` now makes the
+   G006 storage/artifact split-gate truth executable across export, backup,
+   restore, media/generated-image, and cleanup authority before any handoff
+   claim. It records that export and backup have only narrow stop-writing plus
+   same-artifact rollback progress below handoff; restore and media remain
+   blocked below Python-owned runtime/storage stop-lines; cleanup authority and
+   external storage sign-off remain missing. This is **not** storage/artifact
+   ownership handoff, **not** route-owner manifest storage flip, **not** broad
+   public `/api` cutover, and **not** Python retirement.
+39f. `audit_backend_rust_observability_security_gate_truth.py` now makes the
+   G007 observability/security gate truth executable across request-id
+   propagation and unhandled-error persistence, admin audit/error-log sidecars,
+   provider public HTTPS-only custom `base_url` validation, and AES-256-GCM
+   credential crypto parity before any route-family cutover readiness claim. It
+   ties `RequestContextMiddleware`, `ErrorLog`, exact error-report create
+   contracts, admin audit/error-log bounded hybrid routes, provider validation
+   parity fixtures, and `rust/crates/auth/src/crypto.rs` to the Phase 6
+   row-level stop-lines. This is **not** production security sign-off,
+   **not** full provider/model/prompt/settings cutover, **not** admin/error-log
+   cleanup runtime transfer, **not** broad public `/api` cutover, and **not**
+   Python retirement.
+   Plain-text recap: not production security sign-off, not full
+   provider/model/prompt/settings cutover, not admin/error-log cleanup runtime
+   transfer, not broad public `/api` cutover, and not Python retirement.
+39g. `audit_backend_rust_broad_api_readiness_gate_truth.py` now makes the
+   G008 broad `/api` readiness gate truth executable without changing shipped
+   gateway ownership. Phase 1-6 prerequisite gates are now machine-verifiable,
+   all route-family rows still keep `cutover_ready=false`, every row carries
+   rollback/audit/stop-line evidence, and broad public `/api` remains on
+   `DEFAULT_API_UPSTREAM` / Python. This is readiness gate proof only: not
+   broad public `/api` cutover, not route-family owner transfer, not
+   storage/artifact ownership handoff, not runtime/scheduler handoff, and not
    Python retirement.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
@@ -1918,3 +1977,4 @@ work:
   published-tag rollback closure, **not** broad public `/api` cutover, **not**
   storage/artifact ownership handoff, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The DB/migration ownership truth audit is **not** Rust schema migration ownership transfer, **not** broad public `/api` cutover, **not** new route-family production write ownership, **not** runtime/scheduler handoff, **not** storage/artifact ownership handoff, and **not** Python retirement; SQLx compile alone is not schema ownership.

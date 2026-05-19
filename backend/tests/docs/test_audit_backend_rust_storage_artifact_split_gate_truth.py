@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "audit_backend_rust_storage_artifact_split_gate_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_storage_artifact_split_gate_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "storage_handoff_contracts_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs"
+        ).read_text(),
+        "storage_handoff_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "handoff_matrix_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py"
+        ).read_text(),
+        "export_stop_writing_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py"
+        ).read_text(),
+        "export_rollback_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py"
+        ).read_text(),
+        "backup_stop_writing_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py"
+        ).read_text(),
+        "backup_cleanup_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py"
+        ).read_text(),
+        "media_owner_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_media_owner_truth.py"
+        ).read_text(),
+        "cleanup_authority_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+        ).read_text(),
+        "cleanup_live_evidence_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_cleanup_authority_live_evidence.py"
+        ).read_text(),
+        "storage_approval_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_storage_artifact_split_gate_truth_audit_is_ready_but_handoff_blocked():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "split_gate_contract_ready": True,
+        "existing_audit_chain_ready": True,
+        "route_owner_manifest_boundary_ready": True,
+        "phase5_blocker_boundary_ready": True,
+        "docs_index_ready": True,
+        "storage_artifact_split_gate_truth_ready": True,
+        "storage_artifact_handoff_ready": False,
+        "cleanup_ownership_ready": False,
+        "external_storage_signoff_ready": False,
+    }
+    assert summary["split_gates"]["export_artifact"] == {
+        "python_stop_writing_ready": True,
+        "same_artifact_rollback_discoverable": True,
+        "cleanup_ownership_ready": False,
+        "external_signoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "handoff_ready": False,
+        "stop_line": (
+            "archive/discoverability/storage/cleanup owner chain and route-owner "
+            "manifest storage/artifact owner remain Python until handoff "
+            "acceptance, external sign-off, and manifest flip"
+        ),
+    }
+    assert summary["split_gates"]["restore_artifact"]["python_stop_writing_ready"] is False
+    assert summary["split_gates"]["upload_media_generated_image"]["handoff_ready"] is False
+    assert "still blocked" in summary["conclusion"]
+
+
+def test_fixture_claiming_export_handoff_or_signoff_fails_split_gate_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_fixture=fixture.replace(
+            '"external_storage_signoff_verdict",\n        "route_owner_manifest_storage_flip"',
+            '"route_owner_manifest_storage_flip"',
+            1,
+        ).replace('"handoff_ready": false', '"handoff_ready": true', 1),
+    )
+
+    assert summary["stop_line"]["split_gate_contract_ready"] is False
+    assert summary["stop_line"]["storage_artifact_handoff_ready"] is True
+    assert summary["stop_line"]["external_storage_signoff_ready"] is True
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_fixture_removing_restore_rollback_gate_fails_split_gate_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_fixture=fixture.replace(
+            '"rollback_after_rust_restore_effects",',
+            '"restore_rollback_documented_elsewhere",',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["split_gate_contract_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_manifest_claiming_media_storage_owner_rust_fails_split_gate_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff)",
+            "Rust storage owner",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_boundary_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_missing_docs_index_fails_split_gate_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_storage_artifact_split_gate_truth.py`",
+            "`removed_storage_artifact_split_gate_truth.py`",
+            1,
+        ),
+        verification_evidence=verification.replace(
+            "python3 scripts/audit_backend_rust_storage_artifact_split_gate_truth.py --artifacts-dir .omx/artifacts/storage-artifact-split-gate-truth-audit",
+            "python3 scripts/removed_storage_artifact_split_gate_truth.py --artifacts-dir .omx/artifacts/storage-artifact-split-gate-truth-audit",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_external_signoff_boundary_missing_from_storage_approval_audit_fails():
+    module = _load_module()
+    storage_approval = (
+        REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_approval_audit=storage_approval.replace(
+            "no artifact-class owner handoff is currently ready for sign-off",
+            "artifact-class handoff is approved",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audit_chain_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False

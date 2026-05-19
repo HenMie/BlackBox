@@ -32,6 +32,44 @@ Until a domain is explicitly approved for migration:
 - rollback target
 - evidence
 
+## Machine-readable row schema
+
+The markdown tables above remain human-readable operator context. The
+machine-readable route-family row schema lives in
+`rust/crates/api-shell/src/public_route_family_contracts.rs` and the shared
+fixture
+`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`.
+`python3 scripts/audit_backend_rust_route_owner_manifest_schema_truth.py --artifacts-dir .omx/artifacts/route-owner-manifest-schema-truth-audit`
+checks that every row exposes these fields before any future owner expansion:
+
+- `route_family`
+- `traffic_owner`
+- `db_owner`
+- `job_owner`
+- `storage_owner`
+- `rollback_target`
+- `nginx_env_knob`
+- `audit_command`
+- `phase_gate`
+- `stop_line`
+
+Alias rule: `db_owner` is an alias of `db_write_owner`, `job_owner` is an
+alias of `job_emitter_owner`, and `storage_owner` is an alias of
+`storage_artifact_owner`. The duplicated names are intentional so the row
+schema can be checked by migration-owner and route-owner gates without losing
+the older column names used by existing audits.
+
+This is a schema proof only. It does not authorize broad public `/api` cutover,
+does not authorize route-family owner transfer, does not authorize
+storage/artifact ownership handoff, does not authorize runtime/scheduler
+handoff, and does not authorize Python retirement.
+
+Observability/security rows must carry row-level `audit_command` and
+`stop_line` evidence for auth, error-report, admin audit/error-log, and provider
+validation boundaries. A row-level command can prove only the listed boundary;
+it must not be reframed as production security sign-off, broad route ownership,
+or Python retirement approval.
+
 ## Domain manifest v0
 
 | Route prefix / domain | Traffic owner | Traffic mode | DB write owner | Job emitter owner | Scheduler owner | Storage / artifact owner | Rollback target | Evidence |

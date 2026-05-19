@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+DB_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/db-migration-ownership-adr-20260517.md"
+RUNTIME_JOB_QUEUE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_runtime_job_queue_contract_truth.py"
+)
+RUNTIME_SCHEDULER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py"
+)
+ROUTE_OWNER_SCHEMA_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_route_owner_manifest_schema_truth.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+PHASE_6_ROUTE_FAMILIES = {
+    "/api/v1/error-reports",
+    "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+    "/api/v1/admin*",
+}
+
+JOB_DEPENDENT_KEYWORDS = (
+    "task",
+    "job",
+    "cron",
+    "sse",
+    "generation",
+    "generate",
+    "cleanup",
+    "rebuild",
+    "table_fill",
+    "backup",
+    "export",
+    "restore",
+    "emission",
+    "producer",
+    "side effect",
+    "worker",
+    "runtime",
+    "follow-up",
+)
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-route-family-flip-gate-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+
+
+def _location_block(nginx_conf: str, location: str) -> str:
+    marker = f"location {location} {{"
+    start = nginx_conf.find(marker)
+    if start == -1:
+        return ""
+    brace_start = nginx_conf.find("{", start)
+    depth = 0
+    for idx in range(brace_start, len(nginx_conf)):
+        char = nginx_conf[idx]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return nginx_conf[start : idx + 1]
+    return ""
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    payload = json.loads(fixture_json)
+    contracts = payload.get("contracts")
+    if not isinstance(contracts, list):
+        return []
+    return [row for row in contracts if isinstance(row, dict)]
+
+
+def _row_is_job_dependent(row: dict[str, Any]) -> bool:
+    scheduler = str(row.get("scheduler_owner", "")).strip().lower()
+    if scheduler and scheduler != "n/a":
+        return True
+    job_owner = str(row.get("job_owner") or row.get("job_emitter_owner") or "").lower()
+    if not job_owner or job_owner == "n/a":
+        return False
+    return any(keyword in job_owner for keyword in JOB_DEPENDENT_KEYWORDS)
+
+
+def audit_fixture_flip_gates(fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    phase_gate_rows = [str(row.get("phase_gate", "")) for row in rows]
+    job_rows = [row for row in rows if _row_is_job_dependent(row)]
+    broad_default_rows = [
+        row
+        for row in rows
+        if "DEFAULT_API_UPSTREAM" in str(row.get("gateway_surface", ""))
+    ]
+
+    return {
+        "rows_exist_and_remain_not_cutover_ready": bool(rows)
+        and all(row.get("cutover_ready") is False for row in rows),
+        "all_rows_require_phase1_phase3_and_phase6_before_flip": bool(rows)
+        and all(
+            _has_all(
+                gate,
+                "G005 per-family flip gate requires Phase 1 DB/migration gate",
+                "Phase 3 G004 schema-only route-owner proof",
+                "Phase 6 observability/security gate before cutover_ready may become true",
+            )
+            for gate in phase_gate_rows
+        ),
+        "job_dependent_rows_require_phase2_runtime_scheduler_gate": bool(job_rows)
+        and all(
+            "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
+            in str(row.get("phase_gate", ""))
+            for row in job_rows
+        ),
+        "non_job_rows_do_not_claim_phase2_as_flip_authority": all(
+            "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
+            not in str(row.get("phase_gate", ""))
+            for row in rows
+            if row not in job_rows
+        ),
+        "phase6_rows_have_security_or_observability_specific_gate": all(
+            row.get("route_family") in {item.get("route_family") for item in rows}
+            and (
+                "Phase 6" in str(row.get("phase_gate", ""))
+                or row.get("route_family") not in PHASE_6_ROUTE_FAMILIES
+            )
+            for row in rows
+        ),
+        "gateway_surfaces_keep_default_api_fallback_or_default_owner": bool(broad_default_rows)
+        and len(broad_default_rows) == len(rows),
+        "stop_lines_keep_no_overclaim_nonclaims": bool(rows)
+        and all(
+            (
+                "not " in str(row.get("stop_line", "")).lower()
+                or "remain" in str(row.get("stop_line", "")).lower()
+            )
+            and row.get("cutover_ready") is False
+            for row in rows
+        ),
+    }
+
+
+def audit_gateway_default_truth(*, nginx_conf: str, entrypoint: str) -> dict[str, bool]:
+    broad_api_block = _normalize(_location_block(nginx_conf, "/api/"))
+    normalized_entrypoint = _normalize(entrypoint)
+    return {
+        "nginx_broad_api_stays_on_default_api_upstream": _has_all(
+            broad_api_block,
+            "location /api/",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and "proxy_pass http://${RUST_API_UPSTREAM};" not in broad_api_block,
+        "entrypoint_keeps_default_api_upstream_python_default": _has_all(
+            normalized_entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
+        ),
+    }
+
+
+def audit_prerequisite_truth_sources(
+    *,
+    db_migration_adr: str,
+    route_owner_manifest: str,
+    runtime_job_queue_audit: str,
+    runtime_scheduler_audit: str,
+    route_owner_schema_audit: str,
+) -> dict[str, bool]:
+    return {
+        "phase1_db_gate_keeps_schema_owner_python_until_approved": _has_all(
+            _normalize(db_migration_adr),
+            "Alembic + Python SQLAlchemy models remain the authoritative schema migration source",
+            "SQLx drift check required",
+            "Route-owner coupling",
+        ),
+        "phase3_schema_gate_is_available_and_schema_only": _has_all(
+            route_owner_schema_audit,
+            "route_owner_manifest_schema_truth_ready",
+            "schema-only G004 proof",
+            "does not authorize broad public `/api` cutover",
+        ),
+        "phase2_runtime_gate_exists_for_job_dependent_rows": _has_all(
+            runtime_job_queue_audit,
+            "runtime_job_queue_contract_truth_ready",
+            "Python TaskIQ scheduler",
+        )
+        and _has_all(
+            runtime_scheduler_audit,
+            "runtime_scheduler_blocker_truth_ready",
+            "still-Python-owned runtime/scheduler stop lines",
+        ),
+        "manifest_documents_phase_gated_row_schema_not_cutover": _has_all(
+            _normalize(route_owner_manifest),
+            "## Machine-readable row schema",
+            "This is a schema proof only.",
+            "does not authorize broad public `/api` cutover",
+            "does not authorize Python retirement",
+        ),
+    }
+
+
+def audit_docs(*, readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_section = _normalize(_section(readme, "## Current execution addendum"))
+    verification_section = _normalize(
+        _section(verification_evidence, "## Route-family production flip gate truth audit")
+    )
+    return {
+        "readme_indexes_g005_gate_truth": _has_all(
+            readme_section,
+            "audit_backend_rust_route_family_flip_gate_truth.py",
+            "G005",
+            "route-family production flip gate",
+            "Phase 1 DB/migration gate",
+            "Phase 3 G004 schema-only route-owner proof",
+            "Phase 6 observability/security gate",
+            "Phase 2 runtime/scheduler gate",
+            "cutover_ready=false",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "verification_evidence_indexes_g005_gate_truth": _has_all(
+            verification_section,
+            "python3 scripts/audit_backend_rust_route_family_flip_gate_truth.py --artifacts-dir .omx/artifacts/route-family-flip-gate-truth-audit",
+            "per-family flip gate",
+            "cutover_ready=false",
+            "Phase 6 observability/security gate is still pending",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "verification_evidence_keeps_nonclaims_explicit": _has_all(
+            verification_section,
+            "does **not** prove route-family owner transfer",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    public_route_family_fixture: str,
+    route_owner_manifest: str,
+    nginx_conf: str,
+    entrypoint: str,
+    db_migration_adr: str,
+    runtime_job_queue_audit: str,
+    runtime_scheduler_audit: str,
+    route_owner_schema_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    fixture_audit = audit_fixture_flip_gates(public_route_family_fixture)
+    gateway_audit = audit_gateway_default_truth(
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+    )
+    prerequisite_audit = audit_prerequisite_truth_sources(
+        db_migration_adr=db_migration_adr,
+        route_owner_manifest=route_owner_manifest,
+        runtime_job_queue_audit=runtime_job_queue_audit,
+        runtime_scheduler_audit=runtime_scheduler_audit,
+        route_owner_schema_audit=route_owner_schema_audit,
+    )
+    docs_audit = audit_docs(
+        readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "fixture_flip_gates_ready": _ready(fixture_audit),
+        "gateway_default_truth_ready": _ready(gateway_audit),
+        "prerequisite_truth_sources_ready": _ready(prerequisite_audit),
+        "docs_index_ready": _ready(docs_audit),
+    }
+    stop_line["route_family_flip_gate_truth_ready"] = all(stop_line.values())
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "db_migration_adr": display_path(DB_MIGRATION_ADR),
+            "runtime_job_queue_audit": display_path(RUNTIME_JOB_QUEUE_AUDIT),
+            "runtime_scheduler_audit": display_path(RUNTIME_SCHEDULER_AUDIT),
+            "route_owner_schema_audit": display_path(ROUTE_OWNER_SCHEMA_AUDIT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "fixture_flip_gates": fixture_audit,
+            "gateway_default_truth": gateway_audit,
+            "prerequisite_truth_sources": prerequisite_audit,
+            "docs_index": docs_audit,
+        },
+        "stop_line": stop_line,
+        "conclusion": (
+            "G005 route-family production flip gate truth is machine-verifiable: "
+            "every route-family row stays cutover_ready=false, every flip is "
+            "blocked on Phase 1, Phase 3/G004 schema, and Phase 6, with Phase 2 "
+            "required for job/scheduler-dependent rows. Broad /api remains on "
+            "DEFAULT_API_UPSTREAM; this is a gate proof, not a route-family owner "
+            "transfer or Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust G005 route-family production flip gates without "
+            "changing broad /api default."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        db_migration_adr=_read(DB_MIGRATION_ADR),
+        runtime_job_queue_audit=_read(RUNTIME_JOB_QUEUE_AUDIT),
+        runtime_scheduler_audit=_read(RUNTIME_SCHEDULER_AUDIT),
+        route_owner_schema_audit=_read(ROUTE_OWNER_SCHEMA_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "route-family-flip-gate-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["stop_line"]["route_family_flip_gate_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

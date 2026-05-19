@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_ROUTE_FAMILY_CONTRACTS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_route_family_contracts.rs"
+)
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+REQUIRED_SCHEMA_FIELDS = [
+    "route_family",
+    "traffic_owner",
+    "db_owner",
+    "job_owner",
+    "storage_owner",
+    "rollback_target",
+    "nginx_env_knob",
+    "audit_command",
+    "phase_gate",
+    "stop_line",
+]
+
+OWNER_ALIAS_PAIRS = [
+    ("db_owner", "db_write_owner"),
+    ("job_owner", "job_emitter_owner"),
+    ("storage_owner", "storage_artifact_owner"),
+]
+
+KNOWN_NGINX_KNOBS = {
+    "AUTH_API_UPSTREAM",
+    "BACKUP_READ_API_UPSTREAM",
+    "DEFAULT_API_UPSTREAM",
+    "ERROR_REPORTS_API_UPSTREAM",
+    "RUST_API_UPSTREAM",
+    "TOKEN_USAGE_API_UPSTREAM",
+}
+
+OBSERVABILITY_SECURITY_EXPECTATIONS = {
+    "/api/v1/auth": {
+        "audit_script": "audit_backend_rust_auth_hybrid_truth.py",
+        "stop_needles": ["auth retirement", "Python retirement"],
+    },
+    "/api/v1/error-reports": {
+        "audit_script": "audit_backend_rust_error_report_contract_truth.py",
+        "stop_needles": ["admin/error-log cleanup worker", "broad /api cutover"],
+    },
+    "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models": {
+        "audit_script": "audit_backend_rust_provider_model_prompt_contract_truth.py",
+        "stop_needles": ["public HTTPS-only custom base_url validation", "broad /api cutover"],
+    },
+    "/api/v1/admin*": {
+        "audit_script": "audit_backend_rust_admin_owner_truth.py",
+        "stop_needles": ["broad admin audit-write transfer", "error-log cleanup worker/runtime"],
+    },
+}
+
+KNOB_RE = re.compile(r"\b[A-Z][A-Z0-9_]*_UPSTREAM\b")
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-route-owner-manifest-schema-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    payload = json.loads(fixture_json)
+    contracts = payload.get("contracts")
+    if not isinstance(contracts, list):
+        return []
+    return [row for row in contracts if isinstance(row, dict)]
+
+
+def _audit_script_path(command: str) -> Path | None:
+    parts = command.split()
+    if len(parts) < 2 or parts[0] != "python3":
+        return None
+    script = parts[1]
+    if not script.startswith("scripts/") or not script.endswith(".py"):
+        return None
+    return REPO_ROOT / script
+
+
+def _row_has_no_overclaim_stop_line(row: dict[str, Any]) -> bool:
+    stop_line = str(row.get("stop_line", ""))
+    return (
+        bool(stop_line.strip())
+        and row.get("cutover_ready") is False
+        and ("not " in stop_line.lower() or "remain" in stop_line.lower())
+        and "Python retirement" in stop_line
+        or (
+            bool(stop_line.strip())
+            and row.get("cutover_ready") is False
+            and "not " in stop_line.lower()
+        )
+    )
+
+
+def audit_contract_schema(source: str, fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    required = set(REQUIRED_SCHEMA_FIELDS)
+    owner_alias_fields = {field for pair in OWNER_ALIAS_PAIRS for field in pair}
+    all_schema_fields = required | owner_alias_fields | {"cutover_ready"}
+
+    return {
+        "fixture_rows_exist": bool(rows),
+        "fixture_rows_have_required_schema_fields": bool(rows)
+        and all(required.issubset(row.keys()) for row in rows),
+        "fixture_schema_fields_are_non_empty": bool(rows)
+        and all(
+            all(str(row.get(field, "")).strip() for field in required)
+            for row in rows
+        ),
+        "owner_aliases_match_existing_columns": bool(rows)
+        and all(
+            all(row.get(alias) == row.get(canonical) for alias, canonical in OWNER_ALIAS_PAIRS)
+            for row in rows
+        ),
+        "rust_struct_exposes_required_schema_fields": all(
+            f"pub {field}:" in source for field in all_schema_fields
+        ),
+        "rust_initializer_populates_required_schema_fields": all(
+            f"{field}:" in source for field in all_schema_fields
+        ),
+    }
+
+
+def audit_audit_commands_and_nginx(
+    *, fixture_json: str, nginx_conf: str, entrypoint: str
+) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    commands = [str(row.get("audit_command", "")) for row in rows]
+    knobs_by_row = [KNOB_RE.findall(str(row.get("nginx_env_knob", ""))) for row in rows]
+    all_knobs = {knob for knobs in knobs_by_row for knob in knobs}
+
+    return {
+        "audit_commands_are_repo_local_python_scripts": bool(rows)
+        and all(_audit_script_path(command) is not None for command in commands),
+        "audit_command_scripts_exist": bool(rows)
+        and all(
+            (script_path := _audit_script_path(command)) is not None
+            and script_path.exists()
+            for command in commands
+        ),
+        "audit_commands_write_artifacts": bool(rows)
+        and all(" --artifacts-dir .omx/artifacts/" in command for command in commands),
+        "nginx_env_knobs_are_known": bool(rows)
+        and all(knobs and set(knobs).issubset(KNOWN_NGINX_KNOBS) for knobs in knobs_by_row),
+        "nginx_env_knobs_exist_in_runtime_config": bool(all_knobs)
+        and all(knob in nginx_conf and knob in entrypoint for knob in all_knobs),
+        "hybrid_rows_name_non_default_or_fallback_knob": bool(rows)
+        and all(
+            (
+                not str(row.get("traffic_owner", "")).startswith("hybrid")
+                or any(knob != "DEFAULT_API_UPSTREAM" for knob in knobs)
+            )
+            for row, knobs in zip(rows, knobs_by_row, strict=True)
+        ),
+        "python_rows_stay_on_default_knob": bool(rows)
+        and all(
+            (
+                str(row.get("traffic_owner")) != "Python"
+                or "DEFAULT_API_UPSTREAM" in knobs
+            )
+            for row, knobs in zip(rows, knobs_by_row, strict=True)
+        ),
+    }
+
+
+def audit_phase_gates_and_stop_lines(fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    families = {row.get("route_family"): row for row in rows}
+    return {
+        "phase_gates_are_schema_only": bool(rows)
+        and all(
+            "G004 schema-only route-owner proof" in str(row.get("phase_gate", ""))
+            and "Phase" in str(row.get("phase_gate", ""))
+            for row in rows
+        ),
+        "stop_lines_are_no_overclaim_boundaries": bool(rows)
+        and all(_row_has_no_overclaim_stop_line(row) for row in rows),
+        "cutover_ready_stays_false_for_all_rows": bool(rows)
+        and all(row.get("cutover_ready") is False for row in rows),
+        "observability_security_rows_have_audit_commands_and_stop_lines": all(
+            family in families
+            and expectation["audit_script"] in str(families[family].get("audit_command", ""))
+            and all(
+                needle in str(families[family].get("stop_line", ""))
+                for needle in expectation["stop_needles"]
+            )
+            for family, expectation in OBSERVABILITY_SECURITY_EXPECTATIONS.items()
+        ),
+    }
+
+
+def audit_manifest_pointer(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "manifest_points_to_machine_readable_truth_sources": _has_all(
+            normalized,
+            "## Machine-readable row schema",
+            "rust/crates/api-shell/src/public_route_family_contracts.rs",
+            "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json",
+            "scripts/audit_backend_rust_route_owner_manifest_schema_truth.py",
+        ),
+        "manifest_names_required_schema_fields": _has_all(
+            normalized,
+            "route_family",
+            "traffic_owner",
+            "db_owner",
+            "job_owner",
+            "storage_owner",
+            "rollback_target",
+            "nginx_env_knob",
+            "audit_command",
+            "phase_gate",
+            "stop_line",
+        ),
+        "manifest_explains_alias_mapping_and_nonclaim": _has_all(
+            normalized,
+            "`db_owner` is an alias of `db_write_owner`",
+            "`job_owner` is an alias of `job_emitter_owner`",
+            "`storage_owner` is an alias of `storage_artifact_owner`",
+            "schema proof only",
+            "does not authorize broad public `/api` cutover",
+            "does not authorize Python retirement",
+        ),
+        "manifest_requires_observability_security_row_evidence": _has_all(
+            normalized,
+            "Observability/security rows",
+            "`audit_command`",
+            "`stop_line`",
+            "error-report",
+            "admin audit/error-log",
+            "provider validation",
+        ),
+    }
+
+
+def audit_readme_and_verification_evidence(
+    *, readme: str, verification_evidence: str
+) -> dict[str, bool]:
+    readme_norm = _normalize(_section(readme, "## Current execution addendum"))
+    verification_section = _normalize(
+        _section(verification_evidence, "## Route-owner manifest schema truth audit")
+    )
+    return {
+        "readme_indexes_route_owner_schema_truth": _has_all(
+            readme_norm,
+            "audit_backend_rust_route_owner_manifest_schema_truth.py",
+            "route_family",
+            "traffic_owner",
+            "db_owner",
+            "job_owner",
+            "storage_owner",
+            "rollback_target",
+            "nginx_env_knob",
+            "audit_command",
+            "phase_gate",
+            "stop_line",
+            "schema-only route-owner proof",
+            "not broad public `/api` cutover",
+            "not Python retirement",
+        ),
+        "verification_evidence_indexes_route_owner_schema_truth": _has_all(
+            verification_section,
+            "python3 scripts/audit_backend_rust_route_owner_manifest_schema_truth.py --artifacts-dir .omx/artifacts/route-owner-manifest-schema-truth-audit",
+            "public_route_family_contracts.rs",
+            "public_route_family_migration_contracts.json",
+            "route-owner-manifest-v0.md",
+            "audit_command scripts exist",
+            "observability/security rows",
+            "schema-only",
+        ),
+        "verification_evidence_keeps_nonclaims_explicit": _has_all(
+            verification_section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove route-family owner transfer",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    public_route_family_contracts_rs: str,
+    public_route_family_fixture: str,
+    route_owner_manifest: str,
+    nginx_conf: str,
+    entrypoint: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    schema_audit = audit_contract_schema(
+        public_route_family_contracts_rs, public_route_family_fixture
+    )
+    command_nginx_audit = audit_audit_commands_and_nginx(
+        fixture_json=public_route_family_fixture,
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+    )
+    phase_stop_audit = audit_phase_gates_and_stop_lines(public_route_family_fixture)
+    manifest_audit = audit_manifest_pointer(route_owner_manifest)
+    docs_audit = audit_readme_and_verification_evidence(
+        readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "contract_schema_ready": _ready(schema_audit),
+        "audit_commands_and_nginx_knobs_ready": _ready(command_nginx_audit),
+        "phase_gates_and_stop_lines_ready": _ready(phase_stop_audit),
+        "manifest_pointer_ready": _ready(manifest_audit),
+        "docs_index_ready": _ready(docs_audit),
+    }
+    stop_line["route_owner_manifest_schema_truth_ready"] = all(stop_line.values())
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "public_route_family_contracts_rs": display_path(
+                PUBLIC_ROUTE_FAMILY_CONTRACTS_RS
+            ),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "contract_schema": schema_audit,
+            "audit_commands_and_nginx_knobs": command_nginx_audit,
+            "phase_gates_and_stop_lines": phase_stop_audit,
+            "manifest_pointer": manifest_audit,
+            "docs_index": docs_audit,
+        },
+        "stop_line": stop_line,
+        "conclusion": (
+            "Route-owner manifest schema truth is machine-verifiable as a "
+            "schema-only G004 proof: rows expose route_family, traffic_owner, "
+            "db_owner, job_owner, storage_owner, rollback_target, "
+            "nginx_env_knob, audit_command, phase_gate, and stop_line, including "
+            "observability/security rows. This does not authorize broad /api "
+            "cutover, route-family owner transfer, storage/artifact handoff, "
+            "runtime/scheduler handoff, or Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust route-owner manifest row schema truth without "
+            "claiming route-family cutover."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        public_route_family_contracts_rs=_read(PUBLIC_ROUTE_FAMILY_CONTRACTS_RS),
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "route-owner-manifest-schema-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["stop_line"]["route_owner_manifest_schema_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

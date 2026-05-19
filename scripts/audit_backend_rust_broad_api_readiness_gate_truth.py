@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+DB_OWNERSHIP_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_db_migration_ownership_truth.py"
+RUNTIME_SCHEDULER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py"
+ROUTE_OWNER_SCHEMA_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_route_owner_manifest_schema_truth.py"
+ROUTE_FAMILY_FLIP_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_route_family_flip_gate_truth.py"
+STORAGE_SPLIT_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_split_gate_truth.py"
+OBSERVABILITY_SECURITY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_observability_security_gate_truth.py"
+BROAD_API_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+PUBLIC_ROUTE_FAMILY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_public_route_family_matrix_truth.py"
+
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+EXPECTED_PREREQUISITE_AUDITS = {
+    "phase1_db_migration": "audit_backend_rust_db_migration_ownership_truth.py",
+    "phase2_runtime_scheduler": "audit_backend_rust_runtime_scheduler_blocker_truth.py",
+    "phase3_route_owner_schema": "audit_backend_rust_route_owner_manifest_schema_truth.py",
+    "phase4_route_family_flip_gate": "audit_backend_rust_route_family_flip_gate_truth.py",
+    "phase5_storage_artifact_split_gate": "audit_backend_rust_storage_artifact_split_gate_truth.py",
+    "phase6_observability_security_gate": "audit_backend_rust_observability_security_gate_truth.py",
+}
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-broad-api-readiness-gate-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading)
+    except ValueError:
+        return []
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    if table_start >= len(lines):
+        return []
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _location_block(nginx_conf: str, location_line: str) -> str:
+    lines = nginx_conf.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip() != location_line:
+            continue
+        block_lines = [line]
+        depth = line.count("{") - line.count("}")
+        for block_line in lines[idx + 1 :]:
+            block_lines.append(block_line)
+            depth += block_line.count("{") - block_line.count("}")
+            if depth == 0:
+                break
+        return "\n".join(block_lines)
+    return ""
+
+
+def audit_prerequisite_truth_sources(
+    *,
+    db_ownership_audit: str,
+    runtime_scheduler_audit: str,
+    route_owner_schema_audit: str,
+    route_family_flip_audit: str,
+    storage_split_audit: str,
+    observability_security_audit: str,
+) -> dict[str, bool]:
+    return {
+        "phase1_db_migration_gate_is_truth_only_not_schema_cutover": _has_all(
+            _normalize(db_ownership_audit),
+            "db_migration_ownership_truth_ready",
+            "schema_cutover_ready",
+            "Alembic",
+            "Python SQLAlchemy",
+            "SQLx",
+            "rollback-compatible schema policy evidence",
+        ),
+        "phase2_runtime_scheduler_gate_remains_blocker_truth": _has_all(
+            _normalize(runtime_scheduler_audit),
+            "runtime_scheduler_blocker_truth_ready",
+            "backup creation / cron, moments/diary scheduled execution, `table_fill` / auto-fill orchestration, scheduler ownership, and broader job-runtime/scheduler ownership remain on Python",
+            "full runtime/scheduler handoff",
+            "Python retirement",
+        ),
+        "phase3_route_owner_schema_gate_is_machine_verifiable_schema_only": _has_all(
+            _normalize(route_owner_schema_audit),
+            "route_owner_manifest_schema_truth_ready",
+            "route_family",
+            "traffic_owner",
+            "rollback_target",
+            "nginx_env_knob",
+            "audit_command",
+            "phase_gate",
+            "stop_line",
+            "does not authorize broad public `/api` cutover",
+        ),
+        "phase4_route_family_flip_gate_keeps_all_rows_cutover_false": _has_all(
+            _normalize(route_family_flip_audit),
+            "route_family_flip_gate_truth_ready",
+            "every route-family row stays cutover_ready=false",
+            "Phase 1",
+            "Phase 3/G004",
+            "Phase 6",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "phase5_storage_split_gate_is_ready_but_handoff_blocked": _has_all(
+            _normalize(storage_split_audit),
+            "storage_artifact_split_gate_truth_ready",
+            "storage_artifact_handoff_ready",
+            "cleanup_ownership_ready",
+            "external_storage_signoff_ready",
+            "restore and media remain Python-owned",
+            "no broad /api cutover",
+        ),
+        "phase6_observability_security_gate_is_ready_but_not_signoff": _has_all(
+            _normalize(observability_security_audit),
+            "observability_security_gate_truth_ready",
+            "production_security_signoff_ready",
+            "broad_api_cutover_ready",
+            "python_retirement_ready",
+            "gate proof only",
+        ),
+    }
+
+
+def audit_route_family_rows_and_rollback_evidence(
+    *,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    broad_api_blocker_audit: str,
+    public_route_family_audit: str,
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    rows = public_route_family_fixture["contracts"]
+    route_rows = {row["route_family"]: row for row in rows}
+    manifest_normalized = _normalize(route_owner_manifest)
+    broad_audit_normalized = _normalize(broad_api_blocker_audit)
+    matrix_audit_normalized = _normalize(public_route_family_audit)
+
+    row_summary = {
+        "total_rows": len(rows),
+        "cutover_ready_true_rows": [row["route_family"] for row in rows if row.get("cutover_ready")],
+        "rows_missing_rollback": [row["route_family"] for row in rows if not row.get("rollback_target")],
+        "rows_missing_audit_command": [row["route_family"] for row in rows if not row.get("audit_command")],
+        "rows_missing_stop_line": [row["route_family"] for row in rows if not row.get("stop_line")],
+        "rows_without_default_api_fallback": [
+            row["route_family"]
+            for row in rows
+            if "DEFAULT_API_UPSTREAM" not in row.get("gateway_surface", "")
+        ],
+        "python_owned_or_hybrid_rows": [
+            row["route_family"]
+            for row in rows
+            if row.get("traffic_owner", "").startswith("Python")
+            or row.get("traffic_owner", "").startswith("hybrid")
+        ],
+    }
+
+    required_rows = {
+        "/api/v1/auth",
+        "/api/v1/error-reports",
+        "/api/v1/data backup public-read GET family",
+        "/api/v1/data export trigger + download",
+        "/api/v1/data backup trigger",
+        "/api/v1/data restore trigger",
+        "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+        "/api/v1/admin*",
+        "/api/v1/conversations + chat import",
+        "/api/v1/memory",
+        "/api/v1/media",
+    }
+
+    return {
+        "route_family_fixture_has_expected_rows_and_all_cutover_blocked": len(rows) >= 21
+        and required_rows.issubset(route_rows)
+        and row_summary["cutover_ready_true_rows"] == [],
+        "route_family_rows_have_rollback_audit_stop_lines_and_default_fallbacks": row_summary[
+            "rows_missing_rollback"
+        ]
+        == []
+        and row_summary["rows_missing_audit_command"] == []
+        and row_summary["rows_missing_stop_line"] == []
+        and row_summary["rows_without_default_api_fallback"] == [],
+        "route_family_rows_remain_python_or_hybrid_not_broad_rust_owned": len(
+            row_summary["python_owned_or_hybrid_rows"]
+        )
+        == len(rows)
+        and all(
+            not row.get("traffic_owner", "").startswith("Rust")
+            for row in rows
+        ),
+        "manifest_and_existing_matrix_audits_keep_broad_api_blocked": _has_all(
+            manifest_normalized,
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "Observability/security rows must carry row-level `audit_command`",
+            "must not be reframed as production security sign-off, broad route ownership",
+        )
+        and _has_all(
+            broad_audit_normalized,
+            "phase_f_broad_cutover_ready",
+            "leader_only_f3_cutover_allowed_now",
+            "DEFAULT_API_UPSTREAM and broad location /api/ still point to Python",
+            "remaining public route-family parity matrix is not approved",
+        )
+        and _has_all(
+            matrix_audit_normalized,
+            "public_route_family_matrix_truth_ready",
+            "direct sidecar registrations do not change Python production traffic ownership",
+            "this does not authorize broad",
+        ),
+    }, row_summary
+
+
+def audit_gateway_default_and_blocker_truth(
+    *,
+    nginx_conf: str,
+    entrypoint: str,
+    phase5_blockers: str,
+) -> dict[str, bool]:
+    normalized_nginx = _normalize(nginx_conf)
+    normalized_entrypoint = _normalize(entrypoint)
+    broad_api_block = _location_block(nginx_conf, "location /api/ {")
+    default_fallback_block = _location_block(nginx_conf, "location @default_api_upstream {")
+    blocker_rows = _table_rows(phase5_blockers, "## Current blocker matrix")
+    broad_row = next(
+        (
+            row
+            for row in blocker_rows
+            if row.get("Blocker") == "Broad public `/api` route ownership still lands on Python"
+        ),
+        {},
+    )
+    return {
+        "nginx_broad_api_default_still_points_to_default_api_upstream": _has_all(
+            normalized_nginx,
+            "env DEFAULT_API_UPSTREAM;",
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        )
+        and "proxy_pass http://${DEFAULT_API_UPSTREAM};" in broad_api_block
+        and "proxy_pass http://${DEFAULT_API_UPSTREAM};" in default_fallback_block,
+        "entrypoint_default_api_upstream_still_python_default": _has_all(
+            normalized_entrypoint,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+        )
+        and (
+            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"'
+            in normalized_entrypoint
+            or 'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"'
+            in normalized_entrypoint
+        ),
+        "phase5_blocker_matrix_keeps_broad_api_blocked": _has_all(
+            broad_row.get("Current ownership truth", ""),
+            "default public traffic owner",
+            "gateway default/prefix/exact-match → Rust hybrid exceptions",
+            "exact backup/export/restore trigger exceptions",
+        )
+        and _has_all(
+            broad_row.get("Why Phase 5 is still blocked", ""),
+            "Rust has not taken broad public route ownership",
+            "Python cannot be retired",
+        ),
+    }
+
+
+def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    verification_section = _section(
+        verification_evidence,
+        "## Broad API readiness gate truth audit",
+    )
+    verification_normalized = _normalize(verification_section)
+    return {
+        "readme_indexes_broad_api_readiness_gate_truth_audit": _has_all(
+            readme_section,
+            "`audit_backend_rust_broad_api_readiness_gate_truth.py`",
+            "G008 broad `/api` readiness gate truth executable",
+            "Phase 1-6 prerequisite gates are now machine-verifiable",
+            "all route-family rows still keep `cutover_ready=false`",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+            "not broad public `/api` cutover",
+            "not Python retirement",
+        ),
+        "verification_indexes_broad_api_readiness_gate_truth_command": _has_all(
+            verification_normalized,
+            "python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-gate-truth-audit",
+            "Phase 1-6 prerequisite gate artifacts are present and machine-verifiable",
+            "all route-family rows keep rollback evidence, audit commands, stop-lines, and `cutover_ready=false`",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "verification_keeps_broad_api_readiness_nonclaims_explicit": _has_all(
+            verification_section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove route-family owner transfer",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def _ready(results: dict[str, bool]) -> bool:
+    return all(results.values())
+
+
+def build_summary(
+    *,
+    db_ownership_audit: str,
+    runtime_scheduler_audit: str,
+    route_owner_schema_audit: str,
+    route_family_flip_audit: str,
+    storage_split_audit: str,
+    observability_security_audit: str,
+    broad_api_blocker_audit: str,
+    public_route_family_audit: str,
+    public_route_family_fixture: dict[str, Any],
+    route_owner_manifest: str,
+    nginx_conf: str,
+    entrypoint: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    prerequisites = audit_prerequisite_truth_sources(
+        db_ownership_audit=db_ownership_audit,
+        runtime_scheduler_audit=runtime_scheduler_audit,
+        route_owner_schema_audit=route_owner_schema_audit,
+        route_family_flip_audit=route_family_flip_audit,
+        storage_split_audit=storage_split_audit,
+        observability_security_audit=observability_security_audit,
+    )
+    route_rows, row_summary = audit_route_family_rows_and_rollback_evidence(
+        public_route_family_fixture=public_route_family_fixture,
+        route_owner_manifest=route_owner_manifest,
+        broad_api_blocker_audit=broad_api_blocker_audit,
+        public_route_family_audit=public_route_family_audit,
+    )
+    gateway_default = audit_gateway_default_and_blocker_truth(
+        nginx_conf=nginx_conf,
+        entrypoint=entrypoint,
+        phase5_blockers=phase5_blockers,
+    )
+    docs_index = audit_docs_index(
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    stop_line = {
+        "phase1_6_prerequisite_truth_ready": _ready(prerequisites),
+        "route_family_rows_machine_pass_with_rollback_evidence": _ready(route_rows),
+        "gateway_default_still_python_ready": _ready(gateway_default),
+        "docs_index_ready": _ready(docs_index),
+        "broad_api_readiness_gate_truth_ready": False,
+        "broad_api_cutover_ready": False,
+        "route_family_owner_transfer_ready": False,
+        "python_retirement_ready": False,
+    }
+    stop_line["broad_api_readiness_gate_truth_ready"] = all(
+        [
+            stop_line["phase1_6_prerequisite_truth_ready"],
+            stop_line["route_family_rows_machine_pass_with_rollback_evidence"],
+            stop_line["gateway_default_still_python_ready"],
+            stop_line["docs_index_ready"],
+            not stop_line["broad_api_cutover_ready"],
+            not stop_line["route_family_owner_transfer_ready"],
+            not stop_line["python_retirement_ready"],
+        ]
+    )
+
+    return {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "files": {
+            "db_ownership_audit": display_path(DB_OWNERSHIP_AUDIT),
+            "runtime_scheduler_audit": display_path(RUNTIME_SCHEDULER_AUDIT),
+            "route_owner_schema_audit": display_path(ROUTE_OWNER_SCHEMA_AUDIT),
+            "route_family_flip_audit": display_path(ROUTE_FAMILY_FLIP_AUDIT),
+            "storage_split_audit": display_path(STORAGE_SPLIT_AUDIT),
+            "observability_security_audit": display_path(OBSERVABILITY_SECURITY_AUDIT),
+            "broad_api_blocker_audit": display_path(BROAD_API_BLOCKER_AUDIT),
+            "public_route_family_audit": display_path(PUBLIC_ROUTE_FAMILY_AUDIT),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "nginx_conf": display_path(NGINX_CONF),
+            "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "details": {
+            "phase1_6_prerequisite_truth": prerequisites,
+            "route_family_rows_and_rollback_evidence": route_rows,
+            "gateway_default_and_blocker_truth": gateway_default,
+            "docs_index": docs_index,
+        },
+        "row_summary": row_summary,
+        "stop_line": stop_line,
+        "conclusion": (
+            "G008 broad /api readiness gate truth is executable: Phase 1-6 "
+            "prerequisite gates are machine-verifiable and every route-family row "
+            "has rollback/audit/stop-line evidence while remaining cutover_ready=false. "
+            "The broad public /api default still points to DEFAULT_API_UPSTREAM/Python, "
+            "so this is readiness gate proof only, not broad /api cutover, route-family "
+            "owner transfer, storage/artifact handoff, runtime/scheduler handoff, or "
+            "Python retirement."
+        ),
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit backend-rust G008 broad /api readiness gate truth without "
+            "flipping broad /api or claiming Python retirement."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory for JSON evidence output. Defaults under .omx/artifacts/.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    summary = build_summary(
+        db_ownership_audit=_read(DB_OWNERSHIP_AUDIT),
+        runtime_scheduler_audit=_read(RUNTIME_SCHEDULER_AUDIT),
+        route_owner_schema_audit=_read(ROUTE_OWNER_SCHEMA_AUDIT),
+        route_family_flip_audit=_read(ROUTE_FAMILY_FLIP_AUDIT),
+        storage_split_audit=_read(STORAGE_SPLIT_AUDIT),
+        observability_security_audit=_read(OBSERVABILITY_SECURITY_AUDIT),
+        broad_api_blocker_audit=_read(BROAD_API_BLOCKER_AUDIT),
+        public_route_family_audit=_read(PUBLIC_ROUTE_FAMILY_AUDIT),
+        public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    (artifact_dir / "broad-api-readiness-gate-truth-summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["stop_line"]["broad_api_readiness_gate_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

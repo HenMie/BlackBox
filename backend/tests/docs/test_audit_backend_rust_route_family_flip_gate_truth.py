@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_route_family_flip_gate_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_route_family_flip_gate_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "public_route_family_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "db_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/db-migration-ownership-adr-20260517.md"
+        ).read_text(),
+        "runtime_job_queue_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_runtime_job_queue_contract_truth.py"
+        ).read_text(),
+        "runtime_scheduler_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py"
+        ).read_text(),
+        "route_owner_schema_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_route_owner_manifest_schema_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def _fixture() -> dict:
+    return json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
+    )
+
+
+def _replace_in_section(content: str, heading: str, old: str, new: str) -> str:
+    marker = f"{heading}\n"
+    before, sep, after = content.partition(marker)
+    assert sep, f"missing section heading: {heading}"
+    next_heading = after.find("\n## ")
+    if next_heading == -1:
+        section = after
+        tail = ""
+    else:
+        section = after[:next_heading]
+        tail = after[next_heading:]
+    updated = section.replace(old, new, 1)
+    assert updated != section, f"missing section content to replace: {old}"
+    return f"{before}{sep}{updated}{tail}"
+
+
+def test_repo_route_family_flip_gate_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "fixture_flip_gates_ready": True,
+        "gateway_default_truth_ready": True,
+        "prerequisite_truth_sources_ready": True,
+        "docs_index_ready": True,
+        "route_family_flip_gate_truth_ready": True,
+    }
+    assert "every route-family row stays cutover_ready=false" in summary["conclusion"]
+
+
+def test_cutover_ready_true_fails_g005_gate_audit():
+    module = _load_module()
+    fixture = _fixture()
+    fixture["contracts"][0]["cutover_ready"] = True
+
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
+
+    assert summary["details"]["fixture_flip_gates"][
+        "rows_exist_and_remain_not_cutover_ready"
+    ] is False
+    assert summary["stop_line"]["fixture_flip_gates_ready"] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
+
+
+def test_missing_phase6_gate_fails_g005_gate_audit():
+    module = _load_module()
+    fixture = _fixture()
+    fixture["contracts"][0]["phase_gate"] = fixture["contracts"][0][
+        "phase_gate"
+    ].replace("Phase 6 observability/security gate before cutover_ready may become true", "Phase 6 follow-up")
+
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
+
+    assert summary["details"]["fixture_flip_gates"][
+        "all_rows_require_phase1_phase3_and_phase6_before_flip"
+    ] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
+
+
+def test_job_dependent_row_missing_phase2_gate_fails_g005_gate_audit():
+    module = _load_module()
+    fixture = _fixture()
+    memory = next(
+        row for row in fixture["contracts"] if row["route_family"] == "/api/v1/memory"
+    )
+    memory["phase_gate"] = memory["phase_gate"].replace(
+        "; Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
+        "",
+    )
+
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
+
+    assert summary["details"]["fixture_flip_gates"][
+        "job_dependent_rows_require_phase2_runtime_scheduler_gate"
+    ] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
+
+
+def test_broad_api_default_flip_fails_g005_gate_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text().replace(
+        "location /api/ {\n            proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        "location /api/ {\n            proxy_pass http://${RUST_API_UPSTREAM};",
+        1,
+    )
+
+    summary = _summary(module, nginx_conf=nginx_conf)
+
+    assert summary["details"]["gateway_default_truth"][
+        "nginx_broad_api_stays_on_default_api_upstream"
+    ] is False
+    assert summary["stop_line"]["gateway_default_truth_ready"] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
+
+
+def test_verification_missing_route_family_owner_transfer_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    verification = _replace_in_section(
+        verification,
+        "## Route-family production flip gate truth audit",
+        "does **not** prove route-family owner transfer",
+        "does **not** prove follow-up work",
+    )
+
+    summary = _summary(module, verification_evidence=verification)
+
+    assert summary["details"]["docs_index"][
+        "verification_evidence_keeps_nonclaims_explicit"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
