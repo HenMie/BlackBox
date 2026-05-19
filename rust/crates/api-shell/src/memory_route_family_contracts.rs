@@ -42,6 +42,7 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs".to_string(),
                 "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs"
                     .to_string(),
+                "rust/crates/api-shell/src/memory_table_scheme_preflight.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_domain_ownership.rs".to_string(),
                 "rust/crates/api-shell/src/runtime_job_queue_contracts.rs".to_string(),
                 "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs".to_string(),
@@ -73,6 +74,8 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                     .to_string(),
                 "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight"
                     .to_string(),
+                "/_internal/memory/table-schemes/create-boundary/preflight".to_string(),
+                "/_internal/memory/table-schemes/update-boundary/preflight".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start-gate".to_string(),
@@ -91,11 +94,11 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python via removing the memory read-only GET/OPTIONS nginx exceptions".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, and auto-config upsert preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
+                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block and auto-config upsert preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
+                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
@@ -169,6 +172,16 @@ mod tests {
             "Python via removing the memory read-only GET/OPTIONS nginx exceptions"
         );
         assert!(!surface.cutover_ready);
+        assert!(
+            surface
+                .stop_line
+                .contains("table-scheme create/update ownership")
+        );
+        assert!(
+            surface
+                .stop_line
+                .contains("default table-scheme ensure/create/demotion")
+        );
         assert!(surface.stop_line.contains("auto-fill config PUT ownership"));
         assert!(surface.stop_line.contains("auto_fill_if_due orchestration"));
         assert!(surface.stop_line.contains("table_fill/all runtime"));
@@ -208,6 +221,11 @@ mod tests {
         );
         assert!(surface.rust_contract_sources.iter().any(|source| source
             == "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs"));
+        assert!(
+            surface.rust_contract_sources.iter().any(
+                |source| source == "rust/crates/api-shell/src/memory_table_scheme_preflight.rs"
+            )
+        );
         assert!(surface.rust_internal_helpers.iter().any(
             |helper| helper == "/_internal/memory/table-fill/schemes/create-boundary/preflight"
         ));
@@ -226,6 +244,12 @@ mod tests {
             surface.rust_internal_helpers.iter().any(|helper| helper
                 == "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight")
         );
+        assert!(surface.rust_internal_helpers.iter().any(
+            |helper| helper == "/_internal/memory/table-schemes/create-boundary/preflight"
+        ));
+        assert!(surface.rust_internal_helpers.iter().any(
+            |helper| helper == "/_internal/memory/table-schemes/update-boundary/preflight"
+        ));
         assert!(surface.stop_line.contains(
             "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list"
         ));

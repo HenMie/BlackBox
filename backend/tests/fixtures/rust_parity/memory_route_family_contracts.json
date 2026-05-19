@@ -1,73 +1,76 @@
 {
-    "surfaces": [
-        {
-            "route_family": "/api/v1/memory",
-            "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",
-            "python_routers": [
-                "backend/app/routers/memory.py"
-            ],
-            "rust_contract_sources": [
-                "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json",
-                "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs",
-                "rust/crates/memory-rag/src/lib.rs",
-                "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs",
-                "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
-                "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
-                "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs",
-                "rust/crates/api-shell/src/runtime_domain_ownership.rs",
-                "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
-                "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs",
-                "rust/crates/api-shell/src/public_api/memory.rs",
-                "rust/crates/api-shell/src/public_api/mod.rs"
-            ],
-            "rust_internal_helpers": [
-                "/_internal/memory/route-family/contracts",
-                "/_internal/memory-rebuild/control-plane/materialize",
-                "/_internal/memory-rebuild/control-plane/active",
-                "/_internal/memory-rebuild/control-plane/status",
-                "/_internal/memory-rebuild/control-plane/estimate",
-                "/_internal/memory-rebuild/control-plane/start-payload",
-                "/_internal/memory-rebuild/control-plane/start-orchestration",
-                "/_internal/memory-rebuild/control-plane/cancel-payload",
-                "/_internal/memory-rebuild/control-plane/cancel-lookup",
-                "/_internal/memory-rebuild/control-plane/cancel-orchestration",
-                "/_internal/memory/table-fill/error/scheme-not-found/materialize",
-                "/_internal/memory/table-fill/error/block-not-found/materialize",
-                "/_internal/memory/table-fill/schemes/create-boundary/preflight",
-                "/_internal/memory/table-fill/schemes/update-boundary/preflight",
-                "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
-                "/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
-                "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
-                "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
-                "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
-                "/_internal/candidate-write/memory-rebuild-runtime/start",
-                "/_internal/candidate-write/memory-rebuild-runtime/cancel",
-                "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-                "/_internal/candidate-write/memory-writeback",
-                "/_internal/candidate-write/memory-writeback-execute"
-            ],
-            "rust_public_router": "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs",
-            "gateway_surface": "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM",
-            "traffic_owner": "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)",
-            "db_write_owner": "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only",
-            "job_emitter_owner": "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only",
-            "scheduler_owner": "Python",
-            "rollback_target": "Python via removing the memory read-only GET/OPTIONS nginx exceptions",
-            "parity_status": "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, and auto-config upsert preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
-            "cutover_ready": false,
-            "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block and auto-config upsert preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
-        }
-    ],
-    "non_claims": [
-        "not full public /api/v1/memory route-family cutover",
-        "not memory CRUD/table-scheme/table-fill public route ownership transfer",
-        "not table-scheme default materialization/demotion transfer",
-        "not table-fill default scheme creation/legacy block patch transfer",
-        "not table_fill/all memory rebuild runtime migration",
-        "not writeback status/SSE/result-shaping follow-up transfer",
-        "not scheduler ownership transfer",
-        "not broad public /api cutover",
-        "not storage/artifact ownership handoff",
-        "not Python retirement"
-    ]
+  "surfaces": [
+    {
+      "route_family": "/api/v1/memory",
+      "phase_f_batch": "F-D memory after Phase 2 table_fill/all and scheduler closure",
+      "python_routers": [
+        "backend/app/routers/memory.py"
+      ],
+      "rust_contract_sources": [
+        "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json",
+        "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs",
+        "rust/crates/memory-rag/src/lib.rs",
+        "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs",
+        "rust/crates/api-shell/src/memory_table_fill_http_errors.rs",
+        "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
+        "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs",
+        "rust/crates/api-shell/src/memory_table_scheme_preflight.rs",
+        "rust/crates/api-shell/src/runtime_domain_ownership.rs",
+        "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
+        "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs",
+        "rust/crates/api-shell/src/public_api/memory.rs",
+        "rust/crates/api-shell/src/public_api/mod.rs"
+      ],
+      "rust_internal_helpers": [
+        "/_internal/memory/route-family/contracts",
+        "/_internal/memory-rebuild/control-plane/materialize",
+        "/_internal/memory-rebuild/control-plane/active",
+        "/_internal/memory-rebuild/control-plane/status",
+        "/_internal/memory-rebuild/control-plane/estimate",
+        "/_internal/memory-rebuild/control-plane/start-payload",
+        "/_internal/memory-rebuild/control-plane/start-orchestration",
+        "/_internal/memory-rebuild/control-plane/cancel-payload",
+        "/_internal/memory-rebuild/control-plane/cancel-lookup",
+        "/_internal/memory-rebuild/control-plane/cancel-orchestration",
+        "/_internal/memory/table-fill/error/scheme-not-found/materialize",
+        "/_internal/memory/table-fill/error/block-not-found/materialize",
+        "/_internal/memory/table-fill/schemes/create-boundary/preflight",
+        "/_internal/memory/table-fill/schemes/update-boundary/preflight",
+        "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
+        "/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
+        "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
+        "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
+        "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
+        "/_internal/memory/table-schemes/create-boundary/preflight",
+        "/_internal/memory/table-schemes/update-boundary/preflight",
+        "/_internal/candidate-write/memory-rebuild-runtime/start",
+        "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+        "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
+        "/_internal/candidate-write/memory-writeback",
+        "/_internal/candidate-write/memory-writeback-execute"
+      ],
+      "rust_public_router": "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM",
+      "traffic_owner": "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)",
+      "db_write_owner": "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only",
+      "job_emitter_owner": "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only",
+      "scheduler_owner": "Python",
+      "rollback_target": "Python via removing the memory read-only GET/OPTIONS nginx exceptions",
+      "parity_status": "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
+      "cutover_ready": false,
+      "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
+    }
+  ],
+  "non_claims": [
+    "not full public /api/v1/memory route-family cutover",
+    "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+    "not table-scheme default materialization/demotion transfer",
+    "not table-fill default scheme creation/legacy block patch transfer",
+    "not table_fill/all memory rebuild runtime migration",
+    "not writeback status/SSE/result-shaping follow-up transfer",
+    "not scheduler ownership transfer",
+    "not broad public /api cutover",
+    "not storage/artifact ownership handoff",
+    "not Python retirement"
+  ]
 }

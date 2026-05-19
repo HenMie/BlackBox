@@ -105,6 +105,8 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
     preflight_candidate_memory_table_fill_auto_config_upsert,
+    preflight_candidate_memory_table_scheme_create,
+    preflight_candidate_memory_table_scheme_update,
     preflight_candidate_memory_table_fill_scheme_block_create,
     preflight_candidate_memory_table_fill_scheme_block_delete,
     preflight_candidate_memory_table_fill_scheme_block_reorder,
@@ -541,6 +543,16 @@ async def add_table_scheme(
     db: AsyncSession = Depends(get_db),
 ):
     tables_data = {k: v.model_dump() for k, v in body.tables.items()} if body.tables else {}
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_scheme_create(
+                user_id=user.id,
+                name=body.name,
+                description=body.description,
+                tables=tables_data,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     return await create_table_scheme_svc(
         db, user.id, body.name,
         description=body.description,
@@ -558,6 +570,18 @@ async def edit_table_scheme(
     tables_data = None
     if body.tables is not None:
         tables_data = {k: v.model_dump() for k, v in body.tables.items()}
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_scheme_update(
+                user_id=user.id,
+                scheme_id=scheme_id,
+                update_fields=list(body.model_dump(exclude_unset=True).keys()),
+                name=body.name,
+                description=body.description,
+                tables=tables_data,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     return await update_table_scheme_svc(
         db, user.id, scheme_id,
         name=body.name,

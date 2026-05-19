@@ -43,6 +43,7 @@ def _summary(module, **overrides):
         "memory_rebuild_contract_catalog": (REPO_ROOT / "rust/crates/api-shell/src/async_job_memory_rebuild_contract_catalog.rs").read_text(),
         "memory_table_fill_scheme_preflight": (REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs").read_text(),
         "memory_table_fill_auto_config_preflight": (REPO_ROOT / "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs").read_text(),
+        "memory_table_scheme_preflight": (REPO_ROOT / "rust/crates/api-shell/src/memory_table_scheme_preflight.rs").read_text(),
         "memory_rag": (REPO_ROOT / "rust/crates/memory-rag/src/lib.rs").read_text(),
         "runtime_kernel_tests": (REPO_ROOT / "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs").read_text(),
         "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),

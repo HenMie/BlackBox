@@ -770,6 +770,47 @@ async def materialize_candidate_memory_table_fill_block_not_found_detail() -> di
     )
 
 
+async def preflight_candidate_memory_table_scheme_create(
+    *,
+    user_id: uuid.UUID,
+    name: str,
+    description: str | None,
+    tables: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-schemes/create-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "name": name,
+            "description": description,
+            "tables": _candidate_json_safe(tables),
+        },
+        "Rust memory table-scheme create preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_scheme_update(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+    update_fields: list[str],
+    name: str | None = None,
+    description: str | None = None,
+    tables: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-schemes/update-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+            "update_fields": update_fields,
+            "name": name,
+            "description": description,
+            "tables": _candidate_json_safe(tables) if tables is not None else None,
+        },
+        "Rust memory table-scheme update preflight endpoint returned non-object JSON",
+    )
+
 async def preflight_candidate_memory_table_fill_scheme_create(
     *,
     user_id: uuid.UUID,

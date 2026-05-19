@@ -602,6 +602,119 @@ async def test_duplicate_table_fill_scheme_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_table_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    tables = {
+        "tasks": {
+            "display_name": "Tasks",
+            "description": "",
+            "single_row": False,
+            "columns": [
+                {
+                    "key": "title",
+                    "name": "Title",
+                    "description": "",
+                    "examples": [],
+                    "typed_field": None,
+                    "ui_type": "text",
+                    "ui_options": [],
+                    "ui_placeholder": None,
+                }
+            ],
+            "rules": {"init": "", "insert": "", "update": "", "delete": ""},
+            "checks": "",
+        }
+    }
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_scheme_create",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.create_table_scheme_svc", new_callable=AsyncMock) as mock_create,
+    ):
+        scheme_id = uuid.uuid4()
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "My Scheme"
+        item.description = "description"
+        item.is_system = False
+        item.tables = tables
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_create.return_value = item
+
+        resp = await client.post(
+            "/api/v1/memory/table-schemes",
+            json={"name": "My Scheme", "description": "description", "tables": tables},
+        )
+
+    assert resp.status_code == 201
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        name="My Scheme",
+        description="description",
+        tables=tables,
+    )
+    mock_create.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_table_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    tables = {
+        "tasks": {
+            "display_name": "Tasks",
+            "description": "",
+            "single_row": False,
+            "columns": [],
+            "rules": {"init": "", "insert": "", "update": "", "delete": ""},
+            "checks": "",
+        }
+    }
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_scheme_update",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.update_table_scheme_svc", new_callable=AsyncMock) as mock_update,
+    ):
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "Updated Scheme"
+        item.description = "updated"
+        item.is_system = False
+        item.tables = tables
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_update.return_value = item
+
+        resp = await client.patch(
+            f"/api/v1/memory/table-schemes/{scheme_id}",
+            json={"name": "Updated Scheme", "description": "updated", "tables": tables},
+        )
+
+    assert resp.status_code == 200
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        scheme_id=scheme_id,
+        update_fields=["name", "description", "tables"],
+        name="Updated Scheme",
+        description="updated",
+        tables=tables,
+    )
+    mock_update.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("method", "path", "payload", "service_patch", "materialize_patch", "expected_detail"),
     [
