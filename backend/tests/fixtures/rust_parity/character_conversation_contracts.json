@@ -53,6 +53,7 @@
       "rust_internal_helpers": [
         "/_internal/conversations/read-contracts",
         "/_internal/conversations/message-history/read-contracts",
+        "/_internal/conversations/delete-boundary/preflight",
         "/_internal/conversations/error/not-found/materialize",
         "/_internal/conversations/error/message-not-found/materialize",
         "/_internal/candidate-write/message-start",
@@ -62,12 +63,12 @@
       "rust_public_router": "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs",
       "gateway_surface": "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM",
       "traffic_owner": "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)",
-      "db_write_owner": "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers",
+      "db_write_owner": "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only",
       "job_emitter_owner": "Python public route for SSE/chat generation",
       "rollback_target": "Python via removing the conversation read nginx exceptions",
-      "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist; chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
+      "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and an internal non-mutating conversation DELETE preflight exist; chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python",
       "cutover_ready": false,
-      "stop_line": "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement."
+      "stop_line": "Conversation read-only hybrid plus internal DELETE preflight is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement."
     }
   ],
   "character_delete_boundary": {
@@ -112,9 +113,29 @@
     "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
     "not memory-write ownership transfer beyond memory toggles",
     "not full public /api/v1/conversations or chat import cutover",
+    "not gateway-routed conversation DELETE ownership transfer",
     "not conversation/message write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",
     "not storage/artifact ownership handoff",
     "not Python retirement"
-  ]
+  ],
+  "conversation_delete_boundary": {
+    "route": "DELETE /api/v1/conversations/{conversation_id}",
+    "python_route": "backend/app/routers/conversations.py:delete_conversation",
+    "python_permission_gate": "_get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id) selects Conversation where id == conversation_id and user_id == user_id before delete",
+    "python_delete_shape": [
+      "_get_owned_conversation_or_404(...) before delete",
+      "if candidate_write: await preflight_candidate_conversation_delete(user.id, conversation_id)",
+      "collect non-deleted Message.id values before delete",
+      "await db.delete(conv)",
+      "await db.commit()",
+      "best-effort mark_memory_health_stale/delete_vectors_by_message_ids/cleanup_table_memory_by_message_ids after commit"
+    ],
+    "rust_internal_preflight_helper": "POST /_internal/conversations/delete-boundary/preflight in rust/crates/api-shell/src/app.rs",
+    "rust_preflight_query": "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists",
+    "rust_preflight_stop_line": "Rust preflight is non-mutating internal prep only: it validates owned-conversation existence only and returns delete/cleanup metadata; it must not execute DELETE, collect message IDs, mark memory health stale, delete vectors, or clean table memory.",
+    "gateway_surface": "DELETE /api/v1/conversations/{conversation_id} is not gateway-routed to Rust; nginx conversation detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM",
+    "cleanup_contract": "Python remains owner of message-id inventory, db.delete/commit, best-effort mark_memory_health_stale, delete_vectors_by_message_ids, and cleanup_table_memory_by_message_ids after successful commit",
+    "stop_line": "Conversation DELETE boundary prep proves owned delete preflight shape and Python candidate_write preflight invocation only; Python still collects message IDs, executes db.delete/commit, and runs best-effort memory/vector cleanup, and this is not gateway-routed DELETE ownership, not message write/regeneration or SSE ownership, not broad /api cutover, and not Python retirement."
+  }
 }

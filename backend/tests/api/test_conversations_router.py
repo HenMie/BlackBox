@@ -466,6 +466,109 @@ async def test_delete_conversation_calls_memory_health_and_cleanup(client, mock_
 
 
 @pytest.mark.asyncio
+async def test_delete_conversation_candidate_write_preflights_before_message_inventory(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    msg_row = (uuid.uuid4(),)
+    msg_result = MagicMock()
+    msg_result.all = MagicMock(return_value=[msg_row])
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        if events.count("execute") == 1:
+            return conv_result
+        return msg_result
+
+    async def _preflight_side_effect(*, user_id, conversation_id):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == CONV_ID
+        return {
+            "owned_conversation_exists": True,
+            "delete_allowed": True,
+            "non_mutating": True,
+        }
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_delete",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch(
+            "app.routers.conversations.mark_memory_health_stale",
+            new_callable=AsyncMock,
+            return_value=[],
+        ),
+        patch(
+            "app.routers.conversations.delete_vectors_by_message_ids",
+            new_callable=AsyncMock,
+            return_value=1,
+        ),
+        patch(
+            "app.routers.conversations.cleanup_table_memory_by_message_ids",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+    ):
+        resp = await client.delete(f"/api/v1/conversations/{CONV_ID}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+    )
+    assert mock_db.execute.await_count == 2
+    assert events[:3] == ["execute", "preflight", "execute"]
+    mock_db.delete.assert_awaited_once_with(conv)
+
+
+@pytest.mark.asyncio
+async def test_delete_conversation_maps_candidate_preflight_error_before_python_delete(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(return_value=conv_result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_delete",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.delete(f"/api/v1/conversations/{CONV_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+    )
+    mock_db.delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()

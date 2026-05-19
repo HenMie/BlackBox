@@ -82,6 +82,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_character_create,
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
+    preflight_candidate_conversation_delete,
 )
 from tests.conftest import CHAR_ID, USER_ID
 
@@ -1345,6 +1346,43 @@ async def test_character_delete_preflight_posts_owned_boundary_payload_to_contro
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_delete_preflight_posts_owned_boundary_payload_to_control_plane():
+    conversation_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
+            "owned_conversation_exists": True,
+            "delete_allowed": True,
+            "non_mutating": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_conversation_delete(
+            user_id=USER_ID,
+            conversation_id=conversation_id,
+        )
+
+    assert payload["owned_conversation_exists"] is True
+    assert payload["delete_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/delete-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
         },
     )
 

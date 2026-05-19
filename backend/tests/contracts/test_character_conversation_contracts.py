@@ -180,17 +180,59 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/message-history/read-contracts" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/delete-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
-    assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist" in conversation_surface[
+    assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
+        "parity_status"
+    ]
+    assert "internal non-mutating conversation DELETE preflight" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers"
+        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
+    assert "cleanup ownership transfer" in conversation_surface["stop_line"]
+
+
+def test_character_conversation_contracts_lock_conversation_delete_boundary():
+    boundary = CONTRACTS["conversation_delete_boundary"]
+
+    assert boundary["route"] == "DELETE /api/v1/conversations/{conversation_id}"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:delete_conversation"
+    assert "Conversation where id == conversation_id and user_id == user_id" in boundary[
+        "python_permission_gate"
+    ]
+    assert boundary["python_delete_shape"] == [
+        "_get_owned_conversation_or_404(...) before delete",
+        "if candidate_write: await preflight_candidate_conversation_delete(user.id, conversation_id)",
+        "collect non-deleted Message.id values before delete",
+        "await db.delete(conv)",
+        "await db.commit()",
+        "best-effort mark_memory_health_stale/delete_vectors_by_message_ids/cleanup_table_memory_by_message_ids after commit",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/delete-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
+        "AS owned_conversation_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "collect message IDs" in boundary["rust_preflight_stop_line"]
+    assert "delete vectors" in boundary["rust_preflight_stop_line"]
+    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of message-id inventory" in boundary["cleanup_contract"]
+    assert "not gateway-routed DELETE ownership" in boundary["stop_line"]
+    assert "not message write/regeneration or SSE ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
 
 
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
@@ -199,6 +241,7 @@ def test_character_conversation_contracts_remain_prep_not_public_cutover():
         "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
         "not memory-write ownership transfer beyond memory toggles",
         "not full public /api/v1/conversations or chat import cutover",
+        "not gateway-routed conversation DELETE ownership transfer",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",
         "not storage/artifact ownership handoff",

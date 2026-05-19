@@ -12,6 +12,9 @@ CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_conversation_con
 CHARACTER_DELETE_PREFLIGHT_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/character_delete_preflight.rs"
 )
+CONVERSATION_DELETE_PREFLIGHT_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/conversation_delete_preflight.rs"
+)
 CONTRACT_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/character_conversation_contracts.json"
 )
@@ -47,6 +50,7 @@ EXPECTED_NON_CLAIMS = [
     "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
     "not memory-write ownership transfer beyond memory toggles",
     "not full public /api/v1/conversations or chat import cutover",
+    "not gateway-routed conversation DELETE ownership transfer",
     "not conversation/message write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",
     "not storage/artifact ownership handoff",
@@ -91,6 +95,30 @@ CHARACTER_DELETE_SIDECAR_QUERY = "DELETE FROM ai_characters WHERE id = $1 AND us
 CHARACTER_DETAIL_NGINX_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
 )
+CONVERSATION_DELETE_PERMISSION_GATE = (
+    "_get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id) "
+    "selects Conversation where id == conversation_id and user_id == user_id before delete"
+)
+CONVERSATION_DELETE_PREFLIGHT_ROUTE = "/_internal/conversations/delete-boundary/preflight"
+CONVERSATION_DELETE_PREFLIGHT_HELPER = (
+    "POST /_internal/conversations/delete-boundary/preflight in rust/crates/api-shell/src/app.rs"
+)
+CONVERSATION_DELETE_PREFLIGHT_QUERY = (
+    "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
+    "AS owned_conversation_exists"
+)
+PYTHON_CONVERSATION_DELETE_PREFLIGHT_CALL = (
+    "await preflight_candidate_conversation_delete( user_id=user.id, "
+    "conversation_id=conversation_id, )"
+)
+PYTHON_CONVERSATION_DELETE_CATCH = (
+    "except CandidateWriteClientError as err: "
+    "_raise_conversation_control_plane_error(err)"
+)
+PYTHON_CONVERSATION_DELETE_CLEANUP_CALL = (
+    "await cleanup_table_memory_by_message_ids( db, user_id, character_id, msg_ids, )"
+)
+CONVERSATION_DELETE_MUTATION_SHAPE = "DELETE FROM conversations WHERE id = $1 AND user_id = $2"
 
 PUBLIC_PREFIXES = [
     "/api/v1/conversations",
@@ -192,6 +220,18 @@ def _has_all(text: str, *needles: str) -> bool:
 
 
 
+
+def _section_between(text: str, start_marker: str, end_marker: str) -> str:
+    try:
+        start = text.index(start_marker)
+    except ValueError:
+        return ""
+    try:
+        end = text.index(end_marker, start + len(start_marker))
+    except ValueError:
+        end = len(text)
+    return text[start:end]
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -271,6 +311,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
     character_remaining = surfaces[1] if len(surfaces) > 1 else {}
     conversation = surfaces[2] if len(surfaces) > 2 else {}
     delete_boundary = fixture.get("character_delete_boundary", {})
+    conversation_delete_boundary = fixture.get("conversation_delete_boundary", {})
     return {
         "fixture_lists_exact_f_c_surfaces": [
             surface.get("route_family") for surface in surfaces
@@ -339,6 +380,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "\n".join(conversation.get("rust_internal_helpers", [])),
             "/_internal/conversations/read-contracts",
             "/_internal/conversations/message-history/read-contracts",
+            CONVERSATION_DELETE_PREFLIGHT_ROUTE,
             "/_internal/conversations/error/not-found/materialize",
             "/_internal/candidate-write/message-start",
             "/_internal/candidate-write/chat-finalize",
@@ -347,17 +389,20 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and conversation.get("rust_public_router") == CONVERSATION_READ_ROUTER
         and _has_all(
             conversation.get("parity_status", ""),
-            "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist",
-            "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
+            "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
+            "internal non-mutating conversation DELETE preflight",
+            "chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python",
         )
         and conversation.get("db_write_owner")
-        == "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers"
+        == "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only"
         and _has_all(
             conversation.get("stop_line", ""),
-            "Conversation read-only hybrid",
+            "Conversation read-only hybrid plus internal DELETE preflight",
             "chat import",
             "SSE event ownership",
             "message write/regeneration ownership",
+            "gateway-routed conversation CRUD write transfer",
+            "cleanup ownership transfer",
             "broad /api",
             "Python retirement",
         ),
@@ -408,6 +453,59 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "not broad /api cutover",
             "not Python retirement",
         ),
+        "fixture_keeps_conversation_delete_boundary_explicit": conversation_delete_boundary.get("route")
+        == "DELETE /api/v1/conversations/{conversation_id}"
+        and conversation_delete_boundary.get("python_route")
+        == "backend/app/routers/conversations.py:delete_conversation"
+        and conversation_delete_boundary.get("python_permission_gate")
+        == CONVERSATION_DELETE_PERMISSION_GATE
+        and conversation_delete_boundary.get("python_delete_shape")
+        == [
+            "_get_owned_conversation_or_404(...) before delete",
+            "if candidate_write: await preflight_candidate_conversation_delete(user.id, conversation_id)",
+            "collect non-deleted Message.id values before delete",
+            "await db.delete(conv)",
+            "await db.commit()",
+            "best-effort mark_memory_health_stale/delete_vectors_by_message_ids/cleanup_table_memory_by_message_ids after commit",
+        ]
+        and conversation_delete_boundary.get("rust_internal_preflight_helper")
+        == CONVERSATION_DELETE_PREFLIGHT_HELPER
+        and conversation_delete_boundary.get("rust_preflight_query")
+        == CONVERSATION_DELETE_PREFLIGHT_QUERY
+        and _has_all(
+            conversation_delete_boundary.get("rust_preflight_stop_line", ""),
+            "validates owned-conversation existence only",
+            "non-mutating",
+            "must not execute DELETE",
+            "collect message IDs",
+            "delete vectors",
+            "clean table memory",
+        )
+        and _has_all(
+            conversation_delete_boundary.get("gateway_surface", ""),
+            "not gateway-routed to Rust",
+            "GET/OPTIONS",
+            "falls back to DEFAULT_API_UPSTREAM",
+        )
+        and _has_all(
+            conversation_delete_boundary.get("cleanup_contract", ""),
+            "Python remains owner of message-id inventory",
+            "db.delete/commit",
+            "mark_memory_health_stale",
+            "delete_vectors_by_message_ids",
+            "cleanup_table_memory_by_message_ids",
+        )
+        and _has_all(
+            conversation_delete_boundary.get("stop_line", ""),
+            "owned delete preflight shape",
+            "Python still collects message IDs",
+            "executes db.delete/commit",
+            "best-effort memory/vector cleanup",
+            "not gateway-routed DELETE ownership",
+            "not message write/regeneration or SSE ownership",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
         == EXPECTED_NON_CLAIMS,
     }
@@ -415,7 +513,12 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
 
 
 def audit_rust_contract_surface(
-    *, contracts_rs: str, character_delete_preflight_rs: str, app_rs: str, lib_rs: str
+    *,
+    contracts_rs: str,
+    character_delete_preflight_rs: str,
+    conversation_delete_preflight_rs: str,
+    app_rs: str,
+    lib_rs: str,
 ) -> dict[str, bool]:
     return {
         "rust_contract_module_matches_fixture_and_stop_lines": _has_all(
@@ -423,6 +526,7 @@ def audit_rust_contract_surface(
             "pub struct CharacterConversationSurfaceContract",
             "pub struct CharacterConversationContracts",
             "pub struct CharacterDeleteBoundaryContract",
+            "pub struct ConversationDeleteBoundaryContract",
             "pub rust_internal_preflight_helper: String",
             "pub rust_preflight_query: String",
             "pub rust_preflight_stop_line: String",
@@ -431,8 +535,11 @@ def audit_rust_contract_surface(
             "character_conversation_contracts_keep_f_c_prep_below_public_cutover",
             "character_conversation_contracts_anchor_existing_helper_truth",
             "character_conversation_contracts_lock_character_delete_boundary",
+            "character_conversation_contracts_lock_conversation_delete_boundary",
             "/api/v1/characters memory-toggle writes",
             CHARACTER_DELETE_PREFLIGHT_ROUTE,
+            CONVERSATION_DELETE_PREFLIGHT_ROUTE,
+            "not gateway-routed conversation DELETE ownership transfer",
             "not conversation/message write/regeneration or SSE ownership transfer",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
         ),
@@ -464,29 +571,69 @@ def audit_rust_contract_surface(
         and "DELETE FROM memory_" not in character_delete_preflight_rs
         and "DELETE FROM chat_memory_vectors" not in character_delete_preflight_rs
         and "DELETE FROM auto_fill_configs" not in character_delete_preflight_rs,
+        "rust_conversation_delete_preflight_module_is_non_mutating_owned_gate": _has_all(
+            conversation_delete_preflight_rs,
+            "pub const CONVERSATION_DELETE_PREFLIGHT_ROUTE",
+            CONVERSATION_DELETE_PREFLIGHT_ROUTE,
+            "pub const CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL",
+            CONVERSATION_DELETE_PREFLIGHT_QUERY,
+            "pub const CONVERSATION_DELETE_MUTATION_SQL_SHAPE",
+            CONVERSATION_DELETE_MUTATION_SHAPE,
+            "pub const CONVERSATION_DELETE_PREFLIGHT_STOP_LINE",
+            "non-mutating internal prep only",
+            "does not execute DELETE",
+            "does not collect message IDs",
+            "does not delete vectors or table memory",
+            "does not add a gateway DELETE exception",
+            "pub struct ConversationDeletePreflightRequest",
+            "pub struct ConversationDeletePreflightResponse",
+            "pub async fn preflight_conversation_delete(",
+            "sqlx::query(CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL)",
+            "owned_conversation_exists",
+            "ConversationDeletePreflightError::NotFound",
+            "conversation_delete_preflight_uses_non_mutating_owned_select",
+            "conversation_delete_preflight_response_keeps_stop_line_below_cutover",
+        )
+        and "sqlx::query(CONVERSATION_DELETE_MUTATION_SQL_SHAPE)"
+        not in conversation_delete_preflight_rs
+        and conversation_delete_preflight_rs.count("DELETE FROM conversations") == 1
+        and "DELETE FROM messages" not in conversation_delete_preflight_rs
+        and "DELETE FROM chat_memory_vectors" not in conversation_delete_preflight_rs
+        and "DELETE FROM memory_" not in conversation_delete_preflight_rs,
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
             "pub character_conversation_contracts: CharacterConversationContracts",
             "character_conversation_contracts: character_conversation_contracts()",
             "CHARACTER_DELETE_PREFLIGHT_ROUTE",
             "post(character_delete_boundary_preflight)",
+            "CONVERSATION_DELETE_PREFLIGHT_ROUTE",
+            "post(conversation_delete_boundary_preflight)",
             '"/_internal/character-conversations/contracts"',
             "Json(character_conversation_contracts())",
             "async fn character_delete_boundary_preflight(",
             "preflight_character_delete(pool, &request)",
+            "async fn conversation_delete_boundary_preflight(",
+            "preflight_conversation_delete(pool, &request)",
             "router_rejects_internal_character_delete_preflight_without_db_pool",
+            "router_rejects_internal_conversation_delete_preflight_without_db_pool",
             "router_serves_internal_character_conversation_contracts",
         )
         and _has_all(
             lib_rs,
             "pub mod character_conversation_contracts;",
             "pub mod character_delete_preflight;",
+            "pub mod conversation_delete_preflight;",
             "CharacterConversationContracts",
             "CharacterConversationSurfaceContract",
             "CharacterDeleteBoundaryContract",
+            "ConversationDeleteBoundaryContract",
             "CharacterDeletePreflightRequest",
             "preflight_character_delete",
+            "ConversationDeletePreflightRequest",
+            "preflight_conversation_delete",
             "character_conversation_contracts",
+            "CONVERSATION_DELETE_PREFLIGHT_ROUTE",
+            "preflight_conversation_delete",
         ),
     }
 
@@ -797,6 +944,94 @@ def audit_character_delete_boundary(
     }
 
 
+def audit_conversation_delete_boundary(
+    *,
+    app_rs: str,
+    conversation_delete_preflight_rs: str,
+    conversations_router: str,
+    nginx_conf: str,
+) -> dict[str, bool]:
+    normalized_router = _normalize(conversations_router)
+    delete_handler = _normalize(
+        _section_between(
+            conversations_router,
+            "async def delete_conversation(",
+            "async def _get_message_count(",
+        )
+    )
+    conversation_detail_block = _location_block(nginx_conf, CONVERSATION_READ_NGINX_LOCATIONS[1])
+    return {
+        "python_conversation_delete_keeps_owned_permission_gate_before_delete": _has_all(
+            normalized_router,
+            "async def _get_owned_conversation_or_404(",
+            "Conversation.id == conversation_id, Conversation.user_id == user_id",
+        )
+        and _has_all(
+            delete_handler,
+            "conv = await _get_owned_conversation_or_404( db, conversation_id=conversation_id, user_id=user.id, )",
+            PYTHON_CONVERSATION_DELETE_PREFLIGHT_CALL,
+            "msg_result = await db.execute(",
+            "Message.conversation_id == conv.id",
+            "msg_ids = [row[0] for row in msg_result.all()]",
+            "await db.delete(conv)",
+            "await db.commit()",
+            "await mark_memory_health_stale(db, user_id, character_id, msg_ids)",
+            "await delete_vectors_by_message_ids(db, user_id, msg_ids)",
+            PYTHON_CONVERSATION_DELETE_CLEANUP_CALL,
+        )
+        and delete_handler.index(PYTHON_CONVERSATION_DELETE_PREFLIGHT_CALL)
+        < delete_handler.index("msg_result = await db.execute(")
+        < delete_handler.index("await db.delete(conv)")
+        < delete_handler.index("await db.commit()"),
+        "rust_conversation_delete_preflight_helper_is_internal_non_mutating_owned_gate": _has_all(
+            conversation_delete_preflight_rs,
+            "pub async fn preflight_conversation_delete(",
+            "sqlx::query(CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL)",
+            CONVERSATION_DELETE_PREFLIGHT_QUERY,
+            "owned_conversation_exists",
+            "delete_allowed: true",
+            "non_mutating: true",
+            "delete_sql_shape: CONVERSATION_DELETE_MUTATION_SQL_SHAPE",
+            "Python remains owner of message-id inventory",
+            "conversation_delete_preflight_uses_non_mutating_owned_select",
+            "conversation_delete_preflight_response_keeps_stop_line_below_cutover",
+        )
+        and _has_all(
+            app_rs,
+            "CONVERSATION_DELETE_PREFLIGHT_ROUTE",
+            "post(conversation_delete_boundary_preflight)",
+            "async fn conversation_delete_boundary_preflight(",
+            "Json(request): Json<ConversationDeletePreflightRequest>",
+            "preflight_conversation_delete(pool, &request)",
+            "map_conversation_delete_preflight_error",
+            "router_rejects_internal_conversation_delete_preflight_without_db_pool",
+        )
+        and "sqlx::query(CONVERSATION_DELETE_MUTATION_SQL_SHAPE)"
+        not in conversation_delete_preflight_rs
+        and conversation_delete_preflight_rs.count("DELETE FROM conversations") == 1
+        and "DELETE FROM messages" not in conversation_delete_preflight_rs
+        and "DELETE FROM chat_memory_vectors" not in conversation_delete_preflight_rs,
+        "python_candidate_write_conversation_delete_invokes_rust_preflight_before_python_delete": _has_all(
+            delete_handler,
+            PYTHON_CONVERSATION_DELETE_PREFLIGHT_CALL,
+            PYTHON_CONVERSATION_DELETE_CATCH,
+            "msg_result = await db.execute(",
+            "await db.delete(conv)",
+            "await db.commit()",
+        )
+        and delete_handler.index(PYTHON_CONVERSATION_DELETE_PREFLIGHT_CALL)
+        < delete_handler.index("msg_result = await db.execute(")
+        < delete_handler.index("await db.delete(conv)"),
+        "gateway_conversation_delete_still_falls_back_to_python_default_lane": _has_all(
+            conversation_detail_block,
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+    }
+
+
 def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> dict[str, bool]:
     normalized_candidate = _normalize(rust_candidate_write)
     normalized_app = _normalize(app_rs)
@@ -805,6 +1040,8 @@ def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> d
             normalized_candidate,
             "async def preflight_candidate_character_delete(",
             '"/_internal/characters/delete-boundary/preflight"',
+            "async def preflight_candidate_conversation_delete(",
+            '"/_internal/conversations/delete-boundary/preflight"',
             '"/_internal/characters/error/not-found/materialize"',
             '"/_internal/conversations/error/not-found/materialize"',
             '"/_internal/conversations/error/message-not-found/materialize"',
@@ -817,6 +1054,8 @@ def audit_candidate_helper_truth(*, rust_candidate_write: str, app_rs: str) -> d
             '"/_internal/characters/read-contracts"',
             "CHARACTER_DELETE_PREFLIGHT_ROUTE",
             "post(character_delete_boundary_preflight)",
+            "CONVERSATION_DELETE_PREFLIGHT_ROUTE",
+            "post(conversation_delete_boundary_preflight)",
             '"/_internal/character-memory/recall/create-payload"',
             '"/_internal/character-memory/toggles/apply"',
             '"/_internal/conversations/read-contracts"',
@@ -918,25 +1157,32 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/conversations + chat import",
             "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
             "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-            "rust_public_surface": "chat/conversation contract fixtures plus gateway-routed Rust GET/OPTIONS /api/v1/conversations list/detail/messages/branches read handlers in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs and candidate_write internals only; no Rust conversation writes, chat import, or SSE route owner",
+            "rust_public_surface": "chat/conversation contract fixtures plus gateway-routed Rust GET/OPTIONS /api/v1/conversations list/detail/messages/branches read handlers in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs, internal non-mutating conversation DELETE preflight, and candidate_write internals only; no Rust gateway-routed conversation writes, chat import, or SSE route owner",
             "gateway_surface": "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM",
             "traffic_owner": "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)",
-            "db_write_owner": "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers",
+            "db_write_owner": "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE preflight only",
             "job_emitter_owner": "Python public route for SSE/chat generation",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python via removing the conversation read nginx exceptions",
-            "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions exist; chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
+            "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and an internal non-mutating conversation DELETE preflight exist; chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python",
             "cutover_ready": False,
-            "stop_line": "Conversation read-only hybrid is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or conversation CRUD write transfer, not broad /api cutover, and not Python retirement.",
+            "stop_line": "Conversation read-only hybrid plus internal DELETE preflight is not chat import ownership, not SSE event ownership, not message write/regeneration ownership, not branch-switch or gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement.",
             },
         ),
         "manifest_keeps_character_and_conversations_scoped": conversations_manifest[
             "Traffic owner"
         ]
         == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-        and conversations_manifest["DB write owner"] == "Python"
+        and conversations_manifest["DB write owner"]
+        == "Python for conversation/message writes; Rust internal preflight only"
         and conversations_manifest["Rollback target"] == "Python"
+        and "internal `/_internal/conversations/delete-boundary/preflight`"
+        in conversations_manifest["Evidence"]
+        and "no gateway-routed conversation DELETE owner"
+        in conversations_manifest["Evidence"]
+        and "cleanup ownership transfer"
+        in conversations_manifest["Evidence"]
         and long_tail_manifest["Traffic owner"] == "Python"
         and long_tail_manifest["DB write owner"] == "Python"
         and long_tail_manifest["Rollback target"] == "Python",
@@ -975,7 +1221,8 @@ def audit_phase_c_and_docs(
             "F-C character/conversation/message-history contract truth executable",
             "character memory-toggle write hybrid exception plus gateway-routed Rust GET/OPTIONS list/detail exceptions",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
-            "public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles plus public `/api/v1/conversations` chat-import/SSE/message writes remain on Python through `DEFAULT_API_UPSTREAM`",
+            "`/_internal/conversations/delete-boundary/preflight`",
+            "public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles plus public `/api/v1/conversations` chat-import/SSE/message writes and gateway-routed conversation DELETE remain on Python through `DEFAULT_API_UPSTREAM`",
             "Broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
         and _has_all(
@@ -983,6 +1230,7 @@ def audit_phase_c_and_docs(
             "The character/conversation F-C contract truth audit is **not** public",
             "`/api/v1/characters` cutover",
             "full `/api/v1/conversations` or chat-import cutover",
+            "gateway-routed conversation DELETE ownership transfer",
             "conversation/message write/regeneration or SSE ownership transfer",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
@@ -1005,11 +1253,17 @@ def audit_phase_c_and_docs(
             "candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`",
             "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
             "DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents",
+            "`/_internal/conversations/delete-boundary/preflight` helper contract as prep-only evidence",
+            "candidate_write preflight invokes Rust internal `/_internal/conversations/delete-boundary/preflight` before Python message-id inventory",
+            "`mark_memory_health_stale`",
+            "`delete_vectors_by_message_ids`",
+            "`cleanup_table_memory_by_message_ids`",
             "Public `/api/v1/characters` create/update and gateway-routed DELETE beyond memory toggles remain Python-owned",
             "public `/api/v1/conversations` chat-import/SSE/message writes remain Python-owned",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "does **not** prove public `/api/v1/characters` cutover",
             "does **not** prove full public `/api/v1/conversations` or chat-import cutover",
+            "does **not** prove gateway-routed conversation DELETE ownership transfer",
             "does **not** prove conversation/message write/regeneration or SSE ownership transfer",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
@@ -1024,6 +1278,7 @@ def build_summary(
     fixture: dict[str, Any],
     contracts_rs: str,
     character_delete_preflight_rs: str,
+    conversation_delete_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
     rust_public_api_mod: str,
@@ -1048,6 +1303,7 @@ def build_summary(
     rust_checks = audit_rust_contract_surface(
         contracts_rs=contracts_rs,
         character_delete_preflight_rs=character_delete_preflight_rs,
+        conversation_delete_preflight_rs=conversation_delete_preflight_rs,
         app_rs=app_rs,
         lib_rs=lib_rs,
     )
@@ -1075,6 +1331,12 @@ def build_summary(
         app_models=app_models,
         alembic_versions=alembic_versions,
     )
+    conversation_delete_boundary_checks = audit_conversation_delete_boundary(
+        app_rs=app_rs,
+        conversation_delete_preflight_rs=conversation_delete_preflight_rs,
+        conversations_router=conversations_router,
+        nginx_conf=nginx_conf,
+    )
     helper_checks = audit_candidate_helper_truth(
         rust_candidate_write=rust_candidate_write,
         app_rs=app_rs,
@@ -1095,6 +1357,7 @@ def build_summary(
         "python_gateway_boundary_ready": all(python_gateway_checks.values()),
         "character_public_handler_prep_ready": all(character_public_handler_checks.values()),
         "character_delete_boundary_ready": all(character_delete_boundary_checks.values()),
+        "conversation_delete_boundary_ready": all(conversation_delete_boundary_checks.values()),
         "helper_truth_ready": all(helper_checks.values()),
         "route_matrix_manifest_ready": all(route_matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -1117,7 +1380,8 @@ def build_summary(
             "to own character create/update or gateway-routed DELETE beyond memory toggles, conversation writes, chat import, SSE, "
             "branch switching, and message write/regeneration through the broad DEFAULT_API_UPSTREAM lane. "
             "The DELETE boundary is now frozen as an owned Python permission gate plus candidate_write Rust preflight invocation before Python db.delete/commit, a single bounded Rust sidecar query, and DB-level cascade inventory. "
-            "This is F-C prep only with a read/write split plus a non-gateway DELETE sidecar, not full /api/v1/characters CRUD cutover, "
+            "The conversation DELETE boundary is also frozen as an owned Python permission gate plus candidate_write Rust preflight invocation before Python message inventory, db.delete/commit, and best-effort memory/vector cleanup. "
+            "This is F-C prep only with a read/write split plus non-gateway DELETE prep helpers, not full /api/v1/characters CRUD cutover, "
             "broad /api cutover, storage/artifact handoff, or Python retirement."
         )
     else:
@@ -1131,6 +1395,7 @@ def build_summary(
             "fixture": display_path(CONTRACT_FIXTURE),
             "contracts_rs": display_path(CONTRACTS_RS),
             "character_delete_preflight_rs": display_path(CHARACTER_DELETE_PREFLIGHT_RS),
+            "conversation_delete_preflight_rs": display_path(CONVERSATION_DELETE_PREFLIGHT_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
@@ -1157,6 +1422,7 @@ def build_summary(
             "python_gateway_boundary": python_gateway_checks,
             "character_public_handler_prep": character_public_handler_checks,
             "character_delete_boundary": character_delete_boundary_checks,
+            "conversation_delete_boundary": conversation_delete_boundary_checks,
             "helper_truth": helper_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
@@ -1183,6 +1449,7 @@ def main() -> int:
         fixture=_read_json(CONTRACT_FIXTURE),
         contracts_rs=_read(CONTRACTS_RS),
         character_delete_preflight_rs=_read(CHARACTER_DELETE_PREFLIGHT_RS),
+        conversation_delete_preflight_rs=_read(CONVERSATION_DELETE_PREFLIGHT_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),

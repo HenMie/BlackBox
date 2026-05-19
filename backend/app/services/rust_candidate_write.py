@@ -1038,6 +1038,21 @@ async def preflight_candidate_character_delete(
     )
 
 
+async def preflight_candidate_conversation_delete(
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/conversations/delete-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "conversation_id": str(conversation_id),
+        },
+        "Rust conversation delete preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_character_update(
     *,
     user_id: uuid.UUID,

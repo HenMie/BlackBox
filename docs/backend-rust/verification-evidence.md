@@ -2539,11 +2539,13 @@ This verification maps character/conversation F-C contract truth only:
 
 - it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail exceptions, direct Rust DELETE sidecar prep that is not gateway-routed, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
 - it now also records the non-mutating internal `/_internal/characters/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`, while that helper validates owned-character existence and delete/cascade metadata, but does not execute DELETE, does not issue downstream cleanup deletes, does not add a gateway DELETE exception, and does not transfer character CRUD ownership
+- it now also records the non-mutating internal `/_internal/conversations/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/delete-boundary/preflight` before Python message-id inventory, `db.delete/commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned-conversation existence and cleanup metadata, but does not execute DELETE, does not collect message IDs, does not run memory/vector cleanup, does not add a gateway DELETE exception, and does not transfer conversation/chat/SSE ownership
 - it does **not** prove public `/api/v1/characters` cutover
 - it does **not** prove character create/update or gateway-routed DELETE ownership transfer beyond memory toggles
 - it does **not** prove manual downstream delete ownership beyond DB-level cascade inventory
 - it does **not** prove memory-write ownership transfer beyond memory toggles
 - it does **not** prove full public `/api/v1/conversations` or chat-import cutover
+- it does **not** prove gateway-routed conversation DELETE ownership transfer
 - it does **not** prove conversation/message write/regeneration or SSE ownership transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff

@@ -33,6 +33,9 @@ def _summary(module, **overrides):
         "character_delete_preflight_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/character_delete_preflight.rs"
         ).read_text(),
+        "conversation_delete_preflight_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/conversation_delete_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -87,6 +90,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_gateway_boundary_ready": True,
         "character_public_handler_prep_ready": True,
         "character_delete_boundary_ready": True,
+        "conversation_delete_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -112,6 +116,15 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["character_delete_boundary"][
         "python_candidate_write_delete_invokes_rust_preflight_before_python_delete"
+    ] is True
+    assert summary["checks"]["conversation_delete_boundary"][
+        "python_conversation_delete_keeps_owned_permission_gate_before_delete"
+    ] is True
+    assert summary["checks"]["conversation_delete_boundary"][
+        "rust_conversation_delete_preflight_helper_is_internal_non_mutating_owned_gate"
+    ] is True
+    assert summary["checks"]["conversation_delete_boundary"][
+        "python_candidate_write_conversation_delete_invokes_rust_preflight_before_python_delete"
     ] is True
 
 
@@ -365,6 +378,68 @@ def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
         "gateway_delete_still_falls_back_to_python_default_lane"
     ] is False
     assert summary["stop_line"]["character_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_delete_preflight_drift():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "post(conversation_delete_boundary_preflight)",
+            "post(conversation_delete_boundary_preflight_removed)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_delete_boundary"][
+        "rust_conversation_delete_preflight_helper_is_internal_non_mutating_owned_gate"
+    ] is False
+    assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_delete_candidate_drift():
+    module = _load_module()
+    conversations_router = (REPO_ROOT / "backend/app/routers/conversations.py").read_text()
+    summary = _summary(
+        module,
+        conversations_router=conversations_router.replace(
+            "await preflight_candidate_conversation_delete",
+            "await removed_preflight_candidate_conversation_delete",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_delete_boundary"][
+        "python_candidate_write_conversation_delete_invokes_rust_preflight_before_python_delete"
+    ] is False
+    assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_delete_gateway_drift():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    detail_block = module._location_block(
+        nginx_conf,
+        module.CONVERSATION_READ_NGINX_LOCATIONS[1],
+    )
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            detail_block,
+            detail_block.replace(
+                "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                "if ($request_method !~ ^(GET|OPTIONS|DELETE)$) {",
+                1,
+            ),
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_delete_boundary"][
+        "gateway_conversation_delete_still_falls_back_to_python_default_lane"
+    ] is False
+    assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
 
 
 def test_character_conversation_contract_truth_rejects_missing_character_db_boundary_guard():

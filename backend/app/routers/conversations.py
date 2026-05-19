@@ -38,6 +38,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
     materialize_candidate_message_not_found_detail,
+    preflight_candidate_conversation_delete,
     rust_candidate_write_enabled,
 )
 
@@ -490,6 +491,14 @@ async def delete_conversation(
         conversation_id=conversation_id,
         user_id=user.id,
     )
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_delete(
+                user_id=user.id,
+                conversation_id=conversation_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
     # Collect non-deleted message IDs for memory cleanup before CASCADE
     msg_result = await db.execute(
         select(Message.id).where(
