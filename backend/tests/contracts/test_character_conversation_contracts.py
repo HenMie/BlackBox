@@ -195,6 +195,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/message-delete-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/message-batch-delete-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/conversations/message-edit-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
@@ -204,11 +207,11 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-EDIT preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-EDIT preflights only"
+        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
@@ -386,6 +389,47 @@ def test_character_conversation_contracts_lock_conversation_message_delete_bound
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
+def test_character_conversation_contracts_lock_conversation_message_batch_delete_boundary():
+    boundary = CONTRACTS["conversation_message_batch_delete_boundary"]
+
+    assert boundary["route"] == "POST /api/v1/conversations/{conversation_id}/messages/delete-from"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:delete_messages_from"
+    assert "_get_owned_conversation_or_404" in boundary["python_permission_gate"]
+    assert "_get_user_message" in boundary["python_permission_gate"]
+    assert "anchor.conversation_id == conversation_id" in boundary["python_permission_gate"]
+    assert boundary["python_delete_from_shape"] == [
+        "conv = await _get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id)",
+        "anchor = await _get_user_message(db, user.id, body.message_id)",
+        "if anchor.conversation_id != conversation_id: raise HTTPException",
+        "if candidate_write: await preflight_candidate_conversation_message_batch_delete(user.id, conversation_id, body.message_id)",
+        "collect non-deleted Message.id values before update",
+        "update(Message).where(Message.conversation_id == conversation_id, Message.is_deleted == False, Message.created_at >= anchor.created_at).values(is_deleted=True)",
+        "await db.commit()",
+        "best-effort mark_memory_health_stale/delete_vectors_by_message_ids/cleanup_table_memory_by_message_ids after commit",
+        "return BatchDeleteResult(deleted_count=result.rowcount)",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/message-batch-delete-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND "
+        "m.is_deleted = FALSE) AS owned_anchor_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "must not collect message ids" in boundary["rust_preflight_stop_line"]
+    assert "update is_deleted" in boundary["rust_preflight_stop_line"]
+    assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of _get_owned_conversation_or_404" in boundary[
+        "delete_from_contract"
+    ]
+    assert "UPDATE messages SET is_deleted" in boundary["delete_from_contract"]
+    assert "BatchDeleteResult materialization" in boundary["delete_from_contract"]
+    assert "not gateway-routed delete-from ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
 def test_character_conversation_contracts_lock_conversation_message_edit_boundary():
     boundary = CONTRACTS["conversation_message_edit_boundary"]
 
@@ -427,6 +471,7 @@ def test_character_conversation_contracts_remain_prep_not_public_cutover():
         "not gateway-routed conversation DELETE ownership transfer",
         "not gateway-routed message PATCH ownership transfer",
         "not gateway-routed message DELETE ownership transfer",
+        "not gateway-routed message delete-from ownership transfer",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",
         "not storage/artifact ownership handoff",

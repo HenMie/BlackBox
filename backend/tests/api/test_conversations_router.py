@@ -1143,6 +1143,129 @@ async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_delete_messages_from_candidate_write_preflights_before_python_batch_update(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    anchor = make_message()
+    anchor_id = anchor.id
+
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    result_anchor = MagicMock()
+    result_anchor.scalar_one_or_none = MagicMock(return_value=anchor)
+
+    id_row = MagicMock()
+    id_row.__getitem__ = lambda self, idx: anchor_id
+    result_ids = MagicMock()
+    result_ids.all = MagicMock(return_value=[id_row])
+
+    result_update = MagicMock()
+    result_update.rowcount = 1
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return [result_conv, result_anchor, result_ids, result_update][
+            events.count("execute") - 1
+        ]
+
+    async def _preflight_side_effect(*, user_id, conversation_id, anchor_message_id):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert conversation_id == CONV_ID
+        assert anchor_message_id == anchor_id
+        return {
+            "owned_anchor_exists": True,
+            "batch_delete_allowed": True,
+            "non_mutating": True,
+        }
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_batch_delete",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+        patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]),
+        patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=1),
+        patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}),
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/messages/delete-from",
+            json={"message_id": str(anchor_id)},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["deleted_count"] == 1
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        anchor_message_id=anchor_id,
+    )
+    assert events[:5] == ["execute", "execute", "preflight", "execute", "execute"]
+    assert events[5] == "commit"
+
+
+@pytest.mark.asyncio
+async def test_delete_messages_from_maps_candidate_preflight_error_before_python_batch_update(
+    client,
+    mock_db,
+):
+    conv = make_conversation()
+    anchor = make_message()
+    anchor_id = anchor.id
+
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    result_anchor = MagicMock()
+    result_anchor.scalar_one_or_none = MagicMock(return_value=anchor)
+    mock_db.execute = AsyncMock(side_effect=[result_conv, result_anchor])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_batch_delete",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ) as mock_preflight,
+        patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock) as mock_health,
+        patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock) as mock_vec,
+        patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock) as mock_tbl,
+    ):
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/messages/delete-from",
+            json={"message_id": str(anchor_id)},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        conversation_id=CONV_ID,
+        anchor_message_id=anchor_id,
+    )
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_not_awaited()
+    mock_health.assert_not_awaited()
+    mock_vec.assert_not_awaited()
+    mock_tbl.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_create_conversation_with_user_profile_id(client, mock_db):
     """POST /api/v1/conversations with user_profile_id stores it on the conversation."""
     profile_id = uuid.uuid4()

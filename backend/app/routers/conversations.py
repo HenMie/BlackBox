@@ -41,6 +41,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_branch_switch,
     preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
+    preflight_candidate_conversation_message_batch_delete,
     preflight_candidate_conversation_message_delete,
     preflight_candidate_conversation_message_edit,
     preflight_candidate_conversation_update,
@@ -929,6 +930,16 @@ async def delete_messages_from(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Message does not belong to this conversation",
         )
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_message_batch_delete(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                anchor_message_id=body.message_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
+
     # Collect message IDs before soft-deleting (needed for memory cleanup)
     id_result = await db.execute(
         select(Message.id).where(
