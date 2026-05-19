@@ -47,30 +47,32 @@ use crate::{
     BackupStartMaterializeRequest, CHARACTER_CREATE_PREFLIGHT_ROUTE,
     CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE,
     CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE, CONVERSATION_CREATE_PREFLIGHT_ROUTE,
-    CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_UPDATE_PREFLIGHT_ROUTE, CalendarContracts,
-    CharacterConversationContracts, CharacterCreatePreflightError, CharacterCreatePreflightRequest,
-    CharacterDeletePreflightError, CharacterDeletePreflightRequest, CharacterHttpErrorCase,
-    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
-    CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, CharacterReadContracts, CharacterUpdatePreflightError,
-    CharacterUpdatePreflightRequest, CharacterWriteContracts,
+    CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
+    CONVERSATION_UPDATE_PREFLIGHT_ROUTE, CalendarContracts, CharacterConversationContracts,
+    CharacterCreatePreflightError, CharacterCreatePreflightRequest, CharacterDeletePreflightError,
+    CharacterDeletePreflightRequest, CharacterHttpErrorCase, CharacterHttpErrorContracts,
+    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
+    CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
+    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
     ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
     ConversationCreatePreflightError, ConversationCreatePreflightRequest,
     ConversationDeletePreflightError, ConversationDeletePreflightRequest,
-    ConversationHttpErrorCase, ConversationHttpErrorContracts, ConversationReadContracts,
-    ConversationUpdatePreflightError, ConversationUpdatePreflightRequest, ErrorReportContracts,
-    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
-    ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
-    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
-    ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
-    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
-    ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
-    MediaAssetDeleteRequest, MediaAssetDeleteResponseContract, MediaAssetListRequest,
-    MediaAssetListResponseContract, MediaAssetLookupRequest, MediaFileDeleteRequest,
-    MediaFileDeleteResponseContract, MediaFileVisibilityRequest,
-    MediaFileVisibilityResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
-    MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
-    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
+    ConversationHttpErrorCase, ConversationHttpErrorContracts,
+    ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
+    ConversationReadContracts, ConversationUpdatePreflightError,
+    ConversationUpdatePreflightRequest, ErrorReportContracts, ExportDownloadMissingFileContracts,
+    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
+    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
+    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
+    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
+    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
+    MediaAssetCreateRequest, MediaAssetCreateResponseContract, MediaAssetDeleteRequest,
+    MediaAssetDeleteResponseContract, MediaAssetListRequest, MediaAssetListResponseContract,
+    MediaAssetLookupRequest, MediaFileDeleteRequest, MediaFileDeleteResponseContract,
+    MediaFileVisibilityRequest, MediaFileVisibilityResponseContract, MediaFileWriteRequest,
+    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
+    MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
+    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
     MediaUploadPublicRouteCandidateValidationContract, MemoryRebuildActiveLookupRequest,
     MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
     MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
@@ -143,7 +145,8 @@ use crate::{
     model_preset_http_error_contracts, model_preset_read_contracts, plan_memory_table_fill_batches,
     plan_restore_archive_preflight, plan_restore_runtime_closeout, preflight_character_create,
     preflight_character_delete, preflight_character_update, preflight_conversation_branch_switch,
-    preflight_conversation_create, preflight_conversation_delete, preflight_conversation_update,
+    preflight_conversation_create, preflight_conversation_delete,
+    preflight_conversation_message_edit, preflight_conversation_update,
     probe_media_file_visibility, prompt_default_scaffolding_contracts, prompt_http_error_contracts,
     prompt_read_contracts, prompt_variable_catalog_contracts,
     provider_credential_http_error_contracts, provider_credential_read_contracts,
@@ -770,6 +773,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE,
             post(conversation_branch_switch_boundary_preflight),
+        )
+        .route(
+            CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
+            post(conversation_message_edit_boundary_preflight),
         )
         .route(
             CONVERSATION_DELETE_PREFLIGHT_ROUTE,
@@ -1975,6 +1982,21 @@ async fn conversation_branch_switch_boundary_preflight(
         .map_err(map_conversation_branch_switch_preflight_error)
 }
 
+async fn conversation_message_edit_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<ConversationMessageEditPreflightRequest>,
+) -> Result<Json<crate::ConversationMessageEditPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_conversation_message_edit(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_conversation_message_edit_preflight_error)
+}
+
 async fn character_memory_recall_update_payload(
     Json(request): Json<CharacterMemoryRecallUpdateRequest>,
 ) -> Result<Json<Option<Value>>, (StatusCode, Json<ErrorPayload>)> {
@@ -2281,6 +2303,22 @@ fn map_conversation_branch_switch_preflight_error(
     )
 }
 
+fn map_conversation_message_edit_preflight_error(
+    err: ConversationMessageEditPreflightError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    let status = match err {
+        ConversationMessageEditPreflightError::NotFound => StatusCode::NOT_FOUND,
+        ConversationMessageEditPreflightError::InvalidField(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ConversationMessageEditPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (
+        status,
+        Json(ErrorPayload {
+            error: err.public_message().to_string(),
+        }),
+    )
+}
+
 fn map_character_create_preflight_error(
     err: CharacterCreatePreflightError,
 ) -> (StatusCode, Json<ErrorPayload>) {
@@ -2417,7 +2455,7 @@ mod tests {
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
         CHARACTER_UPDATE_PREFLIGHT_ROUTE, CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE,
         CONVERSATION_CREATE_PREFLIGHT_ROUTE, CONVERSATION_DELETE_PREFLIGHT_ROUTE,
-        CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
+        CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE, CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -6449,6 +6487,39 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_conversation_message_edit_preflight_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "message_id": "00000000-0000-0000-0000-000000000444",
+            "update_fields": ["content"]
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE)
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

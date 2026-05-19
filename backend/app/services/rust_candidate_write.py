@@ -1102,6 +1102,23 @@ async def preflight_candidate_conversation_branch_switch(
     )
 
 
+async def preflight_candidate_conversation_message_edit(
+    *,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    update_fields: list[str],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/conversations/message-edit-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "message_id": str(message_id),
+            "update_fields": update_fields,
+        },
+        "Rust conversation message-edit preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_character_update(
     *,
     user_id: uuid.UUID,

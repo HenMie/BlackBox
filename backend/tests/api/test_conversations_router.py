@@ -898,6 +898,103 @@ async def test_switch_branch_maps_candidate_preflight_error_before_python_mutati
 
 
 @pytest.mark.asyncio
+async def test_edit_message_candidate_write_preflights_before_python_mutation(
+    client,
+    mock_db,
+):
+    msg = make_message(content="Original")
+    msg_result = MagicMock()
+    msg_result.scalar_one_or_none = MagicMock(return_value=msg)
+    media_result = MagicMock()
+    media_result.all = MagicMock(return_value=[])
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return [msg_result, media_result][events.count("execute") - 1]
+
+    async def _preflight_side_effect(*, user_id, message_id, update_fields):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert message_id == MSG_ID
+        assert update_fields == ["content"]
+        return {
+            "owned_message_exists": True,
+            "edit_allowed": True,
+            "non_mutating": True,
+            "update_fields": update_fields,
+        }
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_edit",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+    ):
+        resp = await client.patch(
+            f"/api/v1/conversations/messages/{MSG_ID}",
+            json={"content": "Edited"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["content"] == "Edited"
+    assert msg.content == "Edited"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        message_id=MSG_ID,
+        update_fields=["content"],
+    )
+    assert events[:3] == ["execute", "preflight", "commit"]
+
+
+@pytest.mark.asyncio
+async def test_edit_message_maps_candidate_preflight_error_before_python_commit(
+    client,
+    mock_db,
+):
+    msg = make_message(content="Original")
+    msg_result = MagicMock()
+    msg_result.scalar_one_or_none = MagicMock(return_value=msg)
+    mock_db.execute = AsyncMock(return_value=msg_result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_message_edit",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "preflight failed",
+                    status_code=422,
+                    body={"error": "Invalid conversation message edit field"},
+                )
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.patch(
+            f"/api/v1/conversations/messages/{MSG_ID}",
+            json={"content": "Edited"},
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Invalid conversation message edit field"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        message_id=MSG_ID,
+        update_fields=["content"],
+    )
+    assert msg.content == "Original"
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()

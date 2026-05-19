@@ -192,17 +192,20 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/branch-switch-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/message-edit-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-EDIT preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH preflights only"
+        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-EDIT preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
@@ -349,6 +352,37 @@ def test_character_conversation_contracts_lock_conversation_branch_switch_bounda
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
+def test_character_conversation_contracts_lock_conversation_message_edit_boundary():
+    boundary = CONTRACTS["conversation_message_edit_boundary"]
+
+    assert boundary["route"] == "PATCH /api/v1/conversations/messages/{message_id}"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:edit_message"
+    assert "Conversation.user_id == user_id" in boundary["python_permission_gate"]
+    assert boundary["python_edit_shape"] == [
+        "original = await _get_user_message(db, user.id, message_id)",
+        "if candidate_write: await preflight_candidate_conversation_message_edit(user.id, message_id, update_fields=['content'])",
+        "original.content = body.content",
+        "await db.commit()",
+        "await db.refresh(original)",
+        "enriched = await _enrich_messages(db, [original])",
+        "return enriched[0]",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/message-edit-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE) AS owned_message_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "must not update message content" in boundary["rust_preflight_stop_line"]
+    assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of _get_user_message" in boundary["edit_contract"]
+    assert "not gateway-routed message PATCH ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not full public /api/v1/characters cutover",
@@ -357,6 +391,7 @@ def test_character_conversation_contracts_remain_prep_not_public_cutover():
         "not full public /api/v1/conversations or chat import cutover",
         "not gateway-routed conversation PATCH ownership transfer",
         "not gateway-routed conversation DELETE ownership transfer",
+        "not gateway-routed message PATCH ownership transfer",
         "not conversation/message write/regeneration or SSE ownership transfer",
         "not broad public /api cutover",
         "not storage/artifact ownership handoff",

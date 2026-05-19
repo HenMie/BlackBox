@@ -41,6 +41,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_branch_switch,
     preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
+    preflight_candidate_conversation_message_edit,
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
 )
@@ -842,6 +843,16 @@ async def edit_message(
     db: AsyncSession = Depends(get_db),
 ):
     original = await _get_user_message(db, user.id, message_id)
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_message_edit(
+                user_id=user.id,
+                message_id=message_id,
+                update_fields=["content"],
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
 
     # Update content in-place (no branching, no AI re-generation)
     original.content = body.content

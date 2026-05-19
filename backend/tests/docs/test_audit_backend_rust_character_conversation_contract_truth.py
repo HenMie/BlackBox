@@ -46,6 +46,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_branch_switch_preflight.rs"
         ).read_text(),
+        "conversation_message_edit_preflight_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/conversation_message_edit_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (
@@ -104,6 +108,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "conversation_delete_boundary_ready": True,
         "conversation_update_boundary_ready": True,
         "conversation_branch_switch_boundary_ready": True,
+        "conversation_message_edit_boundary_ready": True,
         "helper_truth_ready": True,
         "route_matrix_manifest_ready": True,
         "docs_index_ready": True,
@@ -171,6 +176,21 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["conversation_branch_switch_boundary"][
         "gateway_conversation_branch_switch_post_still_falls_back_to_python_default_lane"
+    ] is True
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "python_conversation_message_edit_keeps_owned_message_gate_before_mutation"
+    ] is True
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "rust_conversation_message_edit_preflight_helper_is_internal_non_mutating_owned_message_gate"
+    ] is True
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "python_candidate_write_conversation_message_edit_invokes_rust_preflight_before_python_mutation"
+    ] is True
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "python_still_owns_conversation_message_edit_mutation_and_response"
+    ] is True
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "gateway_conversation_message_patch_still_falls_back_to_python_default_lane"
     ] is True
 
 
@@ -522,6 +542,57 @@ def test_character_conversation_contract_truth_rejects_conversation_delete_gatew
         "gateway_conversation_delete_still_falls_back_to_python_default_lane"
     ] is False
     assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_message_edit_preflight_drift():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "post(conversation_message_edit_boundary_preflight)",
+            "post(conversation_message_edit_boundary_preflight_removed)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "rust_conversation_message_edit_preflight_helper_is_internal_non_mutating_owned_message_gate"
+    ] is False
+    assert summary["stop_line"]["conversation_message_edit_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_message_edit_candidate_drift():
+    module = _load_module()
+    conversations_router = (REPO_ROOT / "backend/app/routers/conversations.py").read_text()
+    summary = _summary(
+        module,
+        conversations_router=conversations_router.replace(
+            "await preflight_candidate_conversation_message_edit",
+            "await removed_preflight_candidate_conversation_message_edit",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "python_candidate_write_conversation_message_edit_invokes_rust_preflight_before_python_mutation"
+    ] is False
+    assert summary["stop_line"]["conversation_message_edit_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_message_edit_gateway_drift():
+    module = _load_module()
+    public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_mod
+        + '\n.route("/api/v1/conversations/messages/{message_id}", patch(conversations::list_messages))\n',
+    )
+
+    assert summary["checks"]["conversation_message_edit_boundary"][
+        "gateway_conversation_message_patch_still_falls_back_to_python_default_lane"
+    ] is False
+    assert summary["stop_line"]["conversation_message_edit_boundary_ready"] is False
 
 
 def test_character_conversation_contract_truth_rejects_missing_character_db_boundary_guard():
