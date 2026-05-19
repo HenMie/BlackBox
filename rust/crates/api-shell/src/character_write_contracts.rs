@@ -144,6 +144,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                     "/_internal/characters/write-contracts".to_string(),
                     "/_internal/characters/write-defaults/update-payload".to_string(),
                     "/_internal/character-memory/recall/update-payload".to_string(),
+                    "/_internal/characters/update-boundary/preflight".to_string(),
                     "/_internal/character-memory/recall/response-payload".to_string(),
                 ],
                 rust_public_router: None,
@@ -163,6 +164,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 ],
                 python_side_effects: vec![
                     "_load_owned_character_or_404(db, character_id, user.id)".to_string(),
+                    "preflight_candidate_character_update(user.id, character_id, update_fields=list(update_data.keys())) before Python validation/setattr/commit".to_string(),
                     "validate_template_bindings(db, user.id, update_data)".to_string(),
                     "validate_scheme_bindings(db, user.id, update_data)".to_string(),
                     "for key, value in update_data.items(): setattr(character, key, value)".to_string(),
@@ -171,6 +173,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 candidate_helpers: vec![
                     "build_candidate_character_write_update_defaults_payload(request_payload=...) only patches explicit diary_auto_rule and moment_auto_rule nulls".to_string(),
                     "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config".to_string(),
+                    "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only".to_string(),
                     "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape".to_string(),
                 ],
                 traffic_owner: "Python".to_string(),
@@ -178,7 +181,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 job_emitter_owner: "Python where write side effects exist".to_string(),
                 rollback_target: "Python".to_string(),
                 cutover_ready: false,
-                stop_line: "Update request contract prep freezes Python sparse/null/default and validation behavior only; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
+                stop_line: "Update request contract prep freezes Python sparse/null/default and validation behavior plus candidate_write Rust preflight invocation only; Python still executes template/scheme validation, setattr, db.commit, db.refresh, and response materialization; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
             },
         ],
         non_claims: vec![
@@ -333,8 +336,17 @@ mod tests {
                     .iter()
                     .any(|helper| helper.contains("write_update_defaults_payload"))
                 && operation
+                    .rust_internal_helpers
+                    .iter()
+                    .any(|helper| helper == "/_internal/characters/update-boundary/preflight")
+                && operation
+                    .candidate_helpers
+                    .iter()
+                    .any(|helper| helper.contains("preflight_candidate_character_update"))
+                && operation
                     .stop_line
                     .contains("not a Rust PATCH handler beyond /memory-toggles")
+                && operation.stop_line.contains("Python still executes")
         }));
         assert!(
             contracts

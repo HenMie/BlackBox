@@ -12,6 +12,9 @@ CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_write_contracts.
 CONTRACT_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/character_write_contracts.json"
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+CHARACTER_UPDATE_PREFLIGHT_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/character_update_preflight.rs"
+)
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 CHARACTERS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs"
 PYTHON_SCHEMA = REPO_ROOT / "backend/app/schemas/character.py"
@@ -41,6 +44,11 @@ EXPECTED_NON_CLAIMS = [
 CHARACTER_DETAIL_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-"
     "[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+)
+CHARACTER_UPDATE_PREFLIGHT_ROUTE = "/_internal/characters/update-boundary/preflight"
+CHARACTER_UPDATE_PREFLIGHT_CALL = (
+    "await preflight_candidate_character_update( user_id=user.id, "
+    "character_id=character_id, update_fields=list(update_data.keys()), )"
 )
 
 
@@ -189,15 +197,26 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "not Python retirement",
         ),
         "fixture_records_update_sparse_null_semantics_and_nonclaims": _has_all(
-            "\n".join(update.get("request_shape", []) + update.get("defaults_and_nulls", [])),
+            "\n".join(
+                update.get("request_shape", [])
+                + update.get("defaults_and_nulls", [])
+                + update.get("rust_internal_helpers", [])
+                + update.get("python_side_effects", [])
+                + update.get("candidate_helpers", [])
+            ),
             "CharacterUpdate.model_dump(exclude_unset=True) preserves sparse update semantics",
             "omitted fields leave existing character columns unchanged",
             "diary_auto_rule explicit null -> DEFAULT_DIARY_AUTO_RULE",
             "memory_recall_config omitted -> no update_data field",
             "memory_recall_config explicit null -> full MEMORY_RECALL_CONFIG_DEFAULTS or Rust update-payload helper equivalent",
+            CHARACTER_UPDATE_PREFLIGHT_ROUTE,
+            "preflight_candidate_character_update(user.id, character_id, update_fields=list(update_data.keys())) before Python validation/setattr/commit",
+            "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
         )
         and _has_all(
             update.get("stop_line", ""),
+            "candidate_write Rust preflight invocation only",
+            "Python still executes template/scheme validation, setattr, db.commit, db.refresh, and response materialization",
             "not a Rust PATCH handler beyond /memory-toggles",
             "not memory-write side-effect ownership",
             "not broad /api cutover",
@@ -207,7 +226,13 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
     }
 
 
-def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) -> dict[str, bool]:
+def audit_rust_contract_surface(
+    *,
+    contracts_rs: str,
+    character_update_preflight_rs: str,
+    app_rs: str,
+    lib_rs: str,
+) -> dict[str, bool]:
     return {
         "rust_contract_module_matches_fixture_and_nonclaims": _has_all(
             contracts_rs,
@@ -220,6 +245,8 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "character_write_contracts_anchor_memory_recall_helper_truth",
             "build_character_create_write_defaults_payload",
             "build_character_update_write_defaults_payload",
+            CHARACTER_UPDATE_PREFLIGHT_ROUTE,
+            "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
             "character_write_create_defaults_payload_patches_missing_and_null_rules",
             "character_write_update_defaults_payload_preserves_sparse_semantics",
             "POST /api/v1/characters create",
@@ -240,9 +267,15 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "router_serves_internal_character_write_contracts",
             "router_builds_internal_character_write_create_defaults_payload",
             "router_builds_internal_character_write_update_defaults_payload",
+            "router_rejects_internal_character_update_preflight_without_db_pool",
         )
         and _has_all(
             lib_rs,
+            "pub mod character_update_preflight;",
+            "CHARACTER_UPDATE_PREFLIGHT_ROUTE",
+            "CharacterUpdatePreflightRequest",
+            "CharacterUpdatePreflightResponse",
+            "preflight_character_update",
             "pub mod character_write_contracts;",
             "CharacterWriteContracts",
             "CharacterWriteFieldContract",
@@ -251,6 +284,25 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "build_character_create_write_defaults_payload",
             "build_character_update_write_defaults_payload",
         ),
+        "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate": _has_all(
+            character_update_preflight_rs,
+            "pub async fn preflight_character_update(",
+            "sqlx::query(CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL)",
+            "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists",
+            "CHARACTER_UPDATE_ALLOWED_FIELDS",
+            '"memory_recall_config"',
+            '"prompt_template_id"',
+            "update_allowed: true",
+            "non_mutating: true",
+            "Python keeps validate_template_bindings, validate_scheme_bindings, setattr, db.commit, db.refresh, and response materialization after this preflight.",
+            "character_write_update_preflight_uses_non_mutating_owned_select_and_field_allowlist",
+            "character_write_update_preflight_response_keeps_stop_line_below_cutover",
+            "character_write_update_preflight_rejects_fields_outside_character_update",
+        )
+        and "UPDATE ai_characters" not in character_update_preflight_rs
+        and '"embedding_model"' not in character_update_preflight_rs.split(
+            "CHARACTER_UPDATE_ALLOWED_FIELDS", 1
+        )[1].split("];", 1)[0],
     }
 
 
@@ -298,6 +350,7 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "update_data = body.model_dump(exclude_unset=True)",
             "build_candidate_character_write_update_defaults_payload( request_payload=body.model_dump(exclude_unset=True), )",
             "update_data.update(",
+            CHARACTER_UPDATE_PREFLIGHT_CALL,
             'if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:',
             'update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE',
             'if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:',
@@ -309,7 +362,11 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "await validate_template_bindings(db, user.id, update_data)",
             "await validate_scheme_bindings(db, user.id, update_data)",
             "for key, value in update_data.items(): setattr(character, key, value)",
-        ),
+        )
+        and normalized_router.index(CHARACTER_UPDATE_PREFLIGHT_CALL)
+        < normalized_router.index("await validate_template_bindings(db, user.id, update_data)")
+        and normalized_router.index(CHARACTER_UPDATE_PREFLIGHT_CALL)
+        < normalized_router.index("for key, value in update_data.items(): setattr(character, key, value)"),
         "python_candidate_client_scopes_rust_helpers_to_default_and_memory_recall_only": _has_all(
             candidate_write,
             "async def build_candidate_character_write_create_defaults_payload(",
@@ -322,6 +379,8 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             '"/_internal/character-memory/recall/update-payload"',
             "async def build_candidate_character_memory_recall_response_payload(",
             '"/_internal/character-memory/recall/response-payload"',
+            "async def preflight_candidate_character_update(",
+            f'"{CHARACTER_UPDATE_PREFLIGHT_ROUTE}"',
         )
         and "create_character" not in candidate_write,
     }
@@ -425,6 +484,7 @@ def build_summary(
     *,
     fixture: dict[str, Any],
     contracts_rs: str,
+    character_update_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
     rust_public_api_mod: str,
@@ -442,6 +502,7 @@ def build_summary(
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
         contracts_rs=contracts_rs,
+        character_update_preflight_rs=character_update_preflight_rs,
         app_rs=app_rs,
         lib_rs=lib_rs,
     )
@@ -480,8 +541,8 @@ def build_summary(
     if stop_line["character_write_contract_truth_ready"]:
         conclusion = (
             "Character write contract truth is executable as request/default prep only: "
-            "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
-            "write-default patch helpers plus memory-recall normalization helpers, while Python keeps POST/PATCH public route traffic, "
+        "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
+            "write-default patch helpers, memory-recall normalization helpers, and an internal non-mutating update-boundary preflight, while Python keeps POST/PATCH public route traffic, "
             "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
             "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
             "not gateway-routed DELETE ownership, not broad /api cutover, and not Python retirement."
@@ -493,6 +554,7 @@ def build_summary(
         "files": {
             "fixture": display_path(CONTRACT_FIXTURE),
             "contracts_rs": display_path(CONTRACTS_RS),
+            "character_update_preflight_rs": display_path(CHARACTER_UPDATE_PREFLIGHT_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
@@ -534,6 +596,7 @@ def main() -> int:
     summary = build_summary(
         fixture=_read_json(CONTRACT_FIXTURE),
         contracts_rs=_read(CONTRACTS_RS),
+        character_update_preflight_rs=_read(CHARACTER_UPDATE_PREFLIGHT_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),

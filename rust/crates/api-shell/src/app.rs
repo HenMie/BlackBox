@@ -44,13 +44,15 @@ use crate::{
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
     BackupListMaterializeRequest, BackupListResponseContract, BackupStartContracts,
-    BackupStartMaterializeRequest, CHARACTER_DELETE_PREFLIGHT_ROUTE, CalendarContracts,
-    CharacterConversationContracts, CharacterDeletePreflightError, CharacterDeletePreflightRequest,
-    CharacterHttpErrorCase, CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
+    BackupStartMaterializeRequest, CHARACTER_DELETE_PREFLIGHT_ROUTE,
+    CHARACTER_UPDATE_PREFLIGHT_ROUTE, CalendarContracts, CharacterConversationContracts,
+    CharacterDeletePreflightError, CharacterDeletePreflightRequest, CharacterHttpErrorCase,
+    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, CharacterReadContracts, CharacterWriteContracts,
-    ConversationHttpErrorCase, ConversationHttpErrorContracts, ConversationReadContracts,
-    ErrorReportContracts, ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
+    CharacterMemoryToggleState, CharacterReadContracts, CharacterUpdatePreflightError,
+    CharacterUpdatePreflightRequest, CharacterWriteContracts, ConversationHttpErrorCase,
+    ConversationHttpErrorContracts, ConversationReadContracts, ErrorReportContracts,
+    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
     ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
     ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
     ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
@@ -133,8 +135,8 @@ use crate::{
     memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
     model_preset_http_error_contracts, model_preset_read_contracts, plan_memory_table_fill_batches,
     plan_restore_archive_preflight, plan_restore_runtime_closeout, preflight_character_delete,
-    probe_media_file_visibility, prompt_default_scaffolding_contracts, prompt_http_error_contracts,
-    prompt_read_contracts, prompt_variable_catalog_contracts,
+    preflight_character_update, probe_media_file_visibility, prompt_default_scaffolding_contracts,
+    prompt_http_error_contracts, prompt_read_contracts, prompt_variable_catalog_contracts,
     provider_credential_http_error_contracts, provider_credential_read_contracts,
     provider_model_policy_contracts, provider_model_prompt_contracts,
     provider_validation_contracts, public_route_family_migration_contracts,
@@ -727,6 +729,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/characters/write-defaults/update-payload",
             post(character_write_defaults_update_payload),
+        )
+        .route(
+            CHARACTER_UPDATE_PREFLIGHT_ROUTE,
+            post(character_update_boundary_preflight),
         )
         .route(
             CHARACTER_DELETE_PREFLIGHT_ROUTE,
@@ -1853,6 +1859,20 @@ async fn character_write_defaults_update_payload(
     ))
 }
 
+async fn character_update_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<CharacterUpdatePreflightRequest>,
+) -> Result<Json<crate::CharacterUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_character_update(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_character_update_preflight_error)
+}
+
 async fn character_delete_boundary_preflight(
     State(state): State<AppState>,
     Json(request): Json<CharacterDeletePreflightRequest>,
@@ -2116,6 +2136,22 @@ fn map_character_delete_preflight_error(
     )
 }
 
+fn map_character_update_preflight_error(
+    err: CharacterUpdatePreflightError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    let status = match err {
+        CharacterUpdatePreflightError::NotFound => StatusCode::NOT_FOUND,
+        CharacterUpdatePreflightError::InvalidField(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        CharacterUpdatePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (
+        status,
+        Json(ErrorPayload {
+            error: err.public_message().to_string(),
+        }),
+    )
+}
+
 fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<ErrorPayload>) {
     let status = match err {
         CandidateWriteError::OwnershipGate(_) => StatusCode::CONFLICT,
@@ -2177,7 +2213,6 @@ mod tests {
     use super::{
         AppState, build_router, health_payload, parity_contracts_payload, runtime_state_payload,
     };
-    use crate::CHARACTER_DELETE_PREFLIGHT_ROUTE;
     use crate::candidate_write::{
         CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -2222,6 +2257,7 @@ mod tests {
         ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
         RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
     };
+    use crate::{CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE};
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
     };
@@ -5991,6 +6027,39 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri(CHARACTER_DELETE_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_character_update_preflight_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "update_fields": ["name", "memory_recall_config"]
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CHARACTER_UPDATE_PREFLIGHT_ROUTE)
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

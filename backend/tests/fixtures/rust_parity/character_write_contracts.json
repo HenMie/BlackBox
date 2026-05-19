@@ -106,6 +106,7 @@
         "/_internal/characters/write-contracts",
         "/_internal/characters/write-defaults/update-payload",
         "/_internal/character-memory/recall/update-payload",
+        "/_internal/characters/update-boundary/preflight",
         "/_internal/character-memory/recall/response-payload"
       ],
       "rust_public_router": null,
@@ -125,6 +126,7 @@
       ],
       "python_side_effects": [
         "_load_owned_character_or_404(db, character_id, user.id)",
+        "preflight_candidate_character_update(user.id, character_id, update_fields=list(update_data.keys())) before Python validation/setattr/commit",
         "validate_template_bindings(db, user.id, update_data)",
         "validate_scheme_bindings(db, user.id, update_data)",
         "for key, value in update_data.items(): setattr(character, key, value)",
@@ -133,6 +135,7 @@
       "candidate_helpers": [
         "build_candidate_character_write_update_defaults_payload(request_payload=...) only patches explicit diary_auto_rule and moment_auto_rule nulls",
         "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config",
+        "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
         "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
       ],
       "traffic_owner": "Python",
@@ -140,7 +143,7 @@
       "job_emitter_owner": "Python where write side effects exist",
       "rollback_target": "Python",
       "cutover_ready": false,
-      "stop_line": "Update request contract prep freezes Python sparse/null/default and validation behavior only; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+      "stop_line": "Update request contract prep freezes Python sparse/null/default and validation behavior plus candidate_write Rust preflight invocation only; Python still executes template/scheme validation, setattr, db.commit, db.refresh, and response materialization; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
     }
   ],
   "non_claims": [

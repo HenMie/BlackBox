@@ -34,6 +34,7 @@ pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod character_read_contracts;
+pub mod character_update_preflight;
 pub mod character_write_contracts;
 pub mod cleanup_plan;
 pub mod config;
@@ -257,6 +258,12 @@ pub use character_http_errors::{
 };
 pub use character_read_contracts::{
     CharacterReadContracts, CharacterReadResponseContract, character_read_contracts,
+};
+pub use character_update_preflight::{
+    CHARACTER_UPDATE_ALLOWED_FIELDS, CHARACTER_UPDATE_PREFLIGHT_ROUTE,
+    CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL, CHARACTER_UPDATE_PREFLIGHT_STOP_LINE,
+    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest,
+    CharacterUpdatePreflightResponse, preflight_character_update,
 };
 pub use character_write_contracts::{
     CharacterWriteContracts, CharacterWriteFieldContract, CharacterWriteOperationContract,

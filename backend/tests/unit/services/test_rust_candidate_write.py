@@ -80,6 +80,7 @@ from app.services.rust_candidate_write import (
     plan_candidate_memory_table_fill_batches,
     plan_candidate_memory_table_fill_finalize,
     preflight_candidate_character_delete,
+    preflight_candidate_character_update,
 )
 from tests.conftest import CHAR_ID, USER_ID
 
@@ -1309,6 +1310,45 @@ async def test_character_delete_preflight_posts_owned_boundary_payload_to_contro
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_update_preflight_posts_owned_sparse_boundary_payload_to_control_plane():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "owned_character_exists": True,
+            "update_allowed": True,
+            "non_mutating": True,
+            "update_fields": ["name", "memory_recall_config"],
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_character_update(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            update_fields=["name", "memory_recall_config"],
+        )
+
+    assert payload["owned_character_exists"] is True
+    assert payload["update_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/characters/update-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "update_fields": ["name", "memory_recall_config"],
         },
     )
 

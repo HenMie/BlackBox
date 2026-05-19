@@ -26,6 +26,9 @@ def _summary(module, **overrides):
     payload = {
         "fixture": module._read_json(module.CONTRACT_FIXTURE),
         "contracts_rs": (REPO_ROOT / "rust/crates/api-shell/src/character_write_contracts.rs").read_text(),
+        "character_update_preflight_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/character_update_preflight.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "rust_public_api_mod": (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text(),
@@ -64,6 +67,10 @@ def test_character_write_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["checks"]["contract_fixture"][
         "fixture_records_update_sparse_null_semantics_and_nonclaims"
     ] is True
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate"
+    ] is True
+    assert "internal non-mutating update-boundary preflight" in summary["conclusion"]
 
 
 def test_character_write_contract_truth_rejects_rust_owner_claim():
@@ -108,6 +115,44 @@ def test_character_write_contract_truth_rejects_update_sparse_semantics_drift():
         "fixture_records_update_sparse_null_semantics_and_nonclaims"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_missing_update_preflight_helper():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/character_update_preflight.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        character_update_preflight_rs=source.replace(
+            "pub async fn preflight_character_update(",
+            "pub async fn preflight_character_update_removed(",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_missing_python_update_preflight_call():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/characters.py").read_text()
+    summary = _summary(
+        module,
+        python_router=router.replace(
+            "await preflight_candidate_character_update",
+            "await removed_preflight_candidate_character_update",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["python_router_schema"][
+        "python_update_router_keeps_sparse_null_and_validation_shape"
+    ] is False
+    assert summary["stop_line"]["python_router_schema_ready"] is False
 
 
 def test_character_write_contract_truth_rejects_public_post_route():

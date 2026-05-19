@@ -2565,11 +2565,15 @@ route-family matrix still keep POST `/api/v1/characters` create and PATCH
 audit records create default repair, update sparse/null semantics,
 memory-recall helper normalization, prompt default-template/default-scheme
 scaffolding, template/scheme validation, `AICharacter` writes, and auto-fill
-side effects as request/default prep only.
+side effects as request/default prep only. Update candidate_write now also
+invokes the internal non-mutating `/_internal/characters/update-boundary/preflight`
+helper before Python template/scheme validation, `setattr`, `db.commit`,
+`db.refresh`, and response materialization.
 
 This verification maps character write contract prep only:
 
-- it records POST `/api/v1/characters` create and PATCH `/api/v1/characters/{character_id}` update request/default semantics; it is not full production gateway-mounted Rust character write routing
+- it records POST `/api/v1/characters` create and PATCH `/api/v1/characters/{character_id}` update request/default semantics plus internal update-boundary preflight; it is not full production gateway-mounted Rust character write routing
+- it records that the update-boundary preflight validates owned-character existence and sparse update-field allowlist only; Python still executes validation, mutation, commit, refresh, and response materialization
 - it does **not** prove character create/update Rust public route ownership
 - it does **not** prove gateway-routed character POST/PATCH ownership
 - it does **not** prove gateway-routed character DELETE ownership

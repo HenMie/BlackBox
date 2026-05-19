@@ -696,6 +696,18 @@ async def test_update_character_uses_rust_memory_recall_update_and_response_payl
             new_callable=AsyncMock,
             return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
         ) as mock_response_bridge,
+        patch(
+            "app.routers.characters.preflight_candidate_character_update",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "character_id": str(CHAR_ID),
+                "owned_character_exists": True,
+                "update_allowed": True,
+                "non_mutating": True,
+                "update_fields": ["memory_recall_config"],
+            },
+        ) as mock_preflight,
     ):
         resp = await client.patch(
             f"/api/v1/characters/{CHAR_ID}",
@@ -714,6 +726,56 @@ async def test_update_character_uses_rust_memory_recall_update_and_response_payl
     mock_response_bridge.assert_awaited_once_with(
         stored_memory_recall_config=SPARSE_MEMORY_RECALL_CONFIG,
     )
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        update_fields=["memory_recall_config"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_character_maps_rust_preflight_error_when_candidate_write_enabled(client, mock_db):
+    char = make_character(memory_recall_config=LEGACY_MEMORY_RECALL_CONFIG)
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_update_payload",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch(
+            "app.routers.characters.build_candidate_character_write_update_defaults_payload",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch(
+            "app.routers.characters.preflight_candidate_character_update",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "preflight failed",
+                status_code=422,
+                body={"error": "Invalid character update field"},
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{CHAR_ID}",
+            json={"name": "Rusty"},
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Invalid character update field"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        update_fields=["name"],
+    )
+    assert char.name != "Rusty"
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
