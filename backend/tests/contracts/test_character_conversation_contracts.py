@@ -180,6 +180,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/message-history/read-contracts" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/create-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/conversations/delete-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
@@ -192,15 +195,44 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation DELETE/UPDATE preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation DELETE/UPDATE preflights only"
+        "Python for conversation/message writes, chat import, branch switching, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message write/regeneration ownership" in conversation_surface["stop_line"]
     assert "cleanup ownership transfer" in conversation_surface["stop_line"]
+
+
+def test_character_conversation_contracts_lock_conversation_create_boundary():
+    boundary = CONTRACTS["conversation_create_boundary"]
+
+    assert boundary["route"] == "POST /api/v1/conversations"
+    assert boundary["python_route"] == "backend/app/routers/conversations.py:create_conversation"
+    assert boundary["python_create_shape"] == [
+        "request_payload = body.model_dump(exclude_unset=True)",
+        "await _resolve_user_profile_for_conversation(db, user, body.user_profile_id)",
+        "if candidate_write: await preflight_candidate_conversation_create(user.id, create_fields=list(request_payload.keys()))",
+        "conv = Conversation(user_id=user.id, character_id=body.character_id, title=body.title, user_profile_id=profile.id)",
+        "db.add(conv)",
+        "await db.commit()",
+        "await db.refresh(conv)",
+        "ConversationResponse",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/create-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "required character_id boundary" in boundary["rust_preflight_stop_line"]
+    assert "must not validate character ownership" in boundary["rust_preflight_stop_line"]
+    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of user-profile resolution" in boundary["create_contract"]
+    assert "not gateway-routed POST ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
 
 
 def test_character_conversation_contracts_lock_conversation_delete_boundary():

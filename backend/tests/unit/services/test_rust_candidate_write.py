@@ -82,6 +82,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_character_create,
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
+    preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
     preflight_candidate_conversation_update,
 )
@@ -1347,6 +1348,40 @@ async def test_character_delete_preflight_posts_owned_boundary_payload_to_contro
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_create_preflight_posts_field_boundary_payload_to_control_plane():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "create_allowed": True,
+            "non_mutating": True,
+            "create_fields": ["character_id", "title", "user_profile_id"],
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_conversation_create(
+            user_id=USER_ID,
+            create_fields=["character_id", "title", "user_profile_id"],
+        )
+
+    assert payload["create_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/create-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "create_fields": ["character_id", "title", "user_profile_id"],
         },
     )
 

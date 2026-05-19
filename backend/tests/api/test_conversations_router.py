@@ -56,6 +56,119 @@ async def test_create_conversation(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_conversation_candidate_write_preflights_before_python_insert(
+    client,
+    mock_db,
+):
+    profile = MagicMock()
+    profile.id = PROFILE_ID
+    profile.username = "Default Profile"
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=profile)
+
+    events: list[str] = []
+
+    async def _execute_side_effect(*_args, **_kwargs):
+        events.append("execute")
+        return profile_result
+
+    async def _preflight_side_effect(*, user_id, create_fields):
+        events.append("preflight")
+        assert user_id == USER_ID
+        assert create_fields == ["character_id", "title", "user_profile_id"]
+        return {
+            "create_allowed": True,
+            "non_mutating": True,
+            "create_fields": create_fields,
+        }
+
+    def _add_side_effect(_obj):
+        events.append("add")
+
+    async def _commit_side_effect():
+        events.append("commit")
+
+    def _refresh_side_effect(obj):
+        obj.id = CONV_ID
+        obj.user_id = USER_ID
+        obj.character_id = CHAR_ID
+        obj.title = "My Conversation"
+        obj.status = "active"
+        obj.user_profile_id = PROFILE_ID
+        from datetime import datetime, timezone
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+    mock_db.add = MagicMock(side_effect=_add_side_effect)
+    mock_db.commit = AsyncMock(side_effect=_commit_side_effect)
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_create",
+            new=AsyncMock(side_effect=_preflight_side_effect),
+        ) as mock_preflight,
+    ):
+        resp = await client.post("/api/v1/conversations", json={
+            "character_id": str(CHAR_ID),
+            "title": "My Conversation",
+            "user_profile_id": str(PROFILE_ID),
+        })
+
+    assert resp.status_code == 201
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        create_fields=["character_id", "title", "user_profile_id"],
+    )
+    assert events[:4] == ["execute", "preflight", "add", "commit"]
+
+
+@pytest.mark.asyncio
+async def test_create_conversation_maps_candidate_preflight_error_before_python_insert(
+    client,
+    mock_db,
+):
+    profile = MagicMock()
+    profile.id = PROFILE_ID
+    profile.username = "Default Profile"
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=profile)
+    mock_db.execute = AsyncMock(return_value=profile_result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.preflight_candidate_conversation_create",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "preflight failed",
+                    status_code=422,
+                    body={"error": "Invalid conversation create field"},
+                )
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.post("/api/v1/conversations", json={
+            "character_id": str(CHAR_ID),
+            "title": "My Conversation",
+            "user_profile_id": str(PROFILE_ID),
+        })
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Invalid conversation create field"
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        create_fields=["character_id", "title", "user_profile_id"],
+    )
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_list_conversations(client, mock_db):
     """GET /api/v1/conversations returns a list with last_message_content."""
     convs = [make_conversation(), make_conversation(id=uuid.uuid4(), title="Second")]

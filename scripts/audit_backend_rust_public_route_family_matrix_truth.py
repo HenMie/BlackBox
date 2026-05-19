@@ -288,7 +288,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "broad admin audit-write transfer",
             "error-log cleanup worker/runtime",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
-            "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python",
+            "internal non-mutating conversation CREATE/DELETE/UPDATE preflights",
+            "chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python",
             "admin writes",
             "cleanup worker/runtime remain Python-owned",
             "anniversary write exception only",
@@ -736,7 +737,7 @@ def audit_manifest_and_broad_api(
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
             and row["Traffic owner"] == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-            and row["DB write owner"] == "Python"
+            and row["DB write owner"].startswith("Python for conversation/message writes")
             and row["Rollback target"] == "Python"
             for row in rows
         )
@@ -787,7 +788,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "character create/update and gateway-routed DELETE, provider/model/prompt/settings residual write routes, sticker auto-tag, MediaAsset storage ownership, memory writes/rebuild/status/runtime, and residual admin write/cleanup worker/runtime routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
             "moments/diary GET/OPTIONS reads are now rollback-scoped read-only hybrid exceptions",
             "direct character DELETE remains sidecar-only prep",
-            "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
+            "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python-owned",
             "memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup worker/runtime route families remain Python-owned",
             "memory read-only GET/OPTIONS routes are now gateway-routed to Rust for vector list/page/detail, table-scheme list, and table-fill scheme list",
             "media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar lookup metadata read route registration in",
@@ -829,7 +830,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception plus direct DELETE sidecar prep that is not gateway-routed, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "production gateway traffic remains Python-owned outside the listed exceptions",
-            "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain Python-owned",
+            "chat import, SSE, message write/regeneration, branch switching, cleanup, and conversation writes remain Python-owned",
             "media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",

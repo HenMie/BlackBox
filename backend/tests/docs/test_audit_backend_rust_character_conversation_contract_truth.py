@@ -33,6 +33,9 @@ def _summary(module, **overrides):
         "character_delete_preflight_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/character_delete_preflight.rs"
         ).read_text(),
+        "conversation_create_preflight_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/conversation_create_preflight.rs"
+        ).read_text(),
         "conversation_delete_preflight_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/conversation_delete_preflight.rs"
         ).read_text(),
@@ -93,6 +96,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_gateway_boundary_ready": True,
         "character_public_handler_prep_ready": True,
         "character_delete_boundary_ready": True,
+        "conversation_create_boundary_ready": True,
         "conversation_delete_boundary_ready": True,
         "conversation_update_boundary_ready": True,
         "helper_truth_ready": True,
@@ -123,6 +127,15 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     ] is True
     assert summary["checks"]["conversation_delete_boundary"][
         "python_conversation_delete_keeps_owned_permission_gate_before_delete"
+    ] is True
+    assert summary["checks"]["conversation_create_boundary"][
+        "python_conversation_create_keeps_profile_resolution_before_insert"
+    ] is True
+    assert summary["checks"]["conversation_create_boundary"][
+        "rust_conversation_create_preflight_helper_is_internal_non_mutating_field_gate"
+    ] is True
+    assert summary["checks"]["conversation_create_boundary"][
+        "python_candidate_write_conversation_create_invokes_rust_preflight_before_python_insert"
     ] is True
     assert summary["checks"]["conversation_delete_boundary"][
         "rust_conversation_delete_preflight_helper_is_internal_non_mutating_owned_gate"
@@ -409,6 +422,42 @@ def test_character_conversation_contract_truth_rejects_conversation_delete_prefl
         "rust_conversation_delete_preflight_helper_is_internal_non_mutating_owned_gate"
     ] is False
     assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_create_preflight_drift():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "post(conversation_create_boundary_preflight)",
+            "post(conversation_create_boundary_preflight_removed)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_create_boundary"][
+        "rust_conversation_create_preflight_helper_is_internal_non_mutating_field_gate"
+    ] is False
+    assert summary["stop_line"]["conversation_create_boundary_ready"] is False
+
+
+def test_character_conversation_contract_truth_rejects_conversation_create_candidate_drift():
+    module = _load_module()
+    conversations_router = (REPO_ROOT / "backend/app/routers/conversations.py").read_text()
+    summary = _summary(
+        module,
+        conversations_router=conversations_router.replace(
+            "await preflight_candidate_conversation_create",
+            "await removed_preflight_candidate_conversation_create",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["conversation_create_boundary"][
+        "python_candidate_write_conversation_create_invokes_rust_preflight_before_python_insert"
+    ] is False
+    assert summary["stop_line"]["conversation_create_boundary_ready"] is False
 
 
 def test_character_conversation_contract_truth_rejects_conversation_delete_candidate_drift():

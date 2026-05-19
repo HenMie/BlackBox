@@ -38,6 +38,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
     materialize_candidate_message_not_found_detail,
+    preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
@@ -266,9 +267,18 @@ async def create_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    request_payload = body.model_dump(exclude_unset=True)
     profile = await _resolve_user_profile_for_conversation(
         db, user, body.user_profile_id
     )
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_create(
+                user_id=user.id,
+                create_fields=list(request_payload.keys()),
+            )
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
     conv = Conversation(
         user_id=user.id,
         character_id=body.character_id,
