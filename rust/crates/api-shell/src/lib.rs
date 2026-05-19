@@ -40,6 +40,7 @@ pub mod character_write_contracts;
 pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_branch_switch_preflight;
+pub mod conversation_chat_import_preflight;
 pub mod conversation_create_preflight;
 pub mod conversation_delete_preflight;
 pub mod conversation_http_errors;
@@ -304,6 +305,13 @@ pub use conversation_branch_switch_preflight::{
     CONVERSATION_BRANCH_SWITCH_PREFLIGHT_STOP_LINE, ConversationBranchSwitchPreflightError,
     ConversationBranchSwitchPreflightRequest, ConversationBranchSwitchPreflightResponse,
     preflight_conversation_branch_switch,
+};
+pub use conversation_chat_import_preflight::{
+    CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS, CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES,
+    CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE, CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL,
+    CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE, ConversationChatImportPreflightError,
+    ConversationChatImportPreflightRequest, ConversationChatImportPreflightResponse,
+    preflight_conversation_chat_import,
 };
 pub use conversation_create_preflight::{
     CONVERSATION_CREATE_ALLOWED_FIELDS, CONVERSATION_CREATE_PREFLIGHT_ROUTE,

@@ -288,7 +288,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "broad admin audit-write transfer",
             "error-log cleanup worker/runtime",
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
-            "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights",
+            "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights",
             "chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python",
             "admin writes",
             "cleanup worker/runtime remain Python-owned",

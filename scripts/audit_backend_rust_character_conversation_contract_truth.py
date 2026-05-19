@@ -39,6 +39,9 @@ CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_RS = (
 CONVERSATION_MESSAGE_SEND_PREFLIGHT_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/conversation_message_send_preflight.rs"
 )
+CONVERSATION_CHAT_IMPORT_PREFLIGHT_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/conversation_chat_import_preflight.rs"
+)
 CONTRACT_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/character_conversation_contracts.json"
 )
@@ -73,7 +76,9 @@ EXPECTED_NON_CLAIMS = [
     "not full public /api/v1/characters cutover",
     "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
     "not memory-write ownership transfer beyond memory toggles",
-    "not full public /api/v1/conversations or chat import cutover",
+    "not full public /api/v1/conversations cutover",
+    "not gateway-routed chat import ownership transfer",
+    "not chat import parser/merge runtime ownership transfer",
     "not gateway-routed conversation PATCH ownership transfer",
     "not gateway-routed conversation DELETE ownership transfer",
     "not gateway-routed message send ownership transfer",
@@ -260,6 +265,19 @@ PYTHON_CONVERSATION_MESSAGE_SEND_PREFLIGHT_CALL = (
     "await preflight_candidate_conversation_message_send( user_id=user.id, "
     "conversation_id=conversation_id, parent_id=body.parent_id, has_content=body.content is not None, "
     "sticker_id=body.sticker_id, media_asset_ids=body.media_asset_ids or [], )"
+)
+CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE = "/_internal/conversations/chat-import-boundary/preflight"
+CONVERSATION_CHAT_IMPORT_PREFLIGHT_HELPER = (
+    "POST /_internal/conversations/chat-import-boundary/preflight in rust/crates/api-shell/src/app.rs"
+)
+CONVERSATION_CHAT_IMPORT_PREFLIGHT_QUERY = (
+    "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
+    "AS owned_conversation_exists"
+)
+PYTHON_CONVERSATION_CHAT_IMPORT_PREFLIGHT_CALL = (
+    "await preflight_candidate_conversation_chat_import( user_id=user.id, "
+    "conversation_id=conversation_id, import_format=format.value, filename=filename, "
+    "file_size_bytes=total_size, )"
 )
 
 PUBLIC_PREFIXES = [
@@ -461,6 +479,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
     conversation_message_batch_delete_boundary = fixture.get("conversation_message_batch_delete_boundary", {})
     conversation_message_edit_boundary = fixture.get("conversation_message_edit_boundary", {})
     conversation_message_send_boundary = fixture.get("conversation_message_send_boundary", {})
+    conversation_chat_import_boundary = fixture.get("conversation_chat_import_boundary", {})
     conversation_message_regenerate_boundary = fixture.get("conversation_message_regenerate_boundary", {})
     return {
         "fixture_lists_exact_f_c_surfaces": [
@@ -538,6 +557,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
+            CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE,
             "/_internal/conversations/error/not-found/materialize",
             "/_internal/candidate-write/message-start",
@@ -548,14 +568,14 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         and _has_all(
             conversation.get("parity_status", ""),
             "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions",
-            "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights",
+            "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights",
             "chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python",
         )
         and conversation.get("db_write_owner")
-        == "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights only"
+        == "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights only"
         and _has_all(
             conversation.get("stop_line", ""),
-            "Conversation read-only hybrid plus internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights",
+            "Conversation read-only hybrid plus internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights",
             "chat import",
             "SSE event ownership",
             "message send/write/regeneration ownership",
@@ -1083,7 +1103,67 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "not broad /api cutover",
             "not Python retirement",
         ),
-
+        "fixture_keeps_conversation_chat_import_boundary_explicit": conversation_chat_import_boundary.get("route")
+        == "POST /api/v1/conversations/{conversation_id}/import"
+        and conversation_chat_import_boundary.get("python_route")
+        == "backend/app/routers/chat_import.py:import_chat_history"
+        and _has_all(
+            conversation_chat_import_boundary.get("python_permission_gate", ""),
+            "get_or_404",
+            "ImportFormat",
+            "MAX_IMPORT_SIZE",
+        )
+        and conversation_chat_import_boundary.get("python_import_shape")
+        == [
+            "await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)",
+            "validate filename extension for ImportFormat.SILLYTAVERN or ImportFormat.LOBEHUB",
+            "stream UploadFile chunks and enforce MAX_IMPORT_SIZE",
+            "if candidate_write: await preflight_candidate_conversation_chat_import(user.id, conversation_id, format.value, filename, total_size)",
+            "if format == ImportFormat.SILLYTAVERN: parse_sillytavern(raw) else parse_lobehub(raw)",
+            "stats = await merge_into_conversation(db, conversation_id, user.id, imported)",
+            "return ChatImportResponse",
+        ]
+        and conversation_chat_import_boundary.get("rust_internal_preflight_helper")
+        == CONVERSATION_CHAT_IMPORT_PREFLIGHT_HELPER
+        and conversation_chat_import_boundary.get("rust_preflight_query")
+        == CONVERSATION_CHAT_IMPORT_PREFLIGHT_QUERY
+        and _has_all(
+            conversation_chat_import_boundary.get("rust_preflight_stop_line", ""),
+            "non-mutating internal prep only",
+            "allowed import format",
+            "filename extension",
+            "file size boundary",
+            "must not parse uploaded content",
+            "call merge_into_conversation",
+            "insert or update Message rows",
+            "add a gateway chat-import POST exception",
+        )
+        and _has_all(
+            conversation_chat_import_boundary.get("gateway_surface", ""),
+            "not gateway-routed to Rust",
+            "GET/OPTIONS",
+            "DEFAULT_API_UPSTREAM",
+        )
+        and _has_all(
+            conversation_chat_import_boundary.get("import_contract", ""),
+            "Python remains owner of UploadFile streaming",
+            "parse_sillytavern/parse_lobehub",
+            "merge_into_conversation",
+            "Message construction/update",
+            "ChatImportResponse materialization",
+        )
+        and _has_all(
+            conversation_chat_import_boundary.get("stop_line", ""),
+            "owned conversation",
+            "file size preflight shape",
+            "Python still parses uploads",
+            "calls merge_into_conversation",
+            "inserts/updates Message rows",
+            "not gateway-routed chat import ownership",
+            "not chat import runtime ownership",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
         "fixture_keeps_conversation_message_regenerate_boundary_explicit": conversation_message_regenerate_boundary.get("route")
         == "POST /api/v1/conversations/messages/{message_id}/regenerate"
         and conversation_message_regenerate_boundary.get("python_route")
@@ -1166,6 +1246,7 @@ def audit_rust_contract_surface(
     conversation_message_batch_delete_preflight_rs: str,
     conversation_message_edit_preflight_rs: str,
     conversation_message_send_preflight_rs: str,
+    conversation_chat_import_preflight_rs: str,
     conversation_message_regenerate_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
@@ -1184,6 +1265,7 @@ def audit_rust_contract_surface(
             "pub struct ConversationMessageBatchDeleteBoundaryContract",
             "pub struct ConversationMessageEditBoundaryContract",
             "pub struct ConversationMessageSendBoundaryContract",
+            "pub struct ConversationChatImportBoundaryContract",
             "pub struct ConversationMessageRegenerateBoundaryContract",
             "pub rust_internal_preflight_helper: String",
             "pub rust_preflight_query: String",
@@ -1201,6 +1283,7 @@ def audit_rust_contract_surface(
             "character_conversation_contracts_lock_conversation_message_batch_delete_boundary",
             "character_conversation_contracts_lock_conversation_message_edit_boundary",
             "character_conversation_contracts_lock_conversation_message_send_boundary",
+            "character_conversation_contracts_lock_conversation_chat_import_boundary",
             "character_conversation_contracts_lock_conversation_message_regenerate_boundary",
             "/api/v1/characters memory-toggle writes",
             CHARACTER_DELETE_PREFLIGHT_ROUTE,
@@ -1212,7 +1295,10 @@ def audit_rust_contract_surface(
             CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
+            CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
             CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE,
+            "not gateway-routed chat import ownership transfer",
+            "not chat import parser/merge runtime ownership transfer",
             "not gateway-routed conversation PATCH ownership transfer",
             "not gateway-routed conversation DELETE ownership transfer",
             "not gateway-routed message send ownership transfer",
@@ -1494,6 +1580,44 @@ def audit_rust_contract_surface(
         and 'sqlx::query("DELETE' not in conversation_message_send_preflight_rs
         and "DELETE FROM messages" not in conversation_message_send_preflight_rs
         and "DELETE FROM conversations" not in conversation_message_send_preflight_rs,
+        "rust_conversation_chat_import_preflight_module_is_non_mutating_import_gate": _has_all(
+            conversation_chat_import_preflight_rs,
+            "pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE",
+            CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
+            "pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL",
+            CONVERSATION_CHAT_IMPORT_PREFLIGHT_QUERY,
+            "pub const CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES",
+            "pub const CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS",
+            "pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE",
+            "non-mutating internal prep only",
+            "does not parse uploaded content",
+            "does not call parse_sillytavern or parse_lobehub",
+            "does not call merge_into_conversation",
+            "does not insert or update Message rows",
+            "does not add a gateway chat-import POST exception",
+            "pub struct ConversationChatImportPreflightRequest",
+            "pub struct ConversationChatImportPreflightResponse",
+            "pub async fn preflight_conversation_chat_import(",
+            "sqlx::query(CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL)",
+            "owned_conversation_exists",
+            "import_allowed: true",
+            "non_mutating: true",
+            "Python remains owner of UploadFile streaming",
+            "ConversationChatImportPreflightError::ConversationNotFound",
+            "ConversationChatImportPreflightError::InvalidFormat",
+            "ConversationChatImportPreflightError::InvalidFilename",
+            "ConversationChatImportPreflightError::FileTooLarge",
+            "conversation_chat_import_preflight_uses_non_mutating_boundary_select",
+            "conversation_chat_import_preflight_response_keeps_stop_line_below_cutover",
+            "conversation_chat_import_preflight_rejects_wrong_extension",
+            "conversation_chat_import_preflight_rejects_unknown_format",
+        )
+        and "INSERT INTO" not in conversation_chat_import_preflight_rs
+        and "UPDATE messages" not in conversation_chat_import_preflight_rs
+        and "UPDATE conversations" not in conversation_chat_import_preflight_rs
+        and 'sqlx::query("DELETE' not in conversation_chat_import_preflight_rs
+        and "DELETE FROM messages" not in conversation_chat_import_preflight_rs
+        and "DELETE FROM conversations" not in conversation_chat_import_preflight_rs,
         "rust_conversation_message_regenerate_preflight_module_is_non_mutating_assistant_parent_gate": _has_all(
             conversation_message_regenerate_preflight_rs,
             "pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE",
@@ -3255,17 +3379,17 @@ def audit_route_matrix_and_manifest(
             "route_family": "/api/v1/conversations + chat import",
             "phase_f_batch": "F-C conversations/SSE after route-family parity and rollback proof",
             "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-            "rust_public_surface": "chat/conversation contract fixtures plus gateway-routed Rust GET/OPTIONS /api/v1/conversations list/detail/messages/branches read handlers in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs, internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights, and candidate_write internals only; no Rust gateway-routed conversation writes, chat import, or SSE route owner",
+            "rust_public_surface": "chat/conversation contract fixtures plus gateway-routed Rust GET/OPTIONS /api/v1/conversations list/detail/messages/branches read handlers in rust/crates/api-shell/src/public_api/conversations.rs and rust/crates/api-shell/src/public_api/mod.rs, internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights, and candidate_write internals only; no Rust gateway-routed conversation writes, chat import, or SSE route owner",
             "gateway_surface": "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, SSE/message writes, regeneration, branch switching, and broad location /api/ remain DEFAULT_API_UPSTREAM",
             "traffic_owner": "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)",
-            "db_write_owner": "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights only",
+            "db_write_owner": "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights only",
             "job_emitter_owner": "Python public route for SSE/chat generation",
             "scheduler_owner": "n/a",
             "storage_artifact_owner": "Python",
             "rollback_target": "Python via removing the conversation read nginx exceptions",
-            "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights exist; chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python",
+            "parity_status": "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions and internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights exist; chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python",
             "cutover_ready": False,
-            "stop_line": "Conversation read-only hybrid plus internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights is not chat import ownership, not SSE event ownership, not message send/write/regeneration ownership, not branch-switch mutation or conversation CRUD write transfer, not gateway-routed message PATCH ownership, not gateway-routed message DELETE ownership, not gateway-routed message delete-from ownership, not gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement.",
+            "stop_line": "Conversation read-only hybrid plus internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights is not chat import ownership, not SSE event ownership, not message send/write/regeneration ownership, not branch-switch mutation or conversation CRUD write transfer, not gateway-routed message PATCH ownership, not gateway-routed message DELETE ownership, not gateway-routed message delete-from ownership, not gateway-routed conversation CRUD write transfer, not cleanup ownership transfer, not broad /api cutover, and not Python retirement.",
             },
         ),
         "manifest_keeps_character_and_conversations_scoped": conversations_manifest[
@@ -3273,7 +3397,7 @@ def audit_route_matrix_and_manifest(
         ]
         == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
         and conversations_manifest["DB write owner"]
-        == "Python for conversation/message writes; Rust internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights only"
+        == "Python for conversation/message writes; Rust internal CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights only"
         and conversations_manifest["Rollback target"] == "Python"
         and "internal `/_internal/conversations/create-boundary/preflight`"
         in conversations_manifest["Evidence"]
@@ -3443,6 +3567,7 @@ def build_summary(
     conversation_message_batch_delete_preflight_rs: str,
     conversation_message_edit_preflight_rs: str,
     conversation_message_send_preflight_rs: str,
+    conversation_chat_import_preflight_rs: str,
     conversation_message_regenerate_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
@@ -3476,6 +3601,7 @@ def build_summary(
         conversation_message_batch_delete_preflight_rs=conversation_message_batch_delete_preflight_rs,
         conversation_message_edit_preflight_rs=conversation_message_edit_preflight_rs,
         conversation_message_send_preflight_rs=conversation_message_send_preflight_rs,
+        conversation_chat_import_preflight_rs=conversation_chat_import_preflight_rs,
         conversation_message_regenerate_preflight_rs=conversation_message_regenerate_preflight_rs,
         app_rs=app_rs,
         lib_rs=lib_rs,
@@ -3643,6 +3769,7 @@ def build_summary(
             "conversation_message_batch_delete_preflight_rs": display_path(CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_RS),
             "conversation_message_edit_preflight_rs": display_path(CONVERSATION_MESSAGE_EDIT_PREFLIGHT_RS),
             "conversation_message_send_preflight_rs": display_path(CONVERSATION_MESSAGE_SEND_PREFLIGHT_RS),
+            "conversation_chat_import_preflight_rs": display_path(CONVERSATION_CHAT_IMPORT_PREFLIGHT_RS),
             "conversation_message_regenerate_preflight_rs": display_path(CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
@@ -3713,6 +3840,7 @@ def main() -> int:
         conversation_message_batch_delete_preflight_rs=_read(CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_RS),
         conversation_message_edit_preflight_rs=_read(CONVERSATION_MESSAGE_EDIT_PREFLIGHT_RS),
         conversation_message_send_preflight_rs=_read(CONVERSATION_MESSAGE_SEND_PREFLIGHT_RS),
+        conversation_chat_import_preflight_rs=_read(CONVERSATION_CHAT_IMPORT_PREFLIGHT_RS),
         conversation_message_regenerate_preflight_rs=_read(CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),

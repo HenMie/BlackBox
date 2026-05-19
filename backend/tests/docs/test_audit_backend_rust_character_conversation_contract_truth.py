@@ -62,6 +62,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_message_send_preflight.rs"
         ).read_text(),
+        "conversation_chat_import_preflight_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/conversation_chat_import_preflight.rs"
+        ).read_text(),
         "conversation_message_regenerate_preflight_rs": (
             REPO_ROOT
             / "rust/crates/api-shell/src/conversation_message_regenerate_preflight.rs"

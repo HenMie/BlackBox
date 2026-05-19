@@ -83,6 +83,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
     preflight_candidate_conversation_branch_switch,
+    preflight_candidate_conversation_chat_import,
     preflight_candidate_conversation_create,
     preflight_candidate_conversation_delete,
     preflight_candidate_conversation_message_batch_delete,
@@ -1686,6 +1687,52 @@ async def test_conversation_message_send_preflight_posts_content_parent_sticker_
             "has_content": True,
             "sticker_id": str(sticker_id),
             "media_asset_ids": [str(media_asset_id)],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_chat_import_preflight_posts_format_filename_size_boundary_payload_to_control_plane():
+    conversation_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
+            "import_format": "sillytavern",
+            "filename": "chat.jsonl",
+            "file_size_bytes": 2048,
+            "owned_conversation_exists": True,
+            "import_allowed": True,
+            "non_mutating": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_conversation_chat_import(
+            user_id=USER_ID,
+            conversation_id=conversation_id,
+            import_format="sillytavern",
+            filename="chat.jsonl",
+            file_size_bytes=2048,
+        )
+
+    assert payload["owned_conversation_exists"] is True
+    assert payload["import_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/chat-import-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "conversation_id": str(conversation_id),
+            "import_format": "sillytavern",
+            "filename": "chat.jsonl",
+            "file_size_bytes": 2048,
         },
     )
 

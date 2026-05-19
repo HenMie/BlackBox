@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import ImportFormat
@@ -12,6 +12,11 @@ from app.exceptions import ValidationError
 from app.models.conversation import Conversation
 from app.models.user import User
 from app.schemas.chat_import import ChatImportResponse
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    preflight_candidate_conversation_chat_import,
+    rust_candidate_write_enabled,
+)
 from app.services.chat_import import (
     merge_into_conversation,
     parse_lobehub,
@@ -22,6 +27,16 @@ from app.shortcuts import get_or_404
 router = APIRouter(prefix="/api/v1/conversations", tags=["chat-import"])
 
 MAX_IMPORT_SIZE = 50 * 1024 * 1024  # 50 MB
+
+
+def _raise_chat_import_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 @router.post("/{conversation_id}/import", response_model=ChatImportResponse)
@@ -51,6 +66,18 @@ async def import_chat_history(
             raise ValidationError(f"File too large. Maximum size is {MAX_IMPORT_SIZE // (1024 * 1024)} MB")
         chunks.append(chunk)
     raw = b"".join(chunks)
+
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_conversation_chat_import(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                import_format=format.value,
+                filename=filename,
+                file_size_bytes=total_size,
+            )
+        except CandidateWriteClientError as err:
+            _raise_chat_import_control_plane_error(err)
 
     # Parse
     if format == ImportFormat.SILLYTAVERN:

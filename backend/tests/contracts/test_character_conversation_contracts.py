@@ -204,6 +204,9 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/conversations/message-send-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/conversations/chat-import-boundary/preflight" in conversation_surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/conversations/message-regenerate-boundary/preflight" in conversation_surface[
         "rust_internal_helpers"
     ]
@@ -213,11 +216,11 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights" in conversation_surface[
+    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/MESSAGE-REGENERATE preflights only"
+        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights only"
     )
     assert "SSE event ownership" in conversation_surface["stop_line"]
     assert "message send/write/regeneration ownership" in conversation_surface["stop_line"]
@@ -510,6 +513,47 @@ def test_character_conversation_contracts_lock_conversation_message_send_boundar
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
+def test_character_conversation_contracts_lock_conversation_chat_import_boundary():
+    boundary = CONTRACTS["conversation_chat_import_boundary"]
+
+    assert boundary["route"] == "POST /api/v1/conversations/{conversation_id}/import"
+    assert boundary["python_route"] == "backend/app/routers/chat_import.py:import_chat_history"
+    assert "get_or_404" in boundary["python_permission_gate"]
+    assert "MAX_IMPORT_SIZE" in boundary["python_permission_gate"]
+    assert boundary["python_import_shape"] == [
+        "await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)",
+        "validate filename extension for ImportFormat.SILLYTAVERN or ImportFormat.LOBEHUB",
+        "stream UploadFile chunks and enforce MAX_IMPORT_SIZE",
+        "if candidate_write: await preflight_candidate_conversation_chat_import(user.id, conversation_id, format.value, filename, total_size)",
+        "if format == ImportFormat.SILLYTAVERN: parse_sillytavern(raw) else parse_lobehub(raw)",
+        "stats = await merge_into_conversation(db, conversation_id, user.id, imported)",
+        "return ChatImportResponse",
+    ]
+    assert boundary["rust_internal_preflight_helper"] == (
+        "POST /_internal/conversations/chat-import-boundary/preflight "
+        "in rust/crates/api-shell/src/app.rs"
+    )
+    assert boundary["rust_preflight_query"] == (
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
+        "AS owned_conversation_exists"
+    )
+    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "allowed import format" in boundary["rust_preflight_stop_line"]
+    assert "file size boundary" in boundary["rust_preflight_stop_line"]
+    assert "must not parse uploaded content" in boundary["rust_preflight_stop_line"]
+    assert "call merge_into_conversation" in boundary["rust_preflight_stop_line"]
+    assert "insert or update Message rows" in boundary["rust_preflight_stop_line"]
+    assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Python remains owner of UploadFile streaming" in boundary["import_contract"]
+    assert "parse_sillytavern/parse_lobehub" in boundary["import_contract"]
+    assert "merge_into_conversation" in boundary["import_contract"]
+    assert "ChatImportResponse materialization" in boundary["import_contract"]
+    assert "not gateway-routed chat import ownership" in boundary["stop_line"]
+    assert "not chat import runtime ownership" in boundary["stop_line"]
+    assert "not message write ownership" in boundary["stop_line"]
+    assert "not broad /api cutover" in boundary["stop_line"]
+
+
 def test_character_conversation_contracts_lock_conversation_message_regenerate_boundary():
     boundary = CONTRACTS["conversation_message_regenerate_boundary"]
 
@@ -556,7 +600,9 @@ def test_character_conversation_contracts_remain_prep_not_public_cutover():
         "not full public /api/v1/characters cutover",
         "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
         "not memory-write ownership transfer beyond memory toggles",
-        "not full public /api/v1/conversations or chat import cutover",
+        "not full public /api/v1/conversations cutover",
+        "not gateway-routed chat import ownership transfer",
+        "not chat import parser/merge runtime ownership transfer",
         "not gateway-routed conversation PATCH ownership transfer",
         "not gateway-routed conversation DELETE ownership transfer",
         "not gateway-routed message send ownership transfer",

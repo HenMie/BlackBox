@@ -1174,6 +1174,27 @@ async def preflight_candidate_conversation_message_send(
     )
 
 
+async def preflight_candidate_conversation_chat_import(
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    import_format: str,
+    filename: str,
+    file_size_bytes: int,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/conversations/chat-import-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "conversation_id": str(conversation_id),
+            "import_format": import_format,
+            "filename": filename,
+            "file_size_bytes": file_size_bytes,
+        },
+        "Rust conversation chat-import preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_conversation_message_batch_delete(
     *,
     user_id: uuid.UUID,

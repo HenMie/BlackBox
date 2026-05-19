@@ -3,10 +3,11 @@
 import json
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CONV_ID, make_conversation, make_message
 
 
@@ -405,6 +406,146 @@ class TestImportRoute:
         )
 
         assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_import_candidate_write_preflights_before_python_parse_and_merge(
+        self,
+        client,
+        mock_db,
+    ):
+        """Candidate-write mode preflights import boundary before Python parser/merge."""
+        conv = make_conversation()
+        conv_result = MagicMock()
+        conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+        empty_result = MagicMock()
+        empty_result.scalars = MagicMock(
+            return_value=MagicMock(all=MagicMock(return_value=[]))
+        )
+
+        events: list[str] = []
+
+        async def _execute_side_effect(*_args, **_kwargs):
+            events.append("execute")
+            return conv_result
+
+        async def _preflight_side_effect(
+            *,
+            user_id,
+            conversation_id,
+            import_format,
+            filename,
+            file_size_bytes,
+        ):
+            events.append("preflight")
+            assert user_id == USER_ID
+            assert conversation_id == CONV_ID
+            assert import_format == "sillytavern"
+            assert filename == "chat.jsonl"
+            assert file_size_bytes > 0
+            return {
+                "owned_conversation_exists": True,
+                "import_allowed": True,
+                "non_mutating": True,
+            }
+
+        def _parse_side_effect(raw: bytes):
+            events.append("parse")
+            from app.services.chat_import import parse_sillytavern
+
+            return parse_sillytavern(raw)
+
+        async def _merge_side_effect(*_args, **_kwargs):
+            events.append("merge")
+            return {"imported_count": 1, "skipped_count": 0}
+
+        mock_db.execute = AsyncMock(side_effect=_execute_side_effect)
+
+        meta_line = json.dumps({"chat_metadata": {}})
+        msg_line = json.dumps({
+            "name": "User", "is_user": True, "is_system": False,
+            "send_date": "2026-02-07T01:46:45.200Z",
+            "mes": "Hello from candidate preflight",
+            "extra": {},
+        })
+        content = (meta_line + "\n" + msg_line).encode("utf-8")
+
+        with (
+            patch("app.routers.chat_import.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.routers.chat_import.preflight_candidate_conversation_chat_import",
+                new=AsyncMock(side_effect=_preflight_side_effect),
+            ) as mock_preflight,
+            patch(
+                "app.routers.chat_import.parse_sillytavern",
+                side_effect=_parse_side_effect,
+            ),
+            patch(
+                "app.routers.chat_import.merge_into_conversation",
+                new=AsyncMock(side_effect=_merge_side_effect),
+            ),
+        ):
+            resp = await client.post(
+                f"/api/v1/conversations/{CONV_ID}/import?format=sillytavern",
+                files={"file": ("chat.jsonl", content, "application/octet-stream")},
+            )
+
+        assert resp.status_code == 200
+        assert events == ["execute", "preflight", "parse", "merge"]
+        mock_preflight.assert_awaited_once_with(
+            user_id=USER_ID,
+            conversation_id=CONV_ID,
+            import_format="sillytavern",
+            filename="chat.jsonl",
+            file_size_bytes=len(content),
+        )
+        assert empty_result is not None  # keeps the old empty-result fixture intentionally unused
+
+    @pytest.mark.asyncio
+    async def test_import_maps_candidate_preflight_error_before_python_parse_and_merge(
+        self,
+        client,
+        mock_db,
+    ):
+        """Candidate-write failures stop before Python parser/merge mutates messages."""
+        conv = make_conversation()
+        conv_result = MagicMock()
+        conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+        mock_db.execute = AsyncMock(return_value=conv_result)
+
+        content = b'{"chat_metadata": {}}\n{"name":"User","is_user":true,"mes":"hello"}'
+
+        with (
+            patch("app.routers.chat_import.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.routers.chat_import.preflight_candidate_conversation_chat_import",
+                new=AsyncMock(
+                    side_effect=CandidateWriteClientError(
+                        "transport failed",
+                        status_code=502,
+                        body={"error": "Rust control-plane request failed"},
+                    )
+                ),
+            ) as mock_preflight,
+            patch("app.routers.chat_import.parse_sillytavern") as mock_parse,
+            patch("app.routers.chat_import.merge_into_conversation") as mock_merge,
+        ):
+            resp = await client.post(
+                f"/api/v1/conversations/{CONV_ID}/import?format=sillytavern",
+                files={"file": ("chat.jsonl", content, "application/octet-stream")},
+            )
+
+        assert resp.status_code == 502
+        assert resp.json()["detail"] == "Rust control-plane request failed"
+        mock_preflight.assert_awaited_once_with(
+            user_id=USER_ID,
+            conversation_id=CONV_ID,
+            import_format="sillytavern",
+            filename="chat.jsonl",
+            file_size_bytes=len(content),
+        )
+        mock_parse.assert_not_called()
+        mock_merge.assert_not_called()
 
 
 # ── _parse_datetime tests ────────────────────────────────────────
