@@ -1450,15 +1450,19 @@ work:
    repair, update sparse/null semantics, memory-recall helper behavior,
    prompt default-template/default-scheme scaffolding, template/scheme
    validation, `AICharacter` create/update writes, and auto-fill config
-   side effects; update candidate_write now also invokes the internal
-   non-mutating `/_internal/characters/update-boundary/preflight` helper before
-   Python template/scheme validation, `setattr`, `db.commit`, `db.refresh`, and
-   response materialization, while POST/PATCH public Rust route owner,
-   gateway-routed character POST/PATCH ownership, gateway-routed character
-   DELETE ownership, prompt default-template/default-scheme scaffolding or
-   auto-fill side-effect
-   ownership, broad public `/api`, storage/artifact handoff, and Python
-   retirement remain outside this slice.
+   side effects; create/update candidate_write now also invokes internal
+   non-mutating `/_internal/characters/create-boundary/preflight` and
+   `/_internal/characters/update-boundary/preflight` helpers. The create
+   preflight validates create-field allowlist plus required `name` only before
+   Python default-scheme fill, template/scheme validation, `AICharacter` insert,
+   `db.commit`, `db.refresh`, and auto-fill side effects. The update preflight
+   validates owned-character existence plus sparse update-field allowlist only
+   before Python template/scheme validation, `setattr`, `db.commit`,
+   `db.refresh`, and response materialization, while POST/PATCH public Rust
+   route owner, gateway-routed character POST/PATCH ownership, gateway-routed
+   character DELETE ownership, prompt default-template/default-scheme scaffolding
+   or auto-fill side-effect ownership, broad public `/api`, storage/artifact
+   handoff, and Python retirement remain outside this slice.
 39c7. `memory_route_family_contracts.rs`,
    `memory_route_family_contracts.json`,
    `backend/tests/contracts/test_memory_route_family_contracts.py`, and

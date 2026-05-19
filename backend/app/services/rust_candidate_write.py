@@ -969,6 +969,21 @@ async def build_candidate_character_write_update_defaults_payload(
     )
 
 
+async def preflight_candidate_character_create(
+    *,
+    user_id: uuid.UUID,
+    create_fields: list[str],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/characters/create-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "create_fields": create_fields,
+        },
+        "Rust character create preflight endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_update_payload(
     *,
     request_payload: dict[str, Any],

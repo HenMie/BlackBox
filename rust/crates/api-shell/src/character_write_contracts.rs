@@ -98,6 +98,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                     "/_internal/characters/write-contracts".to_string(),
                     "/_internal/characters/write-defaults/create-payload".to_string(),
                     "/_internal/character-memory/recall/create-payload".to_string(),
+                    "/_internal/characters/create-boundary/preflight".to_string(),
                     "/_internal/character-memory/recall/response-payload".to_string(),
                 ],
                 rust_public_router: None,
@@ -118,6 +119,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 python_side_effects: vec![
                     "ensure_default_prompt_templates(db, user.id)".to_string(),
                     "ensure_default_prompt_schemes(db, user.id)".to_string(),
+                    "preflight_candidate_character_create(user.id, create_fields=list(create_data.keys())) before Python fill_default_scheme_ids/validation/insert".to_string(),
                     "fill_default_scheme_ids(db, user.id, create_data)".to_string(),
                     "validate_template_bindings(db, user.id, create_data)".to_string(),
                     "validate_scheme_bindings(db, user.id, create_data)".to_string(),
@@ -127,6 +129,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 candidate_helpers: vec![
                     "build_candidate_character_write_create_defaults_payload(request_payload=...) only patches diary_auto_rule and moment_auto_rule defaults".to_string(),
                     "build_candidate_character_memory_recall_create_payload(memory_recall_config=...) only normalizes memory_recall_config".to_string(),
+                    "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only".to_string(),
                     "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape".to_string(),
                 ],
                 traffic_owner: "Python".to_string(),
@@ -134,7 +137,7 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
                 job_emitter_owner: "Python where write side effects exist".to_string(),
                 rollback_target: "Python".to_string(),
                 cutover_ready: false,
-                stop_line: "Create request contract prep freezes Python request/default/side-effect shape only; it is not a Rust POST handler, not gateway ownership, not prompt/default-scheme or auto-fill side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
+                stop_line: "Create request contract prep freezes Python request/default/side-effect shape plus candidate_write Rust preflight invocation only; Python still executes default scheme fill, template/scheme validation, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects; it is not a Rust POST handler, not gateway ownership, not prompt/default-scheme or auto-fill side-effect ownership, not broad /api cutover, and not Python retirement.".to_string(),
             },
             CharacterWriteOperationContract {
                 operation: "PATCH /api/v1/characters/{character_id} update".to_string(),
@@ -323,7 +326,16 @@ mod tests {
                     .candidate_helpers
                     .iter()
                     .any(|helper| helper.contains("write_create_defaults_payload"))
+                && operation
+                    .rust_internal_helpers
+                    .iter()
+                    .any(|helper| helper == "/_internal/characters/create-boundary/preflight")
+                && operation
+                    .candidate_helpers
+                    .iter()
+                    .any(|helper| helper.contains("preflight_candidate_character_create"))
                 && operation.stop_line.contains("not a Rust POST handler")
+                && operation.stop_line.contains("Python still executes")
         }));
         assert!(contracts.operations.iter().any(|operation| {
             operation.operation == "PATCH /api/v1/characters/{character_id} update"

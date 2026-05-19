@@ -865,6 +865,21 @@ async def test_create_character_uses_rust_memory_recall_create_payload_when_cand
                 },
             },
         ) as mock_write_defaults_bridge,
+        patch(
+            "app.routers.characters.preflight_candidate_character_create",
+            new_callable=AsyncMock,
+            return_value={
+                "user_id": str(USER_ID),
+                "create_allowed": True,
+                "non_mutating": True,
+                "create_fields": [
+                    "name",
+                    "memory_recall_config",
+                    "diary_auto_rule",
+                    "moment_auto_rule",
+                ],
+            },
+        ) as mock_preflight,
         patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
         patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
         patch("app.routers.characters.fill_default_scheme_ids", side_effect=_fill),
@@ -888,6 +903,65 @@ async def test_create_character_uses_rust_memory_recall_create_payload_when_cand
     mock_create_bridge.assert_awaited_once_with(
         memory_recall_config=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
     )
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        create_fields=[
+            "name",
+            "avatar_url",
+            "embedding_model",
+            "embedding_dim",
+            "prompt_template_id",
+            "diary_template_id",
+            "moment_template_id",
+            "chat_scheme_id",
+            "diary_scheme_id",
+            "moment_scheme_id",
+            "diary_enabled",
+            "diary_auto_rule",
+            "moment_enabled",
+            "moment_auto_rule",
+            "festivals_enabled",
+            "memory_recall_config",
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_character_maps_rust_preflight_error_when_candidate_write_enabled(client, mock_db):
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
+        patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_create_payload",
+            new_callable=AsyncMock,
+            return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
+        ),
+        patch(
+            "app.routers.characters.build_candidate_character_write_create_defaults_payload",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch(
+            "app.routers.characters.preflight_candidate_character_create",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "preflight failed",
+                status_code=422,
+                body={"error": "Invalid character create field"},
+            ),
+        ) as mock_preflight,
+    ):
+        resp = await client.post(
+            "/api/v1/characters",
+            json={"name": "Rust Character"},
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Invalid character create field"
+    mock_preflight.assert_awaited_once()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

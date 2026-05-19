@@ -27,6 +27,7 @@ from app.services.rust_candidate_write import (
     build_candidate_character_write_create_defaults_payload,
     build_candidate_character_write_update_defaults_payload,
     materialize_candidate_character_not_found_detail,
+    preflight_candidate_character_create,
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
     rust_candidate_write_enabled,
@@ -148,6 +149,10 @@ async def create_character(
             )
             create_data["memory_recall_config"] = await build_candidate_character_memory_recall_create_payload(
                 memory_recall_config=create_data.get("memory_recall_config"),
+            )
+            await preflight_candidate_character_create(
+                user_id=user.id,
+                create_fields=list(create_data.keys()),
             )
         except CandidateWriteClientError as err:
             _raise_character_control_plane_error(err)

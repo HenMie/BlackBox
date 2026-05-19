@@ -79,6 +79,7 @@ from app.services.rust_candidate_write import (
     plan_candidate_restore_closeout,
     plan_candidate_memory_table_fill_batches,
     plan_candidate_memory_table_fill_finalize,
+    preflight_candidate_character_create,
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
 )
@@ -1110,6 +1111,40 @@ async def test_character_write_create_defaults_payload_calls_generic_control_pla
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/characters/write-defaults/create-payload",
         json={"name": "Alice", "diary_auto_rule": None},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_create_preflight_posts_field_boundary_payload_to_control_plane():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "create_allowed": True,
+            "non_mutating": True,
+            "create_fields": ["name", "memory_recall_config"],
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_character_create(
+            user_id=USER_ID,
+            create_fields=["name", "memory_recall_config"],
+        )
+
+    assert payload["create_allowed"] is True
+    assert payload["non_mutating"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/characters/create-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "create_fields": ["name", "memory_recall_config"],
+        },
     )
 
 

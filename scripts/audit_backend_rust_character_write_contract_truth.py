@@ -12,6 +12,9 @@ CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/character_write_contracts.
 CONTRACT_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/character_write_contracts.json"
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+CHARACTER_CREATE_PREFLIGHT_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/character_create_preflight.rs"
+)
 CHARACTER_UPDATE_PREFLIGHT_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/character_update_preflight.rs"
 )
@@ -44,6 +47,11 @@ EXPECTED_NON_CLAIMS = [
 CHARACTER_DETAIL_LOCATION = (
     "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-"
     "[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+)
+CHARACTER_CREATE_PREFLIGHT_ROUTE = "/_internal/characters/create-boundary/preflight"
+CHARACTER_CREATE_PREFLIGHT_CALL = (
+    "await preflight_candidate_character_create( user_id=user.id, "
+    "create_fields=list(create_data.keys()), )"
 )
 CHARACTER_UPDATE_PREFLIGHT_ROUTE = "/_internal/characters/update-boundary/preflight"
 CHARACTER_UPDATE_PREFLIGHT_CALL = (
@@ -181,9 +189,16 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             for operation in operations
         ),
         "fixture_records_create_side_effects_and_nonclaims": _has_all(
-            "\n".join(create.get("python_side_effects", [])),
+            "\n".join(
+                create.get("rust_internal_helpers", [])
+                + create.get("python_side_effects", [])
+                + create.get("candidate_helpers", [])
+            ),
+            CHARACTER_CREATE_PREFLIGHT_ROUTE,
             "ensure_default_prompt_templates(db, user.id)",
             "ensure_default_prompt_schemes(db, user.id)",
+            "preflight_candidate_character_create(user.id, create_fields=list(create_data.keys())) before Python fill_default_scheme_ids/validation/insert",
+            "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only",
             "fill_default_scheme_ids(db, user.id, create_data)",
             "validate_template_bindings(db, user.id, create_data)",
             "validate_scheme_bindings(db, user.id, create_data)",
@@ -191,6 +206,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
         )
         and _has_all(
             create.get("stop_line", ""),
+            "candidate_write Rust preflight invocation only",
+            "Python still executes default scheme fill, template/scheme validation, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects",
             "not a Rust POST handler",
             "not prompt/default-scheme or auto-fill side-effect ownership",
             "not broad /api cutover",
@@ -229,6 +246,7 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
 def audit_rust_contract_surface(
     *,
     contracts_rs: str,
+    character_create_preflight_rs: str,
     character_update_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
@@ -245,6 +263,8 @@ def audit_rust_contract_surface(
             "character_write_contracts_anchor_memory_recall_helper_truth",
             "build_character_create_write_defaults_payload",
             "build_character_update_write_defaults_payload",
+            CHARACTER_CREATE_PREFLIGHT_ROUTE,
+            "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only",
             CHARACTER_UPDATE_PREFLIGHT_ROUTE,
             "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
             "character_write_create_defaults_payload_patches_missing_and_null_rules",
@@ -260,17 +280,25 @@ def audit_rust_contract_surface(
             "character_write_contracts: character_write_contracts()",
             '"/_internal/characters/write-contracts"',
             '"/_internal/characters/write-defaults/create-payload"',
+            "CHARACTER_CREATE_PREFLIGHT_ROUTE",
+            "character_create_boundary_preflight",
             '"/_internal/characters/write-defaults/update-payload"',
             "Json(character_write_contracts())",
             "character_write_defaults_create_payload",
             "character_write_defaults_update_payload",
             "router_serves_internal_character_write_contracts",
             "router_builds_internal_character_write_create_defaults_payload",
+            "router_serves_internal_character_create_preflight_without_db_pool",
             "router_builds_internal_character_write_update_defaults_payload",
             "router_rejects_internal_character_update_preflight_without_db_pool",
         )
         and _has_all(
             lib_rs,
+            "pub mod character_create_preflight;",
+            "CHARACTER_CREATE_PREFLIGHT_ROUTE",
+            "CharacterCreatePreflightRequest",
+            "CharacterCreatePreflightResponse",
+            "preflight_character_create",
             "pub mod character_update_preflight;",
             "CHARACTER_UPDATE_PREFLIGHT_ROUTE",
             "CharacterUpdatePreflightRequest",
@@ -284,6 +312,27 @@ def audit_rust_contract_surface(
             "build_character_create_write_defaults_payload",
             "build_character_update_write_defaults_payload",
         ),
+        "rust_create_preflight_helper_is_internal_non_mutating_create_field_gate": _has_all(
+            character_create_preflight_rs,
+            "pub fn preflight_character_create(",
+            "CHARACTER_CREATE_ALLOWED_FIELDS",
+            "CHARACTER_CREATE_REQUIRED_FIELDS",
+            '"name"',
+            '"embedding_model"',
+            '"embedding_dim"',
+            '"memory_recall_config"',
+            "create_allowed: true",
+            "non_mutating: true",
+            "Python keeps fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects after this preflight.",
+            "character_write_create_preflight_uses_non_mutating_create_field_allowlist",
+            "character_write_create_preflight_response_keeps_stop_line_below_cutover",
+            "character_write_create_preflight_rejects_fields_outside_character_create",
+            "character_write_create_preflight_requires_name_boundary",
+        )
+        and "INSERT INTO ai_characters" not in character_create_preflight_rs
+        and '"is_default"' not in character_create_preflight_rs.split(
+            "CHARACTER_CREATE_ALLOWED_FIELDS", 1
+        )[1].split("];", 1)[0],
         "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate": _has_all(
             character_update_preflight_rs,
             "pub async fn preflight_character_update(",
@@ -332,6 +381,7 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "build_candidate_character_write_create_defaults_payload( request_payload=create_data, )",
             "create_data.update(",
             'build_candidate_character_memory_recall_create_payload( memory_recall_config=create_data.get("memory_recall_config"), )',
+            CHARACTER_CREATE_PREFLIGHT_CALL,
             'if create_data.get("diary_auto_rule") is None:',
             'create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE',
             'if create_data.get("moment_auto_rule") is None:',
@@ -342,7 +392,11 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "await validate_template_bindings(db, user.id, create_data)",
             "await validate_scheme_bindings(db, user.id, create_data)",
             "await upsert_auto_fill_config(",
-        ),
+        )
+        and normalized_router.index(CHARACTER_CREATE_PREFLIGHT_CALL)
+        < normalized_router.index("await fill_default_scheme_ids(db, user.id, create_data)")
+        and normalized_router.index(CHARACTER_CREATE_PREFLIGHT_CALL)
+        < normalized_router.index("character = AICharacter("),
         "python_update_router_keeps_sparse_null_and_validation_shape": _has_all(
             normalized_router,
             '@router.patch("/{character_id}", response_model=CharacterResponse)',
@@ -371,6 +425,8 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             candidate_write,
             "async def build_candidate_character_write_create_defaults_payload(",
             '"/_internal/characters/write-defaults/create-payload"',
+            "async def preflight_candidate_character_create(",
+            f'"{CHARACTER_CREATE_PREFLIGHT_ROUTE}"',
             "async def build_candidate_character_write_update_defaults_payload(",
             '"/_internal/characters/write-defaults/update-payload"',
             "async def build_candidate_character_memory_recall_create_payload(",
@@ -484,6 +540,7 @@ def build_summary(
     *,
     fixture: dict[str, Any],
     contracts_rs: str,
+    character_create_preflight_rs: str,
     character_update_preflight_rs: str,
     app_rs: str,
     lib_rs: str,
@@ -502,6 +559,7 @@ def build_summary(
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
         contracts_rs=contracts_rs,
+        character_create_preflight_rs=character_create_preflight_rs,
         character_update_preflight_rs=character_update_preflight_rs,
         app_rs=app_rs,
         lib_rs=lib_rs,
@@ -541,8 +599,8 @@ def build_summary(
     if stop_line["character_write_contract_truth_ready"]:
         conclusion = (
             "Character write contract truth is executable as request/default prep only: "
-        "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
-            "write-default patch helpers, memory-recall normalization helpers, and an internal non-mutating update-boundary preflight, while Python keeps POST/PATCH public route traffic, "
+            "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
+            "write-default patch helpers, memory-recall normalization helpers, and internal non-mutating create/update-boundary preflights, while Python keeps POST/PATCH public route traffic, "
             "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
             "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
             "not gateway-routed DELETE ownership, not broad /api cutover, and not Python retirement."
@@ -554,6 +612,7 @@ def build_summary(
         "files": {
             "fixture": display_path(CONTRACT_FIXTURE),
             "contracts_rs": display_path(CONTRACTS_RS),
+            "character_create_preflight_rs": display_path(CHARACTER_CREATE_PREFLIGHT_RS),
             "character_update_preflight_rs": display_path(CHARACTER_UPDATE_PREFLIGHT_RS),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
@@ -596,6 +655,7 @@ def main() -> int:
     summary = build_summary(
         fixture=_read_json(CONTRACT_FIXTURE),
         contracts_rs=_read(CONTRACTS_RS),
+        character_create_preflight_rs=_read(CHARACTER_CREATE_PREFLIGHT_RS),
         character_update_preflight_rs=_read(CHARACTER_UPDATE_PREFLIGHT_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
