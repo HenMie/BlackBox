@@ -74,6 +74,10 @@ use crate::{
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
     ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
     ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
+    MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE, MediaAssetCreateRequest,
     MediaAssetCreateResponseContract, MediaAssetDeleteRequest, MediaAssetDeleteResponseContract,
@@ -95,19 +99,26 @@ use crate::{
     MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
     MemoryTableFillFinalizeInput, MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts,
     MemoryTableFillParseRequest, MemoryTableFillParseResponse,
-    MemoryTableFillSchemeCreatePreflightRequest, MemoryTableFillSchemeCreatePreflightResponse,
-    MemoryTableFillSchemePreflightError, MemoryTableFillSchemeUpdatePreflightRequest,
-    MemoryTableFillSchemeUpdatePreflightResponse, MessageHistoryPageContract,
-    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
-    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
-    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
-    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
-    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
-    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
-    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
-    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
+    MemoryTableFillSchemeBlockCreatePreflightRequest,
+    MemoryTableFillSchemeBlockCreatePreflightResponse,
+    MemoryTableFillSchemeBlockDeletePreflightRequest,
+    MemoryTableFillSchemeBlockDeletePreflightResponse,
+    MemoryTableFillSchemeBlockReorderPreflightRequest,
+    MemoryTableFillSchemeBlockReorderPreflightResponse,
+    MemoryTableFillSchemeBlockUpdatePreflightRequest,
+    MemoryTableFillSchemeBlockUpdatePreflightResponse, MemoryTableFillSchemeCreatePreflightRequest,
+    MemoryTableFillSchemeCreatePreflightResponse, MemoryTableFillSchemePreflightError,
+    MemoryTableFillSchemeUpdatePreflightRequest, MemoryTableFillSchemeUpdatePreflightResponse,
+    MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
+    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
+    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
+    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
@@ -161,7 +172,10 @@ use crate::{
     preflight_conversation_delete, preflight_conversation_message_batch_delete,
     preflight_conversation_message_delete, preflight_conversation_message_edit,
     preflight_conversation_message_regenerate, preflight_conversation_message_send,
-    preflight_conversation_update, preflight_memory_table_fill_scheme_create,
+    preflight_conversation_update, preflight_memory_table_fill_scheme_block_create,
+    preflight_memory_table_fill_scheme_block_delete,
+    preflight_memory_table_fill_scheme_block_reorder,
+    preflight_memory_table_fill_scheme_block_update, preflight_memory_table_fill_scheme_create,
     preflight_memory_table_fill_scheme_update, probe_media_file_visibility,
     prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
     prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
@@ -474,6 +488,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE,
             post(memory_table_fill_scheme_update_boundary_preflight),
+        )
+        .route(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
+            post(memory_table_fill_scheme_block_create_boundary_preflight),
+        )
+        .route(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
+            post(memory_table_fill_scheme_block_update_boundary_preflight),
+        )
+        .route(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
+            post(memory_table_fill_scheme_block_delete_boundary_preflight),
+        )
+        .route(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
+            post(memory_table_fill_scheme_block_reorder_boundary_preflight),
         )
         .route(
             "/_internal/memory-rebuild/control-plane/materialize",
@@ -1293,6 +1323,68 @@ async fn memory_table_fill_scheme_update_boundary_preflight(
         .as_ref()
         .ok_or_else(|| internal_error("database pool is not configured"))?;
     preflight_memory_table_fill_scheme_update(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_memory_table_fill_scheme_preflight_error)
+}
+
+async fn memory_table_fill_scheme_block_create_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillSchemeBlockCreatePreflightRequest>,
+) -> Result<Json<MemoryTableFillSchemeBlockCreatePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_memory_table_fill_scheme_block_create(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_memory_table_fill_scheme_preflight_error)
+}
+
+async fn memory_table_fill_scheme_block_update_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillSchemeBlockUpdatePreflightRequest>,
+) -> Result<Json<MemoryTableFillSchemeBlockUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_memory_table_fill_scheme_block_update(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_memory_table_fill_scheme_preflight_error)
+}
+
+async fn memory_table_fill_scheme_block_delete_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillSchemeBlockDeletePreflightRequest>,
+) -> Result<Json<MemoryTableFillSchemeBlockDeletePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_memory_table_fill_scheme_block_delete(pool, &request)
+        .await
+        .map(Json)
+        .map_err(map_memory_table_fill_scheme_preflight_error)
+}
+
+async fn memory_table_fill_scheme_block_reorder_boundary_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryTableFillSchemeBlockReorderPreflightRequest>,
+) -> Result<
+    Json<MemoryTableFillSchemeBlockReorderPreflightResponse>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_memory_table_fill_scheme_block_reorder(pool, &request)
         .await
         .map(Json)
         .map_err(map_memory_table_fill_scheme_preflight_error)
@@ -2586,7 +2678,8 @@ fn map_memory_table_fill_scheme_preflight_error(
     err: MemoryTableFillSchemePreflightError,
 ) -> (StatusCode, Json<ErrorPayload>) {
     let status = match err {
-        MemoryTableFillSchemePreflightError::SchemeNotFound => StatusCode::NOT_FOUND,
+        MemoryTableFillSchemePreflightError::SchemeNotFound
+        | MemoryTableFillSchemePreflightError::BlockNotFound => StatusCode::NOT_FOUND,
         MemoryTableFillSchemePreflightError::DefaultSchemeImmutable => StatusCode::FORBIDDEN,
         MemoryTableFillSchemePreflightError::MissingName
         | MemoryTableFillSchemePreflightError::InvalidName
@@ -2718,7 +2811,11 @@ mod tests {
         CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
         CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
         CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
-        CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
+        CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
+        MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE,
     };
     use blackbox_runtime_kernel::{
@@ -7071,6 +7168,146 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri(MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_memory_table_fill_scheme_block_create_preflight_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "scheme_id": "00000000-0000-0000-0000-000000000222",
+            "role": "system",
+            "title": "Main Prompt",
+            "content": "prompt",
+            "enabled": true,
+            "order_no": 0
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_memory_table_fill_scheme_block_update_preflight_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "block_id": "00000000-0000-0000-0000-000000000333",
+            "update_fields": ["title"],
+            "title": "Updated"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_memory_table_fill_scheme_block_delete_preflight_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "block_id": "00000000-0000-0000-0000-000000000333"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_memory_table_fill_scheme_block_reorder_preflight_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "scheme_id": "00000000-0000-0000-0000-000000000222",
+            "block_ids": ["00000000-0000-0000-0000-000000000333"]
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE)
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

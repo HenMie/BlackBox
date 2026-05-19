@@ -682,6 +682,22 @@ async def test_memory_table_fill_missing_resource_materializes_rust_helper_when_
             new_callable=AsyncMock,
         ),
         patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_create",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_update",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_delete",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_reorder",
+            new_callable=AsyncMock,
+        ),
+        patch(
             materialize_patch,
             new=AsyncMock(return_value={"status_code": 404, "detail": expected_detail}),
         ) as mock_materialize,
@@ -740,6 +756,10 @@ async def test_memory_table_fill_missing_resource_maps_rust_control_plane_error_
         patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
         patch(
             "app.routers.memory.preflight_candidate_memory_table_fill_scheme_update",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_update",
             new_callable=AsyncMock,
         ),
         patch(
@@ -896,6 +916,155 @@ async def test_update_table_fill_scheme_preflights_rust_boundary_when_candidate_
         update_fields=["name", "temperature"],
     )
     mock_update.assert_awaited_once()
+
+
+def _make_table_fill_block(block_id: uuid.UUID, scheme_id: uuid.UUID) -> MagicMock:
+    block = MagicMock()
+    block.id = block_id
+    block.scheme_id = scheme_id
+    block.role = "system"
+    block.title = "Main Prompt"
+    block.content = "prompt"
+    block.enabled = True
+    block.order_no = 0
+    block.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    block.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return block
+
+
+@pytest.mark.asyncio
+async def test_create_table_fill_block_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    block_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_create",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.create_block", new_callable=AsyncMock) as mock_create,
+    ):
+        mock_create.return_value = _make_table_fill_block(block_id, scheme_id)
+
+        resp = await client.post(
+            f"/api/v1/memory/table-fill/schemes/{scheme_id}/blocks",
+            json={
+                "role": "system",
+                "title": "Main Prompt",
+                "content": "prompt",
+                "enabled": True,
+                "order_no": 0,
+            },
+        )
+
+    assert resp.status_code == 201
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        scheme_id=scheme_id,
+        role="system",
+        title="Main Prompt",
+        content="prompt",
+        enabled=True,
+        order_no=0,
+    )
+    mock_create.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_table_fill_block_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    block_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_update",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.update_block", new_callable=AsyncMock) as mock_update,
+    ):
+        block = _make_table_fill_block(block_id, scheme_id)
+        block.title = "Updated Prompt"
+        block.enabled = False
+        mock_update.return_value = block
+
+        resp = await client.patch(
+            f"/api/v1/memory/table-fill/schemes/blocks/{block_id}",
+            json={"title": "Updated Prompt", "enabled": False},
+        )
+
+    assert resp.status_code == 200
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        block_id=block_id,
+        update_fields=["title", "enabled"],
+        role=None,
+        title="Updated Prompt",
+        content=None,
+        enabled=False,
+        order_no=None,
+    )
+    mock_update.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_table_fill_block_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    block_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_delete",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.delete_block", new_callable=AsyncMock) as mock_delete,
+    ):
+        mock_delete.return_value = True
+
+        resp = await client.delete(f"/api/v1/memory/table-fill/schemes/blocks/{block_id}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, block_id=block_id)
+    mock_delete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reorder_table_fill_blocks_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    block_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_scheme_block_reorder",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.reorder_blocks", new_callable=AsyncMock) as mock_reorder,
+    ):
+        mock_reorder.return_value = True
+
+        resp = await client.post(
+            f"/api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder",
+            json={"block_ids": [str(block_id)]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+    mock_preflight.assert_awaited_once_with(
+        user_id=USER_ID,
+        scheme_id=scheme_id,
+        block_ids=[block_id],
+    )
+    mock_reorder.assert_awaited_once()
 
 
 @pytest.mark.asyncio

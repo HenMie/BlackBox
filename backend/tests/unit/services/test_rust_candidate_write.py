@@ -52,6 +52,10 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
+    preflight_candidate_memory_table_fill_scheme_block_create,
+    preflight_candidate_memory_table_fill_scheme_block_delete,
+    preflight_candidate_memory_table_fill_scheme_block_reorder,
+    preflight_candidate_memory_table_fill_scheme_block_update,
     write_candidate_media_file,
     delete_candidate_media_file,
     probe_candidate_media_file_visibility,
@@ -2414,6 +2418,136 @@ async def test_memory_table_fill_scheme_update_preflight_posts_internal_boundary
             "user_id": str(USER_ID),
             "scheme_id": str(scheme_id),
             "update_fields": ["name", "temperature"],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_scheme_block_create_preflight_posts_internal_boundary_payload():
+    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
+    client = _successful_async_client({"create_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_table_fill_scheme_block_create(
+            user_id=USER_ID,
+            scheme_id=scheme_id,
+            role="system",
+            title="Main Prompt",
+            content="prompt",
+            enabled=True,
+            order_no=0,
+        )
+
+    assert payload == {"create_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "scheme_id": str(scheme_id),
+            "role": "system",
+            "title": "Main Prompt",
+            "content": "prompt",
+            "enabled": True,
+            "order_no": 0,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_scheme_block_update_preflight_posts_internal_boundary_payload():
+    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
+    client = _successful_async_client({"update_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_table_fill_scheme_block_update(
+            user_id=USER_ID,
+            block_id=block_id,
+            update_fields=["title", "enabled"],
+            title="Updated",
+            enabled=False,
+        )
+
+    assert payload == {"update_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "block_id": str(block_id),
+            "update_fields": ["title", "enabled"],
+            "role": None,
+            "title": "Updated",
+            "content": None,
+            "enabled": False,
+            "order_no": None,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_scheme_block_delete_preflight_posts_internal_boundary_payload():
+    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
+    client = _successful_async_client({"delete_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_table_fill_scheme_block_delete(
+            user_id=USER_ID,
+            block_id=block_id,
+        )
+
+    assert payload == {"delete_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "block_id": str(block_id),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_table_fill_scheme_block_reorder_preflight_posts_internal_boundary_payload():
+    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
+    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
+    client = _successful_async_client({"reorder_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_table_fill_scheme_block_reorder(
+            user_id=USER_ID,
+            scheme_id=scheme_id,
+            block_ids=[block_id],
+        )
+
+    assert payload == {"reorder_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "scheme_id": str(scheme_id),
+            "block_ids": [str(block_id)],
         },
     )
 

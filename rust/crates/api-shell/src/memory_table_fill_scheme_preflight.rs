@@ -6,9 +6,19 @@ pub const MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/table-fill/schemes/create-boundary/preflight";
 pub const MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/table-fill/schemes/update-boundary/preflight";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight";
 pub const MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL: &str =
     "SELECT is_default FROM table_fill_schemes WHERE id = $1 AND user_id = $2";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL: &str = "SELECT s.is_default FROM table_fill_scheme_blocks b JOIN table_fill_schemes s ON s.id = b.scheme_id WHERE b.id = $1 AND s.user_id = $2";
 pub const MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme preflight is non-mutating internal prep only: it validates table-fill scheme create/update field boundaries and the owned non-default update gate before Python scheme CRUD, but it does not insert or update table_fill_schemes, does not insert/update/delete table_fill_scheme_blocks, does not create or patch default schemes, does not add gateway POST/PATCH/DELETE exceptions, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme block preflight is non-mutating internal prep only: it validates table-fill block create/update/delete/reorder field boundaries and the owned non-default scheme gate before Python block CRUD, but it does not insert/update/delete table_fill_scheme_blocks, does not mutate block order_no, does not create or patch default schemes, does not add gateway block POST/PATCH/DELETE/reorder exceptions, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
 
 const ALLOWED_BLOCK_ROLES: [&str; 3] = ["system", "user", "assistant"];
 
@@ -41,6 +51,49 @@ pub struct MemoryTableFillSchemeUpdatePreflightRequest {
     pub update_fields: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryTableFillSchemeBlockCreatePreflightRequest {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    pub role: String,
+    pub title: String,
+    pub content: String,
+    pub enabled: bool,
+    pub order_no: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryTableFillSchemeBlockUpdatePreflightRequest {
+    pub user_id: Uuid,
+    pub block_id: Uuid,
+    #[serde(default)]
+    pub update_fields: Vec<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub order_no: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryTableFillSchemeBlockDeletePreflightRequest {
+    pub user_id: Uuid,
+    pub block_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryTableFillSchemeBlockReorderPreflightRequest {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    #[serde(default)]
+    pub block_ids: Vec<Uuid>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoryTableFillSchemeCreatePreflightResponse {
     pub user_id: Uuid,
@@ -69,6 +122,67 @@ pub struct MemoryTableFillSchemeUpdatePreflightResponse {
     pub stop_line: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoryTableFillSchemeBlockCreatePreflightResponse {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    pub owned_scheme_exists: bool,
+    pub is_default: bool,
+    pub create_allowed: bool,
+    pub non_mutating: bool,
+    pub role: String,
+    pub title_len: usize,
+    pub content_len: usize,
+    pub enabled: bool,
+    pub order_no: i32,
+    pub allowed_block_roles: Vec<&'static str>,
+    pub permission_gate_sql: &'static str,
+    pub create_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoryTableFillSchemeBlockUpdatePreflightResponse {
+    pub user_id: Uuid,
+    pub block_id: Uuid,
+    pub owned_block_exists: bool,
+    pub is_default: bool,
+    pub update_allowed: bool,
+    pub non_mutating: bool,
+    pub update_fields: Vec<String>,
+    pub permission_gate_sql: &'static str,
+    pub update_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoryTableFillSchemeBlockDeletePreflightResponse {
+    pub user_id: Uuid,
+    pub block_id: Uuid,
+    pub owned_block_exists: bool,
+    pub is_default: bool,
+    pub delete_allowed: bool,
+    pub non_mutating: bool,
+    pub permission_gate_sql: &'static str,
+    pub delete_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoryTableFillSchemeBlockReorderPreflightResponse {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    pub owned_scheme_exists: bool,
+    pub is_default: bool,
+    pub reorder_allowed: bool,
+    pub non_mutating: bool,
+    pub block_count: usize,
+    pub block_ids: Vec<Uuid>,
+    pub permission_gate_sql: &'static str,
+    pub reorder_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
 #[derive(Debug)]
 pub enum MemoryTableFillSchemePreflightError {
     MissingName,
@@ -78,6 +192,7 @@ pub enum MemoryTableFillSchemePreflightError {
     InvalidBlockRole(String),
     InvalidBlockTitle,
     SchemeNotFound,
+    BlockNotFound,
     DefaultSchemeImmutable,
     Database(sqlx::Error),
 }
@@ -91,6 +206,7 @@ impl MemoryTableFillSchemePreflightError {
             Self::InvalidBlockRole(_) => "Invalid table-fill scheme block role",
             Self::InvalidBlockTitle => "Invalid table-fill scheme block title",
             Self::SchemeNotFound => "Scheme not found",
+            Self::BlockNotFound => "Block not found",
             Self::DefaultSchemeImmutable => "Cannot modify default scheme",
             Self::Database(_) => "Failed to preflight table-fill scheme",
         }
@@ -111,6 +227,7 @@ impl std::fmt::Display for MemoryTableFillSchemePreflightError {
             }
             Self::InvalidBlockTitle => f.write_str("Invalid table-fill scheme block title"),
             Self::SchemeNotFound => f.write_str("Scheme not found"),
+            Self::BlockNotFound => f.write_str("Block not found"),
             Self::DefaultSchemeImmutable => f.write_str("Cannot modify default scheme"),
             Self::Database(err) => write!(f, "Failed to preflight table-fill scheme: {err}"),
         }
@@ -147,15 +264,25 @@ fn validate_blocks(
     blocks: &[MemoryTableFillSchemeBlockPreflightRequest],
 ) -> Result<(), MemoryTableFillSchemePreflightError> {
     for block in blocks {
-        if !ALLOWED_BLOCK_ROLES.contains(&block.role.as_str()) {
-            return Err(MemoryTableFillSchemePreflightError::InvalidBlockRole(
-                block.role.clone(),
-            ));
-        }
-        let title = block.title.trim();
-        if title.is_empty() || title.chars().count() > 100 {
-            return Err(MemoryTableFillSchemePreflightError::InvalidBlockTitle);
-        }
+        validate_block_role(&block.role)?;
+        validate_block_title(&block.title)?;
+    }
+    Ok(())
+}
+
+fn validate_block_role(role: &str) -> Result<(), MemoryTableFillSchemePreflightError> {
+    if !ALLOWED_BLOCK_ROLES.contains(&role) {
+        return Err(MemoryTableFillSchemePreflightError::InvalidBlockRole(
+            role.to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_block_title(title: &str) -> Result<(), MemoryTableFillSchemePreflightError> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 100 {
+        return Err(MemoryTableFillSchemePreflightError::InvalidBlockTitle);
     }
     Ok(())
 }
@@ -173,6 +300,32 @@ fn validate_update_fields(fields: &[String]) -> Result<(), MemoryTableFillScheme
     for field in fields {
         match field.as_str() {
             "name" | "prompt_text" | "temperature" => {}
+            _ => {
+                return Err(MemoryTableFillSchemePreflightError::InvalidField(
+                    field.clone(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_block_update_fields(
+    request: &MemoryTableFillSchemeBlockUpdatePreflightRequest,
+) -> Result<(), MemoryTableFillSchemePreflightError> {
+    for field in &request.update_fields {
+        match field.as_str() {
+            "role" => {
+                if let Some(role) = &request.role {
+                    validate_block_role(role)?;
+                }
+            }
+            "title" => {
+                if let Some(title) = &request.title {
+                    validate_block_title(title)?;
+                }
+            }
+            "content" | "enabled" | "order_no" => {}
             _ => {
                 return Err(MemoryTableFillSchemePreflightError::InvalidField(
                     field.clone(),
@@ -242,13 +395,148 @@ pub async fn preflight_memory_table_fill_scheme_update(
     })
 }
 
+pub async fn preflight_memory_table_fill_scheme_block_create(
+    pool: &PgPool,
+    request: &MemoryTableFillSchemeBlockCreatePreflightRequest,
+) -> Result<MemoryTableFillSchemeBlockCreatePreflightResponse, MemoryTableFillSchemePreflightError>
+{
+    validate_block_role(&request.role)?;
+    validate_block_title(&request.title)?;
+    let row = sqlx::query(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL)
+        .bind(request.scheme_id)
+        .bind(request.user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(MemoryTableFillSchemePreflightError::SchemeNotFound);
+    };
+    let is_default: bool = row.get("is_default");
+    if is_default {
+        return Err(MemoryTableFillSchemePreflightError::DefaultSchemeImmutable);
+    }
+    Ok(MemoryTableFillSchemeBlockCreatePreflightResponse {
+        user_id: request.user_id,
+        scheme_id: request.scheme_id,
+        owned_scheme_exists: true,
+        is_default,
+        create_allowed: true,
+        non_mutating: true,
+        role: request.role.clone(),
+        title_len: request.title.len(),
+        content_len: request.content.len(),
+        enabled: request.enabled,
+        order_no: request.order_no,
+        allowed_block_roles: ALLOWED_BLOCK_ROLES.to_vec(),
+        permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
+        create_contract: "Python remains owner of TableFillSchemeBlock insert, db.add, db.commit, db.refresh, and response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
+    })
+}
+
+pub async fn preflight_memory_table_fill_scheme_block_update(
+    pool: &PgPool,
+    request: &MemoryTableFillSchemeBlockUpdatePreflightRequest,
+) -> Result<MemoryTableFillSchemeBlockUpdatePreflightResponse, MemoryTableFillSchemePreflightError>
+{
+    validate_block_update_fields(request)?;
+    let row = sqlx::query(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL)
+        .bind(request.block_id)
+        .bind(request.user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(MemoryTableFillSchemePreflightError::BlockNotFound);
+    };
+    let is_default: bool = row.get("is_default");
+    if is_default {
+        return Err(MemoryTableFillSchemePreflightError::DefaultSchemeImmutable);
+    }
+    Ok(MemoryTableFillSchemeBlockUpdatePreflightResponse {
+        user_id: request.user_id,
+        block_id: request.block_id,
+        owned_block_exists: true,
+        is_default,
+        update_allowed: true,
+        non_mutating: true,
+        update_fields: request.update_fields.clone(),
+        permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
+        update_contract: "Python remains owner of TableFillSchemeBlock setattr, db.commit, db.refresh, and response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
+    })
+}
+
+pub async fn preflight_memory_table_fill_scheme_block_delete(
+    pool: &PgPool,
+    request: &MemoryTableFillSchemeBlockDeletePreflightRequest,
+) -> Result<MemoryTableFillSchemeBlockDeletePreflightResponse, MemoryTableFillSchemePreflightError>
+{
+    let row = sqlx::query(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL)
+        .bind(request.block_id)
+        .bind(request.user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(MemoryTableFillSchemePreflightError::BlockNotFound);
+    };
+    let is_default: bool = row.get("is_default");
+    if is_default {
+        return Err(MemoryTableFillSchemePreflightError::DefaultSchemeImmutable);
+    }
+    Ok(MemoryTableFillSchemeBlockDeletePreflightResponse {
+        user_id: request.user_id,
+        block_id: request.block_id,
+        owned_block_exists: true,
+        is_default,
+        delete_allowed: true,
+        non_mutating: true,
+        permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
+        delete_contract: "Python remains owner of TableFillSchemeBlock delete, db.delete, db.commit, and no-content response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
+    })
+}
+
+pub async fn preflight_memory_table_fill_scheme_block_reorder(
+    pool: &PgPool,
+    request: &MemoryTableFillSchemeBlockReorderPreflightRequest,
+) -> Result<MemoryTableFillSchemeBlockReorderPreflightResponse, MemoryTableFillSchemePreflightError>
+{
+    let row = sqlx::query(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL)
+        .bind(request.scheme_id)
+        .bind(request.user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(MemoryTableFillSchemePreflightError::SchemeNotFound);
+    };
+    let is_default: bool = row.get("is_default");
+    if is_default {
+        return Err(MemoryTableFillSchemePreflightError::DefaultSchemeImmutable);
+    }
+    Ok(MemoryTableFillSchemeBlockReorderPreflightResponse {
+        user_id: request.user_id,
+        scheme_id: request.scheme_id,
+        owned_scheme_exists: true,
+        is_default,
+        reorder_allowed: true,
+        non_mutating: true,
+        block_count: request.block_ids.len(),
+        block_ids: request.block_ids.clone(),
+        permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
+        reorder_contract: "Python remains owner of block inventory matching, order_no mutation, db.commit, and reorder response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE, MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
-        MemoryTableFillSchemeBlockPreflightRequest, MemoryTableFillSchemeCreatePreflightRequest,
-        MemoryTableFillSchemePreflightError, MemoryTableFillSchemeUpdatePreflightRequest,
-        preflight_memory_table_fill_scheme_create, validate_update_fields,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
+        MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL, MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE,
+        MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL, MemoryTableFillSchemeBlockPreflightRequest,
+        MemoryTableFillSchemeBlockUpdatePreflightRequest,
+        MemoryTableFillSchemeCreatePreflightRequest, MemoryTableFillSchemePreflightError,
+        MemoryTableFillSchemeUpdatePreflightRequest, preflight_memory_table_fill_scheme_create,
+        validate_block_update_fields, validate_update_fields,
     };
     use uuid::Uuid;
 
@@ -348,6 +636,114 @@ mod tests {
         assert!(matches!(
             err,
             MemoryTableFillSchemePreflightError::InvalidField(field) if field == "is_default"
+        ));
+    }
+
+    #[test]
+    fn memory_table_fill_scheme_block_preflight_uses_non_mutating_boundary_selects() {
+        assert!(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL.starts_with("SELECT"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL.contains("table_fill_schemes"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL.contains("id = $1"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL.contains("user_id = $2"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL.starts_with("SELECT"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL.contains("table_fill_scheme_blocks b"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL.contains("JOIN table_fill_schemes s"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL.contains("b.id = $1"));
+        assert!(MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL.contains("s.user_id = $2"));
+
+        for sql in [
+            MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
+        ] {
+            assert!(!sql.contains("INSERT"));
+            assert!(!sql.contains("UPDATE "));
+            assert!(!sql.contains("DELETE FROM"));
+        }
+        assert!(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE
+                .contains("non-mutating internal prep only")
+        );
+        assert!(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE
+                .contains("does not insert/update/delete table_fill_scheme_blocks")
+        );
+        assert!(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE
+                .contains("does not add gateway block POST/PATCH/DELETE/reorder exceptions")
+        );
+        assert!(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE
+                .contains("does not migrate table_fill/all runtime ownership")
+        );
+        assert!(
+            MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE.contains("does not retire Python")
+        );
+    }
+
+    #[test]
+    fn memory_table_fill_scheme_block_update_preflight_validates_field_allowlist() {
+        let request = MemoryTableFillSchemeBlockUpdatePreflightRequest {
+            user_id: user_id(),
+            block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                .expect("uuid should parse"),
+            update_fields: vec![
+                "role".to_string(),
+                "title".to_string(),
+                "content".to_string(),
+                "enabled".to_string(),
+                "order_no".to_string(),
+            ],
+            role: Some("assistant".to_string()),
+            title: Some("Memory prompt".to_string()),
+            content: Some("content".to_string()),
+            enabled: Some(true),
+            order_no: Some(1),
+        };
+
+        validate_block_update_fields(&request).expect("valid block update fields");
+    }
+
+    #[test]
+    fn memory_table_fill_scheme_block_update_preflight_rejects_unknown_fields() {
+        let request = MemoryTableFillSchemeBlockUpdatePreflightRequest {
+            user_id: user_id(),
+            block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                .expect("uuid should parse"),
+            update_fields: vec!["scheme_id".to_string()],
+            role: None,
+            title: None,
+            content: None,
+            enabled: None,
+            order_no: None,
+        };
+
+        let err = validate_block_update_fields(&request)
+            .expect_err("scheme_id should stay outside block update preflight");
+        assert!(matches!(
+            err,
+            MemoryTableFillSchemePreflightError::InvalidField(field) if field == "scheme_id"
+        ));
+    }
+
+    #[test]
+    fn memory_table_fill_scheme_block_update_preflight_rejects_invalid_role() {
+        let request = MemoryTableFillSchemeBlockUpdatePreflightRequest {
+            user_id: user_id(),
+            block_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                .expect("uuid should parse"),
+            update_fields: vec!["role".to_string()],
+            role: Some("developer".to_string()),
+            title: None,
+            content: None,
+            enabled: None,
+            order_no: None,
+        };
+
+        let err = validate_block_update_fields(&request)
+            .expect_err("developer should stay outside table-fill block roles");
+        assert!(matches!(
+            err,
+            MemoryTableFillSchemePreflightError::InvalidBlockRole(role) if role == "developer"
         ));
     }
 }

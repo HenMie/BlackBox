@@ -810,6 +810,90 @@ async def preflight_candidate_memory_table_fill_scheme_update(
     )
 
 
+async def preflight_candidate_memory_table_fill_scheme_block_create(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+    role: str,
+    title: str,
+    content: str,
+    enabled: bool,
+    order_no: int,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+            "role": role,
+            "title": title,
+            "content": content,
+            "enabled": enabled,
+            "order_no": order_no,
+        },
+        "Rust memory table-fill scheme block create preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_fill_scheme_block_update(
+    *,
+    user_id: uuid.UUID,
+    block_id: uuid.UUID,
+    update_fields: list[str],
+    role: str | None = None,
+    title: str | None = None,
+    content: str | None = None,
+    enabled: bool | None = None,
+    order_no: int | None = None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "block_id": str(block_id),
+            "update_fields": update_fields,
+            "role": role,
+            "title": title,
+            "content": content,
+            "enabled": enabled,
+            "order_no": order_no,
+        },
+        "Rust memory table-fill scheme block update preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_fill_scheme_block_delete(
+    *,
+    user_id: uuid.UUID,
+    block_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "block_id": str(block_id),
+        },
+        "Rust memory table-fill scheme block delete preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_fill_scheme_block_reorder(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+    block_ids: list[uuid.UUID],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+            "block_ids": [str(block_id) for block_id in block_ids],
+        },
+        "Rust memory table-fill scheme block reorder preflight endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_provider_validation_plan(
     *,
     provider: str,

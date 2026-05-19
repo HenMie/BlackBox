@@ -104,6 +104,10 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_rebuild_status_not_found_error,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
+    preflight_candidate_memory_table_fill_scheme_block_create,
+    preflight_candidate_memory_table_fill_scheme_block_delete,
+    preflight_candidate_memory_table_fill_scheme_block_reorder,
+    preflight_candidate_memory_table_fill_scheme_block_update,
     preflight_candidate_memory_table_fill_scheme_create,
     preflight_candidate_memory_table_fill_scheme_update,
     rust_candidate_write_enabled,
@@ -634,6 +638,19 @@ async def add_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_block_create(
+                user_id=user.id,
+                scheme_id=scheme_id,
+                role=body.role,
+                title=body.title,
+                content=body.content,
+                enabled=body.enabled,
+                order_no=body.order_no,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     try:
         block = await create_block(
             db, user.id, scheme_id,
@@ -661,6 +678,22 @@ async def edit_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    update_payload = body.model_dump(exclude_unset=True)
+    update_fields = list(update_payload.keys())
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_block_update(
+                user_id=user.id,
+                block_id=block_id,
+                update_fields=update_fields,
+                role=body.role,
+                title=body.title,
+                content=body.content,
+                enabled=body.enabled,
+                order_no=body.order_no,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     try:
         block = await update_block(
             db, user.id, block_id,
@@ -687,6 +720,14 @@ async def remove_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_block_delete(
+                user_id=user.id,
+                block_id=block_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     try:
         deleted = await delete_block(db, user.id, block_id)
     except ValueError as e:
@@ -706,6 +747,15 @@ async def reorder_scheme_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_fill_scheme_block_reorder(
+                user_id=user.id,
+                scheme_id=scheme_id,
+                block_ids=body.block_ids,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     try:
         success = await reorder_blocks(db, user.id, scheme_id, body.block_ids)
     except ValueError as e:
