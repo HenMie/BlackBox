@@ -3829,7 +3829,7 @@ mod tests {
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
         assert_eq!(
             memory.traffic_owner,
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
         );
         assert!(memory.stop_line.contains("table_fill/all"));
         assert!(media.traffic_owner.starts_with("hybrid"));
@@ -3871,19 +3871,15 @@ mod tests {
         assert!(memory.phase_f_batch.starts_with("F-D "));
         assert_eq!(
             memory.traffic_owner,
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
         );
         assert_eq!(
             memory.db_write_owner,
-            "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only"
+            "hybrid (Rust exact DELETE /api/v1/memory/vectors/{character_id} vector-clear handler; Python rollback/direct-service owner for clear_character_vectors and all other public memory writes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals)"
         );
         assert_eq!(memory.scheduler_owner, "Python");
         assert!(!memory.cutover_ready);
-        assert!(
-            memory
-                .stop_line
-                .contains("Memory read-only GET/OPTIONS hybrid routes")
-        );
+        assert!(memory.stop_line.contains("Memory hybrid routes"));
         assert!(memory.stop_line.contains("table_fill/all runtime"));
         assert!(
             memory
@@ -5566,7 +5562,7 @@ mod tests {
         assert_eq!(route_family_auth["cutover_ready"], false);
         assert_eq!(
             route_family_memory["traffic_owner"],
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
         );
         let storage_artifact_contracts = json["storage_artifact_handoff_contracts"]["contracts"]
             .as_array()
@@ -6380,7 +6376,7 @@ mod tests {
         assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/memory");
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
         );
         assert_eq!(json["surfaces"][0]["scheduler_owner"], "Python");
         assert!(

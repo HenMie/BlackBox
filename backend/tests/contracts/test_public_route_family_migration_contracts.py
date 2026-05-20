@@ -104,23 +104,27 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     conversation = _row("/api/v1/conversations + chat import")
 
     assert "table_fill/all" in memory["stop_line"]
-    assert "Memory read-only GET/OPTIONS hybrid routes" in memory["stop_line"]
+    assert "Memory hybrid routes" in memory["stop_line"]
+    assert "exact vector-clear DELETE" in memory["stop_line"]
     assert (
-        "gateway-routed Rust GET/OPTIONS vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers"
+        "gateway-routed Rust GET/OPTIONS vector list/page/detail, existing table-scheme list, existing table-fill scheme list handlers, and exact Rust DELETE"
         in memory["rust_public_surface"]
     )
     assert (
-        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights"
+        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights, vector-clear preflight"
         in memory["rust_public_surface"]
     )
     assert memory["traffic_owner"].startswith("hybrid")
     assert "RUST_API_UPSTREAM" in memory["gateway_surface"]
-    assert "memory writes/rebuild/status/runtime" in memory["gateway_surface"]
+    assert "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}" in memory["gateway_surface"]
+    assert "only vector-clear DELETE is Rust-owned among memory writes" in memory["gateway_surface"]
+    assert "memory CRUD/table-scheme/table-fill/rebuild/status/runtime" in memory["gateway_surface"]
     assert "auto-fill config PUT ownership" in memory["stop_line"]
     assert "table-scheme create/update/delete/duplicate ownership" in memory["stop_line"]
     assert "default table-scheme ensure/create/demotion" in memory["stop_line"]
-    assert "vector clear route ownership" in memory["stop_line"]
-    assert "embedding lock reset ownership" in memory["stop_line"]
+    assert "vector-clear ownership covers chat_memory_vectors delete" in memory["stop_line"]
+    assert "embedding lock reset" in memory["stop_line"]
+    assert "memory audit log write only for DELETE" in memory["stop_line"]
     assert "auto_fill_if_due orchestration" in memory["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert media["traffic_owner"].startswith("hybrid")

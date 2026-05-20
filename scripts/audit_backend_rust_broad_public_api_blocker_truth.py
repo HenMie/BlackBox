@@ -140,9 +140,9 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/memory read-only",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid memory vector/table-scheme/table-fill-scheme reads only; Python owns writes/rebuild/status/runtime, table_fill/all, and rollback",
+        "route_family": "/api/v1/memory GET reads + vector-clear DELETE",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exceptions",
+        "owner_truth": "hybrid memory vector/table-scheme/table-fill-scheme reads plus exact vector-clear DELETE; Python owns other CRUD/table-scheme/table-fill writes, rebuild/status/runtime, table_fill/all, and rollback",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -165,9 +165,9 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-C character writes remaining after read-only/list-detail and memory-toggle exceptions",
     },
     {
-        "route_family": "/api/v1/memory writes/rebuild/status/runtime",
+        "route_family": "/api/v1/memory CRUD/table-scheme/table-fill/rebuild/status/runtime except vector-clear DELETE",
         "python_router": "backend/app/routers/memory.py",
-        "phase_f_batch": "F-D memory residual after read-only exception",
+        "phase_f_batch": "F-D memory residual after GET read and vector-clear DELETE exceptions",
     },
     {
         "route_family": "/api/v1/model-presets CRUD writes",
@@ -820,7 +820,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ ^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -994,6 +994,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "/api/v1/conversations" in row["Route prefix / domain"]
     )
+    memory_row = next(
+        row
+        for row in rows
+        if "/api/v1/memory" in row["Route prefix / domain"]
+    )
     admin_row = next(
         row
         for row in rows
@@ -1055,6 +1060,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
             == "hybrid (gateway exact GET/OPTIONS → Rust for diary reads)"
             and conversation_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            and memory_row["Traffic owner"]
+            == "hybrid (gateway exact/regex GET/DELETE/OPTIONS vector-clear pilot + GET/OPTIONS reads → Rust)"
+            and memory_row["Rollback target"] == "Python"
+            and memory_row["Storage / artifact owner"] == "Python"
+            and memory_row["DB write owner"].startswith("Rust owns exact `DELETE /api/v1/memory/vectors/{character_id}`")
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
                 and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
@@ -1097,7 +1107,22 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and moments_row["Storage / artifact owner"] == "n/a"
             and diary_row["Storage / artifact owner"] == "n/a"
             and conversation_row["Storage / artifact owner"] == "Python"
-            and conversation_row["DB write owner"] == "Python"
+            and conversation_row["DB write owner"].startswith("Python for conversation/message writes")
+            and memory_row["Job emitter owner"].startswith("Python for public rebuild/status/table_fill/all")
+            and _has_all(
+                memory_row["Evidence"],
+                "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}",
+                "GET/OPTIONS /api/v1/memory/vectors/{character_id}/page",
+                "GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}",
+                "GET/OPTIONS /api/v1/memory/table-schemes",
+                "GET/OPTIONS /api/v1/memory/table-fill/schemes",
+                "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+                "only vector-clear DELETE is Rust-owned among memory writes",
+                "memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+                "without widening into memory CRUD/table-scheme/table-fill writes",
+                "broad `/api` cutover",
+                "Python retirement",
+            )
             and admin_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger → Rust)"
             and admin_row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH")
@@ -1235,7 +1260,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches",
             "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
             "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into chat import, SSE event ownership, message write/regeneration ownership, branch-switch or conversation CRUD write transfer, broad `/api` cutover, or Python retirement",
+            "without widening into conversation POST ownership, chat import, SSE event ownership, message send/write/regeneration ownership, branch-switch mutation, gateway-routed message PATCH/DELETE/delete-from/message regenerate ownership, or gateway-routed conversation CRUD write transfer, cleanup ownership transfer, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             admin_row["Evidence"],
@@ -1357,14 +1382,14 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "sticker CRUD/search/match routes now land on Rust as rollback-scoped exact/regex exceptions while auto-tag remains Python-owned",
             "diary/moments GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "conversation GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
+            "memory GET/OPTIONS reads plus exact vector-clear DELETE now land on Rust as rollback-scoped hybrid exceptions",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
             "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as rollback-scoped exceptions",
             "admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH now land on Rust as rollback-scoped exceptions",
-            "memory read-only GET/OPTIONS routes now land on Rust as rollback-scoped read-only exceptions",
+            "memory GET/OPTIONS reads plus exact vector-clear DELETE now land on Rust as rollback-scoped hybrid exceptions",
             "route-family-specific confidence only",
         ),
     }
@@ -1417,7 +1442,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "character list/detail exact/regex GET/OPTIONS exceptions",
             "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "conversation read-only exact/regex GET/OPTIONS exceptions",
-            "memory read-only GET/OPTIONS exact/regex exceptions",
+            "memory GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exact/regex exceptions",
             "admin GET/OPTIONS exact/regex plus task-default PATCH exception",
             "exact export trigger/download",
             "exact backup/restore triggers",

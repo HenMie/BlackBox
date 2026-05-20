@@ -5,7 +5,7 @@ use uuid::Uuid;
 pub const MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/vectors/clear-boundary/preflight";
 pub const MEMORY_VECTOR_CLEAR_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists";
-pub const MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE: &str = "Memory vector clear preflight is non-mutating internal prep only: it validates the owned-character permission gate before Python clear_character_vectors, but it does not delete chat_memory_vectors, does not clear structured table embeddings, does not reset embedding_model/embedding_dim locks, does not write memory audit logs, does not add a gateway DELETE exception, does not migrate memory vector clear route ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE: &str = "Memory vector clear preflight is non-mutating internal rollback/direct-service prep only: it validates the owned-character permission gate for legacy Python clear_character_vectors callers, but production gateway DELETE ownership is tracked by the Rust public clear_vectors handler and route-owner contracts; the preflight itself does not delete chat_memory_vectors, does not clear structured table embeddings, does not reset embedding_model/embedding_dim locks, does not write memory audit logs, does not cut over broad /api, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryVectorClearPreflightRequest {
@@ -67,7 +67,7 @@ fn materialize_memory_vector_clear_preflight_response(
         clear_allowed: true,
         non_mutating: true,
         permission_gate_sql: MEMORY_VECTOR_CLEAR_PREFLIGHT_SELECT_SQL,
-        clear_contract: "Python remains owner of clear_character_vectors deletes, structured embedding clears, embedding lock reset, db.commit, audit log write, and no-content response materialization after this preflight.",
+        clear_contract: "Python remains rollback/direct-service owner of clear_character_vectors deletes, structured embedding clears, embedding lock reset, db.commit, audit log write, and no-content response materialization when this preflight is called directly; production gateway DELETE ownership is Rust public clear_vectors.",
         stop_line: MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE,
     }
 }
@@ -120,7 +120,7 @@ mod tests {
         );
         assert!(
             MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway DELETE exception")
+                .contains("production gateway DELETE ownership is tracked")
         );
     }
 
@@ -144,12 +144,17 @@ mod tests {
         assert!(
             response
                 .clear_contract
-                .contains("Python remains owner of clear_character_vectors")
+                .contains("Python remains rollback/direct-service owner")
+        );
+        assert!(
+            response
+                .clear_contract
+                .contains("production gateway DELETE ownership is Rust public clear_vectors")
         );
         assert!(
             response
                 .stop_line
-                .contains("non-mutating internal prep only")
+                .contains("non-mutating internal rollback/direct-service prep only")
         );
     }
 }

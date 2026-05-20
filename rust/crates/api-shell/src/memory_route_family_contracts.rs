@@ -86,28 +86,28 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                 "/_internal/candidate-write/memory-writeback".to_string(),
                 "/_internal/candidate-write/memory-writeback-execute".to_string(),
             ],
-            rust_public_router: Some("GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
-            gateway_surface: "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
-            traffic_owner: "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)".to_string(),
+            rust_public_router: Some("GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs".to_string()),
+            gateway_surface: "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; only vector-clear DELETE is Rust-owned among memory writes; memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM".to_string(),
+            traffic_owner: "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)".to_string(),
             db_write_owner:
-                "Python public write routes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals only"
+                "hybrid (Rust exact DELETE /api/v1/memory/vectors/{character_id} vector-clear handler; Python rollback/direct-service owner for clear_character_vectors and all other public memory writes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals)"
                     .to_string(),
             job_emitter_owner:
                 "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only"
                     .to_string(),
             scheduler_owner: "Python".to_string(),
-            rollback_target: "Python via removing the memory read-only GET/OPTIONS nginx exceptions".to_string(),
+            rollback_target: "Python via removing the memory vector GET/DELETE/OPTIONS and read-only GET/OPTIONS nginx exceptions".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
+                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update/delete/duplicate preflights, vector-clear preflight plus Rust public vector-clear DELETE handler, vectors-only runtime/internal control-plane helpers, memory GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory CRUD/table-scheme/table-fill writes, rebuild/status/runtime, and table_fill/all remain Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update/delete/duplicate ownership, vector clear route ownership, embedding lock reset ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
+                "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE; vector-clear ownership covers chat_memory_vectors delete, structured memory embedding clears, embedding lock reset ownership, and memory audit log write only for DELETE /api/v1/memory/vectors/{character_id}. Internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights do not migrate memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update/delete/duplicate ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
             "not full public /api/v1/memory route-family cutover".to_string(),
-            "not memory CRUD/table-scheme/table-fill public route ownership transfer".to_string(),
+            "not memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE".to_string(),
             "not table-scheme default materialization/demotion transfer".to_string(),
             "not table-fill default scheme creation/legacy block patch transfer".to_string(),
             "not table_fill/all memory rebuild runtime migration".to_string(),
@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover() {
+    fn memory_route_family_contracts_keep_f_d_hybrid_below_full_cutover() {
         let contracts = memory_route_family_contracts();
 
         assert_eq!(contracts.surfaces.len(), 1);
@@ -160,20 +160,20 @@ mod tests {
         assert_eq!(
             surface.rust_public_router.as_deref(),
             Some(
-                "GET /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
+                "GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
             )
         );
         assert_eq!(
             surface.gateway_surface,
-            "GET/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; memory writes/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
+            "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; only vector-clear DELETE is Rust-owned among memory writes; memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
         );
         assert_eq!(
             surface.traffic_owner,
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads -> Rust; memory writes/rebuild/status/runtime stay Python)"
+            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
         );
         assert_eq!(
             surface.rollback_target,
-            "Python via removing the memory read-only GET/OPTIONS nginx exceptions"
+            "Python via removing the memory vector GET/DELETE/OPTIONS and read-only GET/OPTIONS nginx exceptions"
         );
         assert!(!surface.cutover_ready);
         assert!(
@@ -271,8 +271,18 @@ mod tests {
                     == "/_internal/memory/table-schemes/duplicate-boundary/preflight")
         );
         assert!(surface.stop_line.contains(
-            "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list"
+            "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE"
         ));
+        assert!(
+            surface
+                .stop_line
+                .contains("vector-clear ownership covers chat_memory_vectors delete")
+        );
+        assert!(
+            surface
+                .stop_line
+                .contains("memory audit log write only for DELETE")
+        );
         assert!(
             contracts
                 .non_claims
@@ -307,7 +317,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(rebuild_runtime.owner, "rust");
         assert!(rebuild_runtime.notes.contains(
-            "table_fill/all and memory public write/rebuild/status routes remain Python-owned"
+            "table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned"
         ));
 
         let queues = runtime_job_queue_contracts();

@@ -587,7 +587,7 @@ def test_runtime_truth_missing_table_fill_all_python_note_fails_audit():
     summary = _summary(
         module,
         runtime_domain_ownership=ownership.replace(
-            "table_fill/all and memory public write/rebuild/status routes remain Python-owned",
+            "table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned",
             "public /api traffic remains hybrid-owned",
             1,
         ),

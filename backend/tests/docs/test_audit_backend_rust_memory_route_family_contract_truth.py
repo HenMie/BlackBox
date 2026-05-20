@@ -63,7 +63,7 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     summary = _summary(module)
     expected_non_claims = [
         "not full public /api/v1/memory route-family cutover",
-        "not memory CRUD/table-scheme/table-fill public route ownership transfer",
+        "not memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE",
         "not table-scheme default materialization/demotion transfer",
         "not table-fill default scheme creation/legacy block patch transfer",
         "not table_fill/all memory rebuild runtime migration",
@@ -77,12 +77,12 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["stop_line"] == {
         "contract_fixture_ready": True,
         "rust_contract_surface_ready": True,
-        "memory_public_read_gateway_ready": True,
+        "memory_public_hybrid_gateway_ready": True,
         "memory_truth_ready": True,
         "docs_index_ready": True,
         "memory_route_family_contract_truth_ready": True,
     }
-    assert "memory read-only get/options traffic hybrid-routed to rust" in summary["conclusion"].lower()
+    assert "memory get/options reads plus exact vector-clear delete hybrid-routed to rust" in summary["conclusion"].lower()
     assert "table_fill/all" in summary["conclusion"].lower()
     assert summary["non_claims"] == expected_non_claims
     assert "full public /api/v1/memory route-family cutover" not in summary["conclusion"].lower()
@@ -111,16 +111,16 @@ def test_memory_route_family_contract_truth_rejects_memory_public_write_route_mo
         + '\n.route("/api/v1/memory/vectors/{character_id}", post(memory::list_vectors))\n',
     )
 
-    assert summary["checks"]["memory_public_read_gateway"][
-        "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded"
+    assert summary["checks"]["memory_public_hybrid_gateway"][
+        "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
     ] is False
-    assert summary["checks"]["memory_public_read_gateway"][
+    assert summary["checks"]["memory_public_hybrid_gateway"][
         "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
     ] is False
-    assert summary["checks"]["memory_public_read_gateway"][
+    assert summary["checks"]["memory_public_hybrid_gateway"][
         "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
     ] is False
-    assert summary["stop_line"]["memory_public_read_gateway_ready"] is False
+    assert summary["stop_line"]["memory_public_hybrid_gateway_ready"] is False
 
 
 def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
@@ -128,10 +128,10 @@ def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "list_memory_vectors_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded"
+            "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "list_memory_vectors_page_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded"
+            "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "list_table_schemes_valid_request_reaches_db_pool_boundary": (
             "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
@@ -151,8 +151,8 @@ def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
             ),
         )
 
-        assert summary["checks"]["memory_public_read_gateway"][check_name] is False
-        assert summary["stop_line"]["memory_public_read_gateway_ready"] is False
+        assert summary["checks"]["memory_public_hybrid_gateway"][check_name] is False
+        assert summary["stop_line"]["memory_public_hybrid_gateway_ready"] is False
 
 
 def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard():
@@ -160,7 +160,7 @@ def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "memory_vector_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded"
+            "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "table_scheme_public_handler_prep_matches_python_response_shape": (
             "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
@@ -180,8 +180,8 @@ def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard
             ),
         )
 
-        assert summary["checks"]["memory_public_read_gateway"][check_name] is False
-        assert summary["stop_line"]["memory_public_read_gateway_ready"] is False
+        assert summary["checks"]["memory_public_hybrid_gateway"][check_name] is False
+        assert summary["stop_line"]["memory_public_hybrid_gateway_ready"] is False
 
 
 def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guard():
@@ -189,7 +189,7 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
     memory_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text()
     expected_check_by_sentinel = {
         "memory_vector_public_handler_prep_names_read_only_query_shape": (
-            "rust_memory_vector_public_read_handlers_are_gateway_routed_and_guarded"
+            "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "table_scheme_public_handler_prep_is_existing_rows_read_only_query_shape": (
             "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
@@ -209,8 +209,8 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
             ),
         )
 
-        assert summary["checks"]["memory_public_read_gateway"][check_name] is False
-        assert summary["stop_line"]["memory_public_read_gateway_ready"] is False
+        assert summary["checks"]["memory_public_hybrid_gateway"][check_name] is False
+        assert summary["stop_line"]["memory_public_hybrid_gateway_ready"] is False
 
 
 def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_drift():
@@ -221,7 +221,7 @@ def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_dri
     summary = _summary(
         module,
         contracts_rs=contracts_rs.replace(
-            "memory_route_family_contracts_keep_f_d_read_hybrid_below_full_cutover",
+            "memory_route_family_contracts_keep_f_d_hybrid_below_full_cutover",
             "memory_route_family_contracts_claim_f_d_public_cutover",
             1,
         ),
@@ -239,8 +239,8 @@ def test_memory_route_family_contract_truth_rejects_missing_route_owner_manifest
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/memory` memory read-only vectors/table-schemes + CRUD/rebuild/writeback residual | hybrid (gateway exact/regex GET/OPTIONS → Rust)",
-            "| `/api/v1/memory` memory read-only vectors/table-schemes + CRUD/rebuild/writeback residual | Rust",
+            "| `/api/v1/memory` memory vectors/table-schemes + CRUD/rebuild/writeback residual | hybrid (gateway exact/regex GET/DELETE/OPTIONS vector-clear pilot + GET/OPTIONS reads → Rust)",
+            "| `/api/v1/memory` memory vectors/table-schemes + CRUD/rebuild/writeback residual | Rust",
             1,
         ),
     )

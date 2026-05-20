@@ -870,18 +870,18 @@ fixtures, `runtime_domain_ownership.rs`, `runtime_job_queue_contracts.rs`,
 `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` still keep
 F-D memory route-family work as contract/control-plane/runtime helper truth
 beneath the broad Python-owned `/api` lane. The audit records that memory
-read-only GET/OPTIONS traffic for vector list/page/detail, table-scheme list,
-and table-fill scheme list is gateway-routed to Rust. Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list, while memory
-writes/rebuild/status/runtime remain Python-owned through `DEFAULT_API_UPSTREAM`.
+GET/OPTIONS traffic for vector list/page/detail, table-scheme list, and
+table-fill scheme list plus exact vector-clear DELETE is gateway-routed to Rust. Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE, while memory
+CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE remain Python-owned through `DEFAULT_API_UPSTREAM`.
 Rust coverage remains limited to retrieve contract truth, table-fill error
 materializers, vectors-only memory rebuild runtime/control-plane helpers,
-memory writeback internals, and memory read-only GET/OPTIONS gateway exceptions in
+memory writeback internals, memory GET/OPTIONS gateway exceptions, and exact vector-clear DELETE in
 `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`.
 
 This verification maps memory route-family contract truth only:
 
 - it does **not** prove full public /api/v1/memory route-family cutover
-- it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer
+- it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer beyond exact vector-clear DELETE
 - it does **not** prove table-scheme default materialization/demotion transfer
 - it does **not** prove table-fill default scheme creation/legacy block patch transfer
 - it does **not** prove table_fill/all memory rebuild runtime migration
@@ -903,7 +903,7 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
 `/api` gateway surface on Python while auth, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle
 writes, character list/detail exact/regex GET/OPTIONS exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS exact/regex plus task-default PATCH exception, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, conversation read-only exact/regex GET/OPTIONS exceptions, memory read-only GET/OPTIONS exact/regex exceptions, the narrow backup public-read GET
+the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, conversation read-only exact/regex GET/OPTIONS exceptions, memory GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exact/regex exceptions, the narrow backup public-read GET
 family, exact export trigger/download, and exact backup/restore triggers remain
 route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
@@ -990,7 +990,7 @@ to confirm `public_route_family_contracts.rs`,
 remaining public route-family matrix as parity/rollback prep only. The matrix
 keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
 user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception plus direct DELETE sidecar prep that is not gateway-routed, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory read-only GET/OPTIONS gateway exceptions, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions exist but production gateway traffic remains Python-owned outside the listed exceptions; conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned; memory writes/rebuild/status/runtime, media upload/delete/file-serving and storage/artifact ownership,
+character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception plus direct DELETE sidecar prep that is not gateway-routed, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions exist but production gateway traffic remains Python-owned outside the listed exceptions; conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned; memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, media upload/delete/file-serving and storage/artifact ownership,
 moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup worker/runtime route families remain Python-owned;
 media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar lookup metadata read route registration in
 `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,

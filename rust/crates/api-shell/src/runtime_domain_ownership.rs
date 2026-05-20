@@ -68,7 +68,7 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 domain: "memory_rebuild_runtime".to_string(),
                 surface: "job_runtime".to_string(),
                 owner: "rust".to_string(),
-                notes: "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and memory public write/rebuild/status routes remain Python-owned; memory read-only GET/OPTIONS gateway exceptions do not change runtime ownership".to_string(),
+                notes: "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned; memory GET/OPTIONS plus exact vector-clear DELETE gateway exceptions do not change table_fill/all runtime ownership".to_string(),
             },
         ],
     }

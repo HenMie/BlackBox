@@ -166,7 +166,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/memory/vectors/{character_id}",
-            get(memory::list_vectors),
+            get(memory::list_vectors).delete(memory::clear_vectors),
         )
         .route(
             "/api/v1/memory/vectors/{character_id}/page",

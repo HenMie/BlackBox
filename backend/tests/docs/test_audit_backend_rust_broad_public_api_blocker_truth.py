@@ -97,7 +97,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/stickers CRUD/search/match except auto-tag",
         "/api/v1/moments + /api/v1/diary read-only",
         "/api/v1/conversations read-only",
-        "/api/v1/memory read-only",
+        "/api/v1/memory GET reads + vector-clear DELETE",
         "/api/v1/admin read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
@@ -116,7 +116,7 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
     for route in [
         "/api/v1/conversations chat import/SSE/writes",
         "/api/v1/characters CRUD except memory toggles",
-        "/api/v1/memory writes/rebuild/status/runtime",
+        "/api/v1/memory CRUD/table-scheme/table-fill/rebuild/status/runtime except vector-clear DELETE",
         "/api/v1/model-presets CRUD writes",
         "/api/v1/media upload/delete/file-serving + generated-image runtime",
         "/api/v1/prompts",

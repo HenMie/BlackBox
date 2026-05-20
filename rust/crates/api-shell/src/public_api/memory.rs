@@ -1,10 +1,11 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
@@ -152,6 +153,28 @@ fn vector_page_count_base_query() -> &'static str {
 fn vector_detail_base_query() -> &'static str {
     "SELECT id, content, source_type, chunk_metadata, user_profile_id, source_message_ids, created_at \
      FROM chat_memory_vectors WHERE user_id = "
+}
+
+fn vector_clear_delete_query() -> &'static str {
+    "DELETE FROM chat_memory_vectors WHERE user_id = $1 AND character_id = $2"
+}
+
+fn vector_clear_structured_embedding_queries() -> [&'static str; 3] {
+    [
+        "UPDATE memory_characters SET embedding = NULL WHERE user_id = $1 AND character_id = $2 AND embedding IS NOT NULL",
+        "UPDATE memory_events SET embedding = NULL WHERE user_id = $1 AND character_id = $2 AND embedding IS NOT NULL",
+        "UPDATE memory_tasks SET embedding = NULL WHERE user_id = $1 AND character_id = $2 AND embedding IS NOT NULL",
+    ]
+}
+
+fn vector_clear_embedding_lock_reset_query() -> &'static str {
+    "UPDATE ai_characters SET embedding_model = NULL, embedding_dim = 4096, updated_at = NOW() WHERE id = $1 AND user_id = $2"
+}
+
+fn vector_clear_audit_insert_query() -> &'static str {
+    "INSERT INTO memory_audit_log \
+     (id, user_id, character_id, table_name, record_id, source, change_patch, source_message_ids) \
+     VALUES ($1, $2, $3, 'chat_memory_vectors', $4, 'user_vector_clear', $5, NULL)"
 }
 
 fn table_schemes_query() -> &'static str {
@@ -352,7 +375,7 @@ async fn ensure_character_owned(
 
     exists
         .map(|_| ())
-        .ok_or_else(|| ApiError::not_found("Character not found"))
+        .ok_or_else(|| ApiError::not_found("Ai Character not found"))
 }
 
 fn push_vector_filters(
@@ -506,6 +529,69 @@ pub async fn get_vector_detail(
     Ok(Json(response_from_vector_row(vector_row_from_pg(row))))
 }
 
+pub async fn clear_vectors(
+    Path(character_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to clear memory vectors"))?;
+
+    let character_exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
+            .bind(character_id)
+            .bind(user.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load character"))?;
+    if character_exists.is_none() {
+        return Err(ApiError::not_found("Ai Character not found"));
+    }
+
+    let deleted_count = sqlx::query(vector_clear_delete_query())
+        .bind(user.id)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to clear memory vectors"))?
+        .rows_affected();
+
+    for query in vector_clear_structured_embedding_queries() {
+        sqlx::query(query)
+            .bind(user.id)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to clear structured memory embeddings"))?;
+    }
+
+    sqlx::query(vector_clear_embedding_lock_reset_query())
+        .bind(character_id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset memory embedding lock"))?;
+
+    sqlx::query(vector_clear_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(user.id)
+        .bind(character_id)
+        .bind(character_id)
+        .bind(json!({ "deleted_count": deleted_count }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit memory vector clear"))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to clear memory vectors"))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_table_schemes(
     State(state): State<AppState>,
     user: AuthUser,
@@ -557,13 +643,15 @@ mod tests {
 
     use super::{
         TableFillSchemeRow, TableSchemeRow, VectorDetailPath, VectorListQuery, VectorPageQuery,
-        VectorRow, build_vector_preview, get_vector_detail, list_table_fill_schemes,
+        VectorRow, build_vector_preview, clear_vectors, get_vector_detail, list_table_fill_schemes,
         list_table_schemes, list_vectors, list_vectors_base_query, list_vectors_page,
         normalize_source_message_ids, normalized_source_filter,
         response_from_table_fill_scheme_row, response_from_table_scheme_row,
         response_from_vector_row, table_fill_schemes_query, table_schemes_query, validated_limit,
-        validated_offset, validated_order, vector_detail_base_query, vector_page_base_query,
-        vector_page_count_base_query,
+        validated_offset, validated_order, vector_clear_audit_insert_query,
+        vector_clear_delete_query, vector_clear_embedding_lock_reset_query,
+        vector_clear_structured_embedding_queries, vector_detail_base_query,
+        vector_page_base_query, vector_page_count_base_query,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -726,6 +814,39 @@ mod tests {
     }
 
     #[test]
+    fn memory_vector_clear_public_handler_matches_python_side_effect_shape() {
+        let delete_query = vector_clear_delete_query();
+        assert!(delete_query.contains("DELETE FROM chat_memory_vectors"));
+        assert!(delete_query.contains("user_id = $1"));
+        assert!(delete_query.contains("character_id = $2"));
+
+        let structured_embedding_queries = vector_clear_structured_embedding_queries();
+        assert_eq!(structured_embedding_queries.len(), 3);
+        assert!(structured_embedding_queries[0].contains("UPDATE memory_characters"));
+        assert!(structured_embedding_queries[1].contains("UPDATE memory_events"));
+        assert!(structured_embedding_queries[2].contains("UPDATE memory_tasks"));
+        assert!(structured_embedding_queries.iter().all(|query| {
+            query.contains("SET embedding = NULL")
+                && query.contains("user_id = $1")
+                && query.contains("character_id = $2")
+                && query.contains("embedding IS NOT NULL")
+        }));
+
+        let reset_query = vector_clear_embedding_lock_reset_query();
+        assert!(reset_query.contains("UPDATE ai_characters"));
+        assert!(reset_query.contains("embedding_model = NULL"));
+        assert!(reset_query.contains("embedding_dim = 4096"));
+        assert!(reset_query.contains("id = $1"));
+        assert!(reset_query.contains("user_id = $2"));
+
+        let audit_query = vector_clear_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO memory_audit_log"));
+        assert!(audit_query.contains("'chat_memory_vectors'"));
+        assert!(audit_query.contains("'user_vector_clear'"));
+        assert!(audit_query.contains("change_patch"));
+    }
+
+    #[test]
     fn table_scheme_public_handler_prep_matches_python_response_shape() {
         let response = response_from_table_scheme_row(sample_table_scheme_row());
 
@@ -822,6 +943,22 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn clear_memory_vectors_valid_request_reaches_db_pool_boundary() {
+        let err = clear_vectors(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000420").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid vector-clear request should reach db pool boundary");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
