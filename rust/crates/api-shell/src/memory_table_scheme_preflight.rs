@@ -7,9 +7,16 @@ pub const MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/table-schemes/create-boundary/preflight";
 pub const MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/table-schemes/update-boundary/preflight";
-pub const MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL: &str =
+pub const MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-schemes/delete-boundary/preflight";
+pub const MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE: &str =
+    "/_internal/memory/table-schemes/duplicate-boundary/preflight";
+pub const MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL: &str =
     "SELECT is_system FROM table_schemes WHERE id = $1 AND user_id = $2";
-pub const MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE: &str = "Memory table-scheme create/update preflight is non-mutating internal prep only: it validates table-scheme request boundaries and the owned non-system update gate before Python table-scheme CRUD, but it does not insert or update table_schemes, does not ensure/create/demote default table schemes, does not duplicate or delete table schemes, does not add gateway POST/PATCH exceptions, does not migrate memory table-scheme write route ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL: &str = MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL;
+pub const MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL: &str = MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL;
+pub const MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL: &str = MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL;
+pub const MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE: &str = "Memory table-scheme create/update/delete/duplicate preflight is non-mutating internal prep only: it validates table-scheme request boundaries plus owned update/delete/duplicate gates before Python table-scheme CRUD, but it does not insert, update, or delete table_schemes, does not ensure/create/demote default table schemes, does not add gateway POST/PATCH/DELETE/duplicate exceptions, does not migrate memory table-scheme write route ownership, does not cut over broad /api, and does not retire Python.";
 
 const ALLOWED_UI_TYPES: [&str; 8] = [
     "text", "textarea", "date", "time", "datetime", "select", "number", "boolean",
@@ -39,6 +46,18 @@ pub struct MemoryTableSchemeUpdatePreflightRequest {
     pub tables: Option<Value>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryTableSchemeDeletePreflightRequest {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryTableSchemeDuplicatePreflightRequest {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoryTableSchemeCreatePreflightResponse {
     pub user_id: Uuid,
@@ -66,6 +85,32 @@ pub struct MemoryTableSchemeUpdatePreflightResponse {
     pub stop_line: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoryTableSchemeDeletePreflightResponse {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    pub owned_scheme_exists: bool,
+    pub is_system: bool,
+    pub delete_allowed: bool,
+    pub non_mutating: bool,
+    pub permission_gate_sql: &'static str,
+    pub delete_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoryTableSchemeDuplicatePreflightResponse {
+    pub user_id: Uuid,
+    pub scheme_id: Uuid,
+    pub owned_scheme_exists: bool,
+    pub source_is_system: bool,
+    pub duplicate_allowed: bool,
+    pub non_mutating: bool,
+    pub permission_gate_sql: &'static str,
+    pub duplicate_contract: &'static str,
+    pub stop_line: &'static str,
+}
+
 #[derive(Debug)]
 pub enum MemoryTableSchemePreflightError {
     MissingName,
@@ -77,6 +122,7 @@ pub enum MemoryTableSchemePreflightError {
     InvalidRules(String),
     SchemeNotFound,
     SystemSchemeImmutable,
+    SystemSchemeDeleteImmutable,
     Database(sqlx::Error),
 }
 
@@ -91,6 +137,7 @@ impl MemoryTableSchemePreflightError {
             Self::InvalidRules(_) => "Invalid table scheme rules",
             Self::SchemeNotFound => "Table scheme not found",
             Self::SystemSchemeImmutable => "Cannot edit system table scheme",
+            Self::SystemSchemeDeleteImmutable => "Cannot delete system table scheme",
             Self::Database(_) => "Failed to preflight table scheme",
         }
     }
@@ -112,6 +159,7 @@ impl std::fmt::Display for MemoryTableSchemePreflightError {
             Self::InvalidRules(table) => write!(f, "Invalid table scheme rules for {table}"),
             Self::SchemeNotFound => f.write_str("Table scheme not found"),
             Self::SystemSchemeImmutable => f.write_str("Cannot edit system table scheme"),
+            Self::SystemSchemeDeleteImmutable => f.write_str("Cannot delete system table scheme"),
             Self::Database(err) => write!(f, "Failed to preflight table scheme: {err}"),
         }
     }
@@ -332,6 +380,22 @@ pub fn preflight_memory_table_scheme_create(
     })
 }
 
+async fn fetch_owned_scheme_system_flag(
+    pool: &PgPool,
+    scheme_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, MemoryTableSchemePreflightError> {
+    let row = sqlx::query(MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL)
+        .bind(scheme_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(MemoryTableSchemePreflightError::SchemeNotFound);
+    };
+    Ok(row.get("is_system"))
+}
+
 pub async fn preflight_memory_table_scheme_update(
     pool: &PgPool,
     request: &MemoryTableSchemeUpdatePreflightRequest,
@@ -349,15 +413,8 @@ pub async fn preflight_memory_table_scheme_update(
     } else {
         None
     };
-    let row = sqlx::query(MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL)
-        .bind(request.scheme_id)
-        .bind(request.user_id)
-        .fetch_optional(pool)
-        .await?;
-    let Some(row) = row else {
-        return Err(MemoryTableSchemePreflightError::SchemeNotFound);
-    };
-    let is_system: bool = row.get("is_system");
+    let is_system =
+        fetch_owned_scheme_system_flag(pool, request.scheme_id, request.user_id).await?;
     if is_system {
         return Err(MemoryTableSchemePreflightError::SystemSchemeImmutable);
     }
@@ -376,9 +433,51 @@ pub async fn preflight_memory_table_scheme_update(
     })
 }
 
+pub async fn preflight_memory_table_scheme_delete(
+    pool: &PgPool,
+    request: &MemoryTableSchemeDeletePreflightRequest,
+) -> Result<MemoryTableSchemeDeletePreflightResponse, MemoryTableSchemePreflightError> {
+    let is_system =
+        fetch_owned_scheme_system_flag(pool, request.scheme_id, request.user_id).await?;
+    if is_system {
+        return Err(MemoryTableSchemePreflightError::SystemSchemeDeleteImmutable);
+    }
+    Ok(MemoryTableSchemeDeletePreflightResponse {
+        user_id: request.user_id,
+        scheme_id: request.scheme_id,
+        owned_scheme_exists: true,
+        is_system,
+        delete_allowed: true,
+        non_mutating: true,
+        permission_gate_sql: MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL,
+        delete_contract: "Python remains owner of TableScheme delete, db.delete, db.commit, and no-content response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE,
+    })
+}
+
+pub async fn preflight_memory_table_scheme_duplicate(
+    pool: &PgPool,
+    request: &MemoryTableSchemeDuplicatePreflightRequest,
+) -> Result<MemoryTableSchemeDuplicatePreflightResponse, MemoryTableSchemePreflightError> {
+    let source_is_system =
+        fetch_owned_scheme_system_flag(pool, request.scheme_id, request.user_id).await?;
+    Ok(MemoryTableSchemeDuplicatePreflightResponse {
+        user_id: request.user_id,
+        scheme_id: request.scheme_id,
+        owned_scheme_exists: true,
+        source_is_system,
+        duplicate_allowed: true,
+        non_mutating: true,
+        permission_gate_sql: MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL,
+        duplicate_contract: "Python remains owner of TableScheme source copy, non-system duplicate insert, db.add/commit/refresh, and response materialization after this preflight.",
+        stop_line: MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
+        MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL, MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL,
         MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE, MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL,
         MemoryTableSchemeCreatePreflightRequest, MemoryTableSchemePreflightError,
         preflight_memory_table_scheme_create, table_count, validate_update_fields,
@@ -436,7 +535,7 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("does not insert or update table_schemes")
+                .contains("does not insert, update, or delete table_schemes")
         );
         assert!(
             response
@@ -446,7 +545,7 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("does not add gateway POST/PATCH exceptions")
+                .contains("does not add gateway POST/PATCH/DELETE/duplicate exceptions")
         );
         assert!(response.stop_line.contains("does not retire Python"));
     }
@@ -478,12 +577,18 @@ mod tests {
 
     #[test]
     fn table_scheme_update_preflight_uses_non_mutating_owned_select_and_field_allowlist() {
-        assert!(MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.starts_with("SELECT"));
-        assert!(MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.contains("table_schemes"));
-        assert!(MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.contains("id = $1"));
-        assert!(MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.contains("user_id = $2"));
-        assert!(!MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.contains("UPDATE "));
-        assert!(!MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL.contains("DELETE FROM"));
+        for sql in [
+            MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL,
+            MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL,
+            MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL,
+        ] {
+            assert!(sql.starts_with("SELECT"));
+            assert!(sql.contains("table_schemes"));
+            assert!(sql.contains("id = $1"));
+            assert!(sql.contains("user_id = $2"));
+            assert!(!sql.contains("UPDATE "));
+            assert!(!sql.contains("DELETE FROM"));
+        }
         validate_update_fields(&[
             "name".to_string(),
             "description".to_string(),
@@ -501,7 +606,11 @@ mod tests {
     #[test]
     fn table_scheme_preflight_stop_line_stays_below_route_owner_transfer() {
         assert!(MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE.contains("non-mutating"));
-        assert!(MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE.contains("does not duplicate or delete"));
+        assert!(
+            MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE
+                .contains("does not insert, update, or delete table_schemes")
+        );
+        assert!(MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE.contains("DELETE/duplicate exceptions"));
         assert!(
             MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE
                 .contains("does not migrate memory table-scheme write route ownership")

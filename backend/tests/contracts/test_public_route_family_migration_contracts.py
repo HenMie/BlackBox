@@ -110,14 +110,14 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         in memory["rust_public_surface"]
     )
     assert (
-        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update preflights"
+        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights"
         in memory["rust_public_surface"]
     )
     assert memory["traffic_owner"].startswith("hybrid")
     assert "RUST_API_UPSTREAM" in memory["gateway_surface"]
     assert "memory writes/rebuild/status/runtime" in memory["gateway_surface"]
     assert "auto-fill config PUT ownership" in memory["stop_line"]
-    assert "table-scheme create/update ownership" in memory["stop_line"]
+    assert "table-scheme create/update/delete/duplicate ownership" in memory["stop_line"]
     assert "default table-scheme ensure/create/demotion" in memory["stop_line"]
     assert "auto_fill_if_due orchestration" in memory["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]

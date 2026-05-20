@@ -715,6 +715,72 @@ async def test_update_table_scheme_preflights_rust_boundary_when_candidate_write
 
 
 @pytest.mark.asyncio
+async def test_delete_table_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_scheme_delete",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.delete_table_scheme_svc", new_callable=AsyncMock) as mock_delete,
+    ):
+        resp = await client.delete(f"/api/v1/memory/table-schemes/{scheme_id}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, scheme_id=scheme_id)
+    mock_delete.assert_awaited_once_with(mock_db, USER_ID, scheme_id)
+
+
+@pytest.mark.asyncio
+async def test_duplicate_table_scheme_preflights_rust_boundary_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    scheme_id = uuid.uuid4()
+    tables = {
+        "tasks": {
+            "display_name": "Tasks",
+            "description": "",
+            "single_row": False,
+            "columns": [],
+            "rules": {"init": "", "insert": "", "update": "", "delete": ""},
+            "checks": "",
+        }
+    }
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_scheme_duplicate",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch(
+            "app.routers.memory.duplicate_table_scheme_svc",
+            new_callable=AsyncMock,
+        ) as mock_duplicate,
+    ):
+        item = MagicMock()
+        item.id = uuid.uuid4()
+        item.user_id = USER_ID
+        item.name = "Duplicated Scheme"
+        item.description = "duplicated"
+        item.is_system = False
+        item.tables = tables
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_duplicate.return_value = item
+
+        resp = await client.post(f"/api/v1/memory/table-schemes/{scheme_id}/duplicate")
+
+    assert resp.status_code == 201
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, scheme_id=scheme_id)
+    mock_duplicate.assert_awaited_once_with(mock_db, USER_ID, scheme_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("method", "path", "payload", "service_patch", "materialize_patch", "expected_detail"),
     [

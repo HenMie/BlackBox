@@ -811,6 +811,37 @@ async def preflight_candidate_memory_table_scheme_update(
         "Rust memory table-scheme update preflight endpoint returned non-object JSON",
     )
 
+
+async def preflight_candidate_memory_table_scheme_delete(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-schemes/delete-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+        },
+        "Rust memory table-scheme delete preflight endpoint returned non-object JSON",
+    )
+
+
+async def preflight_candidate_memory_table_scheme_duplicate(
+    *,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-schemes/duplicate-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "scheme_id": str(scheme_id),
+        },
+        "Rust memory table-scheme duplicate preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_memory_table_fill_scheme_create(
     *,
     user_id: uuid.UUID,

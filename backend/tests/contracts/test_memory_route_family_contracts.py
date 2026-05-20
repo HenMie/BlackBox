@@ -62,6 +62,12 @@ def test_memory_route_family_contracts_preserve_helper_sources_and_internal_rout
     assert "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight" in surface[
         "rust_internal_helpers"
     ]
+    assert "/_internal/memory/table-schemes/delete-boundary/preflight" in surface[
+        "rust_internal_helpers"
+    ]
+    assert "/_internal/memory/table-schemes/duplicate-boundary/preflight" in surface[
+        "rust_internal_helpers"
+    ]
     assert "/_internal/candidate-write/memory-rebuild-runtime/start" in surface[
         "rust_internal_helpers"
     ]

@@ -509,12 +509,17 @@ pub use memory_table_fill_sql_repository::{
     MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, SqlxMemoryTableFillMutationRepository,
 };
 pub use memory_table_scheme_preflight::{
-    MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE,
-    MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL,
-    MemoryTableSchemeCreatePreflightRequest, MemoryTableSchemeCreatePreflightResponse,
-    MemoryTableSchemePreflightError, MemoryTableSchemeUpdatePreflightRequest,
-    MemoryTableSchemeUpdatePreflightResponse, preflight_memory_table_scheme_create,
-    preflight_memory_table_scheme_update,
+    MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL, MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL, MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL,
+    MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE, MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE,
+    MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL, MemoryTableSchemeCreatePreflightRequest,
+    MemoryTableSchemeCreatePreflightResponse, MemoryTableSchemeDeletePreflightRequest,
+    MemoryTableSchemeDeletePreflightResponse, MemoryTableSchemeDuplicatePreflightRequest,
+    MemoryTableSchemeDuplicatePreflightResponse, MemoryTableSchemePreflightError,
+    MemoryTableSchemeUpdatePreflightRequest, MemoryTableSchemeUpdatePreflightResponse,
+    preflight_memory_table_scheme_create, preflight_memory_table_scheme_delete,
+    preflight_memory_table_scheme_duplicate, preflight_memory_table_scheme_update,
 };
 pub use message_history_read_contracts::{
     MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,

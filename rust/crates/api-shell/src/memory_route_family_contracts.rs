@@ -76,6 +76,8 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
                     .to_string(),
                 "/_internal/memory/table-schemes/create-boundary/preflight".to_string(),
                 "/_internal/memory/table-schemes/update-boundary/preflight".to_string(),
+                "/_internal/memory/table-schemes/delete-boundary/preflight".to_string(),
+                "/_internal/memory/table-schemes/duplicate-boundary/preflight".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/cancel".to_string(),
                 "/_internal/candidate-write/memory-rebuild-runtime/start-gate".to_string(),
@@ -94,11 +96,11 @@ pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts {
             scheduler_owner: "Python".to_string(),
             rollback_target: "Python via removing the memory read-only GET/OPTIONS nginx exceptions".to_string(),
             parity_status:
-                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
+                "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update/delete/duplicate preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python"
                     .to_string(),
             cutover_ready: false,
             stop_line:
-                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
+                "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update/delete/duplicate ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
                     .to_string(),
         }],
         non_claims: vec![
@@ -175,7 +177,7 @@ mod tests {
         assert!(
             surface
                 .stop_line
-                .contains("table-scheme create/update ownership")
+                .contains("table-scheme create/update/delete/duplicate ownership")
         );
         assert!(
             surface
@@ -250,6 +252,16 @@ mod tests {
         assert!(surface.rust_internal_helpers.iter().any(
             |helper| helper == "/_internal/memory/table-schemes/update-boundary/preflight"
         ));
+        assert!(surface.rust_internal_helpers.iter().any(
+            |helper| helper == "/_internal/memory/table-schemes/delete-boundary/preflight"
+        ));
+        assert!(
+            surface
+                .rust_internal_helpers
+                .iter()
+                .any(|helper| helper
+                    == "/_internal/memory/table-schemes/duplicate-boundary/preflight")
+        );
         assert!(surface.stop_line.contains(
             "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list"
         ));

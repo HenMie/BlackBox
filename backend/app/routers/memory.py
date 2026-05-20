@@ -106,6 +106,8 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_start,
     preflight_candidate_memory_table_fill_auto_config_upsert,
     preflight_candidate_memory_table_scheme_create,
+    preflight_candidate_memory_table_scheme_delete,
+    preflight_candidate_memory_table_scheme_duplicate,
     preflight_candidate_memory_table_scheme_update,
     preflight_candidate_memory_table_fill_scheme_block_create,
     preflight_candidate_memory_table_fill_scheme_block_delete,
@@ -596,6 +598,14 @@ async def remove_table_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_scheme_delete(
+                user_id=user.id,
+                scheme_id=scheme_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     await delete_table_scheme_svc(db, user.id, scheme_id)
 
 
@@ -609,6 +619,14 @@ async def duplicate_table_scheme_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_table_scheme_duplicate(
+                user_id=user.id,
+                scheme_id=scheme_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     return await duplicate_table_scheme_svc(db, user.id, scheme_id)
 
 
