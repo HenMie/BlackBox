@@ -140,7 +140,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "provider credential validation uses stored credentials with `base_url=None`",
             "model-preset CRUD writes",
             "without widening into model-preset CRUD write ownership",
-            "`/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python",
+            "`/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python",
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
         ),
     }

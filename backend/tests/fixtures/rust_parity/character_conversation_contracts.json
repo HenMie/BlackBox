@@ -15,12 +15,12 @@
       "db_write_owner": "hybrid (Rust public memory-toggle write handler; Python rollback router remains mounted)",
       "job_emitter_owner": "n/a",
       "rollback_target": "Python via removing the character memory-toggle regex exception",
-      "parity_status": "memory-toggle helper contract plus direct Rust public PATCH route registration and gateway regex exception; character list/detail reads are tracked as a separate GET/OPTIONS hybrid exception; character CRUD beyond memory toggles remains Python",
+      "parity_status": "memory-toggle helper contract plus direct Rust public PATCH route registration and gateway regex exception; character list/detail reads are tracked as a separate GET/OPTIONS hybrid exception; character create/update beyond memory toggles remains Python",
       "cutover_ready": false,
-      "stop_line": "Character memory-toggle hybrid does not migrate character CRUD create/update/delete writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement; character list/detail reads are tracked as their own GET/OPTIONS hybrid exception."
+      "stop_line": "Character memory-toggle hybrid does not migrate character CRUD create/update writes beyond memory toggles, permission-write behavior, memory write side effects, broad /api, or Python retirement; character list/detail reads are tracked as their own GET/OPTIONS hybrid exception."
     },
     {
-      "route_family": "/api/v1/characters list/detail + CRUD except memory toggles",
+      "route_family": "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles",
       "phase_f_batch": "F-C characters after contract parity and permission rollback proof",
       "python_routers": [
         "backend/app/routers/characters.py"
@@ -33,15 +33,15 @@
         "/_internal/character-memory/recall/update-payload",
         "/_internal/character-memory/recall/response-payload"
       ],
-      "rust_public_router": "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM",
-      "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; direct Rust DELETE sidecar is not gateway-routed",
-      "traffic_owner": "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)",
-      "db_write_owner": "Python except character read-only, memory-toggle hybrid exception, and direct Rust DELETE sidecar prep that is not gateway-routed",
+      "rust_public_router": "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust",
+      "gateway_surface": "GET/OPTIONS /api/v1/characters and GET/DELETE/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions with non-allowed-method fallback to DEFAULT_API_UPSTREAM; only exact character DELETE is Rust-owned among character writes",
+      "traffic_owner": "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; Python router remains rollback/create-update owner)",
+      "db_write_owner": "hybrid (Rust owns exact DELETE /api/v1/characters/{character_id}; Python remains create/update and rollback owner)",
       "job_emitter_owner": "Python where write side effects exist",
-      "rollback_target": "Python via removing the character list/detail GET/OPTIONS exceptions; DELETE rollback remains Python because gateway DELETE already falls back",
-      "parity_status": "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions and a direct Rust DELETE sidecar prep; memory-toggle write is a separate hybrid exception; production create/update and gateway-routed delete beyond memory toggles remain Python",
+      "rollback_target": "Python via removing the character list/detail GET/OPTIONS plus exact DELETE nginx exceptions or routing them to DEFAULT_API_UPSTREAM",
+      "parity_status": "read/error/memory-recall helper contracts plus gateway-routed Rust GET/OPTIONS list/detail exceptions and exact Rust DELETE; memory-toggle write is a separate hybrid exception; production create/update remains Python",
       "cutover_ready": false,
-      "stop_line": "Character GET/OPTIONS hybrid, direct DELETE sidecar prep, and helper contracts do not migrate character create/update writes, gateway-routed DELETE ownership, permission-write behavior, memory write side effects, broad /api, or Python retirement."
+      "stop_line": "Character GET/OPTIONS plus exact DELETE hybrid and helper contracts do not migrate character create/update writes, permission-write behavior beyond the owned delete, memory write side effects beyond DB cascade, broad /api, or Python retirement."
     },
     {
       "route_family": "/api/v1/conversations + chat import",
@@ -95,7 +95,7 @@
     "rust_preflight_stop_line": "Rust preflight is non-mutating internal prep only: it validates owned-character existence only and returns delete/cascade metadata; it must not execute DELETE or issue downstream cleanup deletes.",
     "rust_public_sidecar": "rust/crates/api-shell/src/public_api/characters.rs::delete_character",
     "rust_sidecar_query": "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
-    "gateway_surface": "DELETE /api/v1/characters/{character_id} is not gateway-routed to Rust; nginx character detail location accepts only GET/OPTIONS and non-GET/OPTIONS falls back to DEFAULT_API_UPSTREAM",
+    "gateway_surface": "DELETE /api/v1/characters/{character_id} is gateway-routed to Rust through the character detail regex; nginx accepts GET/DELETE/OPTIONS and non-allowed methods fall back to DEFAULT_API_UPSTREAM",
     "cascade_tables": [
       "prompt_templates",
       "memory_world_anchor",
@@ -115,7 +115,7 @@
       "memory_generic"
     ],
     "cascade_contract": "DB-level ondelete=CASCADE is the downstream cleanup contract for character_id dependents; Rust sidecar must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes itself",
-    "stop_line": "Character DELETE boundary prep proves owned delete preflight shape, Python candidate_write preflight invocation, and cascade inventory only; Python still executes db.delete/commit, and this is not gateway-routed DELETE ownership, not create/update ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+    "stop_line": "Character DELETE boundary proves owned delete preflight shape, bounded Rust public DELETE execution, and cascade inventory; Python remains rollback/direct-route owner, and this is not create/update ownership, not manual downstream cleanup ownership beyond DB cascade, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
   },
   "conversation_create_boundary": {
     "route": "POST /api/v1/conversations",
@@ -335,7 +335,7 @@
   },
   "non_claims": [
     "not full public /api/v1/characters cutover",
-    "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
+    "not character create/update ownership transfer beyond memory toggles and exact DELETE",
     "not memory-write ownership transfer beyond memory toggles",
     "not full public /api/v1/conversations cutover",
     "not gateway-routed chat import ownership transfer",

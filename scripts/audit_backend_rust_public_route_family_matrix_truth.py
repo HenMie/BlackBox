@@ -57,8 +57,8 @@ EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/data restore/import writes except trigger",
     "/api/v1/conversations + chat import",
     "/api/v1/characters memory-toggle writes",
-    "/api/v1/characters list/detail read-only catalog",
-    "/api/v1/characters CRUD except memory toggles",
+    "/api/v1/characters list/detail + exact DELETE",
+    "/api/v1/characters create/update residual except memory toggles",
     "/api/v1/memory",
     "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
     "/api/v1/usage/tokens",
@@ -166,7 +166,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail read-only catalog",
+        "/api/v1/characters list/detail + exact DELETE",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
         "/api/v1/stickers",
@@ -187,8 +187,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
     restore_trigger = by_family["/api/v1/data restore trigger"]
     restore_import = by_family["/api/v1/data restore/import writes except trigger"]
     character_memory_toggle = by_family["/api/v1/characters memory-toggle writes"]
-    character_read = by_family["/api/v1/characters list/detail read-only catalog"]
-    character_remaining = by_family["/api/v1/characters CRUD except memory toggles"]
+    character_read = by_family["/api/v1/characters list/detail + exact DELETE"]
+    character_remaining = by_family["/api/v1/characters create/update residual except memory toggles"]
     memory = by_family["/api/v1/memory"]
     provider = by_family[
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
@@ -258,9 +258,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             ),
             "memory-toggle write exception only",
             "gateway-routed Rust GET/OPTIONS list/detail exceptions",
-            "direct Rust DELETE sidecar prep exists but is not gateway-routed",
+            "exact DELETE is gateway-routed",
             "character create/update writes",
-            "gateway-routed DELETE ownership",
+            "only exact character DELETE is Rust-owned among character writes",
             "table_fill/all",
             "gateway-routed Rust GET/OPTIONS vector list/page/detail, existing table-scheme list, existing table-fill scheme list handlers, and exact Rust DELETE",
             "memory GET/OPTIONS gateway exceptions",
@@ -733,7 +733,7 @@ def audit_manifest_and_broad_api(
             "POST/OPTIONS /api/v1/admin/error-logs/cleanup",
             "/api/v1/calendar` month/festival reads",
             "/api/v1/stickers` CRUD/search/match except auto-tag",
-            "/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions",
+            "/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions",
         )
         and any(
             "/api/v1/conversations" in row["Route prefix / domain"]
@@ -787,10 +787,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public_route_family_migration_contracts.json`",
             "`audit_backend_rust_public_route_family_matrix_truth.py`",
             "remaining public route-family migration matrix executable",
-            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
-            "character create/update and gateway-routed DELETE, provider/model/prompt/settings residual write routes, sticker auto-tag, MediaAsset storage ownership, memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, and residual admin write/cleanup worker/runtime routes remain Python-owned outside their current hybrid exceptions or sidecar-only prep",
+            "auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions",
+            "character create/update, provider/model/prompt/settings residual write routes, sticker auto-tag, MediaAsset storage ownership, memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, and residual admin write/cleanup worker/runtime routes remain Python-owned outside their current hybrid exceptions or prep-only sidecars",
             "moments/diary GET/OPTIONS reads are now rollback-scoped read-only hybrid exceptions",
-            "direct character DELETE remains sidecar-only prep",
+            "exact character DELETE is gateway-routed to Rust",
             "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned",
             "memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup worker/runtime route families remain Python-owned",
             "memory GET/OPTIONS reads plus exact vector-clear DELETE are now gateway-routed to Rust for vector list/page/detail, table-scheme list, table-fill scheme list, and vector clear",
@@ -830,7 +830,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS hybrid exception plus direct DELETE sidecar prep that is not gateway-routed, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions",
+            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS plus exact DELETE hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus lookup sidecar registration, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "production gateway traffic remains Python-owned outside the listed exceptions",
             "chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned",
@@ -971,7 +971,7 @@ def build_summary(
             "Public route-family migration matrix truth is explicit and "
             "executable for Phase 4 prep only: current Rust public traffic stays "
             "limited to auth, exact error-report create, token usage read/manual aggregate, "
-            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS reads, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, task-default assignment PATCH, memory GET/OPTIONS reads plus exact vector-clear DELETE, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
+            "user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, task-default assignment PATCH, memory GET/OPTIONS reads plus exact vector-clear DELETE, sticker CRUD/search/match except auto-tag, conversation list/detail/messages/branches GET/OPTIONS reads, and narrow /api/v1/data exceptions; direct sidecar registrations do not change Python production traffic ownership for remaining validation/write public route families, and "
             "this does not authorize broad "
             "/api cutover, storage/artifact handoff, runtime/scheduler handoff, "
             "or Python retirement."

@@ -148,8 +148,8 @@ def test_route_owner_manifest_missing_python_owned_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
-            "| `/api/v1/characters` CRUD except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "| `/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
+            "| `/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Rust | production | Rust | Rust | n/a | Rust | Rust |",
             1,
         ),
     )

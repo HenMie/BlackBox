@@ -3736,13 +3736,14 @@ mod tests {
         let character_read = contracts
             .iter()
             .find(|contract| {
-                contract.route_family == "/api/v1/characters list/detail read-only catalog"
+                contract.route_family == "/api/v1/characters list/detail + exact DELETE"
             })
             .expect("character read-only route-family contract should exist");
         let character_remaining = contracts
             .iter()
             .find(|contract| {
-                contract.route_family == "/api/v1/characters CRUD except memory toggles"
+                contract.route_family
+                    == "/api/v1/characters create/update residual except memory toggles"
             })
             .expect("remaining character CRUD route-family contract should exist");
         let calendar_month_reads = contracts
@@ -4022,7 +4023,8 @@ mod tests {
                 && route["readiness"] == "shadow"
         }));
         assert!(readiness.iter().any(|route| {
-            route["route_family"] == "/api/v1/characters CRUD except memory toggles"
+            route["route_family"]
+                == "/api/v1/characters create/update residual except memory toggles"
                 && route["readiness"] == "disabled"
         }));
     }
@@ -5216,7 +5218,7 @@ mod tests {
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[1].route_family,
-            "/api/v1/characters list/detail + CRUD except memory toggles"
+            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[2].route_family,
@@ -5235,7 +5237,7 @@ mod tests {
                 .rust_public_router
                 .as_deref(),
             Some(
-                "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
+                "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
             )
         );
         assert!(
@@ -5247,7 +5249,7 @@ mod tests {
         );
         assert_eq!(
             payload.character_conversation_contracts.surfaces[1].traffic_owner,
-            "hybrid (character list/detail GET/OPTIONS -> Rust; Python router remains rollback/create-update-delete owner)"
+            "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; Python router remains rollback/create-update owner)"
         );
         assert_eq!(
             payload
@@ -5827,7 +5829,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + CRUD except memory toggles"
+            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["route_family"],
@@ -5839,7 +5841,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
+            "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
@@ -7765,7 +7767,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + CRUD except memory toggles"
+            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
         );
         assert_eq!(
             json["surfaces"][2]["route_family"],
@@ -7781,7 +7783,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters plus GET and direct sidecar DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; gateway still routes DELETE through DEFAULT_API_UPSTREAM"
+            "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
         );
         assert_eq!(
             json["character_delete_boundary"]["rust_sidecar_query"],
@@ -7791,7 +7793,7 @@ mod tests {
             json["character_delete_boundary"]["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("not gateway-routed DELETE ownership")
+                .contains("not create/update ownership")
         );
         assert_eq!(
             json["conversation_delete_boundary"]["route"],

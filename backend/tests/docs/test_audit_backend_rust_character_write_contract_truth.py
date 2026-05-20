@@ -242,6 +242,6 @@ def test_character_write_contract_truth_rejects_broad_character_gateway_exceptio
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["gateway_public_route_boundary"][
-        "nginx_keeps_character_post_patch_delete_on_default_lane"
+        "nginx_keeps_character_post_patch_on_default_lane_and_delete_exact_rust"
     ] is False
     assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False

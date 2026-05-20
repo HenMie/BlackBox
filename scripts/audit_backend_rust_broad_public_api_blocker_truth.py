@@ -104,9 +104,9 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/characters list/detail read-only catalog",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid character list/detail reads only; Python router remains rollback/create-update-delete owner",
+        "route_family": "/api/v1/characters list/detail + exact DELETE",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/DELETE/OPTIONS exception",
+        "owner_truth": "hybrid character list/detail reads plus exact DELETE; Python router remains rollback/create-update owner",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
@@ -160,7 +160,7 @@ REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
         "phase_f_batch": "F-C conversations/SSE/write residual after read-only exception",
     },
     {
-        "route_family": "/api/v1/characters CRUD except memory toggles",
+        "route_family": "/api/v1/characters create/update residual except memory toggles",
         "python_router": "backend/app/routers/characters.py",
         "phase_f_batch": "F-C character writes remaining after read-only/list-detail and memory-toggle exceptions",
     },
@@ -672,7 +672,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -967,7 +967,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
     character_read_row = next(
         row
         for row in rows
-        if "/api/v1/characters` list/detail read-only catalog" in row["Route prefix / domain"]
+        if "/api/v1/characters` list/detail + exact DELETE" in row["Route prefix / domain"]
     )
     calendar_month_row = next(
         row
@@ -1049,7 +1049,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
             and model_settings_row["Traffic owner"]
             == "hybrid (gateway exact/regex GET/OPTIONS plus validation POST → Rust)"
             and character_read_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            == "hybrid (gateway exact/regex GET/DELETE/OPTIONS → Rust)"
             and calendar_month_row["Traffic owner"]
             == "hybrid (gateway regex GET/OPTIONS → Rust)"
             and stickers_row["Traffic owner"]
@@ -1206,11 +1206,11 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and _has_all(
             character_read_row["Evidence"],
             "GET/OPTIONS /api/v1/characters",
-            "GET/OPTIONS /api/v1/characters/{character_id}",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "character create/update/delete",
+            "GET/DELETE/OPTIONS /api/v1/characters/{character_id}",
+            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+            "character create/update",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into character create/update ownership, gateway-routed DELETE ownership, memory-write side effects, broad `/api` cutover, or Python retirement",
+            "without widening into character create/update ownership, memory-write side effects beyond DB cascade, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             calendar_month_row["Evidence"],
@@ -1345,7 +1345,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "conversation read-only exact/regex GET/OPTIONS exceptions",
             "character memory-toggle regex exception",
-            "character list/detail exact/regex GET/OPTIONS exceptions",
+            "character list/detail exact/regex GET/OPTIONS plus exact DELETE exceptions",
             "provider credential list/detail/create/delete/official-validation exact/regex exceptions",
             "model-preset/settings-model exact/regex GET/OPTIONS plus settings assignment PATCH exceptions",
             "admin GET/OPTIONS exact/regex plus task-default PATCH exception",
@@ -1384,7 +1384,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "conversation GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "memory GET/OPTIONS reads plus exact vector-clear DELETE now land on Rust as rollback-scoped hybrid exceptions",
             "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
-            "character list/detail GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
+            "character list/detail GET/OPTIONS plus exact DELETE now land on Rust as rollback-scoped read-only exceptions",
             "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
             "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
             "model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as rollback-scoped exceptions",
@@ -1439,7 +1439,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "calendar anniversary write regex exception",
             "calendar month/festival GET/OPTIONS regex exception",
             "character memory-toggle regex exception",
-            "character list/detail exact/regex GET/OPTIONS exceptions",
+            "character list/detail exact/regex GET/OPTIONS plus exact DELETE exceptions",
             "diary/moments read-only exact/regex GET/OPTIONS exceptions",
             "conversation read-only exact/regex GET/OPTIONS exceptions",
             "memory GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exact/regex exceptions",

@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn character_delete_sidecar_prep_uses_bounded_owned_delete_shape() {
+    fn character_delete_gateway_handler_uses_bounded_owned_delete_shape() {
         let query = delete_character_query();
 
         assert_eq!(
@@ -472,9 +472,7 @@ mod tests {
             sample_user(),
         )
         .await
-        .expect_err(
-            "valid delete should reach db pool boundary while gateway still falls back to Python",
-        );
+        .expect_err("valid delete should reach db pool boundary on the Rust gateway path");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

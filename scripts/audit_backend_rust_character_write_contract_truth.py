@@ -37,7 +37,6 @@ EXPECTED_OPERATIONS = [
 EXPECTED_NON_CLAIMS = [
     "not character create/update Rust public route ownership",
     "not gateway-routed character POST/PATCH ownership",
-    "not gateway-routed character DELETE ownership",
     "not prompt default-template/default-scheme scaffolding ownership",
     "not auto-fill config side-effect ownership",
     "not memory-write side-effect ownership",
@@ -466,7 +465,7 @@ def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, charact
         )
         and "pub async fn create_character(" not in characters_public_api_rs
         and "pub async fn update_character(" not in characters_public_api_rs,
-        "nginx_keeps_character_post_patch_delete_on_default_lane": _has_all(
+        "nginx_keeps_character_post_patch_on_default_lane_and_delete_exact_rust": _has_all(
             normalized_nginx,
             "location /api/ {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
@@ -476,7 +475,7 @@ def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, charact
         and _has_all(
             detail_block,
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -491,13 +490,13 @@ def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, charact
 
 
 def audit_route_matrix_and_docs(*, public_route_family_fixture: dict[str, Any], route_owner_manifest: str, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
-    remaining_row = _route_family_row(public_route_family_fixture, "/api/v1/characters CRUD except memory toggles")
-    read_row = _route_family_row(public_route_family_fixture, "/api/v1/characters list/detail read-only catalog")
+    remaining_row = _route_family_row(public_route_family_fixture, "/api/v1/characters create/update residual except memory toggles")
+    read_row = _route_family_row(public_route_family_fixture, "/api/v1/characters list/detail + exact DELETE")
     rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
     long_tail_manifest = next(
         row
         for row in rows
-        if "/api/v1/characters` CRUD except memory toggles" in row["Route prefix / domain"]
+        if "/api/v1/characters` create/update residual except memory toggles" in row["Route prefix / domain"]
     )
     readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     evidence_section = _normalize(_section(verification_evidence, "## Character write contract truth audit"))
@@ -603,7 +602,7 @@ def build_summary(
             "write-default patch helpers, memory-recall normalization helpers, and internal non-mutating create/update-boundary preflights, while Python keeps POST/PATCH public route traffic, "
             "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
             "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
-            "not gateway-routed DELETE ownership, not broad /api cutover, and not Python retirement."
+            "not broad /api cutover, and not Python retirement."
         )
     else:
         conclusion = "Character write contract truth still drifts: " + ", ".join(failing_checks) + "."

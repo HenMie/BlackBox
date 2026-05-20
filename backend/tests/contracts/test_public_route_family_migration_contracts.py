@@ -29,8 +29,8 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/data restore/import writes except trigger",
         "/api/v1/conversations + chat import",
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail read-only catalog",
-        "/api/v1/characters CRUD except memory toggles",
+        "/api/v1/characters list/detail + exact DELETE",
+        "/api/v1/characters create/update residual except memory toggles",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/usage/tokens",
@@ -59,7 +59,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         "/api/v1/user-profiles",
         "/api/v1/media",
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail read-only catalog",
+        "/api/v1/characters list/detail + exact DELETE",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
         "/api/v1/stickers",
@@ -80,7 +80,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
 
 def test_public_route_family_matrix_keeps_remaining_families_python_owned():
     remaining = [
-        "/api/v1/characters CRUD except memory toggles",
+        "/api/v1/characters create/update residual except memory toggles",
     ]
 
     for route_family in remaining:
@@ -99,8 +99,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
     )
     character_memory_toggle = _row("/api/v1/characters memory-toggle writes")
-    character_read = _row("/api/v1/characters list/detail read-only catalog")
-    characters = _row("/api/v1/characters CRUD except memory toggles")
+    character_read = _row("/api/v1/characters list/detail + exact DELETE")
+    characters = _row("/api/v1/characters create/update residual except memory toggles")
     conversation = _row("/api/v1/conversations + chat import")
 
     assert "table_fill/all" in memory["stop_line"]
@@ -180,10 +180,10 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "GET/OPTIONS hybrids" in provider["stop_line"]
     assert "prompt template CRUD write ownership" in provider["stop_line"]
     assert "prompt-scheme write ownership" in provider["stop_line"]
-    assert "direct Rust DELETE sidecar prep exists but is not gateway-routed" in characters["rust_public_surface"]
+    assert "exact Rust DELETE is gateway-routed" in characters["rust_public_surface"]
     assert "no Rust character create/update gateway route owner" in characters["rust_public_surface"]
     assert characters["traffic_owner"] == "Python"
-    assert "gateway-routed DELETE ownership" in characters["stop_line"]
+    assert "permission-write behavior beyond exact owned delete" in characters["stop_line"]
     assert "character create/update writes" in characters["stop_line"]
     assert conversation["traffic_owner"].startswith("hybrid")
     assert "GET/OPTIONS /api/v1/conversations" in conversation["gateway_surface"]

@@ -142,7 +142,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     assert "F-C prep only" in summary["conclusion"]
     assert "SSE" in summary["conclusion"]
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_sidecar_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
     ] is True
     assert summary["checks"]["character_public_handler_prep"][
         "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
@@ -302,7 +302,7 @@ def test_character_conversation_contract_truth_rejects_gateway_exception():
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "gateway_keeps_f_c_traffic_on_default_python_lane"
+        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_delete"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -319,10 +319,10 @@ def test_character_conversation_contract_truth_rejects_full_character_gateway_ex
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "gateway_keeps_f_c_traffic_on_default_python_lane"
+        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_delete"
     ] is False
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_sidecar_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -370,7 +370,7 @@ def test_character_conversation_contract_truth_rejects_character_crud_write_rout
         "rust_public_api_limits_f_c_sidecars_to_character_delete_toggle_and_conversation_gets"
     ] is False
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_sidecar_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
     assert summary["stop_line"]["character_public_handler_prep_ready"] is False
@@ -486,8 +486,8 @@ def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
         nginx_conf=nginx_conf.replace(
             detail_block,
             detail_block.replace(
+                "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
                 "if ($request_method !~ ^(GET|OPTIONS)$) {",
-                "if ($request_method !~ ^(GET|OPTIONS|DELETE)$) {",
                 1,
             ),
             1,
@@ -495,7 +495,7 @@ def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
     )
 
     assert summary["checks"]["character_delete_boundary"][
-        "gateway_delete_still_falls_back_to_python_default_lane"
+        "gateway_character_delete_routes_to_rust_with_default_fallback_for_other_methods"
     ] is False
     assert summary["stop_line"]["character_delete_boundary_ready"] is False
 
@@ -585,7 +585,7 @@ def test_character_conversation_contract_truth_rejects_conversation_delete_gatew
             detail_block,
             detail_block.replace(
                 "if ($request_method !~ ^(GET|OPTIONS)$) {",
-                "if ($request_method !~ ^(GET|OPTIONS|DELETE)$) {",
+                "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
                 1,
             ),
             1,
@@ -772,7 +772,7 @@ def test_character_conversation_contract_truth_rejects_missing_character_db_boun
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_character_public_handler_sidecar_is_get_delete_toggle_only_and_guarded"
+            "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 

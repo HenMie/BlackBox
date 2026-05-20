@@ -152,7 +152,6 @@
   "non_claims": [
     "not character create/update Rust public route ownership",
     "not gateway-routed character POST/PATCH ownership",
-    "not gateway-routed character DELETE ownership",
     "not prompt default-template/default-scheme scaffolding ownership",
     "not auto-fill config side-effect ownership",
     "not memory-write side-effect ownership",

@@ -190,7 +190,6 @@ pub fn character_write_contracts() -> CharacterWriteContracts {
         non_claims: vec![
             "not character create/update Rust public route ownership".to_string(),
             "not gateway-routed character POST/PATCH ownership".to_string(),
-            "not gateway-routed character DELETE ownership".to_string(),
             "not prompt default-template/default-scheme scaffolding ownership".to_string(),
             "not auto-fill config side-effect ownership".to_string(),
             "not memory-write side-effect ownership".to_string(),

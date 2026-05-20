@@ -9,7 +9,7 @@ CONTRACTS = json.loads((FIXTURES_DIR / "character_conversation_contracts.json").
 def test_character_conversation_contracts_keep_f_c_surfaces_owner_scoped():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + CRUD except memory toggles",
+        "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles",
         "/api/v1/conversations + chat import",
     ]
 
@@ -36,23 +36,23 @@ def test_character_conversation_contracts_keep_f_c_surfaces_owner_scoped():
 
     character_surface = CONTRACTS["surfaces"][1]
     assert character_surface["traffic_owner"] == (
-        "hybrid (character list/detail GET/OPTIONS -> Rust; "
-        "Python router remains rollback/create-update-delete owner)"
+        "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; "
+        "Python router remains rollback/create-update owner)"
     )
     assert character_surface["rollback_target"] == (
-        "Python via removing the character list/detail GET/OPTIONS exceptions; "
-        "DELETE rollback remains Python because gateway DELETE already falls back"
+        "Python via removing the character list/detail GET/OPTIONS plus exact DELETE nginx "
+        "exceptions or routing them to DEFAULT_API_UPSTREAM"
     )
     assert character_surface["rust_public_router"] == (
-        "GET /api/v1/characters plus GET and direct sidecar DELETE "
+        "GET /api/v1/characters plus GET/DELETE "
         "/api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; "
-        "gateway still routes DELETE through DEFAULT_API_UPSTREAM"
+        "exact DELETE is gateway-routed to Rust"
     )
     assert character_surface["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/characters and GET/OPTIONS "
+        "GET/OPTIONS /api/v1/characters and GET/DELETE/OPTIONS "
         "/api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex "
-        "exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; "
-        "direct Rust DELETE sidecar is not gateway-routed"
+        "exceptions with non-allowed-method fallback to DEFAULT_API_UPSTREAM; "
+        "only exact character DELETE is Rust-owned among character writes"
     )
 
     conversation_surface = CONTRACTS["surfaces"][2]
@@ -94,20 +94,20 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
         "parity_status"
     ]
     assert "gateway regex exception" in memory_toggle_surface["parity_status"]
-    assert "character CRUD create/update/delete writes beyond memory toggles" in memory_toggle_surface[
+    assert "character CRUD create/update writes beyond memory toggles" in memory_toggle_surface[
         "stop_line"
     ]
     assert "character list/detail reads are tracked" in memory_toggle_surface["stop_line"]
 
-    assert character_surface["route_family"] == "/api/v1/characters list/detail + CRUD except memory toggles"
+    assert character_surface["route_family"] == "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
     assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
     assert "/_internal/characters/read-contracts" in character_surface["rust_internal_helpers"]
     assert "/_internal/character-memory/toggles/apply" not in character_surface[
         "rust_internal_helpers"
     ]
-    assert "Character GET/OPTIONS hybrid" in character_surface["stop_line"]
-    assert "direct DELETE sidecar prep" in character_surface["stop_line"]
-    assert "gateway-routed DELETE ownership" in character_surface["stop_line"]
+    assert "Character GET/OPTIONS plus exact DELETE hybrid" in character_surface["stop_line"]
+    assert "exact DELETE" in character_surface["stop_line"]
+    assert "character create/update writes" in character_surface["stop_line"]
     assert "memory write side effects" in character_surface["stop_line"]
 
 
@@ -136,12 +136,12 @@ def test_character_conversation_contracts_lock_character_delete_boundary():
     )
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "preflight_candidate_character_delete" in "\n".join(boundary["python_delete_shape"])
-    assert "Python still executes db.delete/commit" in boundary["stop_line"]
+    assert "bounded Rust public DELETE execution" in boundary["stop_line"]
     assert boundary["rust_sidecar_query"] == (
         "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
     )
-    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
-    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "non-allowed methods fall back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
     assert boundary["cascade_tables"] == [
         "prompt_templates",
         "memory_world_anchor",
@@ -164,7 +164,7 @@ def test_character_conversation_contracts_lock_character_delete_boundary():
     assert "must not issue prompt/conversation/memory/social/calendar/vector/autofill deletes" in boundary[
         "cascade_contract"
     ]
-    assert "not gateway-routed DELETE ownership" in boundary["stop_line"]
+    assert "not create/update ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -598,7 +598,7 @@ def test_character_conversation_contracts_lock_conversation_message_regenerate_b
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
         "not full public /api/v1/characters cutover",
-        "not character create/update or gateway-routed DELETE ownership transfer beyond memory toggles",
+        "not character create/update ownership transfer beyond memory toggles and exact DELETE",
         "not memory-write ownership transfer beyond memory toggles",
         "not full public /api/v1/conversations cutover",
         "not gateway-routed chat import ownership transfer",
