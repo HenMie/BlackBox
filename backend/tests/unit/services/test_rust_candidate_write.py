@@ -53,6 +53,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
     preflight_candidate_memory_table_fill_auto_config_upsert,
+    preflight_candidate_memory_vector_clear,
     preflight_candidate_memory_table_scheme_create,
     preflight_candidate_memory_table_scheme_delete,
     preflight_candidate_memory_table_scheme_duplicate,
@@ -2394,6 +2395,33 @@ async def test_memory_table_fill_scheme_create_preflight_posts_internal_boundary
                     "order_no": 0,
                 }
             ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_vector_clear_preflight_posts_internal_boundary_payload():
+    character_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
+    client = _successful_async_client({"clear_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await preflight_candidate_memory_vector_clear(
+            user_id=USER_ID,
+            character_id=character_id,
+        )
+
+    assert payload == {"clear_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory/vectors/clear-boundary/preflight",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(character_id),
         },
     )
 

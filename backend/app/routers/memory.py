@@ -105,6 +105,7 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
     preflight_candidate_memory_table_fill_auto_config_upsert,
+    preflight_candidate_memory_vector_clear,
     preflight_candidate_memory_table_scheme_create,
     preflight_candidate_memory_table_scheme_delete,
     preflight_candidate_memory_table_scheme_duplicate,
@@ -362,6 +363,14 @@ async def clear_vectors(
 ):
     """Delete all chat memory vectors for a character and reset its embedding lock."""
     await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
+    if rust_candidate_write_enabled():
+        try:
+            await preflight_candidate_memory_vector_clear(
+                user_id=user.id,
+                character_id=character_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_control_plane_error(err)
     await clear_character_vectors(db, user.id, character_id)
 
 

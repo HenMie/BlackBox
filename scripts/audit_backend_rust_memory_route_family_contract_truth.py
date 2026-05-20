@@ -38,6 +38,9 @@ MEMORY_TABLE_FILL_AUTO_CONFIG_PREFLIGHT = (
 MEMORY_TABLE_SCHEME_PREFLIGHT = (
     REPO_ROOT / "rust/crates/api-shell/src/memory_table_scheme_preflight.rs"
 )
+MEMORY_VECTOR_CLEAR_PREFLIGHT = (
+    REPO_ROOT / "rust/crates/api-shell/src/memory_vector_clear_preflight.rs"
+)
 MEMORY_RAG = REPO_ROOT / "rust/crates/memory-rag/src/lib.rs"
 RUNTIME_KERNEL_TESTS = REPO_ROOT / "rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
@@ -150,8 +153,12 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "memory writes/rebuild/status/runtime",
             "memory CRUD/table-scheme/table-fill write route ownership",
             "table-scheme create/update/delete/duplicate ownership",
+            "vector clear route ownership",
+            "embedding lock reset ownership",
             "default table-scheme ensure/create/demotion",
             "table-scheme create/update/delete/duplicate ownership",
+            "vector clear route ownership",
+            "embedding lock reset ownership",
             "default table-scheme ensure/create/demotion",
             "auto-fill config PUT ownership",
             "auto_fill_if_due orchestration",
@@ -191,6 +198,7 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
             "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs",
             "rust/crates/api-shell/src/memory_table_scheme_preflight.rs",
+            "rust/crates/api-shell/src/memory_vector_clear_preflight.rs",
             "/_internal/memory/table-fill/schemes/create-boundary/preflight",
             "/_internal/memory/table-fill/schemes/update-boundary/preflight",
             "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
@@ -198,6 +206,7 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
             "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
             "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
+            "/_internal/memory/vectors/clear-boundary/preflight",
             "/_internal/memory/table-schemes/create-boundary/preflight",
             "/_internal/memory/table-schemes/update-boundary/preflight",
             "not table_fill/all memory rebuild runtime migration",
@@ -225,6 +234,9 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "pub mod memory_table_fill_scheme_preflight;",
             "pub mod memory_table_fill_auto_config_preflight;",
             "pub mod memory_table_scheme_preflight;",
+            "pub mod memory_vector_clear_preflight;",
+            "MemoryVectorClearPreflightRequest",
+            "preflight_memory_vector_clear",
             "MemoryTableSchemeCreatePreflightRequest",
             "preflight_memory_table_scheme_create",
             "MemoryTableSchemeUpdatePreflightRequest",
@@ -246,6 +258,9 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "memory_table_fill_auto_config_upsert_boundary_preflight",
             "map_memory_table_fill_auto_config_preflight_error",
             "router_serves_internal_memory_table_fill_auto_config_upsert_preflight_without_db_pool",
+            "MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE",
+            "memory_vector_clear_boundary_preflight",
+            "map_memory_vector_clear_preflight_error",
             "MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE",
             "memory_table_scheme_create_boundary_preflight",
             "MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE",
@@ -371,7 +386,7 @@ def audit_memory_public_read_gateway(
     }
 
 
-def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str, memory_table_fill_scheme_preflight: str, memory_table_fill_auto_config_preflight: str, memory_table_scheme_preflight: str, rust_candidate_write: str) -> dict[str, bool]:
+def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str, memory_table_fill_scheme_preflight: str, memory_table_fill_auto_config_preflight: str, memory_table_scheme_preflight: str, memory_vector_clear_preflight: str, rust_candidate_write: str) -> dict[str, bool]:
     memory_surface = retrieve_fixture
     public_memory_row = next(
         row
@@ -414,7 +429,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "table_fill/all",
             "memory read-only GET/OPTIONS gateway exceptions",
             "auto-config upsert",
-            "table-scheme create/update/delete/duplicate preflights",
+            "table-scheme create/update/delete/duplicate and vector-clear preflights",
             "default table-fill scheme creation/legacy block patching",
         ),
         "table_fill_scheme_preflight_stays_internal_and_python_owned": _has_all(
@@ -571,6 +586,36 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"/_internal/memory/table-schemes/duplicate-boundary/preflight"',
             '"tables": _candidate_json_safe(tables)',
         ),
+
+        "memory_vector_clear_preflight_stays_internal_and_python_owned": _has_all(
+            memory_vector_clear_preflight,
+            "MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE",
+            '"/_internal/memory/vectors/clear-boundary/preflight"',
+            "MEMORY_VECTOR_CLEAR_PREFLIGHT_SELECT_SQL",
+            "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2)",
+            "preflight_memory_vector_clear",
+            "Python remains owner of clear_character_vectors",
+            "does not delete chat_memory_vectors",
+            "does not clear structured table embeddings",
+            "does not reset embedding_model/embedding_dim locks",
+            "does not write memory audit logs",
+            "does not add a gateway DELETE exception",
+            "does not migrate memory vector clear route ownership",
+            "does not retire Python",
+        )
+        and "DELETE FROM chat_memory_vectors" not in memory_vector_clear_preflight
+        and "UPDATE ai_characters" not in memory_vector_clear_preflight
+        and _has_all(
+            memory_router,
+            "preflight_candidate_memory_vector_clear",
+            "await preflight_candidate_memory_vector_clear(",
+            "await clear_character_vectors(",
+        )
+        and _has_all(
+            rust_candidate_write,
+            "async def preflight_candidate_memory_vector_clear(",
+            '"/_internal/memory/vectors/clear-boundary/preflight"',
+        ),
         "runtime_truth_keeps_table_fill_all_and_memory_writes_python_owned": _has_all(
             normalized_runtime,
             'domain: "memory_rebuild_runtime".to_string()',
@@ -619,7 +664,12 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "memory writes/rebuild/status/runtime and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
             "memory_table_fill_auto_config_preflight.rs",
             "memory_table_scheme_preflight.rs",
+            "memory_vector_clear_preflight.rs",
             "table-scheme create/update/delete/duplicate ownership",
+            "vector clear route ownership",
+            "embedding lock reset ownership",
+            "vector clear route ownership",
+            "embedding lock reset ownership",
             "default table-scheme ensure/create/demotion",
             "auto-fill config PUT ownership",
             "auto_fill_if_due orchestration",
@@ -693,6 +743,7 @@ def build_summary(
     memory_table_fill_scheme_preflight: str,
     memory_table_fill_auto_config_preflight: str,
     memory_table_scheme_preflight: str,
+    memory_vector_clear_preflight: str,
     memory_rag: str,
     runtime_kernel_tests: str,
     rust_candidate_write: str,
@@ -720,6 +771,7 @@ def build_summary(
         memory_table_fill_scheme_preflight=memory_table_fill_scheme_preflight,
         memory_table_fill_auto_config_preflight=memory_table_fill_auto_config_preflight,
         memory_table_scheme_preflight=memory_table_scheme_preflight,
+        memory_vector_clear_preflight=memory_vector_clear_preflight,
         memory_rag=memory_rag,
         runtime_kernel_tests=runtime_kernel_tests,
         rust_candidate_write=rust_candidate_write,
@@ -777,6 +829,7 @@ def build_summary(
             "memory_table_fill_scheme_preflight": display_path(MEMORY_TABLE_FILL_SCHEME_PREFLIGHT),
             "memory_table_fill_auto_config_preflight": display_path(MEMORY_TABLE_FILL_AUTO_CONFIG_PREFLIGHT),
             "memory_table_scheme_preflight": display_path(MEMORY_TABLE_SCHEME_PREFLIGHT),
+            "memory_vector_clear_preflight": display_path(MEMORY_VECTOR_CLEAR_PREFLIGHT),
             "memory_rag": display_path(MEMORY_RAG),
             "runtime_kernel_tests": display_path(RUNTIME_KERNEL_TESTS),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
@@ -833,6 +886,7 @@ def main() -> None:
         memory_table_fill_scheme_preflight=_read(MEMORY_TABLE_FILL_SCHEME_PREFLIGHT),
         memory_table_fill_auto_config_preflight=_read(MEMORY_TABLE_FILL_AUTO_CONFIG_PREFLIGHT),
         memory_table_scheme_preflight=_read(MEMORY_TABLE_SCHEME_PREFLIGHT),
+        memory_vector_clear_preflight=_read(MEMORY_VECTOR_CLEAR_PREFLIGHT),
         memory_rag=_read(MEMORY_RAG),
         runtime_kernel_tests=_read(RUNTIME_KERNEL_TESTS),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),

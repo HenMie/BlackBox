@@ -52,6 +52,9 @@ def test_memory_route_family_contracts_preserve_helper_sources_and_internal_rout
     assert "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs" in surface[
         "rust_contract_sources"
     ]
+    assert "rust/crates/api-shell/src/memory_vector_clear_preflight.rs" in surface[
+        "rust_contract_sources"
+    ]
     assert "/_internal/memory/route-family/contracts" in surface["rust_internal_helpers"]
     assert "/_internal/memory-rebuild/control-plane/start-orchestration" in surface[
         "rust_internal_helpers"
@@ -60,6 +63,9 @@ def test_memory_route_family_contracts_preserve_helper_sources_and_internal_rout
         "rust_internal_helpers"
     ]
     assert "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight" in surface[
+        "rust_internal_helpers"
+    ]
+    assert "/_internal/memory/vectors/clear-boundary/preflight" in surface[
         "rust_internal_helpers"
     ]
     assert "/_internal/memory/table-schemes/delete-boundary/preflight" in surface[
@@ -93,6 +99,8 @@ def test_memory_route_family_contracts_preserve_stop_lines():
     assert "memory CRUD/table-scheme/table-fill write route ownership" in surface["stop_line"]
     assert "auto-fill config PUT ownership" in surface["stop_line"]
     assert "auto_fill_if_due orchestration" in surface["stop_line"]
+    assert "vector clear route ownership" in surface["stop_line"]
+    assert "embedding lock reset ownership" in surface["stop_line"]
     assert "default table-scheme materialization/demotion" in surface["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in surface["stop_line"]
     assert "table_fill/all runtime" in surface["stop_line"]

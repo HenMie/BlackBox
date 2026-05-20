@@ -71,6 +71,7 @@ pub mod memory_table_fill_response_parser;
 pub mod memory_table_fill_scheme_preflight;
 pub mod memory_table_fill_sql_repository;
 pub mod memory_table_scheme_preflight;
+pub mod memory_vector_clear_preflight;
 pub mod message_history_read_contracts;
 pub mod message_media;
 pub mod model_preset_contracts;
@@ -520,6 +521,12 @@ pub use memory_table_scheme_preflight::{
     MemoryTableSchemeUpdatePreflightRequest, MemoryTableSchemeUpdatePreflightResponse,
     preflight_memory_table_scheme_create, preflight_memory_table_scheme_delete,
     preflight_memory_table_scheme_duplicate, preflight_memory_table_scheme_update,
+};
+pub use memory_vector_clear_preflight::{
+    MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE, MEMORY_VECTOR_CLEAR_PREFLIGHT_SELECT_SQL,
+    MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE, MemoryVectorClearPreflightError,
+    MemoryVectorClearPreflightRequest, MemoryVectorClearPreflightResponse,
+    preflight_memory_vector_clear,
 };
 pub use message_history_read_contracts::{
     MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,

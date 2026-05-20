@@ -110,7 +110,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
         in memory["rust_public_surface"]
     )
     assert (
-        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights"
+        "internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights"
         in memory["rust_public_surface"]
     )
     assert memory["traffic_owner"].startswith("hybrid")
@@ -119,6 +119,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "auto-fill config PUT ownership" in memory["stop_line"]
     assert "table-scheme create/update/delete/duplicate ownership" in memory["stop_line"]
     assert "default table-scheme ensure/create/demotion" in memory["stop_line"]
+    assert "vector clear route ownership" in memory["stop_line"]
+    assert "embedding lock reset ownership" in memory["stop_line"]
     assert "auto_fill_if_due orchestration" in memory["stop_line"]
     assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
     assert media["traffic_owner"].startswith("hybrid")

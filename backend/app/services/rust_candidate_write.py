@@ -770,6 +770,21 @@ async def materialize_candidate_memory_table_fill_block_not_found_detail() -> di
     )
 
 
+async def preflight_candidate_memory_vector_clear(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/vectors/clear-boundary/preflight",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+        },
+        "Rust memory vector clear preflight endpoint returned non-object JSON",
+    )
+
+
 async def preflight_candidate_memory_table_scheme_create(
     *,
     user_id: uuid.UUID,

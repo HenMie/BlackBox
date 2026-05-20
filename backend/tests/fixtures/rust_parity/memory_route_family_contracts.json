@@ -15,6 +15,7 @@
         "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
         "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs",
         "rust/crates/api-shell/src/memory_table_scheme_preflight.rs",
+        "rust/crates/api-shell/src/memory_vector_clear_preflight.rs",
         "rust/crates/api-shell/src/runtime_domain_ownership.rs",
         "rust/crates/api-shell/src/runtime_job_queue_contracts.rs",
         "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs",
@@ -41,6 +42,7 @@
         "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
         "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
         "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
+        "/_internal/memory/vectors/clear-boundary/preflight",
         "/_internal/memory/table-schemes/create-boundary/preflight",
         "/_internal/memory/table-schemes/update-boundary/preflight",
         "/_internal/memory/table-schemes/delete-boundary/preflight",
@@ -58,9 +60,9 @@
       "job_emitter_owner": "Python for public ingress, rebuild/status, and table_fill/all; Rust for approved vectors/writeback internals only",
       "scheduler_owner": "Python",
       "rollback_target": "Python via removing the memory read-only GET/OPTIONS nginx exceptions",
-      "parity_status": "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update/delete/duplicate preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
+      "parity_status": "memory retrieve contracts, table-fill error materializers and non-mutating table-fill scheme create/update, block create/update/delete/reorder, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights, vectors-only runtime/internal control-plane helpers, memory read-only GET/OPTIONS gateway exceptions, and Rust vector list/page/detail, existing table-scheme list, and existing table-fill scheme list handlers exist; memory writes/rebuild/status/runtime remain Python",
       "cutover_ready": false,
-      "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update/delete/duplicate ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
+      "stop_line": "Memory read-only GET/OPTIONS hybrid routes are limited to vector list/page/detail, table-scheme list, and table-fill scheme list; internal table-fill scheme/block, auto-config upsert, and table-scheme create/update/delete/duplicate and vector-clear preflights do not migrate memory writes/rebuild/status/runtime, memory CRUD/table-scheme/table-fill write route ownership, table-scheme create/update/delete/duplicate ownership, vector clear route ownership, embedding lock reset ownership, default table-scheme ensure/create/demotion, auto-fill config PUT ownership, auto_fill_if_due orchestration, default table-scheme materialization/demotion, default table-fill scheme creation/legacy block patching, table_fill/all runtime, writeback status/SSE/result-shaping follow-up, scheduler ownership, broad /api, storage/artifact ownership handoff, or Python retirement."
     }
   ],
   "non_claims": [

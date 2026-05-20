@@ -602,6 +602,27 @@ async def test_duplicate_table_fill_scheme_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_clear_vectors_preflights_rust_boundary_when_candidate_write_enabled(client, mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=MagicMock())
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_vector_clear",
+            new_callable=AsyncMock,
+        ) as mock_preflight,
+        patch("app.routers.memory.clear_character_vectors", new_callable=AsyncMock) as mock_clear,
+    ):
+        resp = await client.delete(f"/api/v1/memory/vectors/{CHAR_ID}")
+
+    assert resp.status_code == 204
+    mock_preflight.assert_awaited_once_with(user_id=USER_ID, character_id=CHAR_ID)
+    mock_clear.assert_awaited_once_with(mock_db, USER_ID, CHAR_ID)
+
+
+@pytest.mark.asyncio
 async def test_create_table_scheme_preflights_rust_boundary_when_candidate_write_enabled(
     client,
     mock_db,
