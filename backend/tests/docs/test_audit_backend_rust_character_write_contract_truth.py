@@ -144,6 +144,26 @@ def test_character_write_contract_truth_rejects_missing_python_create_autofill_s
     ] is False
     assert summary["stop_line"]["python_router_schema_ready"] is False
 
+
+def test_character_write_contract_truth_rejects_missing_create_preflight_side_effect_catalog():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/character_create_preflight.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        character_create_preflight_rs=source.replace(
+            '"ensure_default_prompt_templates(db, user.id)",',
+            '"removed_default_prompt_templates",',
+            1,
+        ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_create_preflight_helper_is_internal_non_mutating_create_field_gate"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
 def test_character_write_contract_truth_rejects_missing_create_preflight_helper():
     module = _load_module()
     source = (
