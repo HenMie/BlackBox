@@ -23,6 +23,21 @@ pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 16] = [
     "memory_recall_config",
 ];
 pub const CHARACTER_CREATE_REQUIRED_FIELDS: [&str; 1] = ["name"];
+pub const CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING: [&str; 7] = [
+    "ensure_default_prompt_templates(db, user.id)",
+    "ensure_default_prompt_schemes(db, user.id)",
+    "fill_default_scheme_ids(db, user.id, create_data)",
+    "validate_template_bindings(db, user.id, create_data)",
+    "validate_scheme_bindings(db, user.id, create_data)",
+    "AICharacter insert plus db.commit() and db.refresh(character)",
+    "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create",
+];
+pub const CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE: [&str; 4] = [
+    "non-mutating create-field allowlist",
+    "required name boundary",
+    "candidate diary_auto_rule/moment_auto_rule default payload only",
+    "candidate memory_recall_config normalization only",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CharacterCreatePreflightRequest {
@@ -38,6 +53,8 @@ pub struct CharacterCreatePreflightResponse {
     pub create_fields: Vec<String>,
     pub allowed_create_fields: Vec<&'static str>,
     pub required_fields: Vec<&'static str>,
+    pub rust_preflight_scope: Vec<&'static str>,
+    pub python_side_effects_remaining: Vec<&'static str>,
     pub create_contract: &'static str,
     pub stop_line: &'static str,
 }
@@ -97,7 +114,9 @@ pub fn preflight_character_create(
         create_fields: request.create_fields.clone(),
         allowed_create_fields: CHARACTER_CREATE_ALLOWED_FIELDS.to_vec(),
         required_fields: CHARACTER_CREATE_REQUIRED_FIELDS.to_vec(),
-        create_contract: "Python keeps fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects after this preflight.",
+        rust_preflight_scope: CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE.to_vec(),
+        python_side_effects_remaining: CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING.to_vec(),
+        create_contract: "Python keeps default prompt templates/schemes, fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects after this preflight.",
         stop_line: CHARACTER_CREATE_PREFLIGHT_STOP_LINE,
     })
 }
@@ -106,6 +125,7 @@ pub fn preflight_character_create(
 mod tests {
     use super::{
         CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_STOP_LINE,
+        CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING, CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE,
         CharacterCreatePreflightError, CharacterCreatePreflightRequest, preflight_character_create,
     };
     use uuid::Uuid;
@@ -122,6 +142,15 @@ mod tests {
             CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not add a gateway POST exception")
         );
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
+        assert!(
+            CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING
+                .contains(&"ensure_default_prompt_templates(db, user.id)")
+        );
+        assert!(
+            CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING
+                .contains(&"fill_default_scheme_ids(db, user.id, create_data)")
+        );
+        assert!(CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE.contains(&"required name boundary"));
     }
 
     #[test]
@@ -141,6 +170,21 @@ mod tests {
         assert!(response.non_mutating);
         assert_eq!(response.create_fields, request.create_fields);
         assert_eq!(response.required_fields, vec!["name"]);
+        assert!(
+            response
+                .rust_preflight_scope
+                .contains(&"non-mutating create-field allowlist")
+        );
+        assert!(
+            response
+                .python_side_effects_remaining
+                .contains(&"ensure_default_prompt_schemes(db, user.id)")
+        );
+        assert!(
+            response
+                .python_side_effects_remaining
+                .contains(&"AICharacter insert plus db.commit() and db.refresh(character)")
+        );
         assert!(response.create_contract.contains("Python keeps"));
         assert!(
             response
