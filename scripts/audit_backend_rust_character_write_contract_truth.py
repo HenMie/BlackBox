@@ -201,6 +201,8 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "fill_default_scheme_ids(db, user.id, create_data)",
             "validate_template_bindings(db, user.id, create_data)",
             "validate_scheme_bindings(db, user.id, create_data)",
+            "ensure_default_fill_scheme",
+            "ensure_default_scheme",
             "upsert_auto_fill_config after create",
         )
         and _has_all(
@@ -390,6 +392,8 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             "await fill_default_scheme_ids(db, user.id, create_data)",
             "await validate_template_bindings(db, user.id, create_data)",
             "await validate_scheme_bindings(db, user.id, create_data)",
+            "fill_scheme = await ensure_default_fill_scheme(db, user.id)",
+            "table_scheme = await ensure_default_scheme(db, user.id)",
             "await upsert_auto_fill_config(",
         )
         and normalized_router.index(CHARACTER_CREATE_PREFLIGHT_CALL)
