@@ -208,7 +208,7 @@
       "nginx_env_knob": "RUST_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback",
       "traffic_owner": "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; Python router remains rollback/create-update owner)",
       "db_owner": "hybrid (Rust exact DELETE plus read-only list/detail responses; Python create/update and rollback owner)",
-      "db_write_owner": "hybrid (Rust exact DELETE plus read-only list/detail responses; Python create/update and rollback owner)",
+      "db_write_owner": "hybrid (Rust exact DELETE /api/v1/characters/{character_id}; Python create/update and rollback owner)",
       "job_owner": "n/a",
       "job_emitter_owner": "n/a",
       "scheduler_owner": "n/a",
