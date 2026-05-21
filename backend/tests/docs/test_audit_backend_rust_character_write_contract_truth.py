@@ -155,9 +155,7 @@ def test_character_write_contract_truth_rejects_missing_create_preflight_side_ef
         character_create_preflight_rs=source.replace(
             '"ensure_default_prompt_templates(db, user.id)",',
             '"removed_default_prompt_templates",',
-        ).replace(
-            '&"ensure_default_prompt_templates(db, user.id)"',
-            '&"removed_default_prompt_templates"',
+            1,
         ),
     )
 
