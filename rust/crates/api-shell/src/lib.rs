@@ -268,7 +268,8 @@ pub use character_conversation_contracts::{
 };
 pub use character_create_preflight::{
     CHARACTER_CREATE_ALLOWED_FIELDS, CHARACTER_CREATE_PREFLIGHT_ROUTE,
-    CHARACTER_CREATE_PREFLIGHT_STOP_LINE, CHARACTER_CREATE_REQUIRED_FIELDS,
+    CHARACTER_CREATE_PREFLIGHT_STOP_LINE, CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING,
+    CHARACTER_CREATE_REQUIRED_FIELDS, CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE,
     CharacterCreatePreflightError, CharacterCreatePreflightRequest,
     CharacterCreatePreflightResponse, preflight_character_create,
 };
