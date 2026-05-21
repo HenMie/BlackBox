@@ -110,7 +110,6 @@ def test_character_write_contract_truth_rejects_missing_create_side_effect():
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
 
-
 def test_character_write_contract_truth_rejects_missing_create_autofill_side_effect():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
