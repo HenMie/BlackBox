@@ -110,6 +110,41 @@ def test_character_write_contract_truth_rejects_missing_create_side_effect():
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
 
+
+def test_character_write_contract_truth_rejects_missing_create_autofill_side_effect():
+    module = _load_module()
+    fixture = module._read_json(module.CONTRACT_FIXTURE)
+    fixture["operations"][0]["python_side_effects"] = [
+        effect
+        for effect in fixture["operations"][0]["python_side_effects"]
+        if "ensure_default_fill_scheme" not in effect
+    ]
+
+    summary = _summary(module, fixture=fixture)
+
+    assert summary["checks"]["contract_fixture"][
+        "fixture_records_create_side_effects_and_nonclaims"
+    ] is False
+    assert summary["stop_line"]["contract_fixture_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_missing_python_create_autofill_setup():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/characters.py").read_text()
+    summary = _summary(
+        module,
+        python_router=router.replace(
+            "fill_scheme = await ensure_default_fill_scheme(db, user.id)",
+            "fill_scheme = None",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["python_router_schema"][
+        "python_create_router_keeps_default_scaffolding_and_autofill_side_effects"
+    ] is False
+    assert summary["stop_line"]["python_router_schema_ready"] is False
+
 def test_character_write_contract_truth_rejects_missing_create_preflight_helper():
     module = _load_module()
     source = (
