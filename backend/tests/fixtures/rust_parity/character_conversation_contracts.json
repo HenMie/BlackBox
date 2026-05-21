@@ -95,7 +95,7 @@
     "rust_preflight_stop_line": "Rust preflight is non-mutating internal prep only: it validates owned-character existence only and returns delete/cascade metadata; it must not execute DELETE or issue downstream cleanup deletes.",
     "rust_public_sidecar": "rust/crates/api-shell/src/public_api/characters.rs::delete_character",
     "rust_sidecar_query": "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2",
-    "gateway_surface": "DELETE /api/v1/characters/{character_id} is gateway-routed to Rust through the character detail regex; nginx accepts GET/DELETE/OPTIONS and non-allowed methods fall back to DEFAULT_API_UPSTREAM",
+    "gateway_surface": "DELETE /api/v1/characters/{character_id} is gateway-routed to Rust through the character detail regex; nginx accepts GET/DELETE/OPTIONS and non-allowed methods fall back to DEFAULT_API_UPSTREAM; exact DELETE fallback also falls back to DEFAULT_API_UPSTREAM for non-allowed traffic",
     "cascade_tables": [
       "prompt_templates",
       "memory_world_anchor",

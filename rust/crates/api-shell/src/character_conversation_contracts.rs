@@ -307,7 +307,7 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                     .to_string(),
             rust_public_sidecar: "rust/crates/api-shell/src/public_api/characters.rs::delete_character".to_string(),
             rust_sidecar_query: "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2".to_string(),
-            gateway_surface: "DELETE /api/v1/characters/{character_id} is gateway-routed to Rust through the character detail regex; nginx accepts GET/DELETE/OPTIONS and non-allowed method traffic falls back to DEFAULT_API_UPSTREAM".to_string(),
+            gateway_surface: "DELETE /api/v1/characters/{character_id} is gateway-routed to Rust through the character detail regex; nginx accepts GET/DELETE/OPTIONS and non-allowed methods fall back to DEFAULT_API_UPSTREAM; exact DELETE fallback also falls back to DEFAULT_API_UPSTREAM for non-allowed traffic".to_string(),
             cascade_tables: vec![
                 "prompt_templates".to_string(),
                 "memory_world_anchor".to_string(),
