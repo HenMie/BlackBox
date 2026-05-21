@@ -164,6 +164,23 @@ def test_character_write_contract_truth_rejects_missing_create_preflight_helper(
     assert summary["stop_line"]["rust_contract_surface_ready"] is False
 
 
+def test_character_write_contract_truth_rejects_mutating_create_preflight_sql():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/character_create_preflight.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        character_create_preflight_rs=source
+        + '\nconst BAD_CHARACTER_CREATE_INSERT: &str = "INSERT INTO ai_characters";\n',
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_create_preflight_helper_is_internal_non_mutating_create_field_gate"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
+
 def test_character_write_contract_truth_rejects_missing_python_create_preflight_call():
     module = _load_module()
     router = (REPO_ROOT / "backend/app/routers/characters.py").read_text()
@@ -207,6 +224,23 @@ def test_character_write_contract_truth_rejects_missing_update_preflight_helper(
             "pub async fn preflight_character_update_removed(",
             1,
         ),
+    )
+
+    assert summary["checks"]["rust_contract_surface"][
+        "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate"
+    ] is False
+    assert summary["stop_line"]["rust_contract_surface_ready"] is False
+
+
+def test_character_write_contract_truth_rejects_mutating_update_preflight_sql():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/character_update_preflight.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        character_update_preflight_rs=source
+        + '\nconst BAD_CHARACTER_UPDATE_SQL: &str = "UPDATE ai_characters";\n',
     )
 
     assert summary["checks"]["rust_contract_surface"][
