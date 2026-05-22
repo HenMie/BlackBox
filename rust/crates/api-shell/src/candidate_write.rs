@@ -35,7 +35,7 @@ use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
     CleanupArtifactClass, CleanupCandidatePlan, cleanup_artifact_scope,
-    plan_cleanup_candidates_for_scope, remove_cleanup_candidate_file,
+    execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
 };
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
@@ -1497,13 +1497,8 @@ impl SqlxCandidateWriteRepository {
         &self,
         plan: CleanupCandidatePlan,
     ) -> Result<u64, CandidateWriteError> {
-        let mut removed = 0_u64;
-        for candidate in plan.removal_candidates {
-            if remove_cleanup_candidate_file(&candidate)? {
-                removed += 1;
-            }
-        }
-        Ok(removed)
+        let report = execute_cleanup_candidate_plan(plan)?;
+        Ok(report.removed_candidates.len() as u64)
     }
 
     async fn cleanup_old_backups_for_user(

@@ -36,6 +36,18 @@ pub struct CleanupCandidatePlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupExecutionReport {
+    pub artifact_class: CleanupArtifactClass,
+    pub directory: PathBuf,
+    pub owner_user_id: Option<Uuid>,
+    pub keep: usize,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub removed_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub ignored_non_archive_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupPlanError {
     InvalidUserId,
     InvalidStorageRoot,
@@ -219,6 +231,30 @@ pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Re
     }
     fs::remove_file(&candidate.path)?;
     Ok(true)
+}
+
+pub fn execute_cleanup_candidate_plan(
+    plan: CleanupCandidatePlan,
+) -> io::Result<CleanupExecutionReport> {
+    let mut removed_candidates = vec![];
+    let mut skipped_candidates = vec![];
+    for candidate in plan.removal_candidates {
+        if remove_cleanup_candidate_file(&candidate)? {
+            removed_candidates.push(candidate);
+        } else {
+            skipped_candidates.push(candidate);
+        }
+    }
+    Ok(CleanupExecutionReport {
+        artifact_class: plan.artifact_class,
+        directory: plan.directory,
+        owner_user_id: plan.owner_user_id,
+        keep: plan.keep,
+        retained_candidates: plan.retained_candidates,
+        removed_candidates,
+        skipped_candidates,
+        ignored_non_archive_count: plan.ignored_non_archive_count,
+    })
 }
 
 fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, usize)> {
@@ -607,5 +643,59 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_reports_removed_and_skipped_candidates() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-report-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"stale").expect("stale archive should be written");
+        let missing = scope.directory.join("2026-04-02.tar.gz");
+        let fresh = scope.directory.join("2026-04-03.tar.gz");
+        std::fs::write(&fresh, b"fresh").expect("fresh archive should be written");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 1,
+            retained_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-03.tar.gz".to_string(),
+                path: fresh.clone(),
+            }],
+            removal_candidates: vec![
+                CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: stale.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: "2026-04-02.tar.gz".to_string(),
+                    path: missing.clone(),
+                },
+            ],
+            ignored_non_archive_count: 0,
+        })
+        .expect("report should be created");
+
+        assert_eq!(report.artifact_class, CleanupArtifactClass::Backup);
+        assert_eq!(report.owner_user_id, Some(user_id));
+        assert_eq!(report.directory, scope.directory);
+        assert_eq!(report.keep, 1);
+        assert_eq!(names(&report.removed_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-02.tar.gz"]);
+        assert_eq!(
+            names(&report.retained_candidates),
+            vec!["2026-04-03.tar.gz"]
+        );
+        assert!(!stale.exists());
+        assert!(fresh.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 }
