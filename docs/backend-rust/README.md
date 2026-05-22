@@ -1346,7 +1346,11 @@ work:
    contracts are Phase 2 prep only with `rust-moments-worker`,
    `rust-diary-worker`, `rust.moments.publish.execute`,
    `rust.moments.ai_reply.execute`, and `rust.diary.generate.execute` envelope
-   shapes below any LLM/DB mutation owner transfer, and
+   shapes below any LLM/DB mutation owner transfer, `.env.example` and
+   `.env.dev.example` expose the default `RUST_MOMENTS_QUEUE_NAME`,
+   `RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME`, `RUST_DIARY_QUEUE_NAME`, and
+   `RUST_DIARY_DEAD_LETTER_QUEUE_NAME` contract queues for future runtime
+   wiring without adding a Rust moments/diary worker role, and
    `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory writeback and finalize workers,
    `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface

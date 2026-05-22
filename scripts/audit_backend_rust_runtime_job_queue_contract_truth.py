@@ -52,6 +52,8 @@ ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
 RAG_WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ENV_EXAMPLE = REPO_ROOT / ".env.example"
+ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
 
 EXPECTED_DOMAINS = [
     "memory_writeback_execute",
@@ -719,6 +721,18 @@ def audit_candidate_write_queue_source(source: str) -> dict[str, bool]:
             "execute_error_log_cleanup_runtime",
             "RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
             "error_log_cleanup_dead_letter_queue_name",
+            "moments_queue_name",
+            "RUST_MOMENTS_QUEUE_NAME",
+            "MOMENTS_WORKER_QUEUE_NAME",
+            "moments_dead_letter_queue_name",
+            "RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME",
+            "MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME",
+            "diary_queue_name",
+            "RUST_DIARY_QUEUE_NAME",
+            "DIARY_WORKER_QUEUE_NAME",
+            "diary_dead_letter_queue_name",
+            "RUST_DIARY_DEAD_LETTER_QUEUE_NAME",
+            "DIARY_WORKER_DEAD_LETTER_QUEUE_NAME",
             "handle_error_log_cleanup_failure",
             "materialize_error_log_cleanup_failure_disposition",
             "pub async fn run_maintenance_worker",
@@ -794,6 +808,17 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
             "python_runtime_gates_from_env",
             "runtime_metrics_payload_with_runtime_gates",
             "python_runtime_gates",
+        ),
+        "runtime_metrics_use_configurable_moments_diary_queue_names": _has_all(
+            app_rs,
+            "moments_queue_name: state.moments_queue_name.clone()",
+            "moments_dead_letter_queue_name: state.moments_dead_letter_queue_name.clone()",
+            "diary_queue_name: state.diary_queue_name.clone()",
+            "diary_dead_letter_queue_name: state.diary_dead_letter_queue_name.clone()",
+            "moments_queue_name: config.moments_queue_name.clone()",
+            "moments_dead_letter_queue_name: config.moments_dead_letter_queue_name.clone()",
+            "diary_queue_name: config.diary_queue_name.clone()",
+            "diary_dead_letter_queue_name: config.diary_dead_letter_queue_name.clone()",
         ),
     }
 
@@ -972,6 +997,21 @@ def audit_python_taskiq_truth(
                 "if not get_settings().PYTHON_MOMENTS_EMITTER_ENABLED:"
             )
             < moments_router.find("await moment_ai_reply_task.kiq(")
+        ),
+    }
+
+
+def audit_env_examples(env_example: str, env_dev_example: str) -> dict[str, bool]:
+    required = (
+        "RUST_MOMENTS_QUEUE_NAME=rust-moments-worker",
+        "RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME=rust-moments-worker-dead-letter",
+        "RUST_DIARY_QUEUE_NAME=rust-diary-worker",
+        "RUST_DIARY_DEAD_LETTER_QUEUE_NAME=rust-diary-worker-dead-letter",
+    )
+    return {
+        "env_example_exposes_moments_diary_contract_queues": _has_all(env_example, *required),
+        "env_dev_example_exposes_moments_diary_contract_queues": _has_all(
+            env_dev_example, *required
         ),
     }
 
@@ -1183,6 +1223,8 @@ def build_summary(
     rag_writeback_service: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    env_example: str,
+    env_dev_example: str,
 ) -> dict[str, Any]:
     runtime_contract_audit = audit_runtime_job_queue_contract_catalog(
         runtime_job_queue_contracts_rs,
@@ -1225,6 +1267,7 @@ def build_summary(
         error_log_service,
         rag_writeback_service,
     )
+    env_examples_audit = audit_env_examples(env_example, env_dev_example)
     readme_audit = audit_readme(backend_rust_readme)
     verification_audit = audit_verification_evidence(verification_evidence)
 
@@ -1245,6 +1288,7 @@ def build_summary(
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
+        "env_examples_ready": _ready(env_examples_audit),
         "readme_ready": _ready(readme_audit),
         "verification_evidence_ready": _ready(verification_audit),
     }
@@ -1280,6 +1324,8 @@ def build_summary(
             "backup_restore_service": display_path(BACKUP_RESTORE_SERVICE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "env_example": display_path(ENV_EXAMPLE),
+            "env_dev_example": display_path(ENV_DEV_EXAMPLE),
         },
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
@@ -1294,6 +1340,7 @@ def build_summary(
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
+            "env_examples": env_examples_audit,
             "readme": readme_audit,
             "verification_evidence": verification_audit,
         },
@@ -1357,6 +1404,8 @@ def main() -> int:
         rag_writeback_service=_read(RAG_WRITEBACK_SERVICE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        env_example=_read(ENV_EXAMPLE),
+        env_dev_example=_read(ENV_DEV_EXAMPLE),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "runtime-job-queue-contract-truth-summary.json").write_text(

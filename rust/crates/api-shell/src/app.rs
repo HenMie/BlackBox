@@ -1177,10 +1177,10 @@ pub fn build_app_state_from_config(
         memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
         export_queue_name: config.export_queue_name.clone(),
         backup_queue_name: config.backup_queue_name.clone(),
-        moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
-        moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
-        diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
-        diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
+        moments_queue_name: config.moments_queue_name.clone(),
+        moments_dead_letter_queue_name: config.moments_dead_letter_queue_name.clone(),
+        diary_queue_name: config.diary_queue_name.clone(),
+        diary_dead_letter_queue_name: config.diary_dead_letter_queue_name.clone(),
         error_log_cleanup_queue_name: config.error_log_cleanup_queue_name.clone(),
         error_log_cleanup_dead_letter_queue_name: config
             .error_log_cleanup_dead_letter_queue_name

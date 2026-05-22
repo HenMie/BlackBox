@@ -87,6 +87,8 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "env_example": (REPO_ROOT / ".env.example").read_text(),
+        "env_dev_example": (REPO_ROOT / ".env.dev.example").read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -109,6 +111,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
+        "env_examples_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "runtime_job_queue_contract_truth_ready": True,
@@ -752,6 +755,38 @@ def test_app_missing_runtime_queue_parity_surface_fails_audit():
     )
 
     assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_app_missing_moments_diary_queue_config_passthrough_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "moments_queue_name: config.moments_queue_name.clone()",
+            'moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string()',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_env_examples_missing_moments_diary_queues_fail_audit():
+    module = _load_module()
+    env_example = (REPO_ROOT / ".env.example").read_text()
+    summary = _summary(
+        module,
+        env_example=env_example.replace(
+            "RUST_MOMENTS_QUEUE_NAME=rust-moments-worker\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["env_examples_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 

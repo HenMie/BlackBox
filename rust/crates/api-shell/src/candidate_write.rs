@@ -498,6 +498,10 @@ pub struct CandidateWriteConfig {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub moments_queue_name: String,
+    pub moments_dead_letter_queue_name: String,
+    pub diary_queue_name: String,
+    pub diary_dead_letter_queue_name: String,
     pub error_log_cleanup_queue_name: String,
     pub error_log_cleanup_dead_letter_queue_name: String,
     pub redis_url: String,
@@ -565,6 +569,14 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
+        let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
+        let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::DIARY_WORKER_QUEUE_NAME.to_string());
+        let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
         let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
             .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
         let error_log_cleanup_dead_letter_queue_name =
@@ -582,6 +594,10 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            moments_queue_name,
+            moments_dead_letter_queue_name,
+            diary_queue_name,
+            diary_dead_letter_queue_name,
             error_log_cleanup_queue_name,
             error_log_cleanup_dead_letter_queue_name,
             redis_url,
@@ -646,6 +662,14 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
+        let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
+        let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::DIARY_WORKER_QUEUE_NAME.to_string());
+        let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME")
+            .unwrap_or_else(|_| crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
         let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
             .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
         let error_log_cleanup_dead_letter_queue_name =
@@ -684,6 +708,10 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            moments_queue_name,
+            moments_dead_letter_queue_name,
+            diary_queue_name,
+            diary_dead_letter_queue_name,
             error_log_cleanup_queue_name,
             error_log_cleanup_dead_letter_queue_name,
             redis_url,
@@ -5139,6 +5167,16 @@ mod tests {
         assert_eq!(config.auth_refresh_ttl_days, 10);
         assert_eq!(config.bcrypt_cost, 14);
         assert!(config.openai_compat_litellm_enabled);
+        assert_eq!(config.moments_queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
+        assert_eq!(
+            config.moments_dead_letter_queue_name,
+            crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
+        );
+        assert_eq!(config.diary_queue_name, crate::DIARY_WORKER_QUEUE_NAME);
+        assert_eq!(
+            config.diary_dead_letter_queue_name,
+            crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME
+        );
     }
 
     #[test]
