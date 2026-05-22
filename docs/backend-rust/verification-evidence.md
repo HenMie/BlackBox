@@ -851,7 +851,7 @@ This verification maps table-fill/all apply-plan prep only:
 
 - it does **not** prove production memory_rebuild table_fill/all application runtime integration
 - it does **not** prove production table-fill/all owner transfer; Rust embedding execution is only integrated behind candidate_write when vectorized apply has conversation attribution, and Python fallback remains required for unattributed/default paths
-- it does **not** prove Rust token usage write or auto-fill orchestration migration
+- it does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration
 - it does **not** prove table_fill/all memory rebuild runtime migration
 - it does **not** prove live queue partition cutover, old-emitter shutdown, or rollback proof
 - it does **not** prove broad public `/api` cutover
@@ -1681,7 +1681,7 @@ This verification maps table-fill / auto-fill orchestration owner-boundary
 truth only:
 
 - it does **not** prove Rust table-fill application migration
-- it does **not** prove Rust token usage write or auto-fill orchestration migration
+- it does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration
 - it does **not** prove public table-fill / auto-fill route cutover
 - it does **not** prove scheduler, schema, or storage owner handoff
 - it does **not** prove Phase 5 decommission

@@ -74,11 +74,6 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def _function_tail(source: str, signature: str) -> str:
-    start = source.index(signature)
-    return source[start:]
-
-
 def audit_table_fill_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -117,25 +112,19 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
 
 def audit_writeback_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    finalize_section = _normalize(_function_tail(content, "async def memory_writeback_finalize_task("))
     return {
         "memory_writeback_finalize_keeps_python_auto_fill_followup_boundary": _has_all(
             normalized,
             "@broker.task async def memory_writeback_finalize_task(",
             "Python-owned follow-up after Rust consumer execution.",
-            "Rust owns dequeue + execute path; Python retains auto-fill ownership and final progress/result shaping for table-fill semantics.",
-        )
-        and _has_all(
-            finalize_section,
-            'status = str(execute_result.get("status") or "error")',
-            'prepared_progress_message_id = _parse_optional_uuid(',
-            'if prepared_progress_message_id is not None:',
-            'progress_msg_id = str(prepared_progress_message_id)',
+            "Rust owns dequeue + execute path; Python retains auto-fill ownership and",
             "fill_result = await auto_fill_if_due(",
-            '"auto_filling"',
-            'auto_fill_status = "completed" if fill_result else "skipped"',
+            "plan = await _plan_table_fill_finalize_progress(",
+            "plan_candidate_memory_table_fill_finalize(",
+            'await _set_progress(user_id, progress_msg_id, "auto_filling", "running")',
+            'str(plan["auto_fill_step_status"])',
+            'str(plan["done_status"])',
             '"auto_fill": fill_result,',
-            'done_status = "error" if has_error else _map_execute_status_to_done_status(status)',
         ),
     }
 
@@ -270,7 +259,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "verification_keeps_table_fill_auto_fill_stop_line": _has_all(
             section,
             "does **not** prove Rust table-fill application migration",
-            "does **not** prove Rust auto-fill orchestration migration",
+            "does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration",
             "does **not** prove public table-fill / auto-fill route cutover",
             "does **not** prove scheduler, schema, or storage owner handoff",
             "does **not** prove Phase 5 decommission",

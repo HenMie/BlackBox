@@ -180,10 +180,10 @@ def test_verification_missing_storage_nonclaim_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
-            "does **not** prove scheduler, schema, or storage owner handoff",
+        verification_evidence=_replace_last(
+            verification,
+            "does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration",
             "does **not** prove owner state",
-            1,
         ),
     )
 
