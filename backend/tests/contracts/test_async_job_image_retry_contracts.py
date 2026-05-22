@@ -19,6 +19,23 @@ JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
 ASSET_ID = uuid.UUID("00000000-0000-0000-0000-000000000123")
 MESSAGE_ID = uuid.UUID("00000000-0000-0000-0000-000000000456")
 CONVERSATION_ID = uuid.UUID("00000000-0000-0000-0000-000000000789")
+GENERATED_FILENAME = "generated_abcd1234.png"
+GENERATED_STORAGE_PATH = f"uploads/{USER_ID}/2026/05/12345678_{GENERATED_FILENAME}"
+GENERATED_UPLOAD_MARKER = "_rust_candidate_generated_image_upload"
+
+
+def _generated_candidate_asset(*, marked: bool = True, filename: str = GENERATED_FILENAME):
+    asset = SimpleNamespace(
+        id=ASSET_ID,
+        user_id=USER_ID,
+        filename=filename,
+        storage_path=f"uploads/{USER_ID}/2026/05/12345678_{filename}",
+        width=832,
+        height=1216,
+    )
+    if marked:
+        setattr(asset, GENERATED_UPLOAD_MARKER, True)
+    return asset
 
 
 class _ScriptedAdapter:
@@ -159,10 +176,13 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
         asset.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         return asset
 
+    async def _materialize_generated_path(user_id, filename, _mime_type):
+        return f"uploads/{user_id}/2026/05/12345678_{filename}"
+
     with patch(
         "app.services.image_gen.build_storage_path_for_runtime",
         new_callable=AsyncMock,
-        return_value="uploads/rust/generated.png",
+        side_effect=_materialize_generated_path,
     ) as mock_path, patch(
         "app.services.image_gen.save_file",
         new_callable=AsyncMock,
@@ -193,10 +213,11 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
     assert generated_filename.startswith("generated_")
     assert generated_filename.endswith(".png")
     assert mock_path.await_args.args[2] == "image/png"
+    expected_storage_path = f"uploads/{USER_ID}/2026/05/12345678_{generated_filename}"
     mock_upload.assert_awaited_once_with(
         user_id=USER_ID,
         filename=generated_filename,
-        storage_path="uploads/rust/generated.png",
+        storage_path=expected_storage_path,
         mime_type="image/png",
         file_size=9,
         checksum="abc123",
@@ -210,6 +231,8 @@ async def test_store_generated_image_candidate_write_uses_rust_upload_composite_
     db.execute.assert_not_awaited()
     assert created.id == ASSET_ID
     assert created.filename == generated_filename
+    assert created.storage_path == expected_storage_path
+    assert getattr(created, GENERATED_UPLOAD_MARKER) is True
 
 
 @pytest.mark.asyncio
@@ -427,13 +450,7 @@ async def test_execute_image_job_candidate_write_rolls_back_generated_image_uplo
     db.add = MagicMock()
     job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 1})
     adapter = _ScriptedAdapter(["success"])
-    asset = SimpleNamespace(
-        id=ASSET_ID,
-        user_id=USER_ID,
-        storage_path="uploads/rust/generated.png",
-        width=832,
-        height=1216,
-    )
+    asset = _generated_candidate_asset()
 
     with (
         patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
@@ -463,8 +480,43 @@ async def test_execute_image_job_candidate_write_rolls_back_generated_image_uplo
     mock_delete.assert_awaited_once_with(
         user_id=USER_ID,
         asset_id=ASSET_ID,
-        storage_path="uploads/rust/generated.png",
+        storage_path=GENERATED_STORAGE_PATH,
     )
+    db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_execute_image_job_candidate_write_refuses_to_delete_unmarked_generated_image_upload():
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 1})
+    adapter = _ScriptedAdapter(["success"])
+    asset = _generated_candidate_asset(marked=False)
+
+    with (
+        patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
+        patch("app.services.image_gen._store_generated_image", AsyncMock(return_value=asset)),
+        patch("app.services.image_gen.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.services.image_gen.link_message_media_for_candidate_runtime",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("link failed"),
+        ),
+        patch(
+            "app.services.image_gen.delete_media_upload_for_candidate_runtime",
+            new_callable=AsyncMock,
+        ) as mock_delete,
+    ):
+        updated = await execute_image_job(db, job)
+
+    assert updated.status == "failed"
+    assert updated.error_message.startswith(
+        "Rust generated image MessageMedia link failed and upload rollback failed: "
+    )
+    assert "link failed" in updated.error_message
+    assert "refused to delete unmarked generated-image upload" in updated.error_message
+    mock_delete.assert_not_awaited()
     db.add.assert_not_called()
 
 
@@ -475,13 +527,7 @@ async def test_execute_image_job_candidate_write_reports_generated_image_upload_
     db.add = MagicMock()
     job = _make_job({"initial_status": "pending", "initial_attempts": 0, "max_attempts": 1})
     adapter = _ScriptedAdapter(["success"])
-    asset = SimpleNamespace(
-        id=ASSET_ID,
-        user_id=USER_ID,
-        storage_path="uploads/rust/generated.png",
-        width=832,
-        height=1216,
-    )
+    asset = _generated_candidate_asset()
 
     with (
         patch("app.services.image_gen._resolve_image_adapter", AsyncMock(return_value=adapter)),
@@ -509,7 +555,7 @@ async def test_execute_image_job_candidate_write_reports_generated_image_upload_
     mock_delete.assert_awaited_once_with(
         user_id=USER_ID,
         asset_id=ASSET_ID,
-        storage_path="uploads/rust/generated.png",
+        storage_path=GENERATED_STORAGE_PATH,
     )
     db.add.assert_not_called()
 

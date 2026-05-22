@@ -38,6 +38,51 @@ from app.services.rust_candidate_write import rust_candidate_write_enabled
 
 logger = logging.getLogger(__name__)
 
+_GENERATED_IMAGE_CANDIDATE_UPLOAD_MARKER = "_rust_candidate_generated_image_upload"
+
+
+def _mark_generated_image_candidate_upload(asset: MediaAsset) -> None:
+    setattr(asset, _GENERATED_IMAGE_CANDIDATE_UPLOAD_MARKER, True)
+
+
+def _generated_image_candidate_upload_marked(asset: MediaAsset) -> bool:
+    return getattr(asset, _GENERATED_IMAGE_CANDIDATE_UPLOAD_MARKER, False) is True
+
+
+def _validate_generated_image_candidate_upload_rollback_target(
+    user_id: uuid.UUID,
+    asset: MediaAsset,
+) -> None:
+    if not _generated_image_candidate_upload_marked(asset):
+        raise RuntimeError(
+            "Rust generated image upload rollback refused to delete "
+            "unmarked generated-image upload"
+        )
+    if asset.user_id != user_id:
+        raise RuntimeError("Rust generated image upload rollback refused owner mismatch")
+    if not _is_non_nil_uuid(asset.id):
+        raise RuntimeError("Rust generated image upload rollback refused nil asset id")
+    if not isinstance(asset.filename, str) or not re.fullmatch(
+        r"generated_[0-9a-f]{8}\.(png|jpg)",
+        asset.filename,
+    ):
+        raise RuntimeError("Rust generated image upload rollback refused non-generated filename")
+    if not isinstance(asset.storage_path, str):
+        raise RuntimeError("Rust generated image upload rollback refused invalid storage path")
+
+    parts = asset.storage_path.split("/")
+    if (
+        len(parts) != 5
+        or parts[0] != "uploads"
+        or parts[1] != str(user_id)
+        or re.fullmatch(r"\d{4}", parts[2]) is None
+        or re.fullmatch(r"\d{2}", parts[3]) is None
+        or not 1 <= int(parts[3]) <= 12
+        or re.fullmatch(rf"[0-9a-f]{{8}}_{re.escape(asset.filename)}", parts[4]) is None
+    ):
+        raise RuntimeError("Rust generated image upload rollback refused invalid storage path")
+
+
 # ---- 13.1 TagParser ----
 
 # Pattern: image###( ... )### — content between parens is the payload
@@ -436,6 +481,8 @@ async def _store_generated_image(
             or asset.height != height
         ):
             raise RuntimeError("Rust generated image upload created asset metadata mismatch")
+        _mark_generated_image_candidate_upload(asset)
+        _validate_generated_image_candidate_upload_rollback_target(user_id, asset)
         return asset
 
     await save_file(storage_path, image_data)
@@ -460,6 +507,7 @@ async def _rollback_generated_image_candidate_upload(
     asset: MediaAsset,
 ) -> None:
     """Undo a Rust candidate-write generated image upload after link failure."""
+    _validate_generated_image_candidate_upload_rollback_target(user_id, asset)
     deleted = await delete_media_upload_for_candidate_runtime(
         user_id=user_id,
         asset_id=asset.id,
