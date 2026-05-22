@@ -3279,8 +3279,39 @@ async def test_backup_start_calls_generic_candidate_write_upstream():
 
 
 @pytest.mark.asyncio
+async def test_backup_start_rejects_malformed_target_date():
+    client = _successful_async_client(
+        {"job_id": str(JOB_ID), "status": "pending", "target_date": 20260415}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup start response validation failed",
+        ):
+            await create_candidate_backup_start(
+                user_id=USER_ID,
+                target_date="2026-04-15",
+            )
+
+
+@pytest.mark.asyncio
 async def test_export_start_calls_generic_candidate_write_upstream():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending"})
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -3293,7 +3324,11 @@ async def test_export_start_calls_generic_candidate_write_upstream():
     ):
         payload = await create_candidate_export_start(user_id=USER_ID)
 
-    assert payload == {"job_id": str(JOB_ID), "status": "pending"}
+    assert payload == {
+        "job_id": str(JOB_ID),
+        "status": "pending",
+        "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+    }
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/export/start",
         json={"user_id": str(USER_ID)},
@@ -3301,8 +3336,40 @@ async def test_export_start_calls_generic_candidate_write_upstream():
 
 
 @pytest.mark.asyncio
+async def test_export_start_rejects_malformed_message():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": 123,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="export start response validation failed",
+        ):
+            await create_candidate_export_start(user_id=USER_ID)
+
+
+@pytest.mark.asyncio
 async def test_restore_start_calls_generic_candidate_write_upstream():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending"})
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Restore job started. Your data will be read-only during restore.",
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -3318,11 +3385,44 @@ async def test_restore_start_calls_generic_candidate_write_upstream():
             filename="2026-04-15.tar.gz",
         )
 
-    assert payload == {"job_id": str(JOB_ID), "status": "pending"}
+    assert payload == {
+        "job_id": str(JOB_ID),
+        "status": "pending",
+        "message": "Restore job started. Your data will be read-only during restore.",
+    }
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/start",
         json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
     )
+
+
+@pytest.mark.asyncio
+async def test_restore_start_rejects_malformed_message():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": 123,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore start response validation failed",
+        ):
+            await create_candidate_restore_start(
+                user_id=USER_ID,
+                filename="2026-04-15.tar.gz",
+            )
 
 
 @pytest.mark.asyncio
@@ -3366,6 +3466,46 @@ async def test_cleanup_retention_preview_posts_payload_to_backup_upstream():
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-preview",
         json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},
     )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_preview_rejects_malformed_preview_only_flag():
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "directory_exists": True,
+            "keep": 2,
+            "retained_count": 2,
+            "removal_count": 1,
+            "ignored_non_archive_count": 0,
+            "retained_candidates": [],
+            "removal_candidates": [],
+            "preview_only": "yes",
+            "stop_line": "preview-only: does not delete files",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="cleanup retention preview response validation failed",
+        ):
+            await preview_candidate_cleanup_retention(
+                user_id=USER_ID,
+                artifact_class="backup",
+                keep=2,
+            )
 
 
 @pytest.mark.asyncio
@@ -3465,7 +3605,24 @@ async def test_cleanup_retention_execute_rejects_malformed_candidate_lists():
 
 @pytest.mark.asyncio
 async def test_cleanup_retention_preview_omits_keep_when_not_supplied():
-    client = _successful_async_client({"preview_only": True})
+    client = _successful_async_client(
+        {
+            "artifact_class": "export",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/exports/user",
+            "directory_exists": True,
+            "keep": 2,
+            "retained_count": 2,
+            "removal_count": 1,
+            "ignored_non_archive_count": 0,
+            "retained_candidates": [],
+            "removal_candidates": [
+                {"filename": "old.tar.gz", "path": "/app/storage/exports/user/old.tar.gz"}
+            ],
+            "preview_only": True,
+            "stop_line": "preview-only: does not delete files",
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",

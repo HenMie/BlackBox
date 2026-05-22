@@ -136,6 +136,12 @@ _MESSAGE_MEDIA_OWNER_GATE_VALIDATION_ERROR = (
 _MESSAGE_MEDIA_LINK_VALIDATION_ERROR = (
     "Rust message media link response validation failed"
 )
+_BACKUP_START_VALIDATION_ERROR = "Rust backup start response validation failed"
+_EXPORT_START_VALIDATION_ERROR = "Rust export start response validation failed"
+_RESTORE_START_VALIDATION_ERROR = "Rust restore start response validation failed"
+_CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR = (
+    "Rust cleanup retention preview response validation failed"
+)
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -2085,11 +2091,13 @@ async def create_candidate_export_start(
     *,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/export/start",
-        {
-            "user_id": str(user_id),
-        },
+    return _validate_candidate_export_start_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/export/start",
+            {
+                "user_id": str(user_id),
+            },
+        )
     )
 
 
@@ -2098,12 +2106,14 @@ async def create_candidate_backup_start(
     user_id: uuid.UUID,
     target_date: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/backup/start",
-        {
-            "user_id": str(user_id),
-            "target_date": target_date,
-        },
+    return _validate_candidate_backup_start_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/backup/start",
+            {
+                "user_id": str(user_id),
+                "target_date": target_date,
+            },
+        )
     )
 
 
@@ -2112,13 +2122,204 @@ async def create_candidate_restore_start(
     user_id: uuid.UUID,
     filename: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/start",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-        },
+    return _validate_candidate_restore_start_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/start",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+            },
+        )
     )
+
+
+def _validate_candidate_backup_start_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "target_date",
+    }:
+        raise CandidateWriteClientError(
+            _BACKUP_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _BACKUP_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["job_id"], str) or not isinstance(payload["status"], str):
+        raise CandidateWriteClientError(
+            _BACKUP_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _BACKUP_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["target_date"], str):
+        raise CandidateWriteClientError(
+            _BACKUP_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _BACKUP_START_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_export_start_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+    }:
+        raise CandidateWriteClientError(
+            _EXPORT_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _EXPORT_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["job_id"], str) or not isinstance(payload["status"], str):
+        raise CandidateWriteClientError(
+            _EXPORT_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _EXPORT_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["message"], str):
+        raise CandidateWriteClientError(
+            _EXPORT_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _EXPORT_START_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_restore_start_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+    }:
+        raise CandidateWriteClientError(
+            _RESTORE_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["job_id"], str) or not isinstance(payload["status"], str):
+        raise CandidateWriteClientError(
+            _RESTORE_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_START_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["message"], str):
+        raise CandidateWriteClientError(
+            _RESTORE_START_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_START_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_cleanup_retention_preview_response(
+    payload: dict[str, object],
+    *,
+    expected_artifact_class: str,
+    expected_keep: int | None,
+) -> dict[str, object]:
+    expected_keys = {
+        "artifact_class",
+        "owner_user_id",
+        "directory",
+        "directory_exists",
+        "keep",
+        "retained_count",
+        "removal_count",
+        "ignored_non_archive_count",
+        "retained_candidates",
+        "removal_candidates",
+        "preview_only",
+        "stop_line",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    if payload["artifact_class"] != expected_artifact_class or not isinstance(
+        payload["directory"], str
+    ):
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    if payload["owner_user_id"] is not None:
+        try:
+            owner_user_id = uuid.UUID(str(payload["owner_user_id"]))
+        except ValueError:
+            raise CandidateWriteClientError(
+                _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+            ) from None
+        if owner_user_id.int == 0:
+            raise CandidateWriteClientError(
+                _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+            )
+    if not isinstance(payload["directory_exists"], bool):
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    if not _is_strict_int(payload["keep"]) or payload["keep"] < 0:
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    if expected_keep is not None and payload["keep"] != expected_keep:
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    for key in ("retained_count", "removal_count", "ignored_non_archive_count"):
+        if not _is_strict_int(payload[key]) or payload[key] < 0:
+            raise CandidateWriteClientError(
+                _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+            )
+    for key in ("retained_candidates", "removal_candidates"):
+        value = payload[key]
+        if not isinstance(value, list):
+            raise CandidateWriteClientError(
+                _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+            )
+        for item in value:
+            if not isinstance(item, dict):
+                raise CandidateWriteClientError(
+                    _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+                    status_code=502,
+                    body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+                )
+            _validate_candidate_cleanup_retention_candidate(item)
+    if not isinstance(payload["preview_only"], bool) or payload["preview_only"] is not True:
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["stop_line"], str):
+        raise CandidateWriteClientError(
+            _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR},
+        )
+    return payload
 
 
 async def preview_candidate_cleanup_retention(
@@ -2133,9 +2334,13 @@ async def preview_candidate_cleanup_retention(
     }
     if keep is not None:
         payload["keep"] = keep
-    return await _post_candidate_write(
-        "/_internal/candidate-write/cleanup/retention-preview",
-        payload,
+    return _validate_candidate_cleanup_retention_preview_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/cleanup/retention-preview",
+            payload,
+        ),
+        expected_artifact_class=artifact_class,
+        expected_keep=keep,
     )
 
 
