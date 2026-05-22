@@ -55,6 +55,10 @@ def _summary(module, **overrides):
         "worker_handoff_evidence_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
         ).read_text(),
+        "memory_rebuild_table_fill_handoff_evidence_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/memory_rebuild_table_fill_handoff_evidence.rs"
+        ).read_text(),
         "scheduler_handoff_evidence_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
         ).read_text(),
@@ -110,6 +114,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "error_log_cleanup_plan_source_ready": True,
         "worker_owner_flip_guard_ready": True,
         "worker_handoff_evidence_ready": True,
+        "memory_rebuild_table_fill_handoff_evidence_ready": True,
         "scheduler_handoff_evidence_ready": True,
         "moments_diary_worker_contracts_source_ready": True,
         "candidate_write_queue_source_ready": True,
@@ -181,6 +186,29 @@ def test_scheduler_handoff_source_missing_no_dual_observation_fails_audit():
 
     assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_table_fill_handoff_source_missing_queue_partition_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/memory_rebuild_table_fill_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        memory_rebuild_table_fill_handoff_evidence_rs=source.replace(
+            "observation.rust_processing_queue_depth == 0",
+            "observation.rust_processing_queue_depth <= 999",
+            1,
+        ),
+    )
+
+    assert (
+        summary["stop_line"]["memory_rebuild_table_fill_handoff_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
 
 def test_source_missing_dual_completion_field_fails_audit():
     module = _load_module()

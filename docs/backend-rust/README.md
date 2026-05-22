@@ -1326,6 +1326,7 @@ work:
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
    `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`,
    `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
+   `memory_rebuild_table_fill_handoff_evidence.rs`,
    `scheduler_handoff_evidence.rs`, `moments_diary_worker_contracts.rs`,
    and `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
@@ -1342,7 +1343,17 @@ work:
    verification before any worker owner adoption, worker handoff evidence
    packet is Phase 2 decision evidence only and requires
    ready/processing/dead-letter/old-owner queue observation plus
-   no-dual-consumer evidence before any owner flip decision, scheduler handoff evidence packet is Phase 2 decision evidence only and requires job-semantics approval evidence, live scheduler uniqueness observation, Python old-emitter shutdown evidence, no-dual-scheduler observation, rollback behavior, in-flight duplicate policy, and rollback-target evidence before any scheduler owner flip decision, moments/diary worker
+   no-dual-consumer evidence before any owner flip decision, memory rebuild
+   table_fill/all handoff evidence packet is Phase 2 decision evidence only and
+   requires table-fill runtime parity evidence, finalize/token follow-up
+   evidence, Python old-emitter shutdown evidence, queue partition observation,
+   no-dual-consumer observation, in-flight rollback policy, and rollback-target
+   evidence before any table_fill/all Rust queue adoption, scheduler handoff
+   evidence packet is Phase 2 decision evidence only and requires
+   job-semantics approval evidence, live scheduler uniqueness observation,
+   Python old-emitter shutdown evidence, no-dual-scheduler observation,
+   rollback behavior, in-flight duplicate policy, and rollback-target evidence
+   before any scheduler owner flip decision, moments/diary worker
    contracts are Phase 2 prep only with `rust-moments-worker`,
    `rust-diary-worker`, `rust.moments.publish.execute`,
    `rust.moments.ai_reply.execute`, and `rust.diary.generate.execute` envelope
@@ -1396,6 +1407,7 @@ work:
    production scheduler lock integration,
    **not** worker owner transfer, **not** Python old-consumer shutdown proof,
    **not** queue-drain proof, **not** worker handoff evidence completion,
+   **not** memory rebuild table_fill/all handoff evidence completion,
    **not** scheduler handoff evidence completion, **not** live old-emitter shutdown, **not** no-dual-scheduler production observation,
    **not** reliable-queue adapter production wiring,
    **not** memory writeback Python worker shutdown proof,

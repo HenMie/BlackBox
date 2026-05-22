@@ -25,6 +25,10 @@ WORKER_OWNER_FLIP_GUARD_RS = (
 WORKER_HANDOFF_EVIDENCE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
 )
+MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/memory_rebuild_table_fill_handoff_evidence.rs"
+)
 SCHEDULER_HANDOFF_EVIDENCE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
 )
@@ -69,6 +73,7 @@ EXPECTED_DOMAINS = [
     "moments_publish_ai_reply",
     "diary_generation",
     "memory_rebuild_table_fill_all",
+    "memory_rebuild_table_fill_handoff_evidence",
     "maintenance_error_log_cleanup",
     "reliable_queue_scaffold",
     "scheduler_lock_scaffold",
@@ -194,6 +199,28 @@ def audit_runtime_job_queue_contract_catalog(
             "app.services.memory_rebuild:memory_rebuild_task",
             "python TaskIQ worker",
             "Rust vectors-mode runtime does not migrate table_fill/all",
+        ),
+        "table_fill_handoff_contract_keeps_decision_evidence_nonclaim": _has_all(
+            json.dumps(rows["memory_rebuild_table_fill_handoff_evidence"], sort_keys=True),
+            "rust-memory-rebuild-table-fill-handoff-evidence",
+            "rust.memory_rebuild.table_fill_handoff.evaluate",
+            "table_fill / all memory rebuild modes",
+            "Python memory_rebuild_task remains current production and rollback producer/consumer",
+            "Rust table-fill runtime parity",
+            "finalize/token follow-up parity",
+            "Python old-emitter shutdown",
+            "queue partition",
+            "no-dual-consumer",
+            "in-flight rollback policy",
+            "rollback-target evidence",
+            "before any table_fill/all Rust queue adoption",
+            "does not enqueue table_fill/all Rust jobs",
+            "does not disable Python producers",
+            "does not change TaskIQ discovery",
+            "does not wire Rust queues to production",
+            "does not migrate table-fill runtime ownership",
+            "does not transfer public memory route ownership",
+            "does not retire Python",
         ),
         "runtime_contracts_record_in_flight_policy_and_dual_completion_for_every_domain": all(
             _has_all(
@@ -566,6 +593,82 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             "execute jobs",
             "transfer storage/artifact ownership",
             "retire Python",
+        ),
+    }
+
+
+def audit_memory_rebuild_table_fill_handoff_evidence_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "table_fill_handoff_evidence_declares_packet_and_decision": _has_all(
+            normalized,
+            "pub const MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE: &str =",
+            "pub struct MemoryRebuildTableFillQueuePartitionObservation",
+            "pub struct MemoryRebuildTableFillNoDualConsumerObservation",
+            "pub struct MemoryRebuildTableFillHandoffEvidenceInput",
+            "pub struct MemoryRebuildTableFillHandoffEvidenceDecision",
+            "pub fn evaluate_memory_rebuild_table_fill_handoff_evidence(",
+            "evaluate_memory_rebuild_owner_flip_guard(guard_input)",
+            "table_fill_handoff_evidence_ready: bool",
+        ),
+        "table_fill_handoff_evidence_requires_queue_partition_observation": _has_all(
+            normalized,
+            "rust_queue_name: String",
+            "rust_ready_queue_depth: u64",
+            "rust_processing_queue_name: String",
+            "rust_processing_queue_depth: u64",
+            "old_owner_queue_name: String",
+            "old_owner_domain_depth: u64",
+            "same_async_job_checked: bool",
+            "observation.rust_ready_queue_depth == 0",
+            "observation.rust_processing_queue_depth == 0",
+            "observation.old_owner_domain_depth == 0",
+            "observation.same_async_job_checked",
+        ),
+        "table_fill_handoff_evidence_requires_no_dual_consumer_observation": _has_all(
+            normalized,
+            "rust_consumer_identity: String",
+            "python_consumer_identity: String",
+            "python_consumer_stopped: bool",
+            "rust_consumer_single_owner: bool",
+            "same_async_job_checked: bool",
+            "&& observation.python_consumer_stopped",
+            "&& observation.rust_consumer_single_owner",
+            "&& observation.same_async_job_checked",
+        ),
+        "table_fill_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
+            normalized,
+            "rust_table_fill_runtime_ready: has_evidence(&input.rust_table_fill_runtime_evidence)",
+            "rust_finalize_followup_ready: has_evidence(&input.rust_finalize_followup_evidence)",
+            "python_old_emitter_shutdown_proven: has_evidence(",
+            "queue_partition_observed: queue_partition_observed(&input.queue_partition_observation)",
+            "no_dual_consumer_observed: no_dual_consumer_observed(",
+            "in_flight_rollback_policy_recorded: has_evidence(",
+            "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+        ),
+        "table_fill_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 decision evidence only",
+            "Rust table-fill runtime parity evidence",
+            "finalize/token follow-up evidence",
+            "Python old-emitter shutdown evidence",
+            "queue partition observation",
+            "no-dual-consumer observation",
+            "rollback-target evidence",
+            "does not enqueue table_fill/all Rust jobs",
+            "disable Python producers",
+            "change TaskIQ discovery",
+            "wire Rust queues to production",
+            "migrate table-fill runtime ownership",
+            "transfer public memory route ownership",
+            "retire Python",
+        ),
+        "table_fill_handoff_evidence_has_no_runtime_io": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "PgPool" not in source
+            and ".lpush(" not in source
+            and "memory_rebuild_task.kiq" not in source
         ),
     }
 
@@ -1120,6 +1223,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`error_log_cleanup_plan.rs`",
             "`worker_owner_flip_guard.rs`",
             "`worker_handoff_evidence.rs`",
+            "`memory_rebuild_table_fill_handoff_evidence.rs`",
             "`scheduler_handoff_evidence.rs`",
             "`moments_diary_worker_contracts.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
@@ -1139,6 +1243,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "status closeout parity",
             "verification before any worker owner adoption",
             "worker handoff evidence packet is Phase 2 decision evidence only",
+            "memory rebuild table_fill/all handoff evidence packet is Phase 2 decision evidence only",
+            "table-fill runtime parity evidence",
+            "queue partition observation",
+            "no-dual-consumer observation",
+            "before any table_fill/all Rust queue adoption",
             "scheduler handoff evidence packet is Phase 2 decision evidence only",
             "job-semantics approval evidence",
             "live scheduler uniqueness observation",
@@ -1179,6 +1288,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** worker owner transfer",
             "**not** Python old-consumer shutdown proof",
             "**not** worker handoff evidence completion",
+            "**not** memory rebuild table_fill/all handoff evidence completion",
             "**not** reliable-queue adapter production wiring",
             "**not** memory writeback Python worker shutdown proof",
             "**not** memory rebuild table-fill/all Python worker shutdown proof",
@@ -1209,6 +1319,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "error_log_cleanup_plan.rs",
             "worker_owner_flip_guard.rs",
             "worker_handoff_evidence.rs",
+            "memory_rebuild_table_fill_handoff_evidence.rs",
             "scheduler_handoff_evidence.rs",
             "moments_diary_worker_contracts.rs",
             "candidate_write.rs",
@@ -1232,6 +1343,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter",
             "worker owner-flip guard",
             "worker handoff evidence packet",
+            "memory rebuild table_fill/all handoff evidence packet",
             "scheduler handoff evidence packet",
             "moments/diary worker contracts",
             "rust-moments-worker",
@@ -1270,6 +1382,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove production scheduler lock integration",
             "does **not** prove worker owner transfer, Python old-consumer shutdown, queue-drain proof, reliable-queue adapter production wiring, or live worker handoff",
             "does **not** prove worker handoff evidence completion, live old-owner shutdown, live queue drain, or no-dual-consumer production observation",
+            "does **not** prove memory rebuild table_fill/all handoff evidence completion, Python old-emitter shutdown, queue partition proof, no-dual-consumer production observation, or table-fill/all runtime migration",
             "does **not** prove scheduler handoff evidence completion, live old-emitter shutdown, or no-dual-scheduler production observation",
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",
@@ -1302,6 +1415,7 @@ def build_summary(
     error_log_cleanup_plan_rs: str,
     worker_owner_flip_guard_rs: str,
     worker_handoff_evidence_rs: str,
+    memory_rebuild_table_fill_handoff_evidence_rs: str,
     scheduler_handoff_evidence_rs: str,
     moments_diary_worker_contracts_rs: str,
     runtime_job_queue_fixture: str,
@@ -1347,6 +1461,11 @@ def build_summary(
     worker_handoff_evidence_audit = audit_worker_handoff_evidence_source(
         worker_handoff_evidence_rs
     )
+    memory_rebuild_table_fill_handoff_evidence_audit = (
+        audit_memory_rebuild_table_fill_handoff_evidence_source(
+            memory_rebuild_table_fill_handoff_evidence_rs
+        )
+    )
     scheduler_handoff_evidence_audit = audit_scheduler_handoff_evidence_source(
         scheduler_handoff_evidence_rs
     )
@@ -1385,6 +1504,9 @@ def build_summary(
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
         "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
         "worker_handoff_evidence_ready": _ready(worker_handoff_evidence_audit),
+        "memory_rebuild_table_fill_handoff_evidence_ready": _ready(
+            memory_rebuild_table_fill_handoff_evidence_audit
+        ),
         "scheduler_handoff_evidence_ready": _ready(scheduler_handoff_evidence_audit),
         "moments_diary_worker_contracts_source_ready": _ready(
             moments_diary_worker_contracts_audit
@@ -1411,6 +1533,9 @@ def build_summary(
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
             "worker_handoff_evidence_rs": display_path(WORKER_HANDOFF_EVIDENCE_RS),
+            "memory_rebuild_table_fill_handoff_evidence_rs": display_path(
+                MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_RS
+            ),
             "scheduler_handoff_evidence_rs": display_path(SCHEDULER_HANDOFF_EVIDENCE_RS),
             "moments_diary_worker_contracts_rs": display_path(
                 MOMENTS_DIARY_WORKER_CONTRACTS_RS
@@ -1441,6 +1566,7 @@ def build_summary(
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
             "worker_owner_flip_guard": worker_owner_flip_guard_audit,
             "worker_handoff_evidence": worker_handoff_evidence_audit,
+            "memory_rebuild_table_fill_handoff_evidence": memory_rebuild_table_fill_handoff_evidence_audit,
             "scheduler_handoff_evidence": scheduler_handoff_evidence_audit,
             "moments_diary_worker_contracts": moments_diary_worker_contracts_audit,
             "candidate_write_queue_source": candidate_write_audit,
@@ -1490,6 +1616,9 @@ def main() -> int:
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
         worker_handoff_evidence_rs=_read(WORKER_HANDOFF_EVIDENCE_RS),
+        memory_rebuild_table_fill_handoff_evidence_rs=_read(
+            MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_RS
+        ),
         scheduler_handoff_evidence_rs=_read(SCHEDULER_HANDOFF_EVIDENCE_RS),
         moments_diary_worker_contracts_rs=_read(MOMENTS_DIARY_WORKER_CONTRACTS_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),

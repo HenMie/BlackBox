@@ -60,6 +60,7 @@ pub mod media_upload;
 pub mod memory_rebuild_owner_flip_guard;
 pub mod memory_rebuild_queue_partition_plan;
 pub mod memory_rebuild_runtime_start_gate;
+pub mod memory_rebuild_table_fill_handoff_evidence;
 pub mod memory_route_family_contracts;
 pub mod memory_table_fill_apply_plan;
 pub mod memory_table_fill_apply_runtime;
@@ -445,6 +446,13 @@ pub use memory_rebuild_runtime_start_gate::{
     MEMORY_REBUILD_RUNTIME_START_GATE_STOP_LINE, MemoryRebuildRuntimeStartGateDecision,
     MemoryRebuildRuntimeStartGateRequest, memory_rebuild_runtime_start_gate,
     validate_candidate_memory_rebuild_runtime_start_mode,
+};
+pub use memory_rebuild_table_fill_handoff_evidence::{
+    MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE,
+    MemoryRebuildTableFillHandoffEvidenceDecision, MemoryRebuildTableFillHandoffEvidenceInput,
+    MemoryRebuildTableFillNoDualConsumerObservation,
+    MemoryRebuildTableFillQueuePartitionObservation,
+    evaluate_memory_rebuild_table_fill_handoff_evidence,
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,

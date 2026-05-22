@@ -3854,7 +3854,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
 
-        assert_eq!(contracts.len(), 14);
+        assert_eq!(contracts.len(), 15);
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
@@ -3875,6 +3875,10 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
             .expect("memory_rebuild_table_fill_all queue contract should exist");
+        let table_fill_handoff = contracts
+            .iter()
+            .find(|contract| contract.domain == "memory_rebuild_table_fill_handoff_evidence")
+            .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
 
         assert_eq!(restore_trigger.queue, "taskiq");
         assert_eq!(
@@ -3904,6 +3908,15 @@ mod tests {
         );
         assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
         assert!(table_fill.stop_line.contains("table_fill/all"));
+        assert_eq!(
+            table_fill_handoff.task_name,
+            "rust.memory_rebuild.table_fill_handoff.evaluate"
+        );
+        assert!(
+            table_fill_handoff
+                .stop_line
+                .contains("does not migrate table-fill runtime ownership")
+        );
     }
 
     #[test]
@@ -5796,6 +5809,10 @@ mod tests {
             .iter()
             .find(|contract| contract["domain"] == "scheduler_handoff_evidence")
             .expect("scheduler_handoff_evidence queue contract should exist");
+        let table_fill_handoff_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "memory_rebuild_table_fill_handoff_evidence")
+            .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
         assert_eq!(
             restore_trigger_queue["consumer_owner"],
             "python TaskIQ restore worker"
@@ -5808,6 +5825,10 @@ mod tests {
         assert_eq!(
             scheduler_handoff_queue["task_name"],
             "rust.scheduler_handoff.evaluate"
+        );
+        assert_eq!(
+            table_fill_handoff_queue["task_name"],
+            "rust.memory_rebuild.table_fill_handoff.evaluate"
         );
         let route_family_contracts = json["public_route_family_migration_contracts"]["contracts"]
             .as_array()
