@@ -231,6 +231,10 @@ pub struct AppState {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub moments_queue_name: String,
+    pub moments_dead_letter_queue_name: String,
+    pub diary_queue_name: String,
+    pub diary_dead_letter_queue_name: String,
     pub error_log_cleanup_queue_name: String,
     pub error_log_cleanup_dead_letter_queue_name: String,
     pub db_pool: Option<sqlx::PgPool>,
@@ -989,6 +993,10 @@ async fn runtime_job_queue_metrics_for_state(state: &AppState) -> RuntimeJobQueu
         memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
         export_queue_name: state.export_queue_name.clone(),
         backup_queue_name: state.backup_queue_name.clone(),
+        moments_queue_name: state.moments_queue_name.clone(),
+        moments_dead_letter_queue_name: state.moments_dead_letter_queue_name.clone(),
+        diary_queue_name: state.diary_queue_name.clone(),
+        diary_dead_letter_queue_name: state.diary_dead_letter_queue_name.clone(),
         error_log_cleanup_queue_name: state.error_log_cleanup_queue_name.clone(),
         error_log_cleanup_dead_letter_queue_name: state
             .error_log_cleanup_dead_letter_queue_name
@@ -1169,6 +1177,10 @@ pub fn build_app_state_from_config(
         memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
         export_queue_name: config.export_queue_name.clone(),
         backup_queue_name: config.backup_queue_name.clone(),
+        moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
+        moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
+        diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
+        diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
         error_log_cleanup_queue_name: config.error_log_cleanup_queue_name.clone(),
         error_log_cleanup_dead_letter_queue_name: config
             .error_log_cleanup_dead_letter_queue_name
@@ -3062,6 +3074,11 @@ impl AppState {
             memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
             export_queue_name: "rust-export-artifact".to_string(),
             backup_queue_name: "rust-backup-artifact".to_string(),
+            moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
+            moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
+                .to_string(),
+            diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
+            diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
             error_log_cleanup_queue_name: crate::ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
             error_log_cleanup_dead_letter_queue_name:
                 crate::ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),

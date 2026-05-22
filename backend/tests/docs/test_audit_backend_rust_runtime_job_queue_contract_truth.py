@@ -55,6 +55,9 @@ def _summary(module, **overrides):
         "worker_handoff_evidence_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
         ).read_text(),
+        "moments_diary_worker_contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+        ).read_text(),
         "candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
@@ -102,6 +105,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "error_log_cleanup_plan_source_ready": True,
         "worker_owner_flip_guard_ready": True,
         "worker_handoff_evidence_ready": True,
+        "moments_diary_worker_contracts_source_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
@@ -695,6 +699,44 @@ def test_worker_handoff_evidence_missing_no_dual_consumer_gate_fails_audit():
 
     assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_moments_diary_worker_contract_missing_task_name_fails_audit():
+    module = _load_module()
+    contracts = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_worker_contracts_rs=contracts.replace(
+            'pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = "rust.moments.ai_reply.execute";',
+            'pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = "rust.moments.reply.removed";',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_worker_contracts_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_moments_diary_worker_contract_runtime_integration_fails_audit():
+    module = _load_module()
+    contracts = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_worker_contracts_rs=contracts
+        + "\nuse sqlx::PgPool; // not allowed in prep-only contract\n",
+    )
+
+    assert (
+        summary["details"]["moments_diary_worker_contracts"][
+            "worker_contracts_have_no_direct_io_or_runtime_integration"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["moments_diary_worker_contracts_source_ready"] is False
 
 
 def test_app_missing_runtime_queue_parity_surface_fails_audit():

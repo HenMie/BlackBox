@@ -25,6 +25,9 @@ WORKER_OWNER_FLIP_GUARD_RS = (
 WORKER_HANDOFF_EVIDENCE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
 )
+MOMENTS_DIARY_WORKER_CONTRACTS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+)
 ERROR_LOG_CLEANUP_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
 )
@@ -58,6 +61,8 @@ EXPECTED_DOMAINS = [
     "backup_artifact_execute",
     "restore_trigger_to_python_taskiq",
     "python_scheduler_cron_domains",
+    "moments_publish_ai_reply",
+    "diary_generation",
     "memory_rebuild_table_fill_all",
     "maintenance_error_log_cleanup",
     "reliable_queue_scaffold",
@@ -189,6 +194,33 @@ def audit_runtime_job_queue_contract_catalog(
             "must not both write/close out the same export AsyncJob job_id",
             "must not both write/close out the same backup AsyncJob job_id",
             "must not both delete for the same retention_days/requested_at cleanup envelope",
+        ),
+        "moments_worker_contract_keeps_nonclaim_stop_line": _has_all(
+            json.dumps(rows["moments_publish_ai_reply"], sort_keys=True),
+            "rust-moments-worker",
+            "rust.moments.publish.execute / rust.moments.ai_reply.execute",
+            "Python moment_publish_task and moment_ai_reply_task remain production owners",
+            "moment_publish:{request_key}:{user_id}:{character_id}:{trigger_type}",
+            "moment_ai_reply:{interaction_id}",
+            "rust-moments-worker-dead-letter",
+            "future active Rust moments envelopes must finish/retry/dead-letter",
+            "must not both create or close out the same AIMoment/AIMomentInteraction identity",
+            "not LLM generation",
+            "Python worker shutdown",
+            "Python retirement",
+        ),
+        "diary_worker_contract_keeps_nonclaim_stop_line": _has_all(
+            json.dumps(rows["diary_generation"], sort_keys=True),
+            "rust-diary-worker",
+            "rust.diary.generate.execute",
+            "Python diary_generation_task remains production owner",
+            "diary_generation:{target_date}:{user_id}:{character_id}",
+            "rust-diary-worker-dead-letter",
+            "future active Rust diary envelopes must finish/retry/dead-letter",
+            "must not both create or close out the same user_id/character_id/target_date diary identity",
+            "not LLM generation",
+            "Python worker shutdown",
+            "Python retirement",
         ),
         "rust_worker_lanes_keep_nonclaim_stop_lines": _has_all(
             json.dumps(rows, sort_keys=True),
@@ -511,6 +543,77 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             "retire Python",
         ),
     }
+
+def audit_moments_diary_worker_contracts_source(source: str) -> dict[str, bool]:
+    return {
+        "worker_contracts_declare_task_domains_and_queue_policy": _has_all(
+            source,
+            "pub const MOMENTS_WORKER_DOMAIN: &str = \"moments_publish_ai_reply\";",
+            "pub const DIARY_GENERATION_WORKER_DOMAIN: &str = \"diary_generation\";",
+            "pub const MOMENT_PUBLISH_EXECUTE_TASK_NAME: &str = \"rust.moments.publish.execute\";",
+            "pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = \"rust.moments.ai_reply.execute\";",
+            "pub const DIARY_GENERATION_EXECUTE_TASK_NAME: &str = \"rust.diary.generate.execute\";",
+            "pub const MOMENTS_WORKER_QUEUE_NAME: &str = \"rust-moments-worker\";",
+            "pub const MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME: &str = \"rust-moments-worker-dead-letter\";",
+            "pub const DIARY_WORKER_QUEUE_NAME: &str = \"rust-diary-worker\";",
+            "pub const DIARY_WORKER_DEAD_LETTER_QUEUE_NAME: &str = \"rust-diary-worker-dead-letter\";",
+            "MOMENTS_DIARY_WORKER_MAX_ATTEMPTS",
+            "MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS",
+            "MOMENTS_DIARY_WORKER_RETRY_DELAY_MS",
+        ),
+        "worker_contracts_materialize_payload_and_envelope_shapes": _has_all(
+            source,
+            "pub enum MomentsDiaryWorkerExecuteTask",
+            "MomentPublish",
+            "MomentAiReply",
+            "DiaryGenerate",
+            "pub struct MomentsDiaryWorkerRuntimeMessagePlan",
+            "pub struct MomentsDiaryWorkerTaskEnvelope",
+            "pub enum MomentsDiaryWorkerFailureDisposition",
+            "build_moment_publish_worker_message_plan",
+            "build_moment_ai_reply_worker_message_plan",
+            "build_diary_generation_worker_message_plan",
+            "build_moments_diary_worker_task_envelope",
+            "parse_moments_diary_worker_task_envelope",
+            "materialize_moments_diary_worker_failure_disposition",
+            "validate_moments_diary_worker_task_envelope",
+        ),
+        "worker_contracts_keep_idempotency_and_status_closeout_explicit": _has_all(
+            source,
+            "moment_publish:{request_key}:{user_id}:{character_id}",
+            "moment_ai_reply:{interaction_id}",
+            "diary_generation:{target_date}:{user_id}:{character_id}",
+            "future Rust AIMoment publish closeout",
+            "current Python moment_publish_task remains owner",
+            "future Rust AIMomentInteraction reply closeout",
+            "current Python moment_ai_reply_task remains owner",
+            "future Rust AIDiaryEntry closeout",
+            "current Python diary_generation_task remains owner",
+            "TaskNamePayloadMismatch",
+            "InvalidAttemptBudget",
+        ),
+        "worker_contracts_keep_runtime_nonclaims_explicit": _has_all(
+            source,
+            "Phase 2 prep only",
+            "do not call LLMs",
+            "write AIMoment/AIMomentInteraction/AIDiaryEntry rows",
+            "vectorize content",
+            "stop Python workers",
+            "drain TaskIQ",
+            "no-dual-consumer production observation",
+            "transfer scheduler/runtime ownership",
+            "retire Python",
+        ),
+        "worker_contracts_have_no_direct_io_or_runtime_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "generate_moment_content" not in source
+            and "generate_diary_content" not in source
+            and "db.commit" not in source
+            and "broker.task" not in source
+        ),
+    }
+
 
 def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
     return {
@@ -887,6 +990,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`error_log_cleanup_plan.rs`",
             "`worker_owner_flip_guard.rs`",
             "`worker_handoff_evidence.rs`",
+            "`moments_diary_worker_contracts.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
@@ -904,6 +1008,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "status closeout parity",
             "verification before any worker owner adoption",
             "worker handoff evidence packet is Phase 2 decision evidence only",
+            "moments/diary worker contracts are Phase 2 prep only",
+            "rust-moments-worker",
+            "rust-diary-worker",
             "ready/processing/dead-letter/old-owner queue observation",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
@@ -966,6 +1073,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "error_log_cleanup_plan.rs",
             "worker_owner_flip_guard.rs",
             "worker_handoff_evidence.rs",
+            "moments_diary_worker_contracts.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
@@ -987,6 +1095,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter",
             "worker owner-flip guard",
             "worker handoff evidence packet",
+            "moments/diary worker contracts",
+            "rust-moments-worker",
+            "rust-diary-worker",
             "error-log cleanup",
             "export/backup artifact workers",
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
@@ -1002,6 +1113,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
+            "rust.moments.publish.execute",
+            "rust.moments.ai_reply.execute",
+            "rust.diary.generate.execute",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
@@ -1049,6 +1163,7 @@ def build_summary(
     error_log_cleanup_plan_rs: str,
     worker_owner_flip_guard_rs: str,
     worker_handoff_evidence_rs: str,
+    moments_diary_worker_contracts_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -1090,6 +1205,9 @@ def build_summary(
     worker_handoff_evidence_audit = audit_worker_handoff_evidence_source(
         worker_handoff_evidence_rs
     )
+    moments_diary_worker_contracts_audit = audit_moments_diary_worker_contracts_source(
+        moments_diary_worker_contracts_rs
+    )
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -1121,6 +1239,9 @@ def build_summary(
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
         "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
         "worker_handoff_evidence_ready": _ready(worker_handoff_evidence_audit),
+        "moments_diary_worker_contracts_source_ready": _ready(
+            moments_diary_worker_contracts_audit
+        ),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -1142,6 +1263,9 @@ def build_summary(
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
             "worker_handoff_evidence_rs": display_path(WORKER_HANDOFF_EVIDENCE_RS),
+            "moments_diary_worker_contracts_rs": display_path(
+                MOMENTS_DIARY_WORKER_CONTRACTS_RS
+            ),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "backend_config": display_path(BACKEND_CONFIG),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
@@ -1166,6 +1290,7 @@ def build_summary(
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
             "worker_owner_flip_guard": worker_owner_flip_guard_audit,
             "worker_handoff_evidence": worker_handoff_evidence_audit,
+            "moments_diary_worker_contracts": moments_diary_worker_contracts_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -1212,6 +1337,7 @@ def main() -> int:
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
         worker_handoff_evidence_rs=_read(WORKER_HANDOFF_EVIDENCE_RS),
+        moments_diary_worker_contracts_rs=_read(MOMENTS_DIARY_WORKER_CONTRACTS_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         backend_config=_read(BACKEND_CONFIG),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),

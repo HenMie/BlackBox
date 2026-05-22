@@ -87,6 +87,10 @@ pub struct RuntimeJobQueueMetricNames {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub moments_queue_name: String,
+    pub moments_dead_letter_queue_name: String,
+    pub diary_queue_name: String,
+    pub diary_dead_letter_queue_name: String,
     pub error_log_cleanup_queue_name: String,
     pub error_log_cleanup_dead_letter_queue_name: String,
 }
@@ -292,6 +296,10 @@ pub fn default_runtime_job_queue_metric_names() -> RuntimeJobQueueMetricNames {
         memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
         export_queue_name: "rust-export-artifact".to_string(),
         backup_queue_name: "rust-backup-artifact".to_string(),
+        moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
+        moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
+        diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
+        diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
         error_log_cleanup_queue_name: "rust-maintenance-error-log-cleanup".to_string(),
         error_log_cleanup_dead_letter_queue_name: "rust-maintenance-error-log-cleanup-dead-letter"
             .to_string(),
@@ -360,6 +368,26 @@ pub fn runtime_job_queue_metric_targets(
             queue_depth: None,
             dead_letter_depth: None,
             retry_policy: "3-attempt retry then backup dead-letter queue",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "moments_publish_ai_reply",
+            queue_name: names.moments_queue_name.clone(),
+            dead_letter_queue_name: Some(names.moments_dead_letter_queue_name.clone()),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then moments worker dead-letter queue; contract only",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "diary_generation",
+            queue_name: names.diary_queue_name.clone(),
+            dead_letter_queue_name: Some(names.diary_dead_letter_queue_name.clone()),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then diary worker dead-letter queue; contract only",
             observation_status: "not_observed".to_string(),
             error: None,
         },
@@ -566,8 +594,8 @@ pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
             gate_type: "worker_stop_consuming",
             default_enabled: true,
             requested_enabled: true,
-            rust_replacement_surface: "no Rust moments publish/AI-reply worker owner yet",
-            shutdown_proof_status: "requested-state only; moments runtime remains Python-owned",
+            rust_replacement_surface: "rust moments publish/AI-reply worker contract only; no production owner flip",
+            shutdown_proof_status: "requested-state only; moments runtime remains Python-owned until worker handoff evidence passes",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_MOMENTS_EMITTER_ENABLED",
@@ -584,8 +612,8 @@ pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
             gate_type: "worker_stop_consuming",
             default_enabled: true,
             requested_enabled: true,
-            rust_replacement_surface: "no Rust diary generation worker owner yet",
-            shutdown_proof_status: "requested-state only; diary runtime remains Python-owned",
+            rust_replacement_surface: "rust diary generation worker contract only; no production owner flip",
+            shutdown_proof_status: "requested-state only; diary runtime remains Python-owned until worker handoff evidence passes",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
@@ -691,11 +719,28 @@ mod tests {
         assert!(metrics.route_family_counts.candidate_write > 0);
         assert!(metrics.route_family_counts.shadow > 0);
         assert!(metrics.route_family_counts.disabled > 0);
-        assert_eq!(metrics.job_queue_metrics.queues.len(), 7);
+        assert_eq!(metrics.job_queue_metrics.queues.len(), 9);
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "python_taskiq_shared"
                 && queue.queue_name == "taskiq"
                 && queue.observation_status == "redis_not_configured"
+        }));
+        assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
+            queue.domain == "moments_publish_ai_reply"
+                && queue.queue_name == "rust-moments-worker"
+                && queue.dead_letter_queue_name.as_deref()
+                    == Some("rust-moments-worker-dead-letter")
+                && queue
+                    .retry_policy
+                    .contains("3-attempt retry then moments worker dead-letter queue")
+        }));
+        assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
+            queue.domain == "diary_generation"
+                && queue.queue_name == "rust-diary-worker"
+                && queue.dead_letter_queue_name.as_deref() == Some("rust-diary-worker-dead-letter")
+                && queue
+                    .retry_policy
+                    .contains("3-attempt retry then diary worker dead-letter queue")
         }));
         assert!(
             metrics

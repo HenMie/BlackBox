@@ -1325,7 +1325,8 @@ work:
 39b. `runtime_job_queue_contracts.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
    `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`,
-   `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`, and
+   `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
+   `moments_diary_worker_contracts.rs`, and
    `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
    stop-lines executable. This freezes current truth that the Rust runtime
@@ -1341,7 +1342,11 @@ work:
    verification before any worker owner adoption, worker handoff evidence
    packet is Phase 2 decision evidence only and requires
    ready/processing/dead-letter/old-owner queue observation plus
-   no-dual-consumer evidence before any owner flip decision, and
+   no-dual-consumer evidence before any owner flip decision, moments/diary worker
+   contracts are Phase 2 prep only with `rust-moments-worker`,
+   `rust-diary-worker`, `rust.moments.publish.execute`,
+   `rust.moments.ai_reply.execute`, and `rust.diary.generate.execute` envelope
+   shapes below any LLM/DB mutation owner transfer, and
    `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory writeback and finalize workers,
    `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
@@ -1368,7 +1373,8 @@ work:
    handling remains drain/fail/requeue policy evidence only, dual-completion
    windows remain forbidden by contract rather than live shutdown proof, and
    `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter
-   observations for Rust queue names plus the shared Python TaskIQ queue and
+   observations for Rust queue names including moments/diary contract queues plus
+   the shared Python TaskIQ queue and
    read-only scheduler-lock target observations for backup/moments/diary cron
    lease keys, and Python runtime gate requested-state observations for worker,
    cron, and emitter gates, with stop-lines that say the metrics are
@@ -1393,7 +1399,8 @@ work:
    **not** backup/export/restore Python worker shutdown proof,
    **not** backup/export/restore emitter shutdown proof,
    **not** moment comment AI-reply emitter shutdown proof,
-   **not** moments/diary Python worker shutdown proof,
+   **not** moments/diary Python worker shutdown proof, **not** moments/diary
+   LLM generation or AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
    **not** error-log cleanup emitter shutdown proof,

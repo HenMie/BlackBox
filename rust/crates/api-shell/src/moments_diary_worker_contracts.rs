@@ -1,0 +1,470 @@
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub const MOMENTS_WORKER_DOMAIN: &str = "moments_publish_ai_reply";
+pub const DIARY_GENERATION_WORKER_DOMAIN: &str = "diary_generation";
+pub const MOMENT_PUBLISH_EXECUTE_TASK_NAME: &str = "rust.moments.publish.execute";
+pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = "rust.moments.ai_reply.execute";
+pub const DIARY_GENERATION_EXECUTE_TASK_NAME: &str = "rust.diary.generate.execute";
+pub const MOMENTS_WORKER_QUEUE_NAME: &str = "rust-moments-worker";
+pub const MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME: &str = "rust-moments-worker-dead-letter";
+pub const DIARY_WORKER_QUEUE_NAME: &str = "rust-diary-worker";
+pub const DIARY_WORKER_DEAD_LETTER_QUEUE_NAME: &str = "rust-diary-worker-dead-letter";
+pub const MOMENTS_DIARY_WORKER_MAX_ATTEMPTS: u32 = 3;
+pub const MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS: i64 = 300_000;
+pub const MOMENTS_DIARY_WORKER_RETRY_DELAY_MS: i64 = 60_000;
+pub const MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE: &str = "Moments/diary worker contracts are Phase 2 prep only: they materialize Rust-side task names, queue/dead-letter names, idempotency keys, retry/visibility-timeout policy, status closeout requirements, and failure disposition shape for future moments publish/AI-reply and diary generation workers, but they do not call LLMs, write AIMoment/AIMomentInteraction/AIDiaryEntry rows, vectorize content, stop Python workers, drain TaskIQ, prove no-dual-consumer production observation, transfer scheduler/runtime ownership, or retire Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MomentsDiaryWorkerExecuteTask {
+    MomentPublish {
+        user_id: Uuid,
+        character_id: Uuid,
+        trigger_type: String,
+        request_key: String,
+    },
+    MomentAiReply {
+        user_id: Uuid,
+        character_id: Uuid,
+        moment_id: Uuid,
+        interaction_id: Uuid,
+        moment_content: String,
+        user_comment: String,
+    },
+    DiaryGenerate {
+        user_id: Uuid,
+        character_id: Uuid,
+        target_date: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerRuntimeMessagePlan {
+    pub domain: &'static str,
+    pub queue_name: &'static str,
+    pub dead_letter_queue_name: &'static str,
+    pub task_name: &'static str,
+    pub idempotency_key: String,
+    pub max_attempts: u32,
+    pub visibility_timeout_ms: i64,
+    pub retry_delay_ms: i64,
+    pub status_closeout_owner: &'static str,
+    pub payload: MomentsDiaryWorkerExecuteTask,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerTaskEnvelope {
+    pub task_id: Uuid,
+    pub task_name: String,
+    pub kwargs: MomentsDiaryWorkerExecuteTask,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default = "default_moments_diary_worker_max_attempts")]
+    pub max_attempts: u32,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MomentsDiaryWorkerFailureDisposition {
+    Retry(MomentsDiaryWorkerTaskEnvelope),
+    DeadLetter(MomentsDiaryWorkerTaskEnvelope),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MomentsDiaryWorkerContractError {
+    EmptyTriggerType,
+    EmptyRequestKey,
+    EmptyMomentContent,
+    EmptyUserComment,
+    EmptyTargetDate,
+    UnexpectedTaskName,
+    TaskNamePayloadMismatch,
+    InvalidAttemptBudget,
+}
+
+fn default_moments_diary_worker_max_attempts() -> u32 {
+    MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+}
+
+pub fn build_moment_publish_worker_message_plan(
+    user_id: Uuid,
+    character_id: Uuid,
+    trigger_type: impl Into<String>,
+    request_key: impl Into<String>,
+) -> Result<MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerContractError> {
+    let trigger_type = trigger_type.into();
+    if trigger_type.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::EmptyTriggerType);
+    }
+    let request_key = request_key.into();
+    if request_key.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::EmptyRequestKey);
+    }
+
+    Ok(MomentsDiaryWorkerRuntimeMessagePlan {
+        domain: MOMENTS_WORKER_DOMAIN,
+        queue_name: MOMENTS_WORKER_QUEUE_NAME,
+        dead_letter_queue_name: MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
+        task_name: MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+        idempotency_key: format!(
+            "moment_publish:{request_key}:{user_id}:{character_id}:{}",
+            trigger_type.trim()
+        ),
+        max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+        visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
+        status_closeout_owner: "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner",
+        payload: MomentsDiaryWorkerExecuteTask::MomentPublish {
+            user_id,
+            character_id,
+            trigger_type,
+            request_key,
+        },
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
+pub fn build_moment_ai_reply_worker_message_plan(
+    user_id: Uuid,
+    character_id: Uuid,
+    moment_id: Uuid,
+    interaction_id: Uuid,
+    moment_content: impl Into<String>,
+    user_comment: impl Into<String>,
+) -> Result<MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerContractError> {
+    let moment_content = moment_content.into();
+    if moment_content.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::EmptyMomentContent);
+    }
+    let user_comment = user_comment.into();
+    if user_comment.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::EmptyUserComment);
+    }
+
+    Ok(MomentsDiaryWorkerRuntimeMessagePlan {
+        domain: MOMENTS_WORKER_DOMAIN,
+        queue_name: MOMENTS_WORKER_QUEUE_NAME,
+        dead_letter_queue_name: MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
+        task_name: MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+        idempotency_key: format!("moment_ai_reply:{interaction_id}"),
+        max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+        visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
+        status_closeout_owner: "future Rust AIMomentInteraction reply closeout; current Python moment_ai_reply_task remains owner",
+        payload: MomentsDiaryWorkerExecuteTask::MomentAiReply {
+            user_id,
+            character_id,
+            moment_id,
+            interaction_id,
+            moment_content,
+            user_comment,
+        },
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
+pub fn build_diary_generation_worker_message_plan(
+    user_id: Uuid,
+    character_id: Uuid,
+    target_date: impl Into<String>,
+) -> Result<MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerContractError> {
+    let target_date = target_date.into();
+    if target_date.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::EmptyTargetDate);
+    }
+
+    Ok(MomentsDiaryWorkerRuntimeMessagePlan {
+        domain: DIARY_GENERATION_WORKER_DOMAIN,
+        queue_name: DIARY_WORKER_QUEUE_NAME,
+        dead_letter_queue_name: DIARY_WORKER_DEAD_LETTER_QUEUE_NAME,
+        task_name: DIARY_GENERATION_EXECUTE_TASK_NAME,
+        idempotency_key: format!("diary_generation:{target_date}:{user_id}:{character_id}"),
+        max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+        visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
+        status_closeout_owner: "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner",
+        payload: MomentsDiaryWorkerExecuteTask::DiaryGenerate {
+            user_id,
+            character_id,
+            target_date,
+        },
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
+pub fn build_moments_diary_worker_task_envelope(
+    plan: &MomentsDiaryWorkerRuntimeMessagePlan,
+) -> Result<MomentsDiaryWorkerTaskEnvelope, MomentsDiaryWorkerContractError> {
+    validate_plan_payload_matches_task_name(plan)?;
+    Ok(MomentsDiaryWorkerTaskEnvelope {
+        task_id: Uuid::new_v4(),
+        task_name: plan.task_name.to_string(),
+        kwargs: plan.payload.clone(),
+        attempts: 0,
+        max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+        last_error: None,
+    })
+}
+
+pub fn parse_moments_diary_worker_task_envelope(
+    raw_payload: &str,
+) -> Result<MomentsDiaryWorkerTaskEnvelope, MomentsDiaryWorkerContractError> {
+    let envelope: MomentsDiaryWorkerTaskEnvelope = serde_json::from_str(raw_payload)
+        .map_err(|_| MomentsDiaryWorkerContractError::UnexpectedTaskName)?;
+    validate_moments_diary_worker_task_envelope(&envelope)?;
+    Ok(envelope)
+}
+
+pub fn materialize_moments_diary_worker_failure_disposition(
+    mut envelope: MomentsDiaryWorkerTaskEnvelope,
+    error: impl Into<String>,
+) -> Result<MomentsDiaryWorkerFailureDisposition, MomentsDiaryWorkerContractError> {
+    validate_moments_diary_worker_task_envelope(&envelope)?;
+    envelope.attempts = envelope.attempts.saturating_add(1);
+    validate_moments_diary_worker_attempt_budget(envelope.attempts, envelope.max_attempts)?;
+    envelope.last_error = Some(error.into().chars().take(500).collect());
+
+    if envelope.attempts >= envelope.max_attempts {
+        Ok(MomentsDiaryWorkerFailureDisposition::DeadLetter(envelope))
+    } else {
+        Ok(MomentsDiaryWorkerFailureDisposition::Retry(envelope))
+    }
+}
+
+pub fn validate_moments_diary_worker_task_envelope(
+    envelope: &MomentsDiaryWorkerTaskEnvelope,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    validate_moments_diary_worker_attempt_budget(envelope.attempts, envelope.max_attempts)?;
+    match (&*envelope.task_name, &envelope.kwargs) {
+        (
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentPublish {
+                trigger_type,
+                request_key,
+                ..
+            },
+        ) => {
+            if trigger_type.trim().is_empty() {
+                Err(MomentsDiaryWorkerContractError::EmptyTriggerType)
+            } else if request_key.trim().is_empty() {
+                Err(MomentsDiaryWorkerContractError::EmptyRequestKey)
+            } else {
+                Ok(())
+            }
+        }
+        (
+            MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentAiReply {
+                moment_content,
+                user_comment,
+                ..
+            },
+        ) => {
+            if moment_content.trim().is_empty() {
+                Err(MomentsDiaryWorkerContractError::EmptyMomentContent)
+            } else if user_comment.trim().is_empty() {
+                Err(MomentsDiaryWorkerContractError::EmptyUserComment)
+            } else {
+                Ok(())
+            }
+        }
+        (
+            DIARY_GENERATION_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::DiaryGenerate { target_date, .. },
+        ) => {
+            if target_date.trim().is_empty() {
+                Err(MomentsDiaryWorkerContractError::EmptyTargetDate)
+            } else {
+                Ok(())
+            }
+        }
+        (
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME
+            | MOMENT_AI_REPLY_EXECUTE_TASK_NAME
+            | DIARY_GENERATION_EXECUTE_TASK_NAME,
+            _,
+        ) => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+        _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
+    }
+}
+
+pub fn validate_moments_diary_worker_attempt_budget(
+    attempts: u32,
+    max_attempts: u32,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    if max_attempts == 0 || attempts > max_attempts {
+        return Err(MomentsDiaryWorkerContractError::InvalidAttemptBudget);
+    }
+    Ok(())
+}
+
+fn validate_plan_payload_matches_task_name(
+    plan: &MomentsDiaryWorkerRuntimeMessagePlan,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    validate_moments_diary_worker_task_envelope(&MomentsDiaryWorkerTaskEnvelope {
+        task_id: Uuid::nil(),
+        task_name: plan.task_name.to_string(),
+        kwargs: plan.payload.clone(),
+        attempts: 0,
+        max_attempts: plan.max_attempts,
+        last_error: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::uuid;
+
+    use super::{
+        DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
+        DIARY_WORKER_QUEUE_NAME, MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+        MOMENT_PUBLISH_EXECUTE_TASK_NAME, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+        MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
+        MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME, MomentsDiaryWorkerContractError,
+        MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
+        build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
+        build_moment_publish_worker_message_plan, build_moments_diary_worker_task_envelope,
+        materialize_moments_diary_worker_failure_disposition,
+        parse_moments_diary_worker_task_envelope,
+    };
+
+    const USER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000001");
+    const CHARACTER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000002");
+    const MOMENT_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000003");
+    const INTERACTION_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000004");
+
+    #[test]
+    fn moment_publish_contract_materializes_queue_policy_and_idempotency() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+
+        assert_eq!(plan.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(plan.queue_name, MOMENTS_WORKER_QUEUE_NAME);
+        assert_eq!(
+            plan.dead_letter_queue_name,
+            MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
+        );
+        assert_eq!(plan.task_name, MOMENT_PUBLISH_EXECUTE_TASK_NAME);
+        assert!(
+            plan.idempotency_key
+                .contains("moment_publish:2026-05-22T10:30Z")
+        );
+        assert_eq!(plan.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
+        assert!(
+            plan.status_closeout_owner
+                .contains("current Python moment_publish_task")
+        );
+        assert_eq!(plan.stop_line, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE);
+    }
+
+    #[test]
+    fn ai_reply_contract_uses_comment_interaction_as_idempotency_key() {
+        let plan = build_moment_ai_reply_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            MOMENT_ID,
+            INTERACTION_ID,
+            "moment content",
+            "user comment",
+        )
+        .expect("ai reply plan");
+
+        assert_eq!(plan.task_name, MOMENT_AI_REPLY_EXECUTE_TASK_NAME);
+        assert_eq!(
+            plan.idempotency_key,
+            format!("moment_ai_reply:{INTERACTION_ID}")
+        );
+        assert!(
+            plan.status_closeout_owner
+                .contains("current Python moment_ai_reply_task")
+        );
+        assert!(matches!(
+            plan.payload,
+            MomentsDiaryWorkerExecuteTask::MomentAiReply { .. }
+        ));
+    }
+
+    #[test]
+    fn diary_generation_contract_keeps_python_owner_boundary_explicit() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+
+        assert_eq!(plan.domain, DIARY_GENERATION_WORKER_DOMAIN);
+        assert_eq!(plan.queue_name, DIARY_WORKER_QUEUE_NAME);
+        assert_eq!(plan.task_name, DIARY_GENERATION_EXECUTE_TASK_NAME);
+        assert!(plan.idempotency_key.contains("diary_generation:2026-05-22"));
+        assert!(
+            plan.status_closeout_owner
+                .contains("current Python diary_generation_task")
+        );
+        assert!(plan.stop_line.contains("do not call LLMs"));
+        assert!(plan.stop_line.contains("do not"));
+        assert!(plan.stop_line.contains("stop Python workers"));
+    }
+
+    #[test]
+    fn envelopes_round_trip_and_reject_task_payload_mismatch() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+        let envelope =
+            build_moments_diary_worker_task_envelope(&plan).expect("valid envelope plan");
+        let raw = serde_json::to_string(&envelope).expect("serialize envelope");
+        let parsed = parse_moments_diary_worker_task_envelope(&raw).expect("parse valid envelope");
+        assert_eq!(parsed.task_name, DIARY_GENERATION_EXECUTE_TASK_NAME);
+        assert_eq!(parsed.kwargs, envelope.kwargs);
+
+        let wrong_task = raw.replace(
+            DIARY_GENERATION_EXECUTE_TASK_NAME,
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+        );
+        assert_eq!(
+            parse_moments_diary_worker_task_envelope(&wrong_task).unwrap_err(),
+            MomentsDiaryWorkerContractError::TaskNamePayloadMismatch
+        );
+    }
+
+    #[test]
+    fn failure_disposition_retries_then_dead_letters() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "random",
+            "manual-request-1",
+        )
+        .expect("moment publish plan");
+        let mut envelope =
+            build_moments_diary_worker_task_envelope(&plan).expect("valid envelope plan");
+
+        let retry = materialize_moments_diary_worker_failure_disposition(
+            envelope.clone(),
+            "temporary provider failure",
+        )
+        .expect("retry disposition");
+        let MomentsDiaryWorkerFailureDisposition::Retry(retry_envelope) = retry else {
+            panic!("first failure should retry");
+        };
+        assert_eq!(retry_envelope.attempts, 1);
+
+        envelope.attempts = envelope.max_attempts - 1;
+        let dead_letter =
+            materialize_moments_diary_worker_failure_disposition(envelope, "provider exhausted")
+                .expect("dead letter disposition");
+        let MomentsDiaryWorkerFailureDisposition::DeadLetter(dead_letter_envelope) = dead_letter
+        else {
+            panic!("max-attempt failure should dead-letter");
+        };
+        assert_eq!(
+            dead_letter_envelope.attempts,
+            dead_letter_envelope.max_attempts
+        );
+    }
+}

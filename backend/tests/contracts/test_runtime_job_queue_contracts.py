@@ -22,6 +22,8 @@ def test_runtime_job_queue_contract_has_expected_domains():
         "backup_artifact_execute",
         "restore_trigger_to_python_taskiq",
         "python_scheduler_cron_domains",
+        "moments_publish_ai_reply",
+        "diary_generation",
         "memory_rebuild_table_fill_all",
         "maintenance_error_log_cleanup",
         "reliable_queue_scaffold",
@@ -79,6 +81,36 @@ def test_runtime_job_queue_contract_keeps_table_fill_all_python_owned():
     assert table_fill["task_name"] == "app.services.memory_rebuild:memory_rebuild_task"
     assert table_fill["consumer_owner"] == "python TaskIQ worker"
     assert "table_fill/all" in table_fill["stop_line"]
+
+
+def test_runtime_job_queue_contract_keeps_moments_diary_worker_contracts_prep_only():
+    moments = _row("moments_publish_ai_reply")
+    diary = _row("diary_generation")
+
+    assert moments["queue"] == "rust-moments-worker"
+    assert (
+        moments["task_name"]
+        == "rust.moments.publish.execute / rust.moments.ai_reply.execute"
+    )
+    assert "Python moment_publish_task" in moments["consumer_owner"]
+    assert "moment_publish:{request_key}" in moments["idempotency_key"]
+    assert "moment_ai_reply:{interaction_id}" in moments["idempotency_key"]
+    assert moments["dead_letter"] == (
+        "rust-moments-worker-dead-letter receives failed envelopes after 3 "
+        "attempts; live stop-consuming handoff not proven"
+    )
+    assert "must not both create or close out" in moments["dual_completion_window"]
+    assert "not LLM generation" in moments["stop_line"]
+    assert "Python worker shutdown" in moments["stop_line"]
+
+    assert diary["queue"] == "rust-diary-worker"
+    assert diary["task_name"] == "rust.diary.generate.execute"
+    assert "Python diary_generation_task remains production owner" in diary["consumer_owner"]
+    assert "diary_generation:{target_date}" in diary["idempotency_key"]
+    assert "rust-diary-worker-dead-letter" in diary["dead_letter"]
+    assert "user_id/character_id/target_date diary identity" in diary["dual_completion_window"]
+    assert "AIDiaryEntry/vector DB mutation ownership" in diary["stop_line"]
+    assert "Python retirement" in diary["stop_line"]
 
 
 def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff_overclaim():

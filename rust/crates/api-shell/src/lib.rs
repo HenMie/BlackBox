@@ -79,6 +79,7 @@ pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod model_preset_read_contracts;
 pub mod moments_diary_cron_schedule;
+pub mod moments_diary_worker_contracts;
 pub mod observability;
 pub mod prompt_default_scaffolding;
 pub mod prompt_http_errors;
@@ -580,6 +581,21 @@ pub use moments_diary_cron_schedule::{
     build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
     build_moments_diary_cron_lease_gated_dispatch_plan, diary_cron_schedule_key,
     moments_cron_schedule_key,
+};
+pub use moments_diary_worker_contracts::{
+    DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
+    DIARY_WORKER_DEAD_LETTER_QUEUE_NAME, DIARY_WORKER_QUEUE_NAME,
+    MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+    MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+    MOMENTS_DIARY_WORKER_RETRY_DELAY_MS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+    MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
+    MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
+    MomentsDiaryWorkerFailureDisposition, MomentsDiaryWorkerRuntimeMessagePlan,
+    MomentsDiaryWorkerTaskEnvelope, build_diary_generation_worker_message_plan,
+    build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
+    build_moments_diary_worker_task_envelope, materialize_moments_diary_worker_failure_disposition,
+    parse_moments_diary_worker_task_envelope, validate_moments_diary_worker_attempt_budget,
+    validate_moments_diary_worker_task_envelope,
 };
 pub use observability::{
     PythonRuntimeGateMetric, PythonRuntimeGatesPayload, RUNTIME_JOB_QUEUE_METRICS_STOP_LINE,
