@@ -512,8 +512,7 @@ pub fn stage_restore_upload_files(
         return Err(RestoreArchiveInspectionError::Io(err.to_string()));
     }
     if backup_dir.exists() {
-        fs::remove_dir_all(backup_dir)
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let _ = fs::remove_dir_all(backup_dir);
     }
 
     Ok(RestoreUploadStageResult {
@@ -528,6 +527,9 @@ mod tests {
         fs::{self, File},
         io::Cursor,
     };
+
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     use flate2::{Compression, write::GzEncoder};
     use serde_json::json;
@@ -1052,6 +1054,48 @@ mod tests {
         );
         assert!(!stage_dir.exists());
         assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stage_restore_upload_files_keeps_uploads_visible_when_backup_cleanup_fails() {
+        let archive_path = temp_archive_path("stage-backup-cleanup-fails.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let locked_dir = uploads_dir.join("locked");
+        fs::create_dir_all(&locked_dir).expect("locked old uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
+        fs::write(locked_dir.join("old-nested.txt"), b"nested old upload")
+            .expect("old nested upload should write");
+        fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000))
+            .expect("locked dir permissions should be restricted");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let result =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect("backup cleanup failure should not break the upload stage commit");
+
+        assert_eq!(result.staged_files, vec!["uploads/user/image.png"]);
+        assert!(result.replaced_existing_uploads);
+        assert_eq!(
+            fs::read(uploads_dir.join("user/image.png")).expect("new upload should exist"),
+            b"new-image"
+        );
+        assert!(!stage_dir.exists());
+
+        if backup_dir.exists() {
+            fs::set_permissions(backup_dir.join("locked"), fs::Permissions::from_mode(0o700))
+                .expect("backup nested dir permissions should be repairable");
+        }
         let _ = fs::remove_dir_all(root);
     }
 }
