@@ -3854,7 +3854,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
 
-        assert_eq!(contracts.len(), 11);
+        assert_eq!(contracts.len(), 14);
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
@@ -3867,6 +3867,10 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "scheduler_lock_scaffold")
             .expect("scheduler_lock_scaffold queue contract should exist");
+        let scheduler_handoff = contracts
+            .iter()
+            .find(|contract| contract.domain == "scheduler_handoff_evidence")
+            .expect("scheduler_handoff_evidence queue contract should exist");
         let table_fill = contracts
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
@@ -3889,6 +3893,15 @@ mod tests {
             "rust.scheduler_lock.acquire_or_suppress_duplicate"
         );
         assert!(scheduler_lock.stop_line.contains("Phase 2 prep only"));
+        assert_eq!(
+            scheduler_handoff.task_name,
+            "rust.scheduler_handoff.evaluate"
+        );
+        assert!(
+            scheduler_handoff
+                .stop_line
+                .contains("does not transfer scheduler ownership")
+        );
         assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
         assert!(table_fill.stop_line.contains("table_fill/all"));
     }
@@ -5779,6 +5792,10 @@ mod tests {
             .iter()
             .find(|contract| contract["domain"] == "scheduler_lock_scaffold")
             .expect("scheduler_lock_scaffold queue contract should exist");
+        let scheduler_handoff_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "scheduler_handoff_evidence")
+            .expect("scheduler_handoff_evidence queue contract should exist");
         assert_eq!(
             restore_trigger_queue["consumer_owner"],
             "python TaskIQ restore worker"
@@ -5787,6 +5804,10 @@ mod tests {
         assert_eq!(
             scheduler_lock_queue["task_name"],
             "rust.scheduler_lock.acquire_or_suppress_duplicate"
+        );
+        assert_eq!(
+            scheduler_handoff_queue["task_name"],
+            "rust.scheduler_handoff.evaluate"
         );
         let route_family_contracts = json["public_route_family_migration_contracts"]["contracts"]
             .as_array()
