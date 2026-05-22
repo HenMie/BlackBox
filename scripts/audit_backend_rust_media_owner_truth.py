@@ -172,6 +172,9 @@ def audit_media_route_sources(
     normalized_rust_media_storage_path = _normalize(rust_media_storage_path)
     normalized_rust_media_asset = _normalize(rust_media_asset)
     normalized_rust_media_upload = _normalize(rust_media_upload)
+    normalized_rust_media_upload_impl = _normalize(
+        rust_media_upload.split("#[cfg(test)]", 1)[0]
+    )
     normalized_rust_message_media = _normalize(rust_message_media)
     return {
         "media_public_router_keeps_python_fallback_paths": _has_all(
@@ -534,6 +537,15 @@ def audit_media_route_sources(
             "validates_public_route_candidate_delete_gate",
             "public_route_candidate_delete_rejects_cross_user_storage_path",
             "pub async fn delete_media_upload(",
+            "let asset_response = delete_media_asset(pool, &asset_request).await?;",
+            "let file_response = delete_media_file(",
+            "async fn delete_media_upload_preserves_file_when_asset_delete_errors()",
+        )
+        and _has_in_order(
+            normalized_rust_media_upload_impl,
+            "pub async fn delete_media_upload(",
+            "let asset_response = delete_media_asset(pool, &asset_request).await?;",
+            "let file_response = delete_media_file(",
         )
         and _has_all(
             normalized_rust_message_media,

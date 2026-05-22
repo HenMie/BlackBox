@@ -340,13 +340,13 @@ pub async fn delete_media_upload(
     request: &MediaUploadDeleteRequest,
 ) -> Result<MediaUploadDeleteResponseContract, MediaUploadError> {
     let asset_request = validate_media_upload_delete_request(request)?;
+    let asset_response = delete_media_asset(pool, &asset_request).await?;
     let file_response = delete_media_file(
         storage_root,
         &MediaFileDeleteRequest {
             storage_path: request.storage_path.clone(),
         },
     )?;
-    let asset_response = delete_media_asset(pool, &asset_request).await?;
 
     Ok(MediaUploadDeleteResponseContract {
         asset: asset_response,
@@ -356,8 +356,11 @@ pub async fn delete_media_upload(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::Duration;
+
     use super::{
-        MediaUploadCreateRequest, MediaUploadDeleteRequest,
+        MediaUploadCreateRequest, MediaUploadDeleteRequest, delete_media_upload,
         materialize_media_upload_public_route_candidate_validation,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
@@ -645,5 +648,31 @@ mod tests {
 
         let error = validate_media_upload_delete_request(&request).expect_err("path should fail");
         assert_eq!(error.message(), "Invalid storage path");
+    }
+
+    #[tokio::test]
+    async fn delete_media_upload_preserves_file_when_asset_delete_errors() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-upload-delete-{}", Uuid::new_v4()));
+        let request = valid_delete_request();
+        let full_path = storage_root.join(&request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        fs::write(&full_path, b"still-visible").expect("existing media file should be created");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+
+        let error = delete_media_upload(&pool, &storage_root, &request)
+            .await
+            .expect_err("database delete should fail before file deletion starts");
+
+        assert!(error.message().contains("Media asset operation failed"));
+        assert!(
+            full_path.exists(),
+            "a failed DB delete must not remove the file first and leave visible MediaAsset metadata orphaned"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 }

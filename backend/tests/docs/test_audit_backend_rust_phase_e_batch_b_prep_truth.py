@@ -976,6 +976,40 @@ def test_rust_media_upload_public_gate_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_upload_delete_order_regression_fails_audit():
+    module = _load_module()
+    rust_media_upload = (REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "let asset_response = delete_media_asset(pool, &asset_request).await?;",
+            "let removed_asset_response = delete_media_asset(pool, &asset_request).await?;",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_upload_delete_file_preservation_regression_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "async fn delete_media_upload_preserves_file_when_asset_delete_errors()",
+            "async fn removed_delete_media_upload_preserves_file_when_asset_delete_errors()",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 
 def test_python_storage_path_shape_guard_missing_fails_audit():
     module = _load_module()
