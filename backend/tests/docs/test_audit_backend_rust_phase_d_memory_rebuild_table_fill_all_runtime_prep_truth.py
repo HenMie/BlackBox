@@ -43,6 +43,9 @@ def _summary(module, **overrides):
         "queue_partition_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_queue_partition_plan.rs"
         ).read_text(),
+        "owner_flip_guard_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_owner_flip_guard.rs"
+        ).read_text(),
         "runtime_start_gate_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_runtime_start_gate.rs"
         ).read_text(),
@@ -103,6 +106,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "rust_candidate_write_service_ready": True,
         "table_fill_apply_plan_source_ready": True,
         "queue_partition_plan_source_ready": True,
+        "owner_flip_guard_source_ready": True,
         "runtime_start_gate_source_ready": True,
         "table_fill_apply_runtime_source_ready": True,
         "table_fill_response_parser_source_ready": True,
@@ -307,6 +311,38 @@ def test_queue_partition_plan_runtime_wiring_fails_audit():
     ] is False
     assert summary["stop_line"]["queue_partition_plan_source_ready"] is False
 
+
+
+def test_owner_flip_guard_missing_no_dual_consumer_evidence_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        owner_flip_guard_rs=source.replace(
+            "no-dual-consumer evidence is missing",
+            "consumer check later",
+        ),
+    )
+
+    assert summary["checks"]["owner_flip_guard_source"][
+        "owner_flip_guard_turns_missing_primitives_into_decision_gate"
+    ] is False
+    assert summary["stop_line"]["owner_flip_guard_source_ready"] is False
+
+
+def test_owner_flip_guard_runtime_wiring_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/memory_rebuild_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(module, owner_flip_guard_rs=source + '\nredis::cmd("LPUSH");\n')
+
+    assert summary["checks"]["owner_flip_guard_source"][
+        "owner_flip_guard_stays_prep_not_runtime_wiring"
+    ] is False
+    assert summary["stop_line"]["owner_flip_guard_source_ready"] is False
 
 def test_runtime_start_gate_missing_table_fill_blocker_fails_audit():
     module = _load_module()
