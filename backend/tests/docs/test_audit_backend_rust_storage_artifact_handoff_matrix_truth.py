@@ -124,6 +124,27 @@ def test_fixture_missing_restore_executor_stop_line_fails_audit():
     assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
 
 
+def test_fixture_missing_cleanup_execute_scope_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_fixture=fixture.replace(
+            "candidate-write-gated retention-execute route for scoped backup/export deletion",
+            "cleanup execution details tracked elsewhere",
+            1,
+        ),
+    )
+
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_contract_catalog_ready"] is False
+    )
+    assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
+
+
 def test_app_missing_handoff_parity_payload_fails_audit():
     module = _load_module()
     app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

@@ -67,7 +67,7 @@
       "domain": "cleanup_authority",
       "artifact_class": "backup/export retention cleanup",
       "current_owner": "Python cleanup authority; Rust cleanup/retention primitives and mount scaffolds are preparation context only",
-      "rust_landed_scope": "cleanup_plan candidate selection, backup/export worker retention cleanup primitive, optional Rust cleanup-owner/artifact-worker storage scaffolds, and compose storage visibility plumbing",
+      "rust_landed_scope": "cleanup_plan candidate selection, retention preview route, candidate-write-gated retention-execute route for scoped backup/export deletion, optional Rust cleanup-owner/artifact-worker storage scaffolds, and compose storage visibility plumbing",
       "python_owned_stop_line": "cleanup-handoff proof runner is unsupported; Python cleaner remains current authority until all missing primitives and external sign-off are recorded",
       "required_missing_gates": [
         "new_owner_writes_every_artifact_class",

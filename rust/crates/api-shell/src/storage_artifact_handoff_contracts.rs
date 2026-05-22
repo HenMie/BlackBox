@@ -64,7 +64,7 @@ pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
                 domain: "cleanup_authority".to_string(),
                 artifact_class: "backup/export retention cleanup".to_string(),
                 current_owner: "Python cleanup authority; Rust cleanup/retention primitives and mount scaffolds are preparation context only".to_string(),
-                rust_landed_scope: "cleanup_plan candidate selection, backup/export worker retention cleanup primitive, optional Rust cleanup-owner/artifact-worker storage scaffolds, and compose storage visibility plumbing".to_string(),
+                rust_landed_scope: "cleanup_plan candidate selection, retention preview route, candidate-write-gated retention-execute route for scoped backup/export deletion, optional Rust cleanup-owner/artifact-worker storage scaffolds, and compose storage visibility plumbing".to_string(),
                 python_owned_stop_line: "cleanup-handoff proof runner is unsupported; Python cleaner remains current authority until all missing primitives and external sign-off are recorded".to_string(),
                 required_missing_gates: vec!["new_owner_writes_every_artifact_class".to_string(), "old_owner_stops_creating_new_artifacts".to_string(), "old_cleanup_path_disabled".to_string(), "rollback_discoverability_after_real_handoff".to_string(), "external_storage_signoff_verdict".to_string()],
                 narrow_acceptance_closed: false,

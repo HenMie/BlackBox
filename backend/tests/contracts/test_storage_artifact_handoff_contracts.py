@@ -48,6 +48,7 @@ def test_storage_artifact_handoff_contract_keeps_restore_media_cleanup_stop_line
     assert "uploads extraction" in restore["python_owned_stop_line"]
     assert "public_media_route_owner_flip" in media["required_missing_gates"]
     assert "MIME/dangerous-extension gate" in media["python_owned_stop_line"]
+    assert "candidate-write-gated retention-execute route" in cleanup["rust_landed_scope"]
     assert cleanup["required_missing_gates"] == [
         "new_owner_writes_every_artifact_class",
         "old_owner_stops_creating_new_artifacts",
