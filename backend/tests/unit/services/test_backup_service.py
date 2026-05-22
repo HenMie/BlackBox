@@ -960,6 +960,36 @@ class TestRestoreUserTaskCloseout:
 
 class TestBackupCronTask:
     @pytest.mark.asyncio
+    async def test_python_backup_cron_disabled_skips_without_database_or_emitter(self):
+        from app.services.backup import backup_cron_task
+
+        with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(PYTHON_BACKUP_CRON_ENABLED=False),
+            ),
+            patch("app.services.backup.async_session") as mock_session,
+            patch("app.services.backup.rust_candidate_write_enabled") as mock_rust_enabled,
+            patch(
+                "app.services.backup.create_candidate_backup_start",
+                new_callable=AsyncMock,
+            ) as mock_start,
+            patch("app.services.backup.create_backup", new_callable=AsyncMock) as mock_create,
+        ):
+            result = await backup_cron_task()
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_backup_cron_disabled",
+            "total": 0,
+            "results": [],
+        }
+        mock_session.assert_not_called()
+        mock_rust_enabled.assert_not_called()
+        mock_start.assert_not_awaited()
+        mock_create.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_candidate_write_cron_delegates_to_rust_backup_start(self):
         from app.services.backup import backup_cron_task
 
@@ -989,6 +1019,10 @@ class TestBackupCronTask:
         ]
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(PYTHON_BACKUP_CRON_ENABLED=True),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
             patch(
@@ -1089,6 +1123,10 @@ class TestBackupCronTask:
         today = date(2026, 4, 19)
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(PYTHON_BACKUP_CRON_ENABLED=True),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
             patch(
@@ -1145,6 +1183,10 @@ class TestBackupCronTask:
         archive_path.stat.return_value.st_size = 4096
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(PYTHON_BACKUP_CRON_ENABLED=True),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=False),
             patch(

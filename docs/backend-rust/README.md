@@ -530,6 +530,7 @@ work:
 28a. `audit_backend_rust_backup_creation_cron_owner_truth.py` now audits
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,
+   `backend/app/config.py`,
    `backend/app/taskiq_scheduler.py`,
    `rust/crates/api-shell/src/backup_cron_schedule.rs`,
    `route-owner-manifest-v0.md`,
@@ -538,26 +539,31 @@ work:
    as a split producer/runtime boundary: exact-match public backup trigger plus
    candidate_write cron producer delegation can land on Rust, with the cron
    branch now validating the Rust start response identity before reporting
-   success, and the Rust backup cron schedule plan is Phase 2 prep only rather
-   than scheduler integration, artifact handoff, or Python retirement; the
-   lease-gated dispatch helper only allows candidate dispatch after an acquired
-   scheduler lease decision, and backup artifact creation/cleanup/storage owner
-   chain and scheduler wiring remain Python-owned / Python-gated rather than
-   drifting into backup artifact handoff, scheduler ownership transfer, or
-   Phase 5 decommission claims.
+   success, the default-on `PYTHON_BACKUP_CRON_ENABLED` gate providing an
+   explicit future old-emitter stop-writing control surface, and the Rust backup
+   cron schedule plan is Phase 2 prep only rather than scheduler integration,
+   artifact handoff, or Python retirement; the lease-gated dispatch helper only
+   allows candidate dispatch after an acquired scheduler lease decision, and
+   backup artifact creation/cleanup/storage owner chain and scheduler wiring
+   remain Python-owned / Python-gated rather than drifting into backup artifact
+   handoff, scheduler ownership transfer, old-emitter shutdown proof, or Phase 5
+   decommission claims.
 28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits
    `backend/app/services/moments.py`,
    `backend/app/services/diary.py`,
+   `backend/app/config.py`,
    `backend/app/taskiq_scheduler.py`,
    `rust/crates/api-shell/src/moments_diary_cron_schedule.rs`,
    `route-owner-manifest-v0.md`, and
    `phase3-prereq-execution-plan.md` so moments/diary cron stays grounded as
    Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
-   truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep
-   only rather than cron-runtime handoff, scheduler owner transfer,
-   auto-post/auto-generation handoff, or Phase 5 decommission claims; the
-   lease-gated dispatch helper only allows candidate dispatch after an acquired
-   scheduler lease decision.
+   truth, with default-on `PYTHON_MOMENTS_CRON_ENABLED` and
+   `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter
+   stop-writing control surfaces, and with the Rust moments/diary cron schedule
+   plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler
+   owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission
+   claims; the lease-gated dispatch helper only allows candidate dispatch after
+   an acquired scheduler lease decision.
 28b1. Phase D cron-domain prep remains prep-only in shared integration docs:
    `job-semantics-adr-template.md` already freezes the minute-scheduled
    duplicate-avoidance semantics for backup/moments/diary cron and requires

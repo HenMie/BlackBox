@@ -10,6 +10,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
+BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 DIARY_ROUTER = REPO_ROOT / "backend/app/routers/diary.py"
 DIARY_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/diary.rs"
@@ -110,6 +111,9 @@ def audit_moments_service(content: str) -> dict[str, bool]:
         "moments_cron_keeps_python_schedule_evaluation_and_publish_semantics": _has_all(
             normalized,
             "@broker.task(schedule=[{\"cron\": \"* * * * *\"}]) async def moment_cron_task(",
+            "settings = get_settings()",
+            "if not settings.PYTHON_MOMENTS_CRON_ENABLED:",
+            "\"reason\": \"python_moments_cron_disabled\"",
             "stmt = select(User).where(User.status == \"active\")",
             "results.append(await _evaluate_character_tick(db, user, char, now_utc))",
             "published = sum(1 for item in results if item.get(\"status\") == \"ok\")",
@@ -130,6 +134,9 @@ def audit_diary_service(content: str) -> dict[str, bool]:
         "diary_cron_keeps_python_schedule_and_timezone_evaluation": _has_all(
             normalized,
             "@broker.task(schedule=[{\"cron\": \"* * * * *\"}]) async def diary_cron_task(",
+            "settings = get_settings()",
+            "if not settings.PYTHON_DIARY_CRON_ENABLED:",
+            "\"reason\": \"python_diary_cron_disabled\"",
             "stmt = select(User).where(User.status == \"active\")",
             "tz = _safe_timezone(user.timezone)",
             "user_now = now_utc.astimezone(tz)",
@@ -140,6 +147,16 @@ def audit_diary_service(content: str) -> dict[str, bool]:
             "if not _is_fixed_time_hit(user_now, rule.time):",
             "result = await generate_diary_for_user_character(",
             "\"status\": \"error\"",
+        ),
+    }
+
+
+def audit_backend_config(content: str) -> dict[str, bool]:
+    return {
+        "backend_config_exposes_default_on_moments_diary_cron_gates": _has_all(
+            content,
+            "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
+            "PYTHON_DIARY_CRON_ENABLED: bool = True",
         ),
     }
 
@@ -388,11 +405,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
             "`backend/app/services/moments.py`",
             "`backend/app/services/diary.py`",
+            "`backend/app/config.py`",
             "`backend/app/taskiq_scheduler.py`",
             "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision.",
+            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with default-on `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter stop-writing control surfaces, and with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision.",
         )
         and _has_all(
             normalized,
@@ -424,6 +442,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-owner-truth-audit",
             "backend/app/services/moments.py",
             "backend/app/services/diary.py",
+            "backend/app/config.py",
             "backend/app/taskiq_scheduler.py",
             "backend/app/routers/diary.py",
             "rust/crates/api-shell/src/public_api/diary.rs",
@@ -444,6 +463,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove diary generation handoff",
             "does **not** prove moments like/comment/generate ownership transfer",
             "does **not** prove scheduler owner transfer",
+            "does **not** prove old-emitter shutdown",
             "does **not** prove auto-post or auto-generation handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
@@ -455,6 +475,7 @@ def build_summary(
     *,
     moments_service: str,
     diary_service: str,
+    backend_config: str,
     taskiq_scheduler: str,
     diary_router: str,
     diary_public_api_rs: str,
@@ -470,6 +491,7 @@ def build_summary(
 ) -> dict[str, Any]:
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
+    backend_config_checks = audit_backend_config(backend_config)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
     moments_diary_cron_schedule_checks = audit_moments_diary_cron_schedule_rs(
         moments_diary_cron_schedule_rs
@@ -490,6 +512,7 @@ def build_summary(
     stop_line = {
         "moments_service_ready": all(moments_checks.values()),
         "diary_service_ready": all(diary_checks.values()),
+        "backend_config_ready": all(backend_config_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
         "moments_diary_cron_schedule_ready": all(
             moments_diary_cron_schedule_checks.values()
@@ -516,7 +539,9 @@ def build_summary(
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
-            "while moments_diary_cron_schedule.rs can only materialize candidate "
+            "while default-on Python moments/diary cron gates provide future "
+            "old-emitter stop-writing control surfaces, and "
+            "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "
             "scheduler lease decision; any Rust cron-runtime handoff remains out "
@@ -532,6 +557,7 @@ def build_summary(
         "files": {
             "moments_service": display_path(MOMENTS_SERVICE),
             "diary_service": display_path(DIARY_SERVICE),
+            "backend_config": display_path(BACKEND_CONFIG),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "diary_router": display_path(DIARY_ROUTER),
             "diary_public_api_rs": display_path(DIARY_PUBLIC_API_RS),
@@ -550,6 +576,7 @@ def build_summary(
         "checks": {
             "moments_service": moments_checks,
             "diary_service": diary_checks,
+            "backend_config": backend_config_checks,
             "taskiq_scheduler": scheduler_checks,
             "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
             "public_handler_prep": public_handler_checks,
@@ -577,6 +604,7 @@ def main() -> int:
     summary = build_summary(
         moments_service=_read(MOMENTS_SERVICE),
         diary_service=_read(DIARY_SERVICE),
+        backend_config=_read(BACKEND_CONFIG),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
         diary_router=_read(DIARY_ROUTER),
         diary_public_api_rs=_read(DIARY_PUBLIC_API_RS),

@@ -10,6 +10,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
+BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -84,6 +85,9 @@ def audit_backup_service(content: str) -> dict[str, bool]:
         "backup_cron_task_keeps_python_scheduler_wiring_but_delegates_producer_on_candidate_write": _has_all(
             normalized,
             "@broker.task async def backup_cron_task(",
+            "settings = get_settings()",
+            "if not settings.PYTHON_BACKUP_CRON_ENABLED:",
+            "\"reason\": \"python_backup_cron_disabled\"",
             "stmt = select(User).where(User.status == \"active\")",
             "candidate_write_active = rust_candidate_write_enabled()",
             "def _validate_candidate_backup_cron_start_payload(",
@@ -113,6 +117,15 @@ def audit_backup_catalog(content: str) -> dict[str, bool]:
             "await _write_archive(backup_path, user_data, _uploads_dir(user_id))",
             "def cleanup_old_backups(",
             "files = sorted(backup_dir.glob(\"*.tar.gz\"))",
+        ),
+    }
+
+
+def audit_backend_config(content: str) -> dict[str, bool]:
+    return {
+        "backend_config_exposes_default_on_python_backup_cron_gate": _has_all(
+            content,
+            "PYTHON_BACKUP_CRON_ENABLED: bool = True",
         ),
     }
 
@@ -247,12 +260,13 @@ def audit_readme(content: str) -> dict[str, bool]:
             "28a. `audit_backend_rust_backup_creation_cron_owner_truth.py` now audits",
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
+            "`backend/app/config.py`",
             "`backend/app/taskiq_scheduler.py`",
             "`rust/crates/api-shell/src/backup_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision, and backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
+            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, the default-on `PYTHON_BACKUP_CRON_ENABLED` gate providing an explicit future old-emitter stop-writing control surface, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision, and backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, old-emitter shutdown proof, or Phase 5 decommission claims.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -274,12 +288,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-creation-cron-owner-truth-audit",
             "backend/app/services/backup.py",
             "backend/app/services/backup_catalog.py",
+            "backend/app/config.py",
             "backend/app/taskiq_scheduler.py",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "phase3-prereq-execution-plan.md",
             "exact-match public backup trigger plus candidate_write cron producer delegation can now land on Rust",
             "cron producer branch validates the Rust start response identity before reporting a success result",
+            "default-on `PYTHON_BACKUP_CRON_ENABLED` gate provides a future old-emitter stop-writing control surface",
             "only allows candidate dispatch after an acquired scheduler lease decision",
             "Backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
         ),
@@ -288,6 +304,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove backup runtime migration to Rust",
             "does **not** prove backup artifact ownership handoff",
             "does **not** prove scheduler owner transfer",
+            "does **not** prove old-emitter shutdown",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -298,6 +315,7 @@ def build_summary(
     *,
     backup_service: str,
     backup_catalog: str,
+    backend_config: str,
     taskiq_scheduler: str,
     backup_cron_schedule: str,
     route_owner_manifest: str,
@@ -308,6 +326,7 @@ def build_summary(
 ) -> dict[str, Any]:
     backup_service_checks = audit_backup_service(backup_service)
     backup_catalog_checks = audit_backup_catalog(backup_catalog)
+    backend_config_checks = audit_backend_config(backend_config)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
     backup_cron_schedule_checks = audit_backup_cron_schedule(backup_cron_schedule)
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
@@ -319,6 +338,7 @@ def build_summary(
     stop_line = {
         "backup_service_ready": all(backup_service_checks.values()),
         "backup_catalog_ready": all(backup_catalog_checks.values()),
+        "backend_config_ready": all(backend_config_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
         "backup_cron_schedule_ready": all(backup_cron_schedule_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
@@ -337,8 +357,9 @@ def build_summary(
     if stop_line["backup_creation_cron_owner_truth_ready"]:
         conclusion = (
             "Backup creation / cron owner-boundary truth is explicit and executable "
-            "across the Python backup tasks, backup artifact helpers, TaskIQ scheduler "
-            "wiring, Rust backup cron schedule prep plan, route-owner manifest, Phase "
+            "across the Python backup tasks, backup artifact helpers, backend config "
+            "gate, TaskIQ scheduler wiring, Rust backup cron schedule prep plan, "
+            "route-owner manifest, Phase "
             "5 blocker matrix, Phase 3 execution plan stop-line, README index, and "
             "verification map. The repo now keeps the split boundary explicit: "
             "exact-match public backup trigger plus candidate_write cron producer "
@@ -346,7 +367,9 @@ def build_summary(
             "Rust-side candidate backup-start requests and scheduler lease input, "
             "the lease-gated dispatch helper only allows candidate dispatch after "
             "an acquired scheduler lease decision, the cron branch validates Rust "
-            "start response identity before reporting success, and backup artifact "
+            "start response identity before reporting success, the default-on "
+            "PYTHON_BACKUP_CRON_ENABLED gate provides a future old-emitter "
+            "stop-writing control surface, and backup artifact "
             "creation/cleanup/storage ownership, "
             "production scheduler integration, and Python retirement remain out of "
             "scope until a later handoff."
@@ -361,6 +384,7 @@ def build_summary(
         "files": {
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_catalog": display_path(BACKUP_CATALOG),
+            "backend_config": display_path(BACKEND_CONFIG),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -372,6 +396,7 @@ def build_summary(
         "checks": {
             "backup_service": backup_service_checks,
             "backup_catalog": backup_catalog_checks,
+            "backend_config": backend_config_checks,
             "taskiq_scheduler": scheduler_checks,
             "backup_cron_schedule": backup_cron_schedule_checks,
             "route_owner_manifest": manifest_checks,
@@ -399,6 +424,7 @@ def main() -> int:
     summary = build_summary(
         backup_service=_read(BACKUP_SERVICE),
         backup_catalog=_read(BACKUP_CATALOG),
+        backend_config=_read(BACKEND_CONFIG),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
         backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

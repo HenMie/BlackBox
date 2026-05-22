@@ -11,6 +11,7 @@ from app.services.moments import (
     publish_moment,
     generate_ai_reply,
     generate_moment_content,
+    moment_cron_task,
     vectorize_moment,
     _build_random_window_slots,
     _split_text,
@@ -90,7 +91,7 @@ class TestPublishMoment:
             patch("app.services.moments.generate_moment_content", new_callable=AsyncMock, return_value="Content"),
             patch("app.services.moments.vectorize_moment", new_callable=AsyncMock, return_value=0),
         ):
-            result = await publish_moment(mock_db, USER_ID, CHAR_ID, trigger_type="event")
+            await publish_moment(mock_db, USER_ID, CHAR_ID, trigger_type="event")
 
         added_obj = mock_db.add.call_args[0][0]
         assert added_obj.trigger_type == "event"
@@ -147,7 +148,7 @@ class TestGenerateMomentContent:
             patch("app.services.moments.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
-            content = await generate_moment_content(mock_db, USER_ID, CHAR_ID)
+            await generate_moment_content(mock_db, USER_ID, CHAR_ID)
 
         messages = mock_adapter.generate.call_args[0][0]
         user_msg = messages[1].content
@@ -328,3 +329,32 @@ class TestMomentAutoRuleEvaluation:
             assert _should_publish_now(rule, on_interval, USER_ID, CHAR_ID)[0] is True
         with patch("app.services.moments.random.random", return_value=0.9):
             assert _should_publish_now(rule, on_interval, USER_ID, CHAR_ID)[0] is False
+
+
+class TestMomentCronTask:
+    @pytest.mark.asyncio
+    async def test_python_moments_cron_disabled_skips_without_database(self):
+        with (
+            patch(
+                "app.services.moments.get_settings",
+                return_value=MagicMock(PYTHON_MOMENTS_CRON_ENABLED=False),
+            ),
+            patch("app.services.moments.async_session") as mock_session,
+            patch(
+                "app.services.moments._evaluate_character_tick",
+                new_callable=AsyncMock,
+            ) as mock_evaluate,
+        ):
+            result = await moment_cron_task()
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_moments_cron_disabled",
+            "total": 0,
+            "published": 0,
+            "skipped": 0,
+            "errors": 0,
+            "results": [],
+        }
+        mock_session.assert_not_called()
+        mock_evaluate.assert_not_awaited()

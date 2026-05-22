@@ -15,6 +15,9 @@ def _base_env():
         "REDIS_URL": os.environ.get("REDIS_URL"),
         "SECRET_KEY": os.environ.get("SECRET_KEY"),
         "ENCRYPTION_KEY": os.environ.get("ENCRYPTION_KEY"),
+        "PYTHON_BACKUP_CRON_ENABLED": os.environ.get("PYTHON_BACKUP_CRON_ENABLED"),
+        "PYTHON_MOMENTS_CRON_ENABLED": os.environ.get("PYTHON_MOMENTS_CRON_ENABLED"),
+        "PYTHON_DIARY_CRON_ENABLED": os.environ.get("PYTHON_DIARY_CRON_ENABLED"),
     }
     os.environ["DATABASE_URL"] = "postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"
     os.environ["REDIS_URL"] = "redis://localhost:6379/0"
@@ -74,3 +77,28 @@ def test_settings_defaults_python_storage_cleanup_enabled_true():
     settings = Settings(_env_file=None)
 
     assert settings.PYTHON_STORAGE_CLEANUP_ENABLED is True
+
+
+def test_settings_defaults_python_cron_emitters_enabled_true():
+    """默认仍保持 Python cron emitters 开启，避免无显式切换时静默停写。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+    settings = Settings(_env_file=None)
+
+    assert settings.PYTHON_BACKUP_CRON_ENABLED is True
+    assert settings.PYTHON_MOMENTS_CRON_ENABLED is True
+    assert settings.PYTHON_DIARY_CRON_ENABLED is True
+
+
+def test_settings_can_disable_python_cron_emitters_explicitly():
+    """后续 owner flip 能显式关闭 Python cron emitters 并保留回滚开关。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    os.environ["PYTHON_BACKUP_CRON_ENABLED"] = "false"
+    os.environ["PYTHON_MOMENTS_CRON_ENABLED"] = "false"
+    os.environ["PYTHON_DIARY_CRON_ENABLED"] = "false"
+
+    settings = Settings(_env_file=None)
+
+    assert settings.PYTHON_BACKUP_CRON_ENABLED is False
+    assert settings.PYTHON_MOMENTS_CRON_ENABLED is False
+    assert settings.PYTHON_DIARY_CRON_ENABLED is False

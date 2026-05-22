@@ -21,6 +21,7 @@ from app.models.conversation import Conversation, Message
 from app.models.social import AIMoment, AIMomentInteraction
 from app.models.user import User
 from app.models.vector import ChatMemoryVector
+from app.config import get_settings
 from app.redis import redis_client
 from app.schemas.character import DEFAULT_MOMENT_AUTO_RULE, MomentAutoRule
 from app.services.llm.base import LLMMessage
@@ -495,6 +496,18 @@ async def _evaluate_character_tick(
 @broker.task(schedule=[{"cron": "* * * * *"}])
 async def moment_cron_task() -> dict:
     """TaskIQ scheduled task: evaluate and publish moments every minute."""
+    settings = get_settings()
+    if not settings.PYTHON_MOMENTS_CRON_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_moments_cron_disabled",
+            "total": 0,
+            "published": 0,
+            "skipped": 0,
+            "errors": 0,
+            "results": [],
+        }
+
     results = []
     async with async_session() as db:
         stmt = select(User).where(User.status == "active")

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.services.diary import (
+    diary_cron_task,
     generate_diary_content,
     vectorize_diary,
     _DEFAULT_DIARY_PROMPT,
@@ -110,7 +111,7 @@ class TestGenerateDiaryContent:
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
-            content = await generate_diary_content(mock_db, USER_ID, CHAR_ID, target)
+            await generate_diary_content(mock_db, USER_ID, CHAR_ID, target)
 
         # Verify system prompt is the default
         messages = mock_adapter.generate.call_args[0][0]
@@ -144,7 +145,7 @@ class TestGenerateDiaryContent:
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
-            content = await generate_diary_content(mock_db, USER_ID, CHAR_ID, target)
+            await generate_diary_content(mock_db, USER_ID, CHAR_ID, target)
 
         messages = mock_adapter.generate.call_args[0][0]
         user_msg = messages[1].content
@@ -222,3 +223,29 @@ class TestVectorizeDiary:
         added_obj = mock_db.add.call_args[0][0]
         assert added_obj.user_id == USER_ID
         assert added_obj.character_id == CHAR_ID
+
+
+class TestDiaryCronTask:
+    @pytest.mark.asyncio
+    async def test_python_diary_cron_disabled_skips_without_database(self):
+        with (
+            patch(
+                "app.services.diary.get_settings",
+                return_value=MagicMock(PYTHON_DIARY_CRON_ENABLED=False),
+            ),
+            patch("app.services.diary.async_session") as mock_session,
+            patch(
+                "app.services.diary.generate_diary_for_user_character",
+                new_callable=AsyncMock,
+            ) as mock_generate,
+        ):
+            result = await diary_cron_task()
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_diary_cron_disabled",
+            "total": 0,
+            "results": [],
+        }
+        mock_session.assert_not_called()
+        mock_generate.assert_not_awaited()

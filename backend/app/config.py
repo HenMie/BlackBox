@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     TOKEN_USAGE_API_UPSTREAM: str | None = None
     MEMORY_WRITEBACK_API_UPSTREAM: str | None = None
     BACKUP_READ_API_UPSTREAM: str | None = None
+    PYTHON_BACKUP_CRON_ENABLED: bool = True
+    PYTHON_MOMENTS_CRON_ENABLED: bool = True
+    PYTHON_DIARY_CRON_ENABLED: bool = True
     PYTHON_STORAGE_CLEANUP_ENABLED: bool = True
 
     @field_validator("ENCRYPTION_KEY")

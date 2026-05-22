@@ -15,6 +15,7 @@ from sqlalchemy import select, func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import async_session
+from app.config import get_settings
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message
 from app.models.social import AIDiaryEntry
@@ -386,6 +387,15 @@ async def diary_cron_task() -> dict:
     For each user, uses their configured timezone and each character's fixed
     diary_auto_rule time to decide whether to generate today's diary.
     """
+    settings = get_settings()
+    if not settings.PYTHON_DIARY_CRON_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_diary_cron_disabled",
+            "total": 0,
+            "results": [],
+        }
+
     results = []
     async with async_session() as db:
         # Find all active users

@@ -26,6 +26,7 @@ def _summary(module, **overrides):
     payload = {
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_catalog": (REPO_ROOT / "backend/app/services/backup_catalog.py").read_text(),
+        "backend_config": (REPO_ROOT / "backend/app/config.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
         "backup_cron_schedule": (
             REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
@@ -55,6 +56,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "backup_service_ready": True,
         "backup_catalog_ready": True,
+        "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
         "backup_cron_schedule_ready": True,
         "route_owner_manifest_ready": True,
@@ -85,6 +87,38 @@ def test_backup_service_missing_cleanup_call_fails_audit():
     )
 
     assert summary["stop_line"]["backup_service_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_service_missing_cron_disable_gate_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "if not settings.PYTHON_BACKUP_CRON_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_service_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backend_config_missing_backup_cron_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_BACKUP_CRON_ENABLED: bool = True",
+            "PYTHON_BACKUP_CRON_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backend_config_ready"] is False
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 

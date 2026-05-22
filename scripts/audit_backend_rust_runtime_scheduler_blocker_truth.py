@@ -170,13 +170,16 @@ def audit_backup_creation_cron_audit(content: str) -> dict[str, bool]:
             '"delegation can land on Rust, backup_cron_schedule.rs can materialize "',
             '"the lease-gated dispatch helper only allows candidate dispatch after "',
             '"an acquired scheduler lease decision, the cron branch validates Rust "',
-            '"start response identity before reporting success, and backup artifact "',
+            '"start response identity before reporting success, the default-on "',
+            '"PYTHON_BACKUP_CRON_ENABLED gate provides a future old-emitter "',
+            '"stop-writing control surface, and backup artifact "',
             '"creation/cleanup/storage ownership, "',
             '"production scheduler integration, and Python retirement remain out of "',
             '"scope until a later handoff."',
             '"The backup creation / cron owner-boundary truth audit is **not** backup runtime migration to Rust"',
             '"**not** backup artifact ownership handoff"',
             '"**not** scheduler owner transfer"',
+            '"does **not** prove old-emitter shutdown"',
         )
     }
 
@@ -189,13 +192,16 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"stop-line, README index, and verification map. The repo keeps public "',
             '"diary/moments generation/write traffic, cron evaluation, "',
             '"auto-post/auto-generation semantics, and scheduler ownership on Python "',
-            '"while moments_diary_cron_schedule.rs can only materialize candidate "',
+            '"while default-on Python moments/diary cron gates provide future "',
+            '"old-emitter stop-writing control surfaces, and "',
+            '"moments_diary_cron_schedule.rs can only materialize candidate "',
             '"dispatch inputs plus scheduler lease input, and the lease-gated "',
             '"dispatch helper only allows candidate dispatch after an acquired "',
             '"scheduler lease decision; any Rust cron-runtime handoff remains out "',
             '"of scope."',
             '"The moments/diary cron owner-boundary truth audit is **not** moments cron runtime migration to Rust"',
             '"**not** auto-post or auto-generation handoff"',
+            '"does **not** prove old-emitter shutdown"',
         )
     }
 

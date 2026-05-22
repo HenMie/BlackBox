@@ -26,6 +26,7 @@ def _summary(module, **overrides):
     payload = {
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
+        "backend_config": (REPO_ROOT / "backend/app/config.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
         "diary_router": (REPO_ROOT / "backend/app/routers/diary.py").read_text(),
         "diary_public_api_rs": (
@@ -64,6 +65,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "moments_service_ready": True,
         "diary_service_ready": True,
+        "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
         "moments_diary_cron_schedule_ready": True,
         "public_handler_prep_ready": True,
@@ -85,6 +87,54 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["files"]["moments_diary_cron_schedule_rs"] == (
         "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
     )
+
+
+def test_moments_service_missing_cron_disable_gate_fails_audit():
+    module = _load_module()
+    moments = (REPO_ROOT / "backend/app/services/moments.py").read_text()
+    summary = _summary(
+        module,
+        moments_service=moments.replace(
+            "if not settings.PYTHON_MOMENTS_CRON_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_service_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_diary_service_missing_cron_disable_gate_fails_audit():
+    module = _load_module()
+    diary = (REPO_ROOT / "backend/app/services/diary.py").read_text()
+    summary = _summary(
+        module,
+        diary_service=diary.replace(
+            "if not settings.PYTHON_DIARY_CRON_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["diary_service_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_backend_config_missing_moments_diary_cron_gates_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
+            "PYTHON_MOMENTS_CRON_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backend_config_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
 def test_moments_diary_cron_schedule_missing_stop_line_fails_audit():

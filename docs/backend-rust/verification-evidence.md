@@ -1594,15 +1594,17 @@ Run
 `python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-creation-cron-owner-truth-audit`
 to confirm `backend/app/services/backup.py`,
 `backend/app/services/backup_catalog.py`,
+`backend/app/config.py`,
 `backend/app/taskiq_scheduler.py`,
 `rust/crates/api-shell/src/backup_cron_schedule.rs`,
 `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and
 `phase3-prereq-execution-plan.md` still keep the current split boundary
 grounded: exact-match public backup trigger plus candidate_write cron producer
-delegation can now land on Rust, and the cron producer branch validates the Rust
-start response identity before reporting a success result. The Rust backup cron
-schedule plan is current Phase 2 prep only: it materializes Rust-side candidate
+delegation can now land on Rust, the cron producer branch validates the Rust
+start response identity before reporting a success result, and the default-on
+`PYTHON_BACKUP_CRON_ENABLED` gate provides a future old-emitter stop-writing
+control surface. The Rust backup cron schedule plan is current Phase 2 prep only: it materializes Rust-side candidate
 backup-start requests and scheduler lease input and the lease-gated dispatch
 helper only allows candidate dispatch after an acquired scheduler lease
 decision, without integrating the scheduler, handing off backup artifacts, or
@@ -1613,6 +1615,7 @@ owner-transfer claims.
 This verification maps backup creation / cron owner-boundary truth only:
 
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove backup runtime migration to Rust
+- it records that `PYTHON_BACKUP_CRON_ENABLED` defaults on and can skip Python backup cron when explicitly disabled; it does **not** prove old-emitter shutdown
 - it does **not** prove backup artifact ownership handoff
 - it does **not** prove scheduler owner transfer
 - it does **not** prove Phase 5 decommission
@@ -1625,6 +1628,7 @@ Run
 `python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-owner-truth-audit`
 to confirm `backend/app/services/moments.py`,
 `backend/app/services/diary.py`,
+`backend/app/config.py`,
 `backend/app/taskiq_scheduler.py`,
 `backend/app/routers/diary.py`,
 `rust/crates/api-shell/src/public_api/diary.rs`,
@@ -1639,14 +1643,17 @@ GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
 exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs
 plus scheduler lease input and the lease-gated dispatch helper only allows
-candidate dispatch after an acquired scheduler lease decision, without replacing
-Python scheduler/runtime ownership.
+candidate dispatch after an acquired scheduler lease decision; default-on
+`PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates provide
+future old-emitter stop-writing control surfaces without replacing Python
+scheduler/runtime ownership.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
 - it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership
 - it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
+- it records that `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` default on and can skip their Python cron tasks when explicitly disabled; it does **not** prove old-emitter shutdown
 - it does **not** prove diary cron runtime migration to Rust
 - it does **not** prove diary generation handoff
 - it does **not** prove moments like/comment/generate ownership transfer

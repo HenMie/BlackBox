@@ -278,6 +278,15 @@ async def backup_user_task(user_id: str, target_date: str) -> dict:
 
 @broker.task
 async def backup_cron_task() -> dict:
+    settings = get_settings()
+    if not settings.PYTHON_BACKUP_CRON_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_backup_cron_disabled",
+            "total": 0,
+            "results": [],
+        }
+
     results = []
     async with async_session() as db:
         stmt = select(User).where(User.status == "active")
