@@ -19,6 +19,7 @@ from app.services.rust_candidate_write import (
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
+    execute_candidate_cleanup_retention,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
@@ -2992,6 +2993,48 @@ async def test_cleanup_retention_preview_posts_payload_to_backup_upstream():
     assert payload["removal_count"] == 1
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-preview",
+        json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},
+    )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "keep": 2,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 0,
+            "retained_count": 2,
+            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        payload = await execute_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="backup",
+            keep=2,
+        )
+
+    assert payload["executed"] is True
+    assert payload["cleanup"]["removed_count"] == 1
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
         json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},
     )
 

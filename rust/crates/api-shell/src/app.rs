@@ -17,10 +17,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
-    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
+    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+    CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
     CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
     CandidateExportStartRequest, CandidateExportStartResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
@@ -685,6 +687,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
             post(candidate_write_cleanup_retention_preview),
+        )
+        .route(
+            CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+            post(candidate_write_cleanup_retention_execute),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -2112,6 +2118,21 @@ async fn candidate_write_cleanup_retention_preview(
     Ok(Json(response))
 }
 
+async fn candidate_write_cleanup_retention_execute(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateCleanupRetentionExecuteRequest>,
+) -> Result<Json<CandidateCleanupRetentionExecuteResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    let response = service
+        .execute_cleanup_retention(&request, &state.storage_path)
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(response))
+}
+
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
 ) -> Json<crate::RestoreStartResponseContract> {
@@ -3182,11 +3203,13 @@ mod tests {
 
     use super::{AppState, build_router, health_payload, parity_contracts_payload};
     use crate::candidate_write::{
-        CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
+        CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+        CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
         CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+        CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
         CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
         CandidateExportStartRequest, CandidateExportStartResponse,
         CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
@@ -3612,6 +3635,56 @@ mod tests {
             });
             let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
             Ok(crate::cleanup_plan::preview_cleanup_candidate_plan(plan))
+        }
+
+        async fn execute_cleanup_retention(
+            &self,
+            request: &CandidateCleanupRetentionExecuteRequest,
+            storage_path: &str,
+        ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
+            let scope = crate::cleanup_plan::cleanup_artifact_scope(
+                &std::path::PathBuf::from(storage_path),
+                request.artifact_class,
+                request.user_id,
+            )
+            .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+            let keep = request.keep.unwrap_or(match request.artifact_class {
+                crate::cleanup_plan::CleanupArtifactClass::Backup => 7,
+                crate::cleanup_plan::CleanupArtifactClass::Export => 10,
+            });
+            let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
+            let ignored_non_archive_count = plan.ignored_non_archive_count;
+            let retained_count = plan.retained_candidates.len();
+            let report = crate::cleanup_plan::execute_cleanup_candidate_plan(plan)?;
+            let skipped = report
+                .skipped_candidate_reasons
+                .iter()
+                .map(
+                    |skipped| crate::candidate_write::CandidateCleanupSkippedArtifact {
+                        filename: skipped.candidate.filename.clone(),
+                        reason: format!("{:?}", skipped.reason).to_ascii_lowercase(),
+                    },
+                )
+                .collect::<Vec<_>>();
+            let cleanup = crate::candidate_write::CandidateCleanupExecutionSummary {
+                removed_count: report.removed_candidates.len() as u64,
+                skipped_count: report.skipped_candidate_reasons.len() as u64,
+                skipped,
+            };
+            Ok(CandidateCleanupRetentionExecuteResponse {
+                artifact_class: report.artifact_class,
+                owner_user_id: report.owner_user_id,
+                directory: report.directory,
+                keep: report.keep,
+                removed_count: cleanup.removed_count,
+                skipped_count: cleanup.skipped_count,
+                ignored_non_archive_count,
+                retained_count,
+                cleanup,
+                executed: true,
+                stop_line: crate::candidate_write::CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE
+                    .to_string(),
+            })
         }
     }
 
@@ -9730,6 +9803,88 @@ mod tests {
             json["error"],
             "invalid input: cleanup artifact user_id cannot be nil"
         );
+    }
+
+    #[tokio::test]
+    async fn router_executes_cleanup_retention_candidates_with_candidate_write_gate() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-execute-{}",
+            Uuid::new_v4()
+        ));
+        let backups_dir = storage_root.join("backups").join(user_id.to_string());
+        let other_backups_dir = storage_root.join("backups").join(other_user_id.to_string());
+        fs::create_dir_all(&backups_dir).expect("backup dir should exist");
+        fs::create_dir_all(&other_backups_dir).expect("other backup dir should exist");
+
+        for day in 1..=4 {
+            fs::write(
+                backups_dir.join(format!("2026-04-{day:02}.tar.gz")),
+                format!("backup-{day}"),
+            )
+            .expect("backup archive should write");
+        }
+        fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file should write");
+        fs::write(other_backups_dir.join("2026-04-01.tar.gz"), b"other")
+            .expect("other backup should write");
+
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "backup",
+            "keep": 2,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "backup");
+        assert_eq!(json["owner_user_id"], user_id.to_string());
+        assert_eq!(json["keep"], 2);
+        assert_eq!(json["removed_count"], 2);
+        assert_eq!(json["skipped_count"], 0);
+        assert_eq!(json["ignored_non_archive_count"], 1);
+        assert_eq!(json["retained_count"], 2);
+        assert_eq!(json["cleanup"]["removed_count"], 2);
+        assert_eq!(json["cleanup"]["skipped_count"], 0);
+        assert_eq!(json["executed"], true);
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line should be string")
+                .contains("does not disable Python cleanup")
+        );
+
+        assert!(!backups_dir.join("2026-04-01.tar.gz").exists());
+        assert!(!backups_dir.join("2026-04-02.tar.gz").exists());
+        assert!(backups_dir.join("2026-04-03.tar.gz").exists());
+        assert!(backups_dir.join("2026-04-04.tar.gz").exists());
+        assert!(backups_dir.join("ignore.txt").exists());
+        assert!(other_backups_dir.join("2026-04-01.tar.gz").exists());
+
+        let _ = fs::remove_dir_all(storage_root);
     }
 
     #[tokio::test]

@@ -171,7 +171,6 @@ def test_rust_candidate_writer_cleanup_primitive_missing_fails_audit():
         rust_candidate_write=candidate_write.replace(
             "execute_cleanup_candidate_plan(plan)?",
             "CleanupExecutionReport { removed_candidates: vec![] }",
-            1,
         ),
     )
 

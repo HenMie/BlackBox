@@ -333,6 +333,7 @@ mod tests {
     };
     use crate::app::AppState;
     use crate::candidate_write::{
+        CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
         CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
     };
@@ -671,6 +672,14 @@ mod tests {
             _request: &CandidateCleanupRetentionPreviewRequest,
             _storage_path: &str,
         ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn execute_cleanup_retention(
+            &self,
+            _request: &CandidateCleanupRetentionExecuteRequest,
+            _storage_path: &str,
+        ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
             unreachable!("not used in backup public api tests")
         }
     }

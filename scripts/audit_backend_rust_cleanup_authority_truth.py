@@ -100,7 +100,10 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
 
 
 def audit_python_cleanup_sources(
-    backup_service: str, backup_catalog: str, backup_service_tests: str
+    backup_service: str,
+    backup_catalog: str,
+    backup_service_tests: str,
+    rust_candidate_write: str,
 ) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
@@ -118,6 +121,7 @@ def audit_python_cleanup_sources(
             ]
         )
     )
+    normalized_candidate_write = _normalize(rust_candidate_write)
     return {
         "python_runtime_routes_cleanup_through_default_enabled_scaffold": _has_all(
             normalized_settings,
@@ -151,7 +155,7 @@ def audit_python_cleanup_sources(
             "def cleanup_old_exports(",
             "file_path.unlink(missing_ok=True)",
         ),
-        "rust_side_has_no_cleanup_writer_or_retention_path": _has_all(
+        "rust_public_read_side_has_no_cleanup_writer_path": _has_all(
             normalized_repo_rust,
             'join("backups")',
             'join("exports")',
@@ -167,6 +171,18 @@ def audit_python_cleanup_sources(
         and not _has_all(
             normalized_repo_rust,
             "unlink(",
+        ),
+        "rust_cleanup_execute_is_candidate_write_gated_prep_only": _has_all(
+            normalized_candidate_write,
+            "CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE",
+            '"/_internal/candidate-write/cleanup/retention-execute"',
+            "CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE",
+            "pub fn execute_cleanup_retention",
+            'forbid_production_write("cleanup retention execute primitive")',
+            "execute_cleanup_candidate_plan(plan)?",
+            "does not disable Python cleanup",
+            "complete cleanup handoff",
+            "retire Python",
         ),
     }
 
@@ -362,8 +378,11 @@ def build_summary(
     rollback_dry_run_template: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    rust_candidate_write: str,
 ) -> dict[str, Any]:
-    python_sources = audit_python_cleanup_sources(backup_service, backup_catalog, backup_service_tests)
+    python_sources = audit_python_cleanup_sources(
+        backup_service, backup_catalog, backup_service_tests, rust_candidate_write
+    )
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
     packet = audit_route_owner_packet(route_owner_approval_packet)
@@ -421,6 +440,7 @@ def build_summary(
             "rollback_dry_run_template": display_path(ROLLBACK_DRY_RUN_TEMPLATE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "rust_candidate_write": display_path(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
         },
         "checks": {
             "python_cleanup_sources": python_sources,
@@ -462,6 +482,7 @@ def main() -> int:
         rollback_dry_run_template=_read(ROLLBACK_DRY_RUN_TEMPLATE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        rust_candidate_write=_read(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

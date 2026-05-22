@@ -57,6 +57,9 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -135,6 +138,43 @@ def test_python_disabled_cleanup_worker_regression_tests_missing_fails_audit():
 
     assert summary["stop_line"]["python_cleanup_sources_ready"] is False
     assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
+def test_candidate_write_cleanup_execute_gate_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            'forbid_production_write("cleanup retention execute primitive")',
+            'allow_cleanup_retention_execute_without_gate()',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
+
+def test_candidate_write_cleanup_execute_stop_line_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE",
+            "REMOVED_EXECUTE_STOP_BOUNDARY",
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
 
 def test_python_cleanup_sources_fail_when_rust_side_exposes_cleanup_delete_path():
     module = _load_module()

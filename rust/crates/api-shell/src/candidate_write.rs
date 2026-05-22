@@ -71,9 +71,12 @@ pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
 pub const CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-preview";
+pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/retention-execute";
 const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
 const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
-const MAX_CLEANUP_RETENTION_PREVIEW_KEEP: usize = 10_000;
+const MAX_CLEANUP_RETENTION_KEEP: usize = 10_000;
+pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE: &str = "Rust cleanup retention execute is candidate_write-gated Phase 3 prep only: it deletes only scoped backup/export retention candidates after cleanup_plan path revalidation, and does not disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
     filename.trim() == filename
@@ -195,13 +198,13 @@ pub struct CandidateExportExecuteRequest {
     pub job_id: Uuid,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateCleanupSkippedArtifact {
     pub filename: String,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateCleanupExecutionSummary {
     pub removed_count: u64,
     pub skipped_count: u64,
@@ -261,6 +264,29 @@ pub struct CandidateCleanupRetentionPreviewRequest {
 }
 
 pub type CandidateCleanupRetentionPreviewResponse = CleanupCandidatePlanPreview;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupRetentionExecuteRequest {
+    pub user_id: Uuid,
+    pub artifact_class: CleanupArtifactClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupRetentionExecuteResponse {
+    pub artifact_class: CleanupArtifactClass,
+    pub owner_user_id: Option<Uuid>,
+    pub directory: PathBuf,
+    pub keep: usize,
+    pub removed_count: u64,
+    pub skipped_count: u64,
+    pub ignored_non_archive_count: usize,
+    pub retained_count: usize,
+    pub cleanup: CandidateCleanupExecutionSummary,
+    pub executed: bool,
+    pub stop_line: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateMemoryRebuildRuntimeCancelRequest {
@@ -3723,6 +3749,12 @@ pub trait CandidateWritePort: Send + Sync {
         request: &CandidateCleanupRetentionPreviewRequest,
         storage_path: &str,
     ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError>;
+
+    async fn execute_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -4533,7 +4565,7 @@ where
         request: &CandidateCleanupRetentionPreviewRequest,
         storage_path: &str,
     ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
-        let keep = cleanup_retention_preview_keep(request.artifact_class, request.keep)?;
+        let keep = cleanup_retention_keep(request.artifact_class, request.keep)?;
         let scope = cleanup_artifact_scope(
             &PathBuf::from(storage_path),
             request.artifact_class,
@@ -4542,6 +4574,41 @@ where
         .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
         let plan = plan_cleanup_candidates_for_scope(&scope, keep)?;
         Ok(preview_cleanup_candidate_plan(plan))
+    }
+
+    pub fn execute_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("cleanup retention execute primitive")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let keep = cleanup_retention_keep(request.artifact_class, request.keep)?;
+        let scope = cleanup_artifact_scope(
+            &PathBuf::from(storage_path),
+            request.artifact_class,
+            request.user_id,
+        )
+        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let plan = plan_cleanup_candidates_for_scope(&scope, keep)?;
+        let ignored_non_archive_count = plan.ignored_non_archive_count;
+        let retained_count = plan.retained_candidates.len();
+        let report = execute_cleanup_candidate_plan(plan)?;
+        let summary = cleanup_execution_summary(&report);
+        Ok(CandidateCleanupRetentionExecuteResponse {
+            artifact_class: report.artifact_class,
+            owner_user_id: report.owner_user_id,
+            directory: report.directory,
+            keep: report.keep,
+            removed_count: summary.removed_count,
+            skipped_count: summary.skipped_count,
+            ignored_non_archive_count,
+            retained_count,
+            cleanup: summary,
+            executed: true,
+            stop_line: CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE.to_string(),
+        })
     }
 
     pub async fn cancel_memory_rebuild_runtime(
@@ -4597,7 +4664,7 @@ where
     }
 }
 
-fn cleanup_retention_preview_keep(
+fn cleanup_retention_keep(
     artifact_class: CleanupArtifactClass,
     requested_keep: Option<usize>,
 ) -> Result<usize, CandidateWriteError> {
@@ -4605,9 +4672,9 @@ fn cleanup_retention_preview_keep(
         CleanupArtifactClass::Backup => DEFAULT_BACKUP_CLEANUP_KEEP,
         CleanupArtifactClass::Export => DEFAULT_EXPORT_CLEANUP_KEEP,
     });
-    if keep > MAX_CLEANUP_RETENTION_PREVIEW_KEEP {
+    if keep > MAX_CLEANUP_RETENTION_KEEP {
         return Err(CandidateWriteError::InvalidInput(format!(
-            "cleanup retention preview keep must be <= {MAX_CLEANUP_RETENTION_PREVIEW_KEEP}"
+            "cleanup retention keep must be <= {MAX_CLEANUP_RETENTION_KEEP}"
         )));
     }
     Ok(keep)
@@ -4773,6 +4840,14 @@ where
         storage_path: &str,
     ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
         CandidateWriteService::preview_cleanup_retention(self, request, storage_path)
+    }
+
+    async fn execute_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
+        CandidateWriteService::execute_cleanup_retention(self, request, storage_path)
     }
 }
 
