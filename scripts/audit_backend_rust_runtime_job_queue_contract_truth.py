@@ -27,6 +27,7 @@ APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 TASKIQ_BROKER = REPO_ROOT / "backend/app/taskiq_broker.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
+BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
 MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
@@ -444,6 +445,7 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
 
 
 def audit_python_taskiq_truth(
+    backend_config: str,
     broker: str,
     scheduler: str,
     backup: str,
@@ -454,6 +456,10 @@ def audit_python_taskiq_truth(
     rag_writeback: str,
 ) -> dict[str, bool]:
     return {
+        "backend_config_exposes_default_on_error_log_cleanup_worker_gate": _has_all(
+            backend_config,
+            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
+        ),
         "broker_still_discovers_python_task_modules": _has_all(
             broker,
             "import app.services.rag.writeback",
@@ -494,6 +500,8 @@ def audit_python_taskiq_truth(
             error_log,
             "@broker.task",
             "async def cleanup_error_logs_task",
+            "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "python_error_log_cleanup_worker_disabled",
         )
         and _has_all(
             rag_writeback,
@@ -565,6 +573,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter",
             "error-log cleanup",
             "export/backup artifact workers",
+            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
@@ -577,6 +586,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove production reliable-queue runtime integration",
             "does **not** prove production scheduler lock integration",
             "does **not** prove production export/backup/error-log cleanup stop-consuming",
+            "does **not** prove error-log cleanup Python worker shutdown",
             "does **not** prove live Redis duplicate-suppression proof under production cron",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
@@ -599,6 +609,7 @@ def build_summary(
     candidate_write_rs: str,
     app_rs: str,
     main_rs: str,
+    backend_config: str,
     taskiq_broker: str,
     taskiq_scheduler: str,
     backup_service: str,
@@ -625,6 +636,7 @@ def build_summary(
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
+        backend_config,
         taskiq_broker,
         taskiq_scheduler,
         backup_service,
@@ -662,6 +674,7 @@ def build_summary(
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
+            "backend_config": display_path(BACKEND_CONFIG),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "app_rs": display_path(APP_RS),
             "main_rs": display_path(MAIN_RS),
@@ -720,6 +733,7 @@ def main() -> int:
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
+        backend_config=_read(BACKEND_CONFIG),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),
         main_rs=_read(MAIN_RS),

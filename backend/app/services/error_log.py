@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import async_session
 from app.models.error_log import ErrorLog
 from app.taskiq_broker import broker
@@ -144,6 +145,14 @@ async def cleanup_old_error_logs(
 
 @broker.task
 async def cleanup_error_logs_task(retention_days: int = 30):
+    settings = get_settings()
+    if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_error_log_cleanup_worker_disabled",
+            "deleted_count": 0,
+        }
+
     async with async_session() as db:
         deleted_count = await cleanup_old_error_logs(db, retention_days=retention_days)
         logger.info("Cleanup: deleted %d error logs older than %d days", deleted_count, retention_days)

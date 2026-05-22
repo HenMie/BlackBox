@@ -33,6 +33,7 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
         ).read_text(),
+        "backend_config": (REPO_ROOT / "backend/app/config.py").read_text(),
         "reliable_queue_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
         ).read_text(),
@@ -112,6 +113,38 @@ def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
     )
 
     assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_backend_config_missing_error_log_cleanup_worker_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
+            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
+    module = _load_module()
+    error_log = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
+    summary = _summary(
+        module,
+        error_log_service=error_log.replace(
+            "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 

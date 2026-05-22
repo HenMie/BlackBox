@@ -241,12 +241,16 @@ def audit_services(
                     "async def report_error(",
                     "async def cleanup_old_error_logs(",
                     "@broker.task async def cleanup_error_logs_task(",
+                    "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+                    "python_error_log_cleanup_worker_disabled",
                 ),
             ]
         ),
         "error_log_background_task_nuance_stays_python_and_separate": _has_all(
             _normalize(error_log_service),
             "@broker.task async def cleanup_error_logs_task(",
+            "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "python_error_log_cleanup_worker_disabled",
             "deleted_count = await cleanup_old_error_logs(",
             'logger.info("Cleanup: deleted %d error logs older than %d days"',
         ),

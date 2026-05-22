@@ -160,6 +160,22 @@ def test_service_missing_python_cleanup_task_nuance_fails_audit():
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 
+def test_service_missing_cleanup_worker_gate_fails_audit():
+    module = _load_module()
+    error_log_service = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
+    summary = _summary(
+        module,
+        error_log_service=error_log_service.replace(
+            "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["services_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
 def test_tests_missing_system_settings_audit_assertion_fails_audit():
     module = _load_module()
     admin_system_settings_test = (

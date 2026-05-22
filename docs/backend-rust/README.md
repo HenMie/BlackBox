@@ -1311,7 +1311,9 @@ work:
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    export/backup artifact workers and error-log cleanup now have Rust candidate
-   retry/dead-letter queue materialization,
+   retry/dead-letter queue materialization, and
+   `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
+   stop-consuming control surface for the Python cleanup worker,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
    scheduler still owns diary/moments/full cron evaluation, and Rust
    vectors-mode memory rebuild does not migrate `table_fill` / `all`. The
@@ -1321,6 +1323,7 @@ work:
    storage/artifact ownership handoff, **not** production reliable-queue
    runtime integration, **not** production scheduler lock integration,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
+   **not** error-log cleanup Python worker shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,
    **not** broad public `/api` cutover, and **not** Python retirement.
 39b2. `audit_backend_rust_route_family_flip_gate_truth.py` now makes the G005

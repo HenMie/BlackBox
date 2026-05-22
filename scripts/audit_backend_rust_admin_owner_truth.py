@@ -220,7 +220,7 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
             "pub async fn cleanup_error_logs(",
             "ErrorLogCleanupRequest",
             "ErrorLogCleanupResponse",
-            "CLEANUP_ERROR_LOGS_TASK_NAME",
+            "ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME",
             "error_log_cleanup_task_payload",
             "error_log_cleanup_public_handler_prep_matches_taskiq_payload_shape",
             "cleanup_error_logs_valid_request_reaches_redis_boundary",
@@ -378,6 +378,8 @@ def audit_services(
                     "async def report_error(",
                     "async def cleanup_old_error_logs(",
                     "@broker.task async def cleanup_error_logs_task(",
+                    "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+                    "python_error_log_cleanup_worker_disabled",
                 ),
                 _has_all(
                     _normalize(system_settings_service),
@@ -391,6 +393,8 @@ def audit_services(
         "cleanup_task_runtime_nuance_stays_python_and_separate": _has_all(
             _normalize(error_log_service),
             "@broker.task async def cleanup_error_logs_task(",
+            "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "python_error_log_cleanup_worker_disabled",
             "async with async_session() as db:",
             "deleted_count = await cleanup_old_error_logs(",
         ),
