@@ -128,6 +128,40 @@ def test_backup_service_missing_restore_job_result_closeout_fails_audit():
     assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
 
 
+def test_backup_service_missing_restore_error_closeout_helper_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "job.error_message = _restore_error_message(result)",
+            "job.error_message = str(result)",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["export_restore_sources_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
+
+
+def test_backup_restore_missing_upload_extraction_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "_extract_upload_files(tar, _uploads_dir(user_id))",
+            "pass  # upload extraction moved",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["export_restore_sources_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
+
+
 def test_route_owner_manifest_missing_restore_python_owner_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()

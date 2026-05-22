@@ -114,7 +114,7 @@ def audit_export_restore_sources(
             "job.result = result",
             "job.error_message = None",
             "job.status = \"failed\"",
-            "job.error_message = result.get(\"error\", \"\")[:500]",
+            "job.error_message = _restore_error_message(result)",
         )
         and _has_all(
             normalized_restore,
@@ -123,6 +123,7 @@ def audit_export_restore_sources(
             "await _wipe_and_import(db, user_id, backup_data, tar_opener)",
             "_extract_upload_files(tar, _uploads_dir(user_id))",
             "rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))",
+            "user.status = \"restoring\"",
             "user.status = \"active\"",
         ),
         "archive_paths_visibility_and_cleanup_stay_python_owned": _has_all(
@@ -179,7 +180,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "Rust | Python | Python | Python |",
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
             "Python | production | Python | Python | Python | Python | Python |",
-            "restore execution/import closeout, archive read/write, uploads extraction, post-restore follow-up, and storage/artifact rollback remain Python-owned",
+            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned even though the exact restore trigger can now land on Rust and candidate_write restore may use internal Rust preflight/upload-stage helpers below Python closeout",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         )
     }

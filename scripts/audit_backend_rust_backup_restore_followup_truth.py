@@ -201,7 +201,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
             "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
-            "restore execution/import closeout, archive read/write, uploads extraction, post-restore follow-up, and storage/artifact rollback remain Python-owned",
+            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned even though the exact restore trigger can now land on Rust and candidate_write restore may use internal Rust preflight/upload-stage helpers below Python closeout",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
     }
