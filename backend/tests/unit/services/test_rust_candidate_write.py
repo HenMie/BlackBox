@@ -575,6 +575,112 @@ async def test_media_asset_lookup_posts_asset_payload():
 
 
 @pytest.mark.asyncio
+async def test_media_asset_create_rejects_malformed_created_at_shape():
+    client = _successful_async_client(
+        {
+            "id": "00000000-0000-0000-0000-000000000077",
+            "user_id": str(USER_ID),
+            "filename": "photo.png",
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "created_at": 123,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media asset create response validation failed",
+        ):
+            await create_candidate_media_asset(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                file_size=3,
+                checksum="abc123",
+                width=1,
+                height=2,
+            )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_delete_rejects_malformed_asset_deleted_shape():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+    client = _successful_async_client(
+        {
+            "asset_id": str(asset_id),
+            "storage_path": "uploads/rust/photo.png",
+            "asset_deleted": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media asset delete response validation failed",
+        ):
+            await delete_candidate_media_asset(
+                user_id=USER_ID,
+                asset_id=asset_id,
+                storage_path="uploads/rust/photo.png",
+            )
+
+
+@pytest.mark.asyncio
+async def test_media_asset_list_rejects_malformed_assets_shape():
+    client = _successful_async_client({"assets": [{"id": 123}]})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media asset list response validation failed",
+        ):
+            await list_candidate_media_assets(user_id=USER_ID)
+
+
+@pytest.mark.asyncio
+async def test_media_asset_lookup_rejects_malformed_asset_shape():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client({"id": 123})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media asset lookup response validation failed",
+        ):
+            await lookup_candidate_media_asset(asset_id=asset_id)
+
+
+@pytest.mark.asyncio
 async def test_media_upload_public_route_candidate_posts_validation_payload():
     client = _successful_async_client(
         {

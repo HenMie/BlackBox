@@ -111,6 +111,16 @@ _MEDIA_FILE_DELETE_VALIDATION_ERROR = (
 _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR = (
     "Rust media file visibility response validation failed"
 )
+_MEDIA_ASSET_CREATE_VALIDATION_ERROR = (
+    "Rust media asset create response validation failed"
+)
+_MEDIA_ASSET_DELETE_VALIDATION_ERROR = (
+    "Rust media asset delete response validation failed"
+)
+_MEDIA_ASSET_LIST_VALIDATION_ERROR = "Rust media asset list response validation failed"
+_MEDIA_ASSET_LOOKUP_VALIDATION_ERROR = (
+    "Rust media asset lookup response validation failed"
+)
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -608,6 +618,140 @@ def _validate_candidate_media_file_visibility_response(
     return payload
 
 
+def _validate_candidate_media_asset_contract(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> dict[str, object]:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+
+    expected_keys = {
+        "id",
+        "user_id",
+        "filename",
+        "storage_path",
+        "mime_type",
+        "file_size",
+        "checksum",
+        "width",
+        "height",
+        "created_at",
+    }
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise invalid_payload()
+    for key in ("id", "user_id"):
+        try:
+            uuid.UUID(str(payload[key]))
+        except ValueError:
+            raise invalid_payload() from None
+    if not isinstance(payload["filename"], str):
+        raise invalid_payload()
+    if not isinstance(payload["storage_path"], str):
+        raise invalid_payload()
+    if not isinstance(payload["mime_type"], str):
+        raise invalid_payload()
+    if not _is_strict_int(payload["file_size"]) or payload["file_size"] < 0:
+        raise invalid_payload()
+    if not isinstance(payload["checksum"], str):
+        raise invalid_payload()
+    if payload["width"] is not None and (
+        not _is_strict_int(payload["width"]) or payload["width"] < 0
+    ):
+        raise invalid_payload()
+    if payload["height"] is not None and (
+        not _is_strict_int(payload["height"]) or payload["height"] < 0
+    ):
+        raise invalid_payload()
+    if not isinstance(payload["created_at"], str):
+        raise invalid_payload()
+    return payload
+
+
+def _validate_candidate_media_asset_create_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    return _validate_candidate_media_asset_contract(
+        payload,
+        error_message=_MEDIA_ASSET_CREATE_VALIDATION_ERROR,
+    )
+
+
+def _validate_candidate_media_asset_delete_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "asset_id",
+        "storage_path",
+        "asset_deleted",
+    }:
+        raise CandidateWriteClientError(
+            _MEDIA_ASSET_DELETE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_ASSET_DELETE_VALIDATION_ERROR},
+        )
+    try:
+        uuid.UUID(str(payload["asset_id"]))
+    except ValueError:
+        raise CandidateWriteClientError(
+            _MEDIA_ASSET_DELETE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_ASSET_DELETE_VALIDATION_ERROR},
+        ) from None
+    if not isinstance(payload["storage_path"], str) or not isinstance(
+        payload["asset_deleted"], bool
+    ):
+        raise CandidateWriteClientError(
+            _MEDIA_ASSET_DELETE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_ASSET_DELETE_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_media_asset_list_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {"assets"}:
+        raise CandidateWriteClientError(
+            _MEDIA_ASSET_LIST_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_ASSET_LIST_VALIDATION_ERROR},
+        )
+    assets = payload["assets"]
+    if not isinstance(assets, list):
+        raise CandidateWriteClientError(
+            _MEDIA_ASSET_LIST_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_ASSET_LIST_VALIDATION_ERROR},
+        )
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise CandidateWriteClientError(
+                _MEDIA_ASSET_LIST_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _MEDIA_ASSET_LIST_VALIDATION_ERROR},
+            )
+        _validate_candidate_media_asset_contract(
+            asset,
+            error_message=_MEDIA_ASSET_LIST_VALIDATION_ERROR,
+        )
+    return payload
+
+
+def _validate_candidate_media_asset_lookup_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    return _validate_candidate_media_asset_contract(
+        payload,
+        error_message=_MEDIA_ASSET_LOOKUP_VALIDATION_ERROR,
+    )
+
+
 async def materialize_candidate_media_storage_path(
     *,
     user_id: uuid.UUID,
@@ -687,19 +831,21 @@ async def create_candidate_media_asset(
     width: int | None = None,
     height: int | None = None,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/asset/create",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-            "storage_path": storage_path,
-            "mime_type": mime_type,
-            "file_size": file_size,
-            "checksum": checksum,
-            "width": width,
-            "height": height,
-        },
-        "Rust media asset create endpoint returned non-object JSON",
+    return _validate_candidate_media_asset_create_response(
+        await _post_internal_object_response(
+            "/_internal/media/asset/create",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+                "storage_path": storage_path,
+                "mime_type": mime_type,
+                "file_size": file_size,
+                "checksum": checksum,
+                "width": width,
+                "height": height,
+            },
+            "Rust media asset create endpoint returned non-object JSON",
+        )
     )
 
 
@@ -709,14 +855,16 @@ async def delete_candidate_media_asset(
     asset_id: uuid.UUID,
     storage_path: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/asset/delete",
-        {
-            "user_id": str(user_id),
-            "asset_id": str(asset_id),
-            "storage_path": storage_path,
-        },
-        "Rust media asset delete endpoint returned non-object JSON",
+    return _validate_candidate_media_asset_delete_response(
+        await _post_internal_object_response(
+            "/_internal/media/asset/delete",
+            {
+                "user_id": str(user_id),
+                "asset_id": str(asset_id),
+                "storage_path": storage_path,
+            },
+            "Rust media asset delete endpoint returned non-object JSON",
+        )
     )
 
 
@@ -724,12 +872,14 @@ async def list_candidate_media_assets(
     *,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/asset/list",
-        {
-            "user_id": str(user_id),
-        },
-        "Rust media asset list endpoint returned non-object JSON",
+    return _validate_candidate_media_asset_list_response(
+        await _post_internal_object_response(
+            "/_internal/media/asset/list",
+            {
+                "user_id": str(user_id),
+            },
+            "Rust media asset list endpoint returned non-object JSON",
+        )
     )
 
 
@@ -737,13 +887,16 @@ async def lookup_candidate_media_asset(
     *,
     asset_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    return await _post_internal_object_or_null_response(
+    body = await _post_internal_object_or_null_response(
         "/_internal/media/asset/lookup",
         {
             "asset_id": str(asset_id),
         },
         "Rust media asset lookup endpoint returned unexpected JSON",
     )
+    if body is None:
+        return None
+    return _validate_candidate_media_asset_lookup_response(body)
 
 
 async def validate_candidate_media_upload_public_route_candidate(
