@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 use uuid::Uuid;
 
@@ -30,12 +30,17 @@ pub struct CleanupCandidatePlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupPlanError {
     InvalidUserId,
+    InvalidStorageRoot,
 }
 
 impl std::fmt::Display for CleanupPlanError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidUserId => write!(formatter, "cleanup artifact user_id cannot be nil"),
+            Self::InvalidStorageRoot => write!(
+                formatter,
+                "cleanup artifact storage_root must be non-empty, non-root-only, and traversal-free"
+            ),
         }
     }
 }
@@ -56,11 +61,33 @@ pub fn cleanup_artifact_directory(
     if user_id == Uuid::nil() {
         return Err(CleanupPlanError::InvalidUserId);
     }
+    let storage_root = normalize_cleanup_storage_root(storage_root)?;
     let class_dir = match artifact_class {
         CleanupArtifactClass::Backup => "backups",
         CleanupArtifactClass::Export => "exports",
     };
     Ok(storage_root.join(class_dir).join(user_id.to_string()))
+}
+
+fn normalize_cleanup_storage_root(storage_root: &Path) -> Result<PathBuf, CleanupPlanError> {
+    let mut normalized = PathBuf::new();
+    let mut has_normal_component = false;
+    for component in storage_root.components() {
+        match component {
+            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+            Component::RootDir => normalized.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => return Err(CleanupPlanError::InvalidStorageRoot),
+            Component::Normal(part) => {
+                normalized.push(part);
+                has_normal_component = true;
+            }
+        }
+    }
+    if !has_normal_component {
+        return Err(CleanupPlanError::InvalidStorageRoot);
+    }
+    Ok(normalized)
 }
 
 pub fn plan_backup_cleanup_candidates(
@@ -207,6 +234,18 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_artifact_directory_normalizes_current_dir_components() {
+        let storage_root = PathBuf::from("/app/backend/./storage");
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+
+        assert_eq!(
+            cleanup_artifact_directory(&storage_root, CleanupArtifactClass::Backup, user_id)
+                .expect("backup directory"),
+            PathBuf::from("/app/backend/storage/backups/00000000-0000-0000-0000-000000000123")
+        );
+    }
+
+    #[test]
     fn cleanup_artifact_directory_rejects_nil_user_id() {
         let error = cleanup_artifact_directory(
             Path::new("/app/backend/storage"),
@@ -217,6 +256,22 @@ mod tests {
 
         assert_eq!(error, CleanupPlanError::InvalidUserId);
         assert_eq!(error.to_string(), "cleanup artifact user_id cannot be nil");
+    }
+
+    #[test]
+    fn cleanup_artifact_directory_rejects_unsafe_storage_roots() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        for unsafe_root in [Path::new(""), Path::new("/"), Path::new("../storage")] {
+            let error =
+                cleanup_artifact_directory(unsafe_root, CleanupArtifactClass::Backup, user_id)
+                    .expect_err("unsafe storage root should fail");
+
+            assert_eq!(error, CleanupPlanError::InvalidStorageRoot);
+            assert_eq!(
+                error.to_string(),
+                "cleanup artifact storage_root must be non-empty, non-root-only, and traversal-free"
+            );
+        }
     }
 
     #[test]
