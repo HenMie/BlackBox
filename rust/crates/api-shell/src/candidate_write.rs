@@ -34,8 +34,8 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
-    CleanupArtifactClass, cleanup_artifact_directory, plan_backup_cleanup_candidates,
-    plan_export_cleanup_candidates, remove_cleanup_candidate_file,
+    CleanupArtifactClass, CleanupCandidatePlan, cleanup_artifact_scope,
+    plan_cleanup_candidates_for_scope, remove_cleanup_candidate_file,
 };
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
@@ -1481,9 +1481,22 @@ impl SqlxCandidateWriteRepository {
         })
     }
 
-    async fn cleanup_old_exports(&self, exports_dir: &Path) -> Result<u64, CandidateWriteError> {
+    async fn cleanup_old_exports_for_user(
+        &self,
+        storage_root: &Path,
+        user_id: Uuid,
+    ) -> Result<u64, CandidateWriteError> {
         const KEEP: usize = 10;
-        let plan = plan_export_cleanup_candidates(exports_dir, KEEP)?;
+        let scope = cleanup_artifact_scope(storage_root, CleanupArtifactClass::Export, user_id)
+            .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let plan = plan_cleanup_candidates_for_scope(&scope, KEEP)?;
+        self.remove_planned_cleanup_candidates(plan).await
+    }
+
+    async fn remove_planned_cleanup_candidates(
+        &self,
+        plan: CleanupCandidatePlan,
+    ) -> Result<u64, CandidateWriteError> {
         let mut removed = 0_u64;
         for candidate in plan.removal_candidates {
             if remove_cleanup_candidate_file(&candidate)? {
@@ -1493,16 +1506,16 @@ impl SqlxCandidateWriteRepository {
         Ok(removed)
     }
 
-    async fn cleanup_old_backups(&self, backups_dir: &Path) -> Result<u64, CandidateWriteError> {
+    async fn cleanup_old_backups_for_user(
+        &self,
+        storage_root: &Path,
+        user_id: Uuid,
+    ) -> Result<u64, CandidateWriteError> {
         const KEEP: usize = 7;
-        let plan = plan_backup_cleanup_candidates(backups_dir, KEEP)?;
-        let mut removed = 0_u64;
-        for candidate in plan.removal_candidates {
-            if remove_cleanup_candidate_file(&candidate)? {
-                removed += 1;
-            }
-        }
-        Ok(removed)
+        let scope = cleanup_artifact_scope(storage_root, CleanupArtifactClass::Backup, user_id)
+            .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let plan = plan_cleanup_candidates_for_scope(&scope, KEEP)?;
+        self.remove_planned_cleanup_candidates(plan).await
     }
 
     async fn write_export_archive(
@@ -2575,12 +2588,10 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         }
 
         let storage_root = PathBuf::from(storage_path);
-        let backups_dir = cleanup_artifact_directory(
-            &storage_root,
-            CleanupArtifactClass::Backup,
-            request.user_id,
-        )
-        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let backups_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, request.user_id)
+                .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let backups_dir = backups_scope.directory.clone();
         let archive_path = backups_dir.join(format!("{target_date}.tar.gz"));
         let uploads_root = storage_root
             .join("uploads")
@@ -2593,7 +2604,9 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let size = self
                 .write_export_archive(&archive_path, &archive_data)
                 .await?;
-            let cleaned = self.cleanup_old_backups(&backups_dir).await?;
+            let cleaned = self
+                .cleanup_old_backups_for_user(&storage_root, backups_scope.owner_user_id)
+                .await?;
             Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
         }
         .await;
@@ -2767,12 +2780,10 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         }
 
         let storage_root = PathBuf::from(storage_path);
-        let exports_dir = cleanup_artifact_directory(
-            &storage_root,
-            CleanupArtifactClass::Export,
-            request.user_id,
-        )
-        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let exports_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Export, request.user_id)
+                .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let exports_dir = exports_scope.directory.clone();
         let archive_path = exports_dir.join(format!("{}.tar.gz", request.job_id));
         let uploads_root = storage_root
             .join("uploads")
@@ -2785,7 +2796,9 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let size = self
                 .write_export_archive(&archive_path, &archive_data)
                 .await?;
-            let cleaned = self.cleanup_old_exports(&exports_dir).await?;
+            let cleaned = self
+                .cleanup_old_exports_for_user(&storage_root, exports_scope.owner_user_id)
+                .await?;
             Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
         }
         .await;
@@ -6638,19 +6651,26 @@ mod tests {
     #[tokio::test]
     async fn cleanup_old_backups_removes_oldest_archives_beyond_keep_limit() {
         let repo = sqlx_repo_without_live_connection();
-        let backups_dir =
+        let storage_root =
             std::env::temp_dir().join(format!("blackbox-backup-retention-{}", Uuid::new_v4()));
+        let user_id = Uuid::new_v4();
+        let other_user_id = Uuid::new_v4();
+        let backups_dir = storage_root.join("backups").join(user_id.to_string());
+        let other_backups_dir = storage_root.join("backups").join(other_user_id.to_string());
         std::fs::create_dir_all(&backups_dir).expect("backups dir should exist");
+        std::fs::create_dir_all(&other_backups_dir).expect("other backups dir should exist");
 
         for day in 1..=10 {
             let file = backups_dir.join(format!("2026-04-{day:02}.tar.gz"));
             std::fs::write(&file, format!("backup-{day}")).expect("backup file should be written");
         }
+        std::fs::write(other_backups_dir.join("2026-04-01.tar.gz"), b"other backup")
+            .expect("other user's backup file should be written");
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(backups_dir.join("partial-backup.gz"), b"ignore").expect("non tar.gz file");
 
         let removed = repo
-            .cleanup_old_backups(&backups_dir)
+            .cleanup_old_backups_for_user(&storage_root, user_id)
             .await
             .expect("cleanup should succeed");
 
@@ -6683,16 +6703,25 @@ mod tests {
         }
         assert!(remaining.iter().any(|name| name == "ignore.txt"));
         assert!(remaining.iter().any(|name| name == "partial-backup.gz"));
+        assert!(
+            other_backups_dir.join("2026-04-01.tar.gz").exists(),
+            "same-root cleanup must not delete another user's backups"
+        );
 
-        let _ = std::fs::remove_dir_all(&backups_dir);
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 
     #[tokio::test]
     async fn cleanup_old_exports_removes_oldest_archives_beyond_keep_limit() {
         let repo = sqlx_repo_without_live_connection();
-        let exports_dir =
+        let storage_root =
             std::env::temp_dir().join(format!("blackbox-export-retention-{}", Uuid::new_v4()));
+        let user_id = Uuid::new_v4();
+        let other_user_id = Uuid::new_v4();
+        let exports_dir = storage_root.join("exports").join(user_id.to_string());
+        let other_exports_dir = storage_root.join("exports").join(other_user_id.to_string());
         std::fs::create_dir_all(&exports_dir).expect("exports dir should exist");
+        std::fs::create_dir_all(&other_exports_dir).expect("other exports dir should exist");
 
         for idx in 0..12 {
             let file = exports_dir.join(format!("{idx:02}.tar.gz"));
@@ -6700,11 +6729,13 @@ mod tests {
                 .expect("archive file should be written");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        std::fs::write(other_exports_dir.join("00.tar.gz"), b"other export")
+            .expect("other user's export file should be written");
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
 
         let removed = repo
-            .cleanup_old_exports(&exports_dir)
+            .cleanup_old_exports_for_user(&storage_root, user_id)
             .await
             .expect("cleanup should succeed");
 
@@ -6732,8 +6763,12 @@ mod tests {
         }
         assert!(remaining.iter().any(|name| name == "ignore.txt"));
         assert!(remaining.iter().any(|name| name == "partial-export.gz"));
+        assert!(
+            other_exports_dir.join("00.tar.gz").exists(),
+            "same-root cleanup must not delete another user's exports"
+        );
 
-        let _ = std::fs::remove_dir_all(&exports_dir);
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 
     #[tokio::test]

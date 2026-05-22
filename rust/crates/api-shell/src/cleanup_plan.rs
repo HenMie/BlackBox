@@ -11,6 +11,13 @@ pub enum CleanupArtifactClass {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupArtifactScope {
+    pub artifact_class: CleanupArtifactClass,
+    pub owner_user_id: Uuid,
+    pub directory: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanupCandidateFile {
     pub filename: String,
     pub path: PathBuf,
@@ -21,6 +28,7 @@ pub struct CleanupCandidatePlan {
     pub artifact_class: CleanupArtifactClass,
     pub directory: PathBuf,
     pub directory_exists: bool,
+    pub owner_user_id: Option<Uuid>,
     pub keep: usize,
     pub retained_candidates: Vec<CleanupCandidateFile>,
     pub removal_candidates: Vec<CleanupCandidateFile>,
@@ -58,6 +66,14 @@ pub fn cleanup_artifact_directory(
     artifact_class: CleanupArtifactClass,
     user_id: Uuid,
 ) -> Result<PathBuf, CleanupPlanError> {
+    Ok(cleanup_artifact_scope(storage_root, artifact_class, user_id)?.directory)
+}
+
+pub fn cleanup_artifact_scope(
+    storage_root: &Path,
+    artifact_class: CleanupArtifactClass,
+    user_id: Uuid,
+) -> Result<CleanupArtifactScope, CleanupPlanError> {
     if user_id == Uuid::nil() {
         return Err(CleanupPlanError::InvalidUserId);
     }
@@ -66,7 +82,11 @@ pub fn cleanup_artifact_directory(
         CleanupArtifactClass::Backup => "backups",
         CleanupArtifactClass::Export => "exports",
     };
-    Ok(storage_root.join(class_dir).join(user_id.to_string()))
+    Ok(CleanupArtifactScope {
+        artifact_class,
+        owner_user_id: user_id,
+        directory: storage_root.join(class_dir).join(user_id.to_string()),
+    })
 }
 
 fn normalize_cleanup_storage_root(storage_root: &Path) -> Result<PathBuf, CleanupPlanError> {
@@ -94,6 +114,14 @@ pub fn plan_backup_cleanup_candidates(
     backups_dir: &Path,
     keep: usize,
 ) -> io::Result<CleanupCandidatePlan> {
+    plan_backup_cleanup_candidates_with_owner(backups_dir, keep, None)
+}
+
+fn plan_backup_cleanup_candidates_with_owner(
+    backups_dir: &Path,
+    keep: usize,
+    owner_user_id: Option<Uuid>,
+) -> io::Result<CleanupCandidatePlan> {
     let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(backups_dir)?;
     candidates.sort_by(|left, right| left.file.filename.cmp(&right.file.filename));
 
@@ -113,6 +141,7 @@ pub fn plan_backup_cleanup_candidates(
         artifact_class: CleanupArtifactClass::Backup,
         directory: backups_dir.to_path_buf(),
         directory_exists: backups_dir.exists(),
+        owner_user_id,
         keep,
         retained_candidates,
         removal_candidates,
@@ -123,6 +152,14 @@ pub fn plan_backup_cleanup_candidates(
 pub fn plan_export_cleanup_candidates(
     exports_dir: &Path,
     keep: usize,
+) -> io::Result<CleanupCandidatePlan> {
+    plan_export_cleanup_candidates_with_owner(exports_dir, keep, None)
+}
+
+fn plan_export_cleanup_candidates_with_owner(
+    exports_dir: &Path,
+    keep: usize,
+    owner_user_id: Option<Uuid>,
 ) -> io::Result<CleanupCandidatePlan> {
     let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(exports_dir)?;
     candidates.sort_by(|left, right| {
@@ -147,11 +184,30 @@ pub fn plan_export_cleanup_candidates(
         artifact_class: CleanupArtifactClass::Export,
         directory: exports_dir.to_path_buf(),
         directory_exists: exports_dir.exists(),
+        owner_user_id,
         keep,
         retained_candidates,
         removal_candidates,
         ignored_non_archive_count,
     })
+}
+
+pub fn plan_cleanup_candidates_for_scope(
+    scope: &CleanupArtifactScope,
+    keep: usize,
+) -> io::Result<CleanupCandidatePlan> {
+    match scope.artifact_class {
+        CleanupArtifactClass::Backup => plan_backup_cleanup_candidates_with_owner(
+            &scope.directory,
+            keep,
+            Some(scope.owner_user_id),
+        ),
+        CleanupArtifactClass::Export => plan_export_cleanup_candidates_with_owner(
+            &scope.directory,
+            keep,
+            Some(scope.owner_user_id),
+        ),
+    }
 }
 
 pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Result<bool> {
@@ -230,6 +286,16 @@ mod tests {
             cleanup_artifact_directory(&storage_root, CleanupArtifactClass::Export, user_id)
                 .expect("export directory"),
             PathBuf::from("/app/backend/storage/exports/00000000-0000-0000-0000-000000000123")
+        );
+
+        let backup_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+                .expect("backup scope");
+        assert_eq!(backup_scope.artifact_class, CleanupArtifactClass::Backup);
+        assert_eq!(backup_scope.owner_user_id, user_id);
+        assert_eq!(
+            backup_scope.directory,
+            PathBuf::from("/app/backend/storage/backups/00000000-0000-0000-0000-000000000123")
         );
     }
 
@@ -315,6 +381,55 @@ mod tests {
         assert!(backups_dir.join("partial-backup.gz").exists());
 
         let _ = std::fs::remove_dir_all(&backups_dir);
+    }
+
+    #[test]
+    fn scoped_cleanup_plan_preserves_owner_attribution() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-scoped-cleanup-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let other_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, other_user_id)
+                .expect("other scope should be valid");
+        std::fs::create_dir_all(&other_scope.directory).expect("other backup dir should exist");
+
+        for day in 1..=3 {
+            std::fs::write(
+                scope.directory.join(format!("2026-04-{day:02}.tar.gz")),
+                format!("backup-{day}"),
+            )
+            .expect("user backup archive should be written");
+            std::fs::write(
+                other_scope
+                    .directory
+                    .join(format!("2026-04-{day:02}.tar.gz")),
+                format!("other-backup-{day}"),
+            )
+            .expect("other backup archive should be written");
+        }
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 1).expect("plan should succeed");
+
+        assert_eq!(plan.artifact_class, CleanupArtifactClass::Backup);
+        assert_eq!(plan.owner_user_id, Some(user_id));
+        assert_eq!(plan.directory, scope.directory);
+        assert_eq!(names(&plan.removal_candidates).len(), 2);
+        assert!(
+            plan.removal_candidates
+                .iter()
+                .all(|candidate| candidate.path.starts_with(&scope.directory)),
+            "scoped cleanup must not include another user's artifacts"
+        );
+        assert!(
+            other_scope.directory.join("2026-04-01.tar.gz").exists(),
+            "other user's artifact must remain outside scoped cleanup plan"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 
     #[test]
