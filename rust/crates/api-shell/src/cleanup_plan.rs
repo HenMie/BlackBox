@@ -2,28 +2,33 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz retention candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CleanupArtifactClass {
     Backup,
     Export,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupArtifactScope {
     pub artifact_class: CleanupArtifactClass,
     pub owner_user_id: Uuid,
     pub directory: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupCandidateFile {
     pub filename: String,
     pub path: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupCandidatePlan {
     pub artifact_class: CleanupArtifactClass,
     pub directory: PathBuf,
@@ -35,7 +40,24 @@ pub struct CleanupCandidatePlan {
     pub ignored_non_archive_count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupCandidatePlanPreview {
+    pub artifact_class: CleanupArtifactClass,
+    pub owner_user_id: Option<Uuid>,
+    pub directory: PathBuf,
+    pub directory_exists: bool,
+    pub keep: usize,
+    pub retained_count: usize,
+    pub removal_count: usize,
+    pub ignored_non_archive_count: usize,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub removal_candidates: Vec<CleanupCandidateFile>,
+    pub preview_only: bool,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CleanupSkipReason {
     CandidatePathMismatch,
     DirectoryUnavailable,
@@ -46,13 +68,13 @@ pub enum CleanupSkipReason {
     OutsideDirectory,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupSkippedCandidate {
     pub candidate: CleanupCandidateFile,
     pub reason: CleanupSkipReason,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupExecutionReport {
     pub artifact_class: CleanupArtifactClass,
     pub directory: PathBuf,
@@ -237,6 +259,23 @@ pub fn plan_cleanup_candidates_for_scope(
             keep,
             Some(scope.owner_user_id),
         ),
+    }
+}
+
+pub fn preview_cleanup_candidate_plan(plan: CleanupCandidatePlan) -> CleanupCandidatePlanPreview {
+    CleanupCandidatePlanPreview {
+        artifact_class: plan.artifact_class,
+        owner_user_id: plan.owner_user_id,
+        directory: plan.directory,
+        directory_exists: plan.directory_exists,
+        keep: plan.keep,
+        retained_count: plan.retained_candidates.len(),
+        removal_count: plan.removal_candidates.len(),
+        ignored_non_archive_count: plan.ignored_non_archive_count,
+        retained_candidates: plan.retained_candidates,
+        removal_candidates: plan.removal_candidates,
+        preview_only: true,
+        stop_line: CLEANUP_RETENTION_PREVIEW_STOP_LINE.to_string(),
     }
 }
 
@@ -522,6 +561,60 @@ mod tests {
             other_scope.directory.join("2026-04-01.tar.gz").exists(),
             "other user's artifact must remain outside scoped cleanup plan"
         );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn preview_cleanup_candidate_plan_reports_counts_without_deleting() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-preview-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+
+        for day in 1..=4 {
+            std::fs::write(
+                scope.directory.join(format!("2026-04-{day:02}.tar.gz")),
+                format!("backup-{day}"),
+            )
+            .expect("backup archive should be written");
+        }
+        std::fs::write(scope.directory.join("ignore.txt"), b"ignore").expect("ignored file");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 2).expect("plan should succeed");
+        let preview = preview_cleanup_candidate_plan(plan);
+
+        assert_eq!(preview.artifact_class, CleanupArtifactClass::Backup);
+        assert_eq!(preview.owner_user_id, Some(user_id));
+        assert_eq!(preview.directory, scope.directory);
+        assert!(preview.directory_exists);
+        assert_eq!(preview.keep, 2);
+        assert_eq!(preview.retained_count, 2);
+        assert_eq!(preview.removal_count, 2);
+        assert_eq!(preview.ignored_non_archive_count, 1);
+        assert_eq!(
+            names(&preview.removal_candidates),
+            vec!["2026-04-01.tar.gz", "2026-04-02.tar.gz"]
+        );
+        assert!(preview.preview_only);
+        assert_eq!(preview.stop_line, CLEANUP_RETENTION_PREVIEW_STOP_LINE);
+        assert!(
+            preview.stop_line.contains("does not delete files"),
+            "preview stop-line must keep non-mutating boundary explicit"
+        );
+
+        for day in 1..=4 {
+            assert!(
+                scope
+                    .directory
+                    .join(format!("2026-04-{day:02}.tar.gz"))
+                    .exists(),
+                "preview must not delete backup day {day}"
+            );
+        }
+        assert!(scope.directory.join("ignore.txt").exists());
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }

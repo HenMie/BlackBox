@@ -87,6 +87,7 @@ from app.services.rust_candidate_write import (
     orchestrate_candidate_memory_rebuild_start,
     plan_candidate_import_archive_preflight,
     plan_candidate_restore_archive_preflight,
+    preview_candidate_cleanup_retention,
     plan_candidate_restore_closeout,
     plan_candidate_memory_table_fill_batches,
     plan_candidate_memory_table_fill_finalize,
@@ -2949,6 +2950,73 @@ async def test_restore_start_calls_generic_candidate_write_upstream():
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/start",
         json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_preview_posts_payload_to_backup_upstream():
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "directory_exists": True,
+            "keep": 2,
+            "retained_count": 2,
+            "removal_count": 1,
+            "ignored_non_archive_count": 0,
+            "retained_candidates": [],
+            "removal_candidates": [{"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}],
+            "preview_only": True,
+            "stop_line": "preview-only: does not delete files",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        payload = await preview_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="backup",
+            keep=2,
+        )
+
+    assert payload["preview_only"] is True
+    assert payload["removal_count"] == 1
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-preview",
+        json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},
+    )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_preview_omits_keep_when_not_supplied():
+    client = _successful_async_client({"preview_only": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        await preview_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="export",
+        )
+
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/cleanup/retention-preview",
+        json={"user_id": str(USER_ID), "artifact_class": "export"},
     )
 
 

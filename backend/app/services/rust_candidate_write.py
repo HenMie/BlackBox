@@ -51,6 +51,7 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/backup-start/materialize",
     "/_internal/backup/export-start/materialize",
     "/_internal/backup/restore-start/materialize",
+    "/_internal/candidate-write/cleanup/retention-preview",
     "/_internal/backup/import-success/materialize",
     "/_internal/backup/export-download/not-ready/materialize",
     "/_internal/backup/export-download/missing-file/materialize",
@@ -1632,6 +1633,24 @@ async def create_candidate_restore_start(
             "user_id": str(user_id),
             "filename": filename,
         },
+    )
+
+
+async def preview_candidate_cleanup_retention(
+    *,
+    user_id: uuid.UUID,
+    artifact_class: str,
+    keep: int | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "user_id": str(user_id),
+        "artifact_class": artifact_class,
+    }
+    if keep is not None:
+        payload["keep"] = keep
+    return await _post_candidate_write(
+        "/_internal/candidate-write/cleanup/retention-preview",
+        payload,
     )
 
 

@@ -34,9 +34,10 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
-    CleanupArtifactClass, CleanupCandidatePlan, CleanupExecutionReport, CleanupSkipReason,
-    CleanupSkippedCandidate, cleanup_artifact_scope, execute_cleanup_candidate_plan,
-    plan_cleanup_candidates_for_scope,
+    CleanupArtifactClass, CleanupCandidatePlan, CleanupCandidatePlanPreview,
+    CleanupExecutionReport, CleanupSkipReason, CleanupSkippedCandidate, cleanup_artifact_scope,
+    execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
+    preview_cleanup_candidate_plan,
 };
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
@@ -68,6 +69,11 @@ use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
+pub const CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/retention-preview";
+const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
+const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
+const MAX_CLEANUP_RETENTION_PREVIEW_KEEP: usize = 10_000;
 
 pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
     filename.trim() == filename
@@ -245,6 +251,16 @@ pub struct CandidateBackupExecuteResponse {
     pub cleanup: Option<CandidateCleanupExecutionSummary>,
     pub error: Option<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupRetentionPreviewRequest {
+    pub user_id: Uuid,
+    pub artifact_class: CleanupArtifactClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<usize>,
+}
+
+pub type CandidateCleanupRetentionPreviewResponse = CleanupCandidatePlanPreview;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateMemoryRebuildRuntimeCancelRequest {
@@ -3701,6 +3717,12 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateRestoreStartRequest,
     ) -> Result<CandidateRestoreStartResponse, CandidateWriteError>;
+
+    async fn preview_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionPreviewRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -4506,6 +4528,22 @@ where
             .await
     }
 
+    pub fn preview_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionPreviewRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
+        let keep = cleanup_retention_preview_keep(request.artifact_class, request.keep)?;
+        let scope = cleanup_artifact_scope(
+            &PathBuf::from(storage_path),
+            request.artifact_class,
+            request.user_id,
+        )
+        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let plan = plan_cleanup_candidates_for_scope(&scope, keep)?;
+        Ok(preview_cleanup_candidate_plan(plan))
+    }
+
     pub async fn cancel_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeCancelRequest,
@@ -4557,6 +4595,22 @@ where
             warnings,
         })
     }
+}
+
+fn cleanup_retention_preview_keep(
+    artifact_class: CleanupArtifactClass,
+    requested_keep: Option<usize>,
+) -> Result<usize, CandidateWriteError> {
+    let keep = requested_keep.unwrap_or(match artifact_class {
+        CleanupArtifactClass::Backup => DEFAULT_BACKUP_CLEANUP_KEEP,
+        CleanupArtifactClass::Export => DEFAULT_EXPORT_CLEANUP_KEEP,
+    });
+    if keep > MAX_CLEANUP_RETENTION_PREVIEW_KEEP {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "cleanup retention preview keep must be <= {MAX_CLEANUP_RETENTION_PREVIEW_KEEP}"
+        )));
+    }
+    Ok(keep)
 }
 
 #[async_trait]
@@ -4711,6 +4765,14 @@ where
         request: &CandidateRestoreStartRequest,
     ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
         CandidateWriteService::start_restore_runtime(self, request).await
+    }
+
+    async fn preview_cleanup_retention(
+        &self,
+        request: &CandidateCleanupRetentionPreviewRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
+        CandidateWriteService::preview_cleanup_retention(self, request, storage_path)
     }
 }
 

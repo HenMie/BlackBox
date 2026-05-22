@@ -332,7 +332,10 @@ mod tests {
         get_export_history, get_job_status, trigger_backup, trigger_export, trigger_restore,
     };
     use crate::app::AppState;
-    use crate::candidate_write::RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR;
+    use crate::candidate_write::{
+        CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
+        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+    };
     use crate::public_api::middleware::AuthUser;
     use crate::{
         AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError,
@@ -661,6 +664,14 @@ mod tests {
                 message: "Restore job started. Your data will be read-only during restore."
                     .to_string(),
             })
+        }
+
+        async fn preview_cleanup_retention(
+            &self,
+            _request: &CandidateCleanupRetentionPreviewRequest,
+            _storage_path: &str,
+        ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
         }
     }
 

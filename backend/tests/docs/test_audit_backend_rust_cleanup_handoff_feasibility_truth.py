@@ -81,6 +81,38 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     )
 
 
+def test_rust_cleanup_preview_stop_line_missing_fails_audit():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(
+        module,
+        rust_cleanup_planner=planner.replace(
+            "CLEANUP_RETENTION_PREVIEW_STOP_LINE",
+            "CLEANUP_RETENTION_PREVIEW_BOUNDARY_REMOVED",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_rust_candidate_writer_preview_route_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            '"/_internal/candidate-write/cleanup/retention-preview"',
+            '"/_internal/candidate-write/cleanup/retention-preview-removed"',
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_writer_cleanup_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_rust_cleanup_planner_missing_delete_revalidation_fails_audit():
     module = _load_module()
     planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()

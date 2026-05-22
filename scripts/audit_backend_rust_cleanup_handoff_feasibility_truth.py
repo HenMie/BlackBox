@@ -162,6 +162,18 @@ def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
             "ignored_non_archive_count",
             "directory_exists",
         ),
+        "rust_cleanup_retention_preview_is_prep_only": _has_all(
+            normalized,
+            "CLEANUP_RETENTION_PREVIEW_STOP_LINE",
+            "pub struct CleanupCandidatePlanPreview",
+            "pub fn preview_cleanup_candidate_plan",
+            "preview_only: true",
+            "does not delete files",
+            "disable Python cleanup",
+            "complete cleanup handoff",
+            "retire Python",
+            "preview_cleanup_candidate_plan_reports_counts_without_deleting",
+        ),
         "rust_cleanup_execution_revalidates_candidate_before_delete": _has_all(
             normalized,
             "pub enum CleanupSkipReason",
@@ -193,6 +205,17 @@ def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
 def audit_rust_candidate_writer_cleanup(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
+        "rust_candidate_writer_exposes_cleanup_retention_preview_prep_only": _has_all(
+            normalized,
+            "CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE",
+            '"/_internal/candidate-write/cleanup/retention-preview"',
+            "pub struct CandidateCleanupRetentionPreviewRequest",
+            "CandidateCleanupRetentionPreviewResponse",
+            "pub fn preview_cleanup_retention",
+            "cleanup_retention_preview_keep",
+            "plan_cleanup_candidates_for_scope(&scope, keep)?",
+            "preview_cleanup_candidate_plan(plan)",
+        ),
         "rust_candidate_writer_executes_backup_export_retention_cleanup_only": _has_all(
             normalized,
             "pub struct CandidateCleanupExecutionSummary",
