@@ -533,6 +533,7 @@ work:
    `backend/app/config.py`,
    `backend/app/taskiq_scheduler.py`,
    `rust/crates/api-shell/src/backup_cron_schedule.rs`,
+   `rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`,
    `route-owner-manifest-v0.md`,
    `phase5-decommission-blockers-20260329.md`, and
    `phase3-prereq-execution-plan.md` so backup creation / cron stays grounded
@@ -547,13 +548,20 @@ work:
    backup artifact creation/cleanup/storage owner chain and scheduler wiring
    remain Python-owned / Python-gated rather than drifting into backup artifact
    handoff, scheduler ownership transfer, old-emitter shutdown proof, or Phase 5
-   decommission claims.
+   decommission claims. The scheduler owner-flip guard adds an explicit Phase 2
+   decision gate for backup/moments/diary cron domains that requires
+   job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown
+   proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate
+   policy, and Python rollback target verification before any serial scheduler
+   owner flip; it is not production scheduler integration or scheduler handoff
+   proof.
 28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits
    `backend/app/services/moments.py`,
    `backend/app/services/diary.py`,
    `backend/app/config.py`,
    `backend/app/taskiq_scheduler.py`,
    `rust/crates/api-shell/src/moments_diary_cron_schedule.rs`,
+   `rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`,
    `route-owner-manifest-v0.md`, and
    `phase3-prereq-execution-plan.md` so moments/diary cron stays grounded as
    Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
@@ -566,7 +574,13 @@ work:
    `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control
    surfaces for Python moments publish/AI-reply and diary generation workers
    without proving worker shutdown; the lease-gated dispatch helper only allows
-   candidate dispatch after an acquired scheduler lease decision.
+   candidate dispatch after an acquired scheduler lease decision. The scheduler
+   owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
+   cron domains that requires job-semantics approval, live scheduler uniqueness
+   proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
+   behavior, in-flight duplicate policy, and Python rollback target verification
+   before any serial scheduler owner flip; it is not production scheduler
+   integration or scheduler handoff proof.
 28b1. Phase D cron-domain prep remains prep-only in shared integration docs:
    `job-semantics-adr-template.md` already freezes the minute-scheduled
    duplicate-avoidance semantics for backup/moments/diary cron and requires

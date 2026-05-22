@@ -31,6 +31,9 @@ def _summary(module, **overrides):
         "backup_cron_schedule": (
             REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
         ).read_text(),
+        "scheduler_owner_flip_guard": (
+            REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+        ).read_text(),
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -59,6 +62,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
         "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
         "backup_cron_schedule_ready": True,
+        "scheduler_owner_flip_guard_ready": True,
         "route_owner_manifest_ready": True,
         "phase5_blockers_ready": True,
         "phase3_execution_plan_ready": True,
@@ -71,6 +75,9 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
     ].lower()
     assert summary["files"]["backup_cron_schedule"] == (
         "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    )
+    assert summary["files"]["scheduler_owner_flip_guard"] == (
+        "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
 
 
@@ -240,6 +247,42 @@ def test_backup_cron_schedule_missing_dispatch_helper_stop_line_fails_audit():
     )
 
     assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_scheduler_owner_flip_guard_missing_backup_domain_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_owner_flip_guard=guard.replace(
+            '"backup_cron" | "moments_cron" | "diary_cron"',
+            '"moments_cron" | "diary_cron"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_scheduler_owner_flip_guard_missing_no_dual_scheduler_gate_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_owner_flip_guard=guard.replace(
+            "no_dual_scheduler_observed: bool",
+            "dual_scheduler_observed: bool",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_owner_flip_guard_ready"] is False
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 

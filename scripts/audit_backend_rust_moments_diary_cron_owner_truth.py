@@ -19,6 +19,9 @@ MOMENTS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moment
 MOMENTS_DIARY_CRON_SCHEDULE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
 )
+SCHEDULER_OWNER_FLIP_GUARD = (
+    REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+)
 PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -262,6 +265,59 @@ def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
     }
 
 
+def audit_scheduler_owner_flip_guard(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "scheduler_owner_flip_guard_declares_moments_diary_cron_gate": _has_all(
+            normalized,
+            "pub const SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE: &str =",
+            "pub struct SchedulerOwnerFlipGuardInput",
+            "pub struct SchedulerOwnerFlipGuardDecision",
+            "pub fn evaluate_scheduler_owner_flip_guard(",
+            'matches!(domain, "backup_cron" | "moments_cron" | "diary_cron")',
+            "job_semantics_adr_approved: bool",
+            "rust_scheduler_runtime_ready: bool",
+            "live_scheduler_uniqueness_proven: bool",
+            "python_old_emitter_shutdown_proven: bool",
+            "no_dual_scheduler_observed: bool",
+            "rollback_behavior_recorded: bool",
+            "in_flight_duplicate_policy_recorded: bool",
+            "rollback_target_verified: bool",
+            "rust_scheduler_owner_flip_allowed: bool",
+        ),
+        "scheduler_owner_flip_guard_stop_line_keeps_moments_diary_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 prep only",
+            "job-semantics approval",
+            "live scheduler uniqueness",
+            "old-emitter shutdown",
+            "no-dual-scheduler",
+            "rollback behavior",
+            "backup/moments/diary Rust scheduler takeover",
+            "does not acquire production cron locks",
+            "dispatch scheduled jobs",
+            "replace Python TaskIQ scheduler",
+            "prove live duplicate suppression",
+            "disable Python emitters",
+            "transfer artifact or auto-generation ownership",
+            "retire Python",
+        ),
+        "scheduler_owner_flip_guard_requires_serial_flip_evidence": _has_all(
+            normalized,
+            "job semantics ADR approval is missing",
+            "Rust scheduler runtime readiness is not proven",
+            "live scheduler uniqueness proof is missing",
+            "Python old-emitter shutdown proof is missing",
+            "no-dual-scheduler evidence is missing",
+            "scheduler rollback behavior is not recorded",
+            "in-flight duplicate rollback policy is not recorded",
+            "Python rollback target verification is missing",
+            "one scheduler owner per schedule key",
+            "verify Python rollback target",
+        ),
+    }
+
+
 def audit_public_handler_prep(
     *,
     diary_router: str,
@@ -426,6 +482,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/config.py`",
             "`backend/app/taskiq_scheduler.py`",
             "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
+            "`rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
             "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth",
@@ -433,6 +490,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims",
             "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown",
             "the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision",
+            "The scheduler owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary cron domains that requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip; it is not production scheduler integration or scheduler handoff proof.",
         )
         and _has_all(
             normalized,
@@ -472,10 +530,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/routers/moments.py",
             "rust/crates/api-shell/src/public_api/moments.rs",
             "rust/crates/api-shell/src/moments_diary_cron_schedule.rs",
+            "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs",
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
+            "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
         ),
@@ -508,6 +568,7 @@ def build_summary(
     moments_router: str,
     moments_public_api_rs: str,
     moments_diary_cron_schedule_rs: str,
+    scheduler_owner_flip_guard: str,
     public_api_mod_rs: str,
     nginx_conf: str,
     route_owner_manifest: str,
@@ -521,6 +582,9 @@ def build_summary(
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
     moments_diary_cron_schedule_checks = audit_moments_diary_cron_schedule_rs(
         moments_diary_cron_schedule_rs
+    )
+    scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
+        scheduler_owner_flip_guard
     )
     public_handler_checks = audit_public_handler_prep(
         diary_router=diary_router,
@@ -543,6 +607,9 @@ def build_summary(
         "moments_diary_cron_schedule_ready": all(
             moments_diary_cron_schedule_checks.values()
         ),
+        "scheduler_owner_flip_guard_ready": all(
+            scheduler_owner_flip_guard_checks.values()
+        ),
         "public_handler_prep_ready": all(public_handler_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -561,7 +628,7 @@ def build_summary(
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
             "diary/moments read-only registration, Rust moments/diary cron schedule "
-            "prep plan, route-owner manifest, Phase 3 "
+            "prep plan, scheduler owner-flip guard, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
@@ -573,7 +640,11 @@ def build_summary(
             "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "
-            "scheduler lease decision; any Rust cron-runtime handoff remains out "
+            "scheduler lease decision; the scheduler owner-flip guard requires "
+            "job-semantics approval, live scheduler uniqueness proof, "
+            "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
+            "behavior, in-flight duplicate policy, and Python rollback target "
+            "verification before any serial scheduler owner flip; any Rust cron-runtime handoff remains out "
             "of scope."
         )
     else:
@@ -595,6 +666,7 @@ def build_summary(
             "moments_diary_cron_schedule_rs": display_path(
                 MOMENTS_DIARY_CRON_SCHEDULE_RS
             ),
+            "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
             "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
             "nginx_conf": display_path(NGINX_CONF),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -608,6 +680,7 @@ def build_summary(
             "backend_config": backend_config_checks,
             "taskiq_scheduler": scheduler_checks,
             "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
+            "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "public_handler_prep": public_handler_checks,
             "route_owner_manifest": manifest_checks,
             "phase3_execution_plan": phase3_checks,
@@ -640,6 +713,7 @@ def main() -> int:
         moments_router=_read(MOMENTS_ROUTER),
         moments_public_api_rs=_read(MOMENTS_PUBLIC_API_RS),
         moments_diary_cron_schedule_rs=_read(MOMENTS_DIARY_CRON_SCHEDULE_RS),
+        scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
         public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
         nginx_conf=_read(NGINX_CONF),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

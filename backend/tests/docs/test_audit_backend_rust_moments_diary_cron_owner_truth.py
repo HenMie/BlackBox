@@ -39,6 +39,9 @@ def _summary(module, **overrides):
         "moments_diary_cron_schedule_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
         ).read_text(),
+        "scheduler_owner_flip_guard": (
+            REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+        ).read_text(),
         "public_api_mod_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
@@ -68,6 +71,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
         "moments_diary_cron_schedule_ready": True,
+        "scheduler_owner_flip_guard_ready": True,
         "public_handler_prep_ready": True,
         "route_owner_manifest_ready": True,
         "phase3_execution_plan_ready": True,
@@ -86,6 +90,9 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     ] is True
     assert summary["files"]["moments_diary_cron_schedule_rs"] == (
         "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    )
+    assert summary["files"]["scheduler_owner_flip_guard"] == (
+        "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
 
 
@@ -270,6 +277,42 @@ def test_moments_diary_cron_schedule_runtime_side_effect_fails_audit():
         "moments_diary_cron_schedule_has_no_runtime_or_storage_side_effects"
     ] is False
     assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+
+
+def test_scheduler_owner_flip_guard_missing_diary_domain_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_owner_flip_guard=guard.replace(
+            '"backup_cron" | "moments_cron" | "diary_cron"',
+            '"backup_cron" | "moments_cron"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_scheduler_owner_flip_guard_missing_rollback_target_gate_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_owner_flip_guard=guard.replace(
+            "rollback_target_verified: bool",
+            "rollback_target_seen: bool",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
 def test_moments_service_missing_cron_schedule_fails_audit():

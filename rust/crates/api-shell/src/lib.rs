@@ -99,6 +99,7 @@ pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod scheduler_lock;
 pub mod scheduler_lock_redis;
+pub mod scheduler_owner_flip_guard;
 pub mod settings_model_policy;
 pub mod sticker_contracts;
 pub mod storage_artifact_handoff_contracts;
@@ -678,6 +679,10 @@ pub use scheduler_lock::{
 pub use scheduler_lock_redis::{
     RedisSchedulerLeaseStore, RedisSchedulerLockError, RedisSchedulerLockWrite,
     build_redis_scheduler_lock_write,
+};
+pub use scheduler_owner_flip_guard::{
+    SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE, SchedulerOwnerFlipGuardDecision,
+    SchedulerOwnerFlipGuardInput, evaluate_scheduler_owner_flip_guard,
 };
 pub use settings_model_policy::{
     SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,

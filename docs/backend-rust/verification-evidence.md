@@ -1613,6 +1613,7 @@ to confirm `backend/app/services/backup.py`,
 `backend/app/config.py`,
 `backend/app/taskiq_scheduler.py`,
 `rust/crates/api-shell/src/backup_cron_schedule.rs`,
+`rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`,
 `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and
 `phase3-prereq-execution-plan.md` still keep the current split boundary
@@ -1623,10 +1624,13 @@ start response identity before reporting a success result, and the default-on
 control surface. The Rust backup cron schedule plan is current Phase 2 prep only: it materializes Rust-side candidate
 backup-start requests and scheduler lease input and the lease-gated dispatch
 helper only allows candidate dispatch after an acquired scheduler lease
-decision, without integrating the scheduler, handing off backup artifacts, or
-retiring Python. Backup artifact creation/cleanup/storage owner chain and
-scheduler wiring remain Python-owned / Python-gated rather than drifting into
-owner-transfer claims.
+decision, while the scheduler owner-flip guard requires job-semantics approval,
+live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler
+evidence, rollback behavior, in-flight duplicate policy, and Python rollback
+target verification before any serial scheduler owner flip, without integrating
+the scheduler, handing off backup artifacts, or retiring Python. Backup artifact
+creation/cleanup/storage owner chain and scheduler wiring remain Python-owned /
+Python-gated rather than drifting into owner-transfer claims.
 
 This verification maps backup creation / cron owner-boundary truth only:
 
@@ -1651,6 +1655,7 @@ to confirm `backend/app/services/moments.py`,
 `backend/app/routers/moments.py`,
 `rust/crates/api-shell/src/public_api/moments.rs`,
 `rust/crates/api-shell/src/moments_diary_cron_schedule.rs`,
+`rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
 evaluation, auto-post/auto-generation semantics, diary generation, and moments
@@ -1659,7 +1664,11 @@ GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
 exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs
 plus scheduler lease input and the lease-gated dispatch helper only allows
-candidate dispatch after an acquired scheduler lease decision; default-on
+candidate dispatch after an acquired scheduler lease decision; the scheduler
+owner-flip guard requires job-semantics approval, live scheduler uniqueness
+proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
+behavior, in-flight duplicate policy, and Python rollback target verification
+before any serial scheduler owner flip; default-on
 `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates provide
 future old-emitter stop-writing control surfaces without replacing Python
 scheduler/runtime ownership.
