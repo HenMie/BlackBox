@@ -113,7 +113,14 @@ fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, 
             ignored_non_archive_count += 1;
             continue;
         }
-        let modified_at = fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            ignored_non_archive_count += 1;
+            continue;
+        }
+        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
         candidates.push(ArchiveCandidate {
             file: CleanupCandidateFile { filename, path },
             modified_at,
@@ -236,5 +243,61 @@ mod tests {
         assert!(plan.removal_candidates.is_empty());
         assert_eq!(plan.ignored_non_archive_count, 0);
         assert!(!missing_dir.exists());
+    }
+
+    #[test]
+    fn cleanup_plan_ignores_non_regular_archive_candidates() {
+        let backups_dir = std::env::temp_dir().join(format!(
+            "blackbox-backup-cleanup-non-regular-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&backups_dir).expect("backups dir should exist");
+        std::fs::write(backups_dir.join("2026-04-01.tar.gz"), b"real archive")
+            .expect("real archive should be written");
+        std::fs::create_dir_all(backups_dir.join("2026-04-02.tar.gz"))
+            .expect("archive-named directory should be created");
+
+        #[cfg(unix)]
+        let external_target = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        #[cfg(unix)]
+        {
+            std::fs::write(&external_target, b"must survive")
+                .expect("external target should be written");
+            std::os::unix::fs::symlink(&external_target, backups_dir.join("2026-04-03.tar.gz"))
+                .expect("archive-named symlink should be created");
+        }
+
+        let plan = plan_backup_cleanup_candidates(&backups_dir, 0).expect("planner should succeed");
+
+        assert_eq!(names(&plan.removal_candidates), vec!["2026-04-01.tar.gz"]);
+        assert!(plan.retained_candidates.is_empty());
+        #[cfg(unix)]
+        assert_eq!(plan.ignored_non_archive_count, 2);
+        #[cfg(not(unix))]
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert!(
+            backups_dir.join("2026-04-02.tar.gz").is_dir(),
+            "archive-named directories are not cleanup candidates"
+        );
+        #[cfg(unix)]
+        {
+            assert!(
+                std::fs::symlink_metadata(backups_dir.join("2026-04-03.tar.gz"))
+                    .expect("symlink metadata")
+                    .file_type()
+                    .is_symlink(),
+                "archive-named symlinks are not cleanup candidates"
+            );
+            assert!(
+                external_target.exists(),
+                "planner must not follow or delete symlink targets"
+            );
+            let _ = std::fs::remove_file(&external_target);
+        }
+
+        let _ = std::fs::remove_dir_all(&backups_dir);
     }
 }
