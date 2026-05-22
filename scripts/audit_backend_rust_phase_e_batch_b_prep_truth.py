@@ -347,26 +347,41 @@ def audit_sources(
             normalized_rust_candidate_write,
             "async def plan_candidate_restore_archive_preflight(",
             '"/_internal/candidate-write/restore/archive-preflight"',
+            "async def plan_candidate_import_archive_preflight(",
+            '"/_internal/candidate-write/restore/import-archive-preflight"',
             "async def stage_candidate_restore_upload_files(",
             '"/_internal/candidate-write/restore/upload-stage"',
+            "async def stage_candidate_import_upload_files(",
+            '"/_internal/candidate-write/restore/import-upload-stage"',
         )
         and _has_all(
             normalized_backup_restore,
             "plan_candidate_restore_archive_preflight",
+            "plan_candidate_import_archive_preflight",
             "def _validate_restore_archive_preflight_payload(",
             "Rust restore archive preflight response validation failed",
             "def _candidate_restore_archive_preflight_matches_python_plan(",
             "async def _candidate_restore_archive_preflight_matches_python_plan_or_none(",
             "preflight = await _candidate_restore_archive_preflight_or_none(",
+            "async def _candidate_import_archive_preflight_matches_python_plan_or_none(",
+            "preflight = await _candidate_import_archive_preflight_or_none(",
             "async def _candidate_restore_archive_preflight_or_none(",
+            "async def _candidate_import_archive_preflight_or_none(",
             "if not rust_candidate_write_enabled():",
             "preflight = await plan_candidate_restore_archive_preflight(",
+            "preflight = await plan_candidate_import_archive_preflight(",
             "Rust restore archive preflight drifted from Python restore import plan",
             "falling back to Python restore archive handling",
+            "falling back to Python import archive handling",
             "async def _candidate_restore_upload_stage_or_false(",
+            "async def _candidate_import_upload_stage_or_false(",
             "payload = await stage_candidate_restore_upload_files(",
+            "payload = await stage_candidate_import_upload_files(",
             "Rust restore upload-stage response validation failed",
             "Rust restore upload-stage failed; falling back to Python upload extraction",
+            "Rust import upload-stage failed; falling back to Python upload extraction",
+            "def _request_scoped_import_candidate_filename(",
+            "filename.startswith(f\"import-{user_id}-\")",
         )
         and _has_all(
             normalized_restore_from_backup,
@@ -380,14 +395,23 @@ def audit_sources(
         and _has_all(
             normalized_rust_api_app,
             '.route( "/_internal/candidate-write/restore/archive-preflight", post(candidate_write_restore_archive_preflight), )',
+            '.route( "/_internal/candidate-write/restore/import-archive-preflight", post(candidate_write_import_archive_preflight), )',
             '.route( "/_internal/candidate-write/restore/upload-stage", post(candidate_write_restore_upload_stage), )',
+            '.route( "/_internal/candidate-write/restore/import-upload-stage", post(candidate_write_import_upload_stage), )',
             "post(candidate_write_restore_archive_preflight)",
+            "post(candidate_write_import_archive_preflight)",
             "async fn candidate_write_restore_archive_preflight(",
+            "async fn candidate_write_import_archive_preflight(",
             "async fn candidate_write_restore_upload_stage(",
+            "async fn candidate_write_import_upload_stage(",
             "is_restore_archive_filename(&request.filename)",
+            "is_import_archive_filename(request.user_id, &request.filename)",
             "RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR",
+            "RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR",
             "router_preflights_restore_archive_without_running_restore",
+            "router_preflights_import_archive_through_scoped_tmp_endpoint",
             "router_stages_restore_uploads_through_internal_candidate_endpoint",
+            "router_stages_import_uploads_through_scoped_tmp_endpoint",
             "router_rejects_restore_archive_preflight_unsafe_upload_path",
             "router_rejects_restore_archive_preflight_invalid_filenames",
         ),
@@ -513,7 +537,12 @@ def audit_sources(
             "rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))",
             "async def import_user_data(",
             'with tarfile.open(archive_path, "r:gz") as tar:',
+            "upload_file_entries = _archive_upload_file_entries(tar)",
             'if mode != "replace":',
+            "import_filename = _request_scoped_import_candidate_filename(",
+            "await _candidate_import_archive_preflight_matches_python_plan_or_none(",
+            "candidate_import_filename=import_filename",
+            "candidate_import_upload_file_entries=upload_file_entries",
             "await _wipe_and_import(db, user_id, import_data, tar_opener)",
             '"message": "Import (replace) completed"',
         )
@@ -943,6 +972,7 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Rust public `/api/v1/data/restore` handler 现在是 exact-match ingress/job-emitter helper",
             "会先拒绝非 basename `.tar.gz` archive filename，再用 Rust backup-list truth 验证存在性，然后调用 candidate_write restore-start",
             "internal `/_internal/candidate-write/restore/archive-preflight` 现在会把 user backup root 下的 `.tar.gz` basename 映射到 Rust `plan_restore_archive_preflight(...)`，返回非破坏性的 archive/import/normalization/upload replacement-risk summary，但不执行 restore；Python `restore_from_backup(...)` 现在会把该 Rust preflight 与 Python 实际解析出的 archive/import/upload plan 做非破坏性 parity guard，drift 只记录 warning 并继续 Python restore runtime；internal `/_internal/candidate-write/restore/upload-stage` 可在 matched preflight 之后调用 Rust stage/backup upload swap helper，response drift 或 candidate_write failure 会回退 Python upload extraction；Rust `restore_archive::inspect_restore_archive(...)` 现在可读取 `data.json` table keys 并验证 `uploads/` tar entry safety，`plan_restore_import_from_archive(...)` 可预演 import table row counts、rebuild character ids、user-profile retention、legacy sticker tag migration、AICharacter profile-field clears、conversation default-profile backfill 与 restorable user metadata fields，`plan_restore_archive_preflight(...)` 可把 archive readability、import row plan、profile/normalization retention、rebuild ids 与 upload-stage replace risk 合成非破坏性 preflight summary，`stage_restore_upload_files(...)` 现在也可通过 internal candidate_write upload-stage adapter 在 Python restore runtime 下执行 deterministic stage/backup swap，并且会在触碰 stage/backup/uploads 目录前复用 archive inspection 验证 `data.json` 与 upload entry safety",
+            "request-scoped import path 现在只在 `import-{user_id}-*.tar.gz` tmp basename 与 `settings.STORAGE_PATH/tmp` 边界同时匹配时调用 internal `/_internal/candidate-write/restore/import-archive-preflight` / `/_internal/candidate-write/restore/import-upload-stage`，仍由 Python `import_user_data(...)` 驱动 DB mutation、status closeout 与 fallback upload extraction",
             "nginx / route-owner manifest 现在只把 exact `POST /api/v1/data/restore` trigger ingress / job emitter 交给 Rust；`POST /import`、restore worker/runtime、archive/import closeout 与 storage/artifact rollback 仍未交给 Rust",
             "因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、import/restore closeout handoff、或 storage/artifact owner handoff",
         ),
@@ -1017,6 +1047,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Rust public restore trigger handler is exact-match ingress/job-emitter only",
             "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup",
             "restore_archive readability/import/profile/normalization/preflight/stage prep",
+            "request-scoped import path only calls Rust import archive preflight/upload-stage under `settings.STORAGE_PATH/tmp` and `import-{user_id}-*.tar.gz` basename guards",
             "Python import-row normalization",
             "legacy sticker tags",
             "AICharacter profile-field clears",
@@ -1178,6 +1209,7 @@ def build_summary(
             "and the Rust public restore trigger handler is now an exact-match gateway ingress/job-emitter slice only, "
             "Rust restore_archive readability/import/profile/normalization/preflight/stage prep can inspect data.json, plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization for legacy sticker tags / AICharacter profile-field clears / default conversation profile backfill / restorable user metadata fields, validate uploads/ entry safety, merge archive/import/normalization/upload replacement risk into a non-mutating preflight summary, and stage uploads through a deterministic stage/backup swap helper that validates data.json plus upload entry safety before touching stage/backup/uploads directories, "
             "Rust restore_closeout_plan can preflight completed/failed result/error_message closeout shape plus restoring-to-active user-status reset shape without updating AsyncJob or User rows, now through the internal closeout-plan adapter as well as the pure planner, "
+            "and request-scoped import can call Rust import archive preflight/upload-stage only for `settings.STORAGE_PATH/tmp/import-{user_id}-*.tar.gz` basenames before falling back to Python archive handling on drift or candidate_write failure, "
             "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
@@ -1185,7 +1217,7 @@ def build_summary(
             "metadata guard + storage-path materializer plus internal file write-new/delete/visibility（file write refuses existing-file overwrite and Python wrappers now reject response identity/path/byte-count mismatches）, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
-            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore upload-stage adapter plus the internal restore closeout-plan adapter plus the public restore trigger exact-match ingress/job-emitter helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
+            "restore-start job-emitter prep helper plus its route-level invalid filename guard before service lookup plus the internal restore archive preflight adapter plus the internal restore upload-stage adapter plus scoped import archive preflight/upload-stage adapters plus the internal restore closeout-plan adapter plus the public restore trigger exact-match ingress/job-emitter helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep."
         )
     else:
         failing_checks = [

@@ -85,6 +85,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_settings_model_preset_validation,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
+    plan_candidate_import_archive_preflight,
     plan_candidate_restore_archive_preflight,
     plan_candidate_restore_closeout,
     plan_candidate_memory_table_fill_batches,
@@ -104,6 +105,8 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_message_regenerate,
     preflight_candidate_conversation_message_send,
     preflight_candidate_conversation_update,
+    stage_candidate_import_upload_files,
+    stage_candidate_restore_upload_files,
 )
 from tests.conftest import CHAR_ID, USER_ID
 
@@ -2989,6 +2992,103 @@ async def test_restore_archive_preflight_posts_filename_to_generic_candidate_wri
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/archive-preflight",
         json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_archive_preflight_posts_scoped_filename_to_generic_candidate_write_upstream():
+    client = _successful_async_client(
+        {
+            "data_json_tables": ["user"],
+            "upload_file_entries": [],
+            "import_table_rows": [],
+            "rebuild_character_ids": [],
+            "has_user_metadata": True,
+            "has_user_profiles": False,
+            "keep_existing_user_profiles": True,
+            "normalization": {
+                "restorable_user_metadata_fields": [],
+                "sticker_legacy_field_cleanup_rows": 0,
+                "sticker_tag_migrations": [],
+                "ai_character_profile_fields_to_clear": 0,
+                "conversation_rows_needing_default_profile": 0,
+            },
+            "upload_stage_would_replace_existing": False,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        payload = await plan_candidate_import_archive_preflight(
+            user_id=USER_ID,
+            filename=f"import-{USER_ID}-incoming.tar.gz",
+        )
+
+    assert payload["keep_existing_user_profiles"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/import-archive-preflight",
+        json={"user_id": str(USER_ID), "filename": f"import-{USER_ID}-incoming.tar.gz"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_restore_upload_stage_posts_filename_to_generic_candidate_write_upstream():
+    client = _successful_async_client(
+        {"staged_files": ["uploads/images/photo.png"], "replaced_existing_uploads": True}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        payload = await stage_candidate_restore_upload_files(
+            user_id=USER_ID,
+            filename="2026-04-15.tar.gz",
+        )
+
+    assert payload["replaced_existing_uploads"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/upload-stage",
+        json={"user_id": str(USER_ID), "filename": "2026-04-15.tar.gz"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_upload_stage_posts_scoped_filename_to_generic_candidate_write_upstream():
+    client = _successful_async_client(
+        {"staged_files": ["uploads/images/photo.png"], "replaced_existing_uploads": True}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        payload = await stage_candidate_import_upload_files(
+            user_id=USER_ID,
+            filename=f"import-{USER_ID}-incoming.tar.gz",
+        )
+
+    assert payload["staged_files"] == ["uploads/images/photo.png"]
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/import-upload-stage",
+        json={"user_id": str(USER_ID), "filename": f"import-{USER_ID}-incoming.tar.gz"},
     )
 
 

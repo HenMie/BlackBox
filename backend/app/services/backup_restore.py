@@ -46,8 +46,10 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     enqueue_candidate_backup_restore_vector_rebuilds,
     materialize_candidate_restore_backup_not_found_detail,
+    plan_candidate_import_archive_preflight,
     plan_candidate_restore_archive_preflight,
     rust_candidate_write_enabled,
+    stage_candidate_import_upload_files,
     stage_candidate_restore_upload_files,
 )
 
@@ -323,6 +325,22 @@ def _archive_upload_file_entries(tar: tarfile.TarFile) -> list[str]:
     return upload_file_entries
 
 
+def _request_scoped_import_candidate_filename(
+    *,
+    user_id: uuid.UUID,
+    archive_path: Path,
+) -> str | None:
+    filename = archive_path.name
+    if not filename.startswith(f"import-{user_id}-") or not filename.endswith(".tar.gz"):
+        return None
+    try:
+        if archive_path.resolve().parent != (Path(settings.STORAGE_PATH) / "tmp").resolve():
+            return None
+    except OSError:
+        return None
+    return filename
+
+
 def _python_truthy_import_value(value: object) -> bool:
     if value is None:
         return False
@@ -522,6 +540,34 @@ async def _candidate_restore_upload_stage_or_false(
         return False
 
 
+async def _candidate_import_upload_stage_or_false(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    upload_file_entries: list[str],
+    uploads_dir_existed_before_stage: bool,
+) -> bool:
+    if not rust_candidate_write_enabled():
+        return False
+    try:
+        payload = await stage_candidate_import_upload_files(
+            user_id=user_id,
+            filename=filename,
+        )
+        stage_result = _validate_restore_upload_stage_payload(payload)
+        return _candidate_restore_upload_stage_matches_python_plan(
+            stage_result,
+            upload_file_entries=upload_file_entries,
+            uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
+        )
+    except CandidateWriteClientError as exc:
+        logger.warning(
+            "Rust import upload-stage failed; falling back to Python upload extraction: %s",
+            exc,
+        )
+        return False
+
+
 async def _candidate_restore_archive_preflight_matches_python_plan_or_none(
     *,
     user_id: uuid.UUID,
@@ -531,6 +577,30 @@ async def _candidate_restore_archive_preflight_matches_python_plan_or_none(
     uploads_dir_exists: bool,
 ) -> dict[str, object] | None:
     preflight = await _candidate_restore_archive_preflight_or_none(
+        user_id=user_id,
+        filename=filename,
+    )
+    if preflight is None:
+        return None
+    if _candidate_restore_archive_preflight_matches_python_plan(
+        preflight,
+        backup_data=backup_data,
+        upload_file_entries=upload_file_entries,
+        uploads_dir_exists=uploads_dir_exists,
+    ):
+        return preflight
+    return None
+
+
+async def _candidate_import_archive_preflight_matches_python_plan_or_none(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    backup_data: dict,
+    upload_file_entries: list[str],
+    uploads_dir_exists: bool,
+) -> dict[str, object] | None:
+    preflight = await _candidate_import_archive_preflight_or_none(
         user_id=user_id,
         filename=filename,
     )
@@ -563,6 +633,28 @@ async def _candidate_restore_archive_preflight_or_none(
     except CandidateWriteClientError as exc:
         logger.warning(
             "Rust restore archive preflight failed; falling back to Python restore archive handling: %s",
+            exc,
+        )
+        return None
+
+
+async def _candidate_import_archive_preflight_or_none(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, object] | None:
+    if not rust_candidate_write_enabled():
+        return None
+
+    try:
+        preflight = await plan_candidate_import_archive_preflight(
+            user_id=user_id,
+            filename=filename,
+        )
+        return _validate_restore_archive_preflight_payload(preflight)
+    except CandidateWriteClientError as exc:
+        logger.warning(
+            "Rust import archive preflight failed; falling back to Python import archive handling: %s",
             exc,
         )
         return None
@@ -828,6 +920,8 @@ async def _wipe_and_import(
     *,
     candidate_restore_filename: str | None = None,
     candidate_restore_upload_file_entries: list[str] | None = None,
+    candidate_import_filename: str | None = None,
+    candidate_import_upload_file_entries: list[str] | None = None,
 ):
     has_user_profiles = bool(backup_data.get("user_profiles"))
     await _delete_user_data(db, user_id, keep_user_profiles=not has_user_profiles)
@@ -847,6 +941,13 @@ async def _wipe_and_import(
             user_id=user_id,
             filename=candidate_restore_filename,
             upload_file_entries=candidate_restore_upload_file_entries,
+            uploads_dir_existed_before_stage=_uploads_dir(user_id).exists(),
+        )
+    elif candidate_import_filename is not None and candidate_import_upload_file_entries is not None:
+        uploads_staged_by_rust = await _candidate_import_upload_stage_or_false(
+            user_id=user_id,
+            filename=candidate_import_filename,
+            upload_file_entries=candidate_import_upload_file_entries,
             uploads_dir_existed_before_stage=_uploads_dir(user_id).exists(),
         )
 
@@ -1012,12 +1113,31 @@ async def import_user_data(
                 import_data = json.loads(data_file.read().decode("utf-8"))
             finally:
                 data_file.close()
+            upload_file_entries = _archive_upload_file_entries(tar)
 
         if mode != "replace":
             return {"status": "error", "error": f"Unsupported import mode: {mode}"}
 
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one()
+
+        import_archive_path = Path(archive_path)
+        import_filename = _request_scoped_import_candidate_filename(
+            user_id=user_id,
+            archive_path=import_archive_path,
+        )
+        matched_rust_preflight = None
+        if import_filename is not None:
+            matched_rust_preflight = (
+                await _candidate_import_archive_preflight_matches_python_plan_or_none(
+                    user_id=user_id,
+                    filename=import_filename,
+                    backup_data=import_data,
+                    upload_file_entries=upload_file_entries,
+                    uploads_dir_exists=_uploads_dir(user_id).exists(),
+                )
+            )
+
         user.status = "restoring"
         await db.commit()
 
@@ -1025,7 +1145,18 @@ async def import_user_data(
             def tar_opener():
                 return tarfile.open(archive_path, "r:gz")
 
-            await _wipe_and_import(db, user_id, import_data, tar_opener)
+            if matched_rust_preflight is not None:
+                assert import_filename is not None
+                await _wipe_and_import(
+                    db,
+                    user_id,
+                    import_data,
+                    tar_opener,
+                    candidate_import_filename=import_filename,
+                    candidate_import_upload_file_entries=upload_file_entries,
+                )
+            else:
+                await _wipe_and_import(db, user_id, import_data, tar_opener)
             _apply_user_metadata(user, import_data.get("user"))
             rebuild_result = await enqueue_vector_rebuilds(
                 db,

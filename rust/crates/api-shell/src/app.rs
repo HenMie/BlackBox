@@ -666,8 +666,16 @@ pub fn build_router(state: AppState) -> Router {
             post(candidate_write_restore_archive_preflight),
         )
         .route(
+            "/_internal/candidate-write/restore/import-archive-preflight",
+            post(candidate_write_import_archive_preflight),
+        )
+        .route(
             "/_internal/candidate-write/restore/upload-stage",
             post(candidate_write_restore_upload_stage),
+        )
+        .route(
+            "/_internal/candidate-write/restore/import-upload-stage",
+            post(candidate_write_import_upload_stage),
         )
         .route(
             "/_internal/candidate-write/restore/closeout-plan",
@@ -2008,6 +2016,33 @@ async fn candidate_write_restore_archive_preflight(
         .map_err(map_restore_archive_inspection_error)
 }
 
+const RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
+    "restore import archive filename must be the user's scoped tmp .tar.gz basename";
+
+fn is_import_archive_filename(user_id: uuid::Uuid, filename: &str) -> bool {
+    is_restore_archive_filename(filename) && filename.starts_with(&format!("import-{user_id}-"))
+}
+
+fn import_archive_path(storage_path: &str, _user_id: uuid::Uuid, filename: &str) -> PathBuf {
+    PathBuf::from(storage_path).join("tmp").join(filename)
+}
+
+async fn candidate_write_import_archive_preflight(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreArchivePreflightRequest>,
+) -> Result<Json<RestoreArchivePreflight>, (StatusCode, Json<ErrorPayload>)> {
+    if !is_import_archive_filename(request.user_id, &request.filename) {
+        return Err(validation_error(
+            RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR,
+        ));
+    }
+    let archive_path = import_archive_path(&state.storage_path, request.user_id, &request.filename);
+    let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
+    plan_restore_archive_preflight(archive_path, uploads_dir)
+        .map(Json)
+        .map_err(map_restore_archive_inspection_error)
+}
+
 async fn candidate_write_restore_upload_stage(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
@@ -2016,6 +2051,26 @@ async fn candidate_write_restore_upload_stage(
         return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
     }
     let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
+    let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
+    let stage_dir =
+        restore_upload_stage_dir(&state.storage_path, request.user_id, &request.filename);
+    let backup_dir =
+        restore_upload_backup_dir(&state.storage_path, request.user_id, &request.filename);
+    stage_restore_upload_files(archive_path, uploads_dir, stage_dir, backup_dir)
+        .map(Json)
+        .map_err(map_restore_archive_inspection_error)
+}
+
+async fn candidate_write_import_upload_stage(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreArchivePreflightRequest>,
+) -> Result<Json<RestoreUploadStageResult>, (StatusCode, Json<ErrorPayload>)> {
+    if !is_import_archive_filename(request.user_id, &request.filename) {
+        return Err(validation_error(
+            RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR,
+        ));
+    }
+    let archive_path = import_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
     let stage_dir =
         restore_upload_stage_dir(&state.storage_path, request.user_id, &request.filename);
@@ -9218,6 +9273,109 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/upload-stage")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["staged_files"], json!(["uploads/images/hello.txt"]));
+        assert_eq!(json["replaced_existing_uploads"], true);
+        assert_eq!(
+            fs::read(uploads_dir.join("images/hello.txt")).expect("staged upload should exist"),
+            b"hello"
+        );
+        assert!(!uploads_dir.join("old.txt").exists());
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_preflights_import_archive_through_scoped_tmp_endpoint() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-import-preflight-{}", Uuid::new_v4()));
+        let tmp_dir = storage_root.join("tmp");
+        fs::create_dir_all(&tmp_dir).expect("tmp dir should exist");
+        fs::create_dir_all(storage_root.join("uploads").join(user_id.to_string()))
+            .expect("uploads dir should exist");
+        let archive_path =
+            tmp_dir.join("import-00000000-0000-0000-0000-000000000111-incoming.tar.gz");
+        write_restore_archive(&archive_path, false);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "import-00000000-0000-0000-0000-000000000111-incoming.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/import-archive-preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["upload_file_entries"],
+            json!(["uploads/images/hello.txt"])
+        );
+        assert_eq!(json["upload_stage_would_replace_existing"], true);
+        assert_eq!(
+            json["rebuild_character_ids"],
+            json!(["00000000-0000-0000-0000-000000000456"])
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_stages_import_uploads_through_scoped_tmp_endpoint() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-import-upload-stage-{}", Uuid::new_v4()));
+        let tmp_dir = storage_root.join("tmp");
+        let uploads_dir = storage_root.join("uploads").join(user_id.to_string());
+        fs::create_dir_all(&tmp_dir).expect("tmp dir should exist");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
+        let archive_path =
+            tmp_dir.join("import-00000000-0000-0000-0000-000000000111-incoming.tar.gz");
+        write_restore_archive(&archive_path, false);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "import-00000000-0000-0000-0000-000000000111-incoming.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/import-upload-stage")
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),

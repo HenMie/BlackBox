@@ -43,6 +43,10 @@ from app.services.backup import (
     public_job_error_message,
     public_job_result,
 )
+from app.services.backup_restore import (
+    RebuildQueueResult,
+    _candidate_import_upload_stage_or_false,
+)
 from tests.conftest import USER_ID
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -1592,6 +1596,123 @@ class TestImportUserData:
                 },
             ],
         }
+
+    @pytest.mark.asyncio
+    async def test_import_replace_scoped_tmp_archive_passes_rust_preflight_and_stage_hints(
+        self,
+        mock_db,
+        monkeypatch,
+    ):
+        work_dir = Path("tmp") / f"backup-import-scoped-{uuid.uuid4().hex}"
+        tmp_dir = work_dir / "tmp"
+        uploads_dir = work_dir / "uploads" / str(USER_ID)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        tar_path = tmp_dir / f"import-{USER_ID}-incoming.tar.gz"
+        payload = {
+            "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        }
+        with tarfile.open(tar_path, "w:gz") as tar:
+            encoded = json.dumps(payload).encode("utf-8")
+            info = tarfile.TarInfo(name="data.json")
+            info.size = len(encoded)
+            tar.addfile(info, io.BytesIO(encoded))
+            upload_payload = b"upload"
+            upload_info = tarfile.TarInfo(name="uploads/images/photo.png")
+            upload_info.size = len(upload_payload)
+            tar.addfile(upload_info, io.BytesIO(upload_payload))
+
+        user = MagicMock()
+        user.status = "active"
+        result = MagicMock()
+        result.scalar_one = MagicMock(return_value=user)
+        mock_db.execute = AsyncMock(return_value=result)
+        preflight = AsyncMock(
+            return_value={
+                "data_json_tables": ["ai_characters", "user"],
+                "upload_file_entries": ["uploads/images/photo.png"],
+                "import_table_rows": [{"table_name": "ai_characters", "row_count": 1}],
+                "rebuild_character_ids": ["00000000-0000-0000-0000-000000000010"],
+                "has_user_metadata": True,
+                "has_user_profiles": False,
+                "keep_existing_user_profiles": True,
+                "normalization": {
+                    "restorable_user_metadata_fields": ["timezone", "username"],
+                    "sticker_legacy_field_cleanup_rows": 0,
+                    "sticker_tag_migrations": [],
+                    "ai_character_profile_fields_to_clear": 0,
+                    "conversation_rows_needing_default_profile": 0,
+                },
+                "upload_stage_would_replace_existing": True,
+            }
+        )
+        wipe_and_import = AsyncMock()
+        enqueue = AsyncMock(return_value=RebuildQueueResult(queued_jobs=[], warnings=[]))
+
+        monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(work_dir))
+        monkeypatch.setattr(
+            "app.services.backup_restore.rust_candidate_write_enabled",
+            lambda: True,
+        )
+        monkeypatch.setattr(
+            "app.services.backup_restore.plan_candidate_import_archive_preflight",
+            preflight,
+        )
+        monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+        monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+
+        response = await import_user_data(mock_db, USER_ID, str(tar_path), mode="replace")
+
+        assert response == {
+            "status": "ok",
+            "message": "Import (replace) completed",
+            "queued_rebuild_jobs": [],
+        }
+        preflight.assert_awaited_once_with(user_id=USER_ID, filename=tar_path.name)
+        assert wipe_and_import.await_args.kwargs == {
+            "candidate_import_filename": tar_path.name,
+            "candidate_import_upload_file_entries": ["uploads/images/photo.png"],
+        }
+        assert user.status == "active"
+
+    @pytest.mark.asyncio
+    async def test_candidate_import_upload_stage_matches_python_plan_when_rust_enabled(
+        self,
+        monkeypatch,
+    ):
+        upload_stage = AsyncMock(
+            return_value={
+                "staged_files": ["uploads/images/photo.png"],
+                "replaced_existing_uploads": True,
+            }
+        )
+
+        monkeypatch.setattr(
+            "app.services.backup_restore.rust_candidate_write_enabled",
+            lambda: True,
+        )
+        monkeypatch.setattr(
+            "app.services.backup_restore.stage_candidate_import_upload_files",
+            upload_stage,
+        )
+        monkeypatch.setattr(
+            "app.services.backup_restore.settings.STORAGE_PATH",
+            str(Path("tmp") / f"backup-import-stage-{uuid.uuid4().hex}"),
+        )
+
+        staged = await _candidate_import_upload_stage_or_false(
+            user_id=USER_ID,
+            filename=f"import-{USER_ID}-incoming.tar.gz",
+            upload_file_entries=["uploads/images/photo.png"],
+            uploads_dir_existed_before_stage=True,
+        )
+
+        assert staged is True
+        upload_stage.assert_awaited_once_with(
+            user_id=USER_ID,
+            filename=f"import-{USER_ID}-incoming.tar.gz",
+        )
 
     @pytest.mark.asyncio
     async def test_returns_rebuild_warning_when_queue_fails(self, mock_db):

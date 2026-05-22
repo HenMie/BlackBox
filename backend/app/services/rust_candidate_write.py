@@ -1649,6 +1649,20 @@ async def plan_candidate_restore_archive_preflight(
     )
 
 
+async def plan_candidate_import_archive_preflight(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/restore/import-archive-preflight",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+        },
+    )
+
+
 async def stage_candidate_restore_upload_files(
     *,
     user_id: uuid.UUID,
@@ -1656,6 +1670,20 @@ async def stage_candidate_restore_upload_files(
 ) -> dict[str, Any]:
     return await _post_candidate_write(
         "/_internal/candidate-write/restore/upload-stage",
+        {
+            "user_id": str(user_id),
+            "filename": filename,
+        },
+    )
+
+
+async def stage_candidate_import_upload_files(
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/restore/import-upload-stage",
         {
             "user_id": str(user_id),
             "filename": filename,
