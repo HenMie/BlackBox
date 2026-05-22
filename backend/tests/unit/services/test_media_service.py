@@ -680,6 +680,31 @@ class TestCandidateRuntimeFilePrimitives:
                 )
 
     @pytest.mark.asyncio
+    async def test_probe_file_visibility_for_candidate_runtime_rejects_missing_byte_size_for_existing_file(
+        self,
+    ):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch(
+            "app.services.media.probe_candidate_media_file_visibility",
+            new_callable=AsyncMock,
+            return_value={
+                "storage_path": "uploads/rust/photo.png",
+                "exists": True,
+                "is_file": True,
+                "byte_size": None,
+            },
+        ):
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="media file visibility response validation failed",
+            ):
+                await media_service.probe_file_visibility_for_candidate_runtime(
+                    "uploads/rust/photo.png"
+                )
+
+    @pytest.mark.asyncio
     async def test_create_media_asset_for_candidate_runtime_validates_rust_payload(self):
         from app.services import media as media_service
 
