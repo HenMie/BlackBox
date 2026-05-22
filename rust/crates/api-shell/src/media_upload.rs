@@ -11,7 +11,7 @@ use crate::media_asset::{
 use crate::media_storage_path::{
     MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest, delete_media_file,
     media_filename_dangerous_extension, media_mime_type_allowed,
-    media_relative_storage_path_is_safe, write_media_file,
+    media_relative_storage_path_is_safe, sanitize_media_filename, write_media_file,
 };
 use sqlx::PgPool;
 
@@ -164,6 +164,29 @@ fn validate_media_upload_same_user_storage_path(
     Ok(())
 }
 
+fn validate_media_upload_filename_matches_storage_path(
+    filename: &str,
+    storage_path: &str,
+) -> Result<(), MediaUploadError> {
+    let Some(storage_filename) = storage_path.rsplit('/').next() else {
+        return Err(MediaUploadError::InvalidInput(
+            "Invalid storage path".to_string(),
+        ));
+    };
+    let expected_suffix = format!("_{}", sanitize_media_filename(filename));
+    let Some(prefix) = storage_filename.strip_suffix(&expected_suffix) else {
+        return Err(MediaUploadError::InvalidInput(
+            "storage_path filename does not match filename".to_string(),
+        ));
+    };
+    if prefix.len() != 8 || !prefix.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(MediaUploadError::InvalidInput(
+            "storage_path filename does not match filename".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
     declared == detected
         || matches!(
@@ -268,6 +291,7 @@ pub fn validate_media_upload_create_request(
         &request.mime_type,
         &request.content_bytes,
     )?;
+    validate_media_upload_filename_matches_storage_path(&request.filename, &request.storage_path)?;
 
     let asset_request = MediaAssetCreateRequest {
         user_id: request.user_id,
@@ -371,7 +395,7 @@ mod tests {
         MediaUploadCreateRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
             filename: "photo.png".to_string(),
-            storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
+            storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png"
                 .to_string(),
             mime_type: "image/png".to_string(),
             allowed_mime_prefixes: vec![
@@ -613,6 +637,34 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request).expect_err("path should fail");
         assert_eq!(error.message(), "Invalid storage path");
+    }
+
+    #[test]
+    fn rejects_upload_create_filename_storage_path_drift() {
+        let mut request = valid_request();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_other.png".to_string();
+
+        let error =
+            validate_media_upload_create_request(&request).expect_err("path drift should fail");
+        assert_eq!(
+            error.message(),
+            "storage_path filename does not match filename"
+        );
+    }
+
+    #[test]
+    fn rejects_upload_create_storage_path_without_uuid_filename_prefix() {
+        let mut request = valid_request();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png".to_string();
+
+        let error =
+            validate_media_upload_create_request(&request).expect_err("raw filename should fail");
+        assert_eq!(
+            error.message(),
+            "storage_path filename does not match filename"
+        );
     }
 
     #[test]

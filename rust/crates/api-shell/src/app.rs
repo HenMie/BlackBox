@@ -9754,7 +9754,7 @@ mod tests {
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000123",
             "filename": "photo.png",
-            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
             "file_size": 8,
@@ -10171,7 +10171,7 @@ mod tests {
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000123",
             "filename": "photo.png",
-            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
             "file_size": 8,
