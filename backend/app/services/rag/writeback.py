@@ -6,6 +6,7 @@ import uuid
 
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import async_session
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message
@@ -245,6 +246,13 @@ async def memory_writeback_task(
 
     Called after a chat response completes with write=true.
     """
+    settings = get_settings()
+    if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_memory_writeback_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     conv_id = uuid.UUID(conversation_id)
@@ -468,6 +476,13 @@ async def memory_writeback_finalize_task(
     Rust owns dequeue + execute path; Python retains auto-fill ownership and
     final progress/result shaping for table-fill semantics.
     """
+    settings = get_settings()
+    if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_memory_writeback_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     conv_id = uuid.UUID(conversation_id)

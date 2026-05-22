@@ -132,6 +132,22 @@ def test_backend_config_missing_error_log_cleanup_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = True",
+            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
     module = _load_module()
     error_log = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
@@ -141,6 +157,21 @@ def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
             "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
             "if False:",
             1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_rag_writeback_missing_python_worker_gate_fails_audit():
+    module = _load_module()
+    rag_writeback = (REPO_ROOT / "backend/app/services/rag/writeback.py").read_text()
+    summary = _summary(
+        module,
+        rag_writeback_service=rag_writeback.replace(
+            "if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:",
+            "if False:",
         ),
     )
 

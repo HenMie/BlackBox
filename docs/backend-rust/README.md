@@ -1312,6 +1312,8 @@ work:
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    export/backup artifact workers and error-log cleanup now have Rust candidate
    retry/dead-letter queue materialization, and
+   `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
+   for the Python memory writeback and finalize workers,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -1322,6 +1324,7 @@ work:
    scheduler owner transfer, **not** table-fill/all runtime migration, **not**
    storage/artifact ownership handoff, **not** production reliable-queue
    runtime integration, **not** production scheduler lock integration,
+   **not** memory writeback Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,

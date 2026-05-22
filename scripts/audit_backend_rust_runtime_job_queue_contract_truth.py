@@ -456,6 +456,10 @@ def audit_python_taskiq_truth(
     rag_writeback: str,
 ) -> dict[str, bool]:
     return {
+        "backend_config_exposes_default_on_memory_writeback_worker_gate": _has_all(
+            backend_config,
+            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = True",
+        ),
         "backend_config_exposes_default_on_error_log_cleanup_worker_gate": _has_all(
             backend_config,
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
@@ -506,7 +510,10 @@ def audit_python_taskiq_truth(
         and _has_all(
             rag_writeback,
             "@broker.task",
+            "async def memory_writeback_task",
             "memory_writeback_finalize_task",
+            "if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:",
+            "python_memory_writeback_worker_disabled",
             "auto_fill_if_due",
         ),
     }
@@ -530,6 +537,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter is Phase 2 prep only",
             "export/backup artifact workers and error-log cleanup now have Rust candidate",
             "retry/dead-letter queue materialization",
+            "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
@@ -544,6 +552,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** storage/artifact ownership handoff",
             "**not** production reliable-queue runtime integration",
             "**not** production scheduler lock integration",
+            "**not** memory writeback Python worker shutdown proof",
             "**not** production export/backup/error-log cleanup stop-consuming",
             "**not** live Redis duplicate-suppression proof under production cron",
             "**not** broad public `/api` cutover",
@@ -573,6 +582,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter",
             "error-log cleanup",
             "export/backup artifact workers",
+            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
         ),
@@ -585,6 +595,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove production reliable-queue runtime integration",
             "does **not** prove production scheduler lock integration",
+            "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove production export/backup/error-log cleanup stop-consuming",
             "does **not** prove error-log cleanup Python worker shutdown",
             "does **not** prove live Redis duplicate-suppression proof under production cron",
