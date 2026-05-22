@@ -104,6 +104,7 @@ pub mod settings_model_policy;
 pub mod sticker_contracts;
 pub mod storage_artifact_handoff_contracts;
 pub mod user_profile_contracts;
+pub mod worker_handoff_evidence;
 pub mod worker_owner_flip_guard;
 
 pub use app::{
@@ -704,6 +705,10 @@ pub use storage_artifact_handoff_contracts::{
 pub use user_profile_contracts::{
     UserProfileConstraintsContract, UserProfileContracts, UserProfileCreateContract,
     UserProfileDeleteGuardContracts, UserProfileResponseContract, user_profile_contracts,
+};
+pub use worker_handoff_evidence::{
+    WORKER_HANDOFF_EVIDENCE_STOP_LINE, WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput,
+    WorkerNoDualConsumerObservation, WorkerQueueDrainObservation, evaluate_worker_handoff_evidence,
 };
 pub use worker_owner_flip_guard::{
     WORKER_OWNER_FLIP_GUARD_STOP_LINE, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,

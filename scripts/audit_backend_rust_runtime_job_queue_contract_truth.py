@@ -22,6 +22,9 @@ SCHEDULER_LOCK_REDIS_RS = (
 WORKER_OWNER_FLIP_GUARD_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
 )
+WORKER_HANDOFF_EVIDENCE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+)
 ERROR_LOG_CLEANUP_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
 )
@@ -438,6 +441,77 @@ def audit_worker_owner_flip_guard_source(source: str) -> dict[str, bool]:
         ),
     }
 
+
+def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "worker_handoff_evidence_declares_packet_and_decision": _has_all(
+            normalized,
+            "pub const WORKER_HANDOFF_EVIDENCE_STOP_LINE: &str =",
+            "pub struct WorkerQueueDrainObservation",
+            "pub struct WorkerNoDualConsumerObservation",
+            "pub struct WorkerHandoffEvidenceInput",
+            "pub struct WorkerHandoffEvidenceDecision",
+            "pub fn evaluate_worker_handoff_evidence(",
+            "evaluate_worker_owner_flip_guard(guard_input)",
+            "worker_handoff_evidence_ready: bool",
+        ),
+        "worker_handoff_evidence_requires_drain_and_old_owner_observation": _has_all(
+            normalized,
+            "rust_ready_queue_name: String",
+            "rust_ready_queue_depth: u64",
+            "rust_processing_queue_name: String",
+            "rust_processing_queue_depth: u64",
+            "rust_dead_letter_queue_name: String",
+            "rust_dead_letter_queue_depth_observed: bool",
+            "old_owner_queue_name: String",
+            "old_owner_domain_depth: u64",
+            "old_owner_domain_filter_evidence: String",
+            "observation.rust_ready_queue_depth == 0",
+            "observation.rust_processing_queue_depth == 0",
+            "observation.old_owner_domain_depth == 0",
+        ),
+        "worker_handoff_evidence_requires_no_dual_consumer_observation": _has_all(
+            normalized,
+            "rust_consumer_identity: String",
+            "python_consumer_identity: String",
+            "python_consumer_stopped: bool",
+            "rust_consumer_single_owner: bool",
+            "evidence_ref: String",
+            "&& observation.python_consumer_stopped && observation.rust_consumer_single_owner",
+        ),
+        "worker_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
+            normalized,
+            "rust_worker_runtime_ready: has_evidence(&input.rust_worker_runtime_evidence)",
+            "reliable_queue_or_visibility_timeout_ready: has_evidence(",
+            "retry_dead_letter_policy_ready: has_evidence(&input.retry_dead_letter_policy_evidence)",
+            "python_old_consumer_shutdown_proven: has_evidence(",
+            "queue_drain_observed: queue_drain_observed(&input.queue_drain_observation)",
+            "no_dual_consumer_observed: no_dual_consumer_observed(",
+            "status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence)",
+            "in_flight_rollback_policy_recorded: has_evidence(",
+            "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+        ),
+        "worker_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 decision evidence only",
+            "Rust worker runtime evidence",
+            "reliable-queue or visibility-timeout evidence",
+            "retry/dead-letter evidence",
+            "Python old-consumer shutdown evidence",
+            "queue-drain observation",
+            "no-dual-consumer observation",
+            "rollback-target evidence",
+            "does not stop Python workers",
+            "drain queues by itself",
+            "switch dequeue roles",
+            "wire reliable queues to production workers",
+            "execute jobs",
+            "transfer storage/artifact ownership",
+            "retire Python",
+        ),
+    }
+
 def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
     return {
         "cleanup_plan_declares_task_domain_and_result_contracts": _has_all(
@@ -812,6 +886,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`scheduler_lock_redis.rs`",
             "`error_log_cleanup_plan.rs`",
             "`worker_owner_flip_guard.rs`",
+            "`worker_handoff_evidence.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
@@ -828,6 +903,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "no-dual-consumer evidence",
             "status closeout parity",
             "verification before any worker owner adoption",
+            "worker handoff evidence packet is Phase 2 decision evidence only",
+            "ready/processing/dead-letter/old-owner queue observation",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
@@ -858,6 +935,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** production scheduler lock integration",
             "**not** worker owner transfer",
             "**not** Python old-consumer shutdown proof",
+            "**not** worker handoff evidence completion",
             "**not** reliable-queue adapter production wiring",
             "**not** memory writeback Python worker shutdown proof",
             "**not** memory rebuild table-fill/all Python worker shutdown proof",
@@ -887,6 +965,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler_lock_redis.rs",
             "error_log_cleanup_plan.rs",
             "worker_owner_flip_guard.rs",
+            "worker_handoff_evidence.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
@@ -907,6 +986,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
             "worker owner-flip guard",
+            "worker handoff evidence packet",
             "error-log cleanup",
             "export/backup artifact workers",
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
@@ -937,6 +1017,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, or Python retirement",
             "does **not** prove production scheduler lock integration",
             "does **not** prove worker owner transfer, Python old-consumer shutdown, queue-drain proof, reliable-queue adapter production wiring, or live worker handoff",
+            "does **not** prove worker handoff evidence completion, live old-owner shutdown, live queue drain, or no-dual-consumer production observation",
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",
             "does **not** prove memory rebuild emitter shutdown",
@@ -967,6 +1048,7 @@ def build_summary(
     scheduler_lock_redis_rs: str,
     error_log_cleanup_plan_rs: str,
     worker_owner_flip_guard_rs: str,
+    worker_handoff_evidence_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -1005,6 +1087,9 @@ def build_summary(
     worker_owner_flip_guard_audit = audit_worker_owner_flip_guard_source(
         worker_owner_flip_guard_rs
     )
+    worker_handoff_evidence_audit = audit_worker_handoff_evidence_source(
+        worker_handoff_evidence_rs
+    )
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -1035,6 +1120,7 @@ def build_summary(
         "scheduler_lock_redis_adapter_source_ready": _ready(scheduler_lock_redis_audit),
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
         "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
+        "worker_handoff_evidence_ready": _ready(worker_handoff_evidence_audit),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -1055,6 +1141,7 @@ def build_summary(
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
+            "worker_handoff_evidence_rs": display_path(WORKER_HANDOFF_EVIDENCE_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "backend_config": display_path(BACKEND_CONFIG),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
@@ -1078,6 +1165,7 @@ def build_summary(
             "scheduler_lock_redis_adapter_source": scheduler_lock_redis_audit,
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
             "worker_owner_flip_guard": worker_owner_flip_guard_audit,
+            "worker_handoff_evidence": worker_handoff_evidence_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -1123,6 +1211,7 @@ def main() -> int:
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
+        worker_handoff_evidence_rs=_read(WORKER_HANDOFF_EVIDENCE_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         backend_config=_read(BACKEND_CONFIG),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),

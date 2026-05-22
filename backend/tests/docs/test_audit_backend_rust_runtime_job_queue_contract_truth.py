@@ -52,6 +52,9 @@ def _summary(module, **overrides):
         "worker_owner_flip_guard_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
         ).read_text(),
+        "worker_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+        ).read_text(),
         "candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
@@ -98,6 +101,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "scheduler_lock_redis_adapter_source_ready": True,
         "error_log_cleanup_plan_source_ready": True,
         "worker_owner_flip_guard_ready": True,
+        "worker_handoff_evidence_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
@@ -654,6 +658,42 @@ def test_worker_owner_flip_guard_missing_backup_domain_fails_audit():
     )
 
     assert summary["stop_line"]["worker_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_worker_handoff_evidence_missing_processing_queue_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_handoff_evidence_rs=evidence.replace(
+            "rust_processing_queue_depth: u64",
+            "rust_processing_depth_removed: u64",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_worker_handoff_evidence_missing_no_dual_consumer_gate_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_handoff_evidence_rs=evidence.replace(
+            "&& observation.python_consumer_stopped",
+            "observation.python_consumer_visible",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
