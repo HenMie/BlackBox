@@ -10,6 +10,7 @@ use crate::{
 
 pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue-depth/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
 pub const RUNTIME_SCHEDULER_METRICS_STOP_LINE: &str = "Runtime scheduler metrics are read-only scheduler-lock target observations for Phase 2 operational visibility only; they do not prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, scheduler ownership transfer, old-emitter shutdown, broad /api cutover, or Python retirement.";
+pub const PYTHON_RUNTIME_GATES_STOP_LINE: &str = "Python runtime gate metrics are environment-level requested-state observations for Phase 2 only; they do not prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, scheduler ownership transferred, broad /api cutover, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeStatePayload {
@@ -42,6 +43,7 @@ pub struct RuntimeMetricsPayload {
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
     pub job_queue_metrics: RuntimeJobQueueMetricsPayload,
     pub scheduler_metrics: RuntimeSchedulerMetricsPayload,
+    pub python_runtime_gates: PythonRuntimeGatesPayload,
     pub observability_dimensions: RuntimeObservabilityDimensions,
 }
 
@@ -105,6 +107,23 @@ pub struct RuntimeSchedulerMetric {
     pub duplicate_suppression_surface: &'static str,
     pub observation_status: String,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PythonRuntimeGatesPayload {
+    pub gates: Vec<PythonRuntimeGateMetric>,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PythonRuntimeGateMetric {
+    pub gate: &'static str,
+    pub domain: &'static str,
+    pub gate_type: &'static str,
+    pub default_enabled: bool,
+    pub requested_enabled: bool,
+    pub rust_replacement_surface: &'static str,
+    pub shutdown_proof_status: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -208,6 +227,20 @@ pub fn runtime_metrics_payload_with_operational_metrics(
     job_queue_metrics: RuntimeJobQueueMetricsPayload,
     scheduler_metrics: RuntimeSchedulerMetricsPayload,
 ) -> RuntimeMetricsPayload {
+    runtime_metrics_payload_with_runtime_gates(
+        mode,
+        job_queue_metrics,
+        scheduler_metrics,
+        python_runtime_gates_from_env(),
+    )
+}
+
+pub fn runtime_metrics_payload_with_runtime_gates(
+    mode: RuntimeMode,
+    job_queue_metrics: RuntimeJobQueueMetricsPayload,
+    scheduler_metrics: RuntimeSchedulerMetricsPayload,
+    python_runtime_gates: PythonRuntimeGatesPayload,
+) -> RuntimeMetricsPayload {
     let state = runtime_state_payload(mode);
     let mut route_family_counts = RuntimeRouteFamilyReadinessCounts {
         disabled: 0,
@@ -247,6 +280,7 @@ pub fn runtime_metrics_payload_with_operational_metrics(
         ownership_surface_counts,
         job_queue_metrics,
         scheduler_metrics,
+        python_runtime_gates,
         observability_dimensions: runtime_observability_dimensions(),
     }
 }
@@ -421,6 +455,169 @@ fn scheduler_lock_pattern(domain: &str) -> String {
     format!("rust:scheduler-lock:{domain}:*")
 }
 
+pub fn python_runtime_gates_from_env() -> PythonRuntimeGatesPayload {
+    PythonRuntimeGatesPayload {
+        gates: python_runtime_gate_targets()
+            .into_iter()
+            .map(|mut gate| {
+                gate.requested_enabled = env_bool(gate.gate, gate.default_enabled);
+                gate
+            })
+            .collect(),
+        stop_line: PYTHON_RUNTIME_GATES_STOP_LINE,
+    }
+}
+
+pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
+    vec![
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
+            domain: "memory_writeback_execute_and_finalize",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust memory-writeback-worker plus Python finalize follow-up remains",
+            shutdown_proof_status: "requested-state only; no container stop or drain proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
+            domain: "memory_rebuild_table_fill_all",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust vectors-mode memory-rebuild-worker only; table_fill/all remains Python",
+            shutdown_proof_status: "requested-state only; no table_fill/all Rust owner proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED",
+            domain: "memory_rebuild_emitters",
+            gate_type: "emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust memory rebuild candidate start for vectors mode only",
+            shutdown_proof_status: "requested-state only; not broad memory route cutover",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_BACKUP_WORKER_ENABLED",
+            domain: "backup_artifact_execute",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust backup-worker candidate path",
+            shutdown_proof_status: "requested-state only; no live drain or storage handoff proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_EXPORT_WORKER_ENABLED",
+            domain: "export_artifact_execute",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust export-worker candidate path",
+            shutdown_proof_status: "requested-state only; no live drain or storage handoff proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_RESTORE_WORKER_ENABLED",
+            domain: "restore_trigger_to_python_taskiq",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "no Rust restore executor; exact restore trigger still queues Python",
+            shutdown_proof_status: "requested-state only; restore runtime remains Python-owned",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED",
+            domain: "backup_export_restore_emitters",
+            gate_type: "emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust backup/export starts plus restore trigger candidate surfaces",
+            shutdown_proof_status: "requested-state only; not storage/artifact handoff",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_BACKUP_CRON_ENABLED",
+            domain: "backup_cron",
+            gate_type: "scheduler_emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust backup cron schedule plan and lease-gated dispatch prep",
+            shutdown_proof_status: "requested-state only; no production scheduler owner proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MOMENTS_CRON_ENABLED",
+            domain: "moments_cron",
+            gate_type: "scheduler_emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust moments cron schedule plan and lease-gated dispatch prep",
+            shutdown_proof_status: "requested-state only; no production scheduler owner proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_DIARY_CRON_ENABLED",
+            domain: "diary_cron",
+            gate_type: "scheduler_emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust diary cron schedule plan and lease-gated dispatch prep",
+            shutdown_proof_status: "requested-state only; no production scheduler owner proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MOMENTS_WORKER_ENABLED",
+            domain: "moments_publish_and_ai_reply",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "no Rust moments publish/AI-reply worker owner yet",
+            shutdown_proof_status: "requested-state only; moments runtime remains Python-owned",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MOMENTS_EMITTER_ENABLED",
+            domain: "moment_ai_reply_emitter",
+            gate_type: "emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "moment comment AI-reply emitter gate only",
+            shutdown_proof_status: "requested-state only; no Rust AI-reply worker owner proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_DIARY_WORKER_ENABLED",
+            domain: "diary_generation",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "no Rust diary generation worker owner yet",
+            shutdown_proof_status: "requested-state only; diary runtime remains Python-owned",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
+            domain: "maintenance_error_log_cleanup",
+            gate_type: "worker_stop_consuming",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust maintenance-worker candidate path",
+            shutdown_proof_status: "requested-state only; no live operational promotion proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
+            domain: "maintenance_error_log_cleanup_emitter",
+            gate_type: "emitter_stop_writing",
+            default_enabled: true,
+            requested_enabled: true,
+            rust_replacement_surface: "rust admin cleanup trigger candidate path",
+            shutdown_proof_status: "requested-state only; not broad admin ownership",
+        },
+    ]
+}
+
+fn env_bool(name: &str, default: bool) -> bool {
+    match std::env::var(name) {
+        Ok(raw) => matches!(
+            raw.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Err(_) => default,
+    }
+}
+
 pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
     public_route_family_migration_contracts()
         .contracts
@@ -523,6 +720,21 @@ mod tests {
                 .scheduler_metrics
                 .stop_line
                 .contains("do not prove Python TaskIQ scheduler shutdown")
+        );
+        assert_eq!(metrics.python_runtime_gates.gates.len(), 15);
+        assert!(metrics.python_runtime_gates.gates.iter().any(|gate| {
+            gate.gate == "PYTHON_RESTORE_WORKER_ENABLED"
+                && gate.domain == "restore_trigger_to_python_taskiq"
+                && gate.requested_enabled
+                && gate
+                    .shutdown_proof_status
+                    .contains("restore runtime remains Python-owned")
+        }));
+        assert!(
+            metrics
+                .python_runtime_gates
+                .stop_line
+                .contains("do not prove containers are stopped")
         );
     }
 

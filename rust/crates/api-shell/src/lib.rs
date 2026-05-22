@@ -573,16 +573,18 @@ pub use moments_diary_cron_schedule::{
     moments_cron_schedule_key,
 };
 pub use observability::{
-    RUNTIME_JOB_QUEUE_METRICS_STOP_LINE, RUNTIME_SCHEDULER_METRICS_STOP_LINE,
-    RuntimeJobQueueMetric, RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload,
-    RuntimeMetricsPayload, RuntimeObservabilityDimensions, RuntimeOwnershipSurfaceCounts,
-    RuntimeProductionConfigSummary, RuntimeRouteFamilyReadiness, RuntimeRouteFamilyReadinessCounts,
-    RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload, RuntimeStatePayload,
-    default_runtime_job_queue_metric_names, runtime_job_queue_metric_targets,
+    PythonRuntimeGateMetric, PythonRuntimeGatesPayload, RUNTIME_JOB_QUEUE_METRICS_STOP_LINE,
+    RUNTIME_SCHEDULER_METRICS_STOP_LINE, RuntimeJobQueueMetric, RuntimeJobQueueMetricNames,
+    RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload, RuntimeObservabilityDimensions,
+    RuntimeOwnershipSurfaceCounts, RuntimeProductionConfigSummary, RuntimeRouteFamilyReadiness,
+    RuntimeRouteFamilyReadinessCounts, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
+    RuntimeStatePayload, default_runtime_job_queue_metric_names, python_runtime_gate_targets,
+    python_runtime_gates_from_env, runtime_job_queue_metric_targets,
     runtime_job_queue_metrics_with_status, runtime_metrics_payload,
     runtime_metrics_payload_with_job_queue_metrics,
-    runtime_metrics_payload_with_operational_metrics, runtime_route_family_readiness,
-    runtime_scheduler_metric_targets, runtime_scheduler_metrics_with_status, runtime_state_payload,
+    runtime_metrics_payload_with_operational_metrics, runtime_metrics_payload_with_runtime_gates,
+    runtime_route_family_readiness, runtime_scheduler_metric_targets,
+    runtime_scheduler_metrics_with_status, runtime_state_payload,
     runtime_state_payload_with_config,
 };
 pub use prompt_default_scaffolding::{

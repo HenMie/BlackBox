@@ -200,16 +200,17 @@ use crate::{
     provider_credential_http_error_contracts, provider_credential_read_contracts,
     provider_model_policy_contracts, provider_model_prompt_contracts,
     provider_validation_contracts, public_route_family_migration_contracts,
-    restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_job_queue_metric_targets,
-    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_operational_metrics,
-    runtime_scheduler_metric_targets, runtime_scheduler_metrics_with_status,
-    runtime_state_payload_with_config, settings_model_preset_validation_contracts,
-    stage_restore_upload_files, sticker_contracts, storage_artifact_handoff_contracts,
-    table_fill_finalize_plan, user_profile_contracts, validate_media_asset_create_request,
-    validate_media_asset_delete_request, validate_media_upload_create_request,
-    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
-    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
+    python_runtime_gates_from_env, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_job_queue_contracts,
+    runtime_job_queue_metric_targets, runtime_job_queue_metrics_with_status,
+    runtime_metrics_payload_with_runtime_gates, runtime_scheduler_metric_targets,
+    runtime_scheduler_metrics_with_status, runtime_state_payload_with_config,
+    settings_model_preset_validation_contracts, stage_restore_upload_files, sticker_contracts,
+    storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
+    validate_media_asset_create_request, validate_media_asset_delete_request,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
+    validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -973,10 +974,11 @@ async fn runtime_state_endpoint(State(state): State<AppState>) -> Json<RuntimeSt
 }
 
 async fn runtime_metrics_endpoint(State(state): State<AppState>) -> Json<RuntimeMetricsPayload> {
-    Json(runtime_metrics_payload_with_operational_metrics(
+    Json(runtime_metrics_payload_with_runtime_gates(
         state.ownership_mode,
         runtime_job_queue_metrics_for_state(&state).await,
         runtime_scheduler_metrics_for_state(&state).await,
+        python_runtime_gates_from_env(),
     ))
 }
 
@@ -4272,6 +4274,26 @@ mod tests {
                 .as_str()
                 .unwrap_or_default()
                 .contains("do not prove Python TaskIQ scheduler shutdown")
+        );
+        let python_runtime_gates = json["python_runtime_gates"]["gates"]
+            .as_array()
+            .expect("python runtime gates should be an array");
+        assert!(python_runtime_gates.iter().any(|gate| {
+            gate["gate"] == "PYTHON_EXPORT_WORKER_ENABLED"
+                && gate["domain"] == "export_artifact_execute"
+                && gate["gate_type"] == "worker_stop_consuming"
+                && gate["default_enabled"] == true
+                && gate["requested_enabled"] == true
+                && gate["shutdown_proof_status"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("requested-state only")
+        }));
+        assert!(
+            json["python_runtime_gates"]["stop_line"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("do not prove containers are stopped")
         );
     }
 
