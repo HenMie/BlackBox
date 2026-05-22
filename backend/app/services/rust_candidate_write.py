@@ -101,6 +101,16 @@ _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR = (
 _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR = (
     "Rust restore upload stage response validation failed"
 )
+_MEDIA_STORAGE_PATH_VALIDATION_ERROR = (
+    "Rust media storage-path response validation failed"
+)
+_MEDIA_FILE_WRITE_VALIDATION_ERROR = "Rust media file write response validation failed"
+_MEDIA_FILE_DELETE_VALIDATION_ERROR = (
+    "Rust media file delete response validation failed"
+)
+_MEDIA_FILE_VISIBILITY_VALIDATION_ERROR = (
+    "Rust media file visibility response validation failed"
+)
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -490,6 +500,114 @@ async def materialize_candidate_restore_backup_not_found_detail() -> dict[str, A
     )
 
 
+def _validate_candidate_media_storage_path_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {"storage_path"}:
+        raise CandidateWriteClientError(
+            _MEDIA_STORAGE_PATH_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_STORAGE_PATH_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["storage_path"], str):
+        raise CandidateWriteClientError(
+            _MEDIA_STORAGE_PATH_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_STORAGE_PATH_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_media_file_write_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "storage_path",
+        "bytes_written",
+    }:
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_WRITE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_WRITE_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["storage_path"], str) or not _is_strict_int(
+        payload["bytes_written"]
+    ):
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_WRITE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_WRITE_VALIDATION_ERROR},
+        )
+    if payload["bytes_written"] < 0:
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_WRITE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_WRITE_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_media_file_delete_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "storage_path",
+        "deleted",
+    }:
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_DELETE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_DELETE_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["storage_path"], str) or not isinstance(
+        payload["deleted"], bool
+    ):
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_DELETE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_DELETE_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_media_file_visibility_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "storage_path",
+        "exists",
+        "is_file",
+        "byte_size",
+    }:
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["storage_path"], str):
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["exists"], bool) or not isinstance(payload["is_file"], bool):
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR},
+        )
+    byte_size = payload["byte_size"]
+    if byte_size is not None and (
+        not _is_strict_int(byte_size) or byte_size < 0
+    ):
+        raise CandidateWriteClientError(
+            _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _MEDIA_FILE_VISIBILITY_VALIDATION_ERROR},
+        )
+    return payload
+
+
 async def materialize_candidate_media_storage_path(
     *,
     user_id: uuid.UUID,
@@ -497,15 +615,17 @@ async def materialize_candidate_media_storage_path(
     detected_mime_type: str | None = None,
     allowed_mime_prefixes: list[str] | None = None,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/storage-path/materialize",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-            "detected_mime_type": detected_mime_type,
-            "allowed_mime_prefixes": allowed_mime_prefixes or [],
-        },
-        "Rust media storage-path materialize endpoint returned non-object JSON",
+    return _validate_candidate_media_storage_path_response(
+        await _post_internal_object_response(
+            "/_internal/media/storage-path/materialize",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+                "detected_mime_type": detected_mime_type,
+                "allowed_mime_prefixes": allowed_mime_prefixes or [],
+            },
+            "Rust media storage-path materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -514,13 +634,15 @@ async def write_candidate_media_file(
     storage_path: str,
     content_bytes: list[int],
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/file/write",
-        {
-            "storage_path": storage_path,
-            "content_bytes": content_bytes,
-        },
-        "Rust media file write endpoint returned non-object JSON",
+    return _validate_candidate_media_file_write_response(
+        await _post_internal_object_response(
+            "/_internal/media/file/write",
+            {
+                "storage_path": storage_path,
+                "content_bytes": content_bytes,
+            },
+            "Rust media file write endpoint returned non-object JSON",
+        )
     )
 
 
@@ -528,12 +650,14 @@ async def delete_candidate_media_file(
     *,
     storage_path: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/file/delete",
-        {
-            "storage_path": storage_path,
-        },
-        "Rust media file delete endpoint returned non-object JSON",
+    return _validate_candidate_media_file_delete_response(
+        await _post_internal_object_response(
+            "/_internal/media/file/delete",
+            {
+                "storage_path": storage_path,
+            },
+            "Rust media file delete endpoint returned non-object JSON",
+        )
     )
 
 
@@ -541,12 +665,14 @@ async def probe_candidate_media_file_visibility(
     *,
     storage_path: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/media/file/visibility",
-        {
-            "storage_path": storage_path,
-        },
-        "Rust media file visibility endpoint returned non-object JSON",
+    return _validate_candidate_media_file_visibility_response(
+        await _post_internal_object_response(
+            "/_internal/media/file/visibility",
+            {
+                "storage_path": storage_path,
+            },
+            "Rust media file visibility endpoint returned non-object JSON",
+        )
     )
 
 

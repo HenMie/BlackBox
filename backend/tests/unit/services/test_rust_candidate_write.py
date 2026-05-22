@@ -349,6 +349,91 @@ async def test_media_file_visibility_posts_storage_path_payload():
 
 
 @pytest.mark.asyncio
+async def test_media_storage_path_materializer_rejects_malformed_storage_path_shape():
+    client = _successful_async_client({"storage_path": 123})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media storage-path response validation failed",
+        ):
+            await materialize_candidate_media_storage_path(
+                user_id=USER_ID,
+                filename="photo.png",
+            )
+
+
+@pytest.mark.asyncio
+async def test_media_file_write_rejects_malformed_bytes_written_shape():
+    client = _successful_async_client({"storage_path": "uploads/rust/photo.png", "bytes_written": "3"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media file write response validation failed",
+        ):
+            await write_candidate_media_file(
+                storage_path="uploads/rust/photo.png",
+                content_bytes=[1, 2, 3],
+            )
+
+
+@pytest.mark.asyncio
+async def test_media_file_delete_rejects_malformed_deleted_shape():
+    client = _successful_async_client({"storage_path": "uploads/rust/photo.png", "deleted": "yes"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media file delete response validation failed",
+        ):
+            await delete_candidate_media_file(storage_path="uploads/rust/photo.png")
+
+
+@pytest.mark.asyncio
+async def test_media_file_visibility_rejects_malformed_byte_size_shape():
+    client = _successful_async_client(
+        {
+            "storage_path": "uploads/rust/photo.png",
+            "exists": True,
+            "is_file": True,
+            "byte_size": "3",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media file visibility response validation failed",
+        ):
+            await probe_candidate_media_file_visibility(storage_path="uploads/rust/photo.png")
+
+
+@pytest.mark.asyncio
 async def test_media_asset_create_posts_asset_payload():
     asset_id = "00000000-0000-0000-0000-000000000077"
     client = _successful_async_client(
