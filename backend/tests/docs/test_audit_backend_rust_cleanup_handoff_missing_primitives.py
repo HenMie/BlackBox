@@ -80,6 +80,20 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "rollback_discoverability_after_real_handoff",
         "external_storage_signoff_verdict",
     ]
+    backup_evidence = summary["per_artifact_cleanup_evidence"]["backup_artifact"]
+    assert backup_evidence["old_cleanup_path_disabled_ready"] is True
+    assert (
+        backup_evidence["evidence"]
+        == ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
+    )
+    assert backup_evidence["job_id"] == "c6c83981-d287-4f81-a9f9-2467fbe7297a"
+    assert "does not prove global cleanup authority handoff" in backup_evidence["non_claim"]
+    assert (
+        summary["per_artifact_cleanup_evidence"]["global_cleanup_authority"][
+            "old_cleanup_path_disabled_ready"
+        ]
+        is False
+    )
     assert "not truthfully supported yet" in summary["conclusion"].lower()
 
 
@@ -312,3 +326,26 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     assert "Rust artifact-worker storage scaffold" in summary["ready_now_next_steps"][1]
     assert "resolved compose storage visibility" in summary["ready_now_next_steps"][1]
     assert "shipped-worker artifact proof" in summary["ready_now_next_steps"][1]
+
+
+def test_backup_cleanup_disabled_window_evidence_missing_keeps_per_artifact_gate_false(monkeypatch):
+    module = _load_module()
+    monkeypatch.setattr(
+        module,
+        "BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT",
+        REPO_ROOT / ".omx/artifacts/missing-backup-cleanup-disabled-window.json",
+    )
+
+    summary = _summary(module)
+
+    backup_evidence = summary["per_artifact_cleanup_evidence"]["backup_artifact"]
+    assert backup_evidence["old_cleanup_path_disabled_ready"] is False
+    assert backup_evidence["evidence"] is None
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is True
+    assert [item["id"] for item in summary["missing_primitives"]] == [
+        "new_owner_writes_every_artifact_class",
+        "old_owner_stops_creating_new_artifacts",
+        "old_cleanup_path_disabled",
+        "rollback_discoverability_after_real_handoff",
+        "external_storage_signoff_verdict",
+    ]

@@ -27,6 +27,10 @@ PHASE5_BLOCKERS = (
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 TMP_DRILL_HELPER = REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -208,11 +212,13 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | Python | production | Python | Python | "
             "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
-            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
+            "GET/OPTIONS → Rust) | production metadata-list exception with candidate_write "
+            "internal helpers | hybrid (Rust metadata-list read plus candidate_write "
+            "MediaAsset upload/delete helpers and list/lookup truth; Python public "
+            "writes/file-serving/generated-image runtime) | Python | n/a | Python "
+            "(Rust candidate_write file write/delete/visibility prep only; no storage "
+            "handoff) | Python | Gateway:",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -357,6 +363,53 @@ def build_ready_now_next_steps() -> list[str]:
     ]
 
 
+def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
+    backup_evidence: dict[str, Any] = {
+        "artifact_class": "backup_artifact",
+        "old_cleanup_path_disabled_ready": False,
+        "evidence": None,
+        "non_claim": (
+            "backup-specific disabled-cleanup-window evidence does not prove global "
+            "cleanup authority handoff, restore/upload/media cleanup handoff, external "
+            "storage sign-off, route-owner manifest storage flip, or Python retirement"
+        ),
+    }
+    if BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT.exists():
+        payload = json.loads(BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT.read_text())
+        stop_line = payload.get("stop_line", {})
+        accepted = payload.get("accepted_backup_artifact", {})
+        backup_evidence.update(
+            {
+                "old_cleanup_path_disabled_ready": bool(
+                    stop_line.get("old_cleanup_disabled_after_backup_owner_transfer")
+                    is True
+                    and stop_line.get(
+                        "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
+                    )
+                    is True
+                    and stop_line.get("external_storage_signoff_for_backup_transfer")
+                    is False
+                    and stop_line.get("phase_e_complete") is False
+                ),
+                "evidence": display_path(BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT),
+                "job_id": accepted.get("job_id"),
+                "filename": accepted.get("filename"),
+            }
+        )
+
+    return {
+        "backup_artifact": backup_evidence,
+        "global_cleanup_authority": {
+            "old_cleanup_path_disabled_ready": False,
+            "reason": (
+                "global cleanup authority remains blocked because restore, upload/media, "
+                "cleanup owner switch, rollback discoverability after a real handoff, "
+                "external sign-off, and route-owner manifest storage flip remain missing"
+            ),
+        },
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -393,6 +446,7 @@ def build_summary(
     stop_line["cleanup_handoff_missing_primitives_ready"] = all(stop_line.values())
 
     missing_primitives = build_missing_primitives()
+    per_artifact_cleanup_evidence = build_per_artifact_cleanup_evidence()
     ready_now_next_steps = build_ready_now_next_steps()
     proof_runner_supported = False
 
@@ -426,6 +480,9 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "tmp_drill_helper": display_path(TMP_DRILL_HELPER),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "backup_cleanup_disabled_window_audit": display_path(
+                BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
+            ),
         },
         "checks": {
             "storage_migration_adr": storage_adr,
@@ -441,6 +498,7 @@ def build_summary(
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
         "missing_primitives": missing_primitives,
+        "per_artifact_cleanup_evidence": per_artifact_cleanup_evidence,
         "ready_now_next_steps": ready_now_next_steps,
         "conclusion": conclusion,
     }
