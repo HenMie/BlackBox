@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     PYTHON_EXPORT_WORKER_ENABLED: bool = True
     PYTHON_RESTORE_WORKER_ENABLED: bool = True
     PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True
+    PYTHON_MOMENTS_WORKER_ENABLED: bool = True
+    PYTHON_DIARY_WORKER_ENABLED: bool = True
     PYTHON_STORAGE_CLEANUP_ENABLED: bool = True
 
     @field_validator("ENCRYPTION_KEY")

@@ -752,6 +752,7 @@ to confirm `runtime_job_queue_contracts.rs`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
 The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory writeback and finalize workers, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory rebuild worker that still owns `table_fill` / `all`, `PYTHON_BACKUP_WORKER_ENABLED` / `PYTHON_EXPORT_WORKER_ENABLED` / `PYTHON_RESTORE_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for the Python backup/export/restore workers, and `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` provides a default-on future stop-consuming control surface while real stop-consuming and live operational promotion proof remain open.
+`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains. The export/backup artifact workers now carry candidate
 3-attempt retry/dead-letter envelope materialization, matching the error-log
@@ -774,6 +775,7 @@ This verification maps runtime job queue contract truth only:
 - it records that `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` defaults on and can skip the Python memory rebuild worker when explicitly disabled; it does **not** prove memory rebuild table-fill/all Python worker shutdown
 - it records that `PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and `PYTHON_RESTORE_WORKER_ENABLED` default on and can skip their Python workers when explicitly disabled; it does **not** prove backup/export/restore Python worker shutdown
 - it records that `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` defaults on and can skip the Python cleanup worker when explicitly disabled; it does **not** prove error-log cleanup Python worker shutdown
+- it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip Python moments publish/AI-reply and diary generation workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove production export/backup/error-log cleanup stop-consuming
 - it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** prove broad public `/api` cutover
@@ -1651,6 +1653,9 @@ candidate dispatch after an acquired scheduler lease decision; default-on
 `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates provide
 future old-emitter stop-writing control surfaces without replacing Python
 scheduler/runtime ownership.
+`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide
+default-on future stop-consuming control surfaces for Python moments publish /
+AI-reply and diary generation workers without proving worker shutdown.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
@@ -1658,6 +1663,7 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
 - it records that `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` default on and can skip their Python cron tasks when explicitly disabled; it does **not** prove old-emitter shutdown
+- it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip their Python moments/diary workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove diary cron runtime migration to Rust
 - it does **not** prove diary generation handoff
 - it does **not** prove moments like/comment/generate ownership transfer

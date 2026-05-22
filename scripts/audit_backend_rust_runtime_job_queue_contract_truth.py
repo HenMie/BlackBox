@@ -474,6 +474,11 @@ def audit_python_taskiq_truth(
             backend_config,
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
         ),
+        "backend_config_exposes_default_on_moments_diary_worker_gates": _has_all(
+            backend_config,
+            "PYTHON_MOMENTS_WORKER_ENABLED: bool = True",
+            "PYTHON_DIARY_WORKER_ENABLED: bool = True",
+        ),
         "broker_still_discovers_python_task_modules": _has_all(
             broker,
             "import app.services.rag.writeback",
@@ -539,6 +544,21 @@ def audit_python_taskiq_truth(
             "if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:",
             "python_memory_writeback_worker_disabled",
             "auto_fill_if_due",
+        )
+        and _has_all(
+            moments,
+            "@broker.task",
+            "async def moment_publish_task",
+            "async def moment_ai_reply_task",
+            "if not settings.PYTHON_MOMENTS_WORKER_ENABLED:",
+            "python_moments_worker_disabled",
+        )
+        and _has_all(
+            diary,
+            "@broker.task",
+            "async def diary_generation_task",
+            "if not settings.PYTHON_DIARY_WORKER_ENABLED:",
+            "python_diary_worker_disabled",
         ),
     }
 
@@ -565,6 +585,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and `PYTHON_RESTORE_WORKER_ENABLED`",
             "restore trigger still queues Python `restore_user_task`",
+            "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
         ),
@@ -616,6 +637,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "PYTHON_EXPORT_WORKER_ENABLED",
             "PYTHON_RESTORE_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
+            "PYTHON_MOMENTS_WORKER_ENABLED",
+            "PYTHON_DIARY_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
@@ -630,6 +653,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",
             "does **not** prove backup/export/restore Python worker shutdown",
+            "does **not** prove moments/diary Python worker shutdown",
             "does **not** prove production export/backup/error-log cleanup stop-consuming",
             "does **not** prove error-log cleanup Python worker shutdown",
             "does **not** prove live Redis duplicate-suppression proof under production cron",

@@ -562,8 +562,11 @@ work:
    stop-writing control surfaces, and with the Rust moments/diary cron schedule
    plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler
    owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission
-   claims; the lease-gated dispatch helper only allows candidate dispatch after
-   an acquired scheduler lease decision.
+   claims; `PYTHON_MOMENTS_WORKER_ENABLED` and
+   `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control
+   surfaces for Python moments publish/AI-reply and diary generation workers
+   without proving worker shutdown; the lease-gated dispatch helper only allows
+   candidate dispatch after an acquired scheduler lease decision.
 28b1. Phase D cron-domain prep remains prep-only in shared integration docs:
    `job-semantics-adr-template.md` already freezes the minute-scheduled
    duplicate-avoidance semantics for backup/moments/diary cron and requires
@@ -1321,6 +1324,8 @@ work:
    control surfaces for Python backup/export/restore workers,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
+   `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
+   for Python moments publish/AI-reply and diary generation workers,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
    scheduler still owns diary/moments/full cron evaluation, and Rust
    vectors-mode memory rebuild does not migrate `table_fill` / `all`. The
@@ -1332,6 +1337,7 @@ work:
    **not** memory writeback Python worker shutdown proof,
    **not** memory rebuild table-fill/all Python worker shutdown proof,
    **not** backup/export/restore Python worker shutdown proof,
+   **not** moments/diary Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,
@@ -1904,7 +1910,8 @@ work:
 - The moments/diary cron owner-boundary truth audit is **not** moments cron
   runtime migration to Rust, **not** diary cron runtime migration to Rust,
   **not** scheduler owner transfer, **not** auto-post or auto-generation
-  handoff, **not** Phase 5 decommission, and **not** Python retirement.
+  handoff, **not** moments/diary Python worker shutdown proof, **not** Phase 5
+  decommission, and **not** Python retirement.
 - The table-fill / auto-fill orchestration owner-boundary truth audit is
   **not** Rust table-fill application migration, **not** Rust auto-fill
   orchestration migration, **not** public table-fill / auto-fill route

@@ -435,6 +435,13 @@ async def generate_ai_reply(
 @broker.task
 async def moment_publish_task(user_id: str, character_id: str, trigger_type: str = "random") -> dict:
     """TaskIQ task: publish a moment for a specific user-character pair."""
+    settings = get_settings()
+    if not settings.PYTHON_MOMENTS_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_moments_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
 
@@ -547,6 +554,13 @@ async def moment_ai_reply_task(
     user_comment: str,
 ) -> dict:
     """TaskIQ task: generate AI reply to a user comment."""
+    settings = get_settings()
+    if not settings.PYTHON_MOMENTS_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_moments_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     mid = uuid.UUID(moment_id)

@@ -11,7 +11,9 @@ from app.services.moments import (
     publish_moment,
     generate_ai_reply,
     generate_moment_content,
+    moment_ai_reply_task,
     moment_cron_task,
+    moment_publish_task,
     vectorize_moment,
     _build_random_window_slots,
     _split_text,
@@ -332,6 +334,51 @@ class TestMomentAutoRuleEvaluation:
 
 
 class TestMomentCronTask:
+    @pytest.mark.asyncio
+    async def test_python_moments_worker_disabled_skips_publish_without_database(self):
+        with (
+            patch(
+                "app.services.moments.get_settings",
+                return_value=MagicMock(PYTHON_MOMENTS_WORKER_ENABLED=False),
+            ),
+            patch("app.services.moments.async_session") as mock_session,
+            patch("app.services.moments.publish_moment", new_callable=AsyncMock) as mock_publish,
+        ):
+            result = await moment_publish_task(str(USER_ID), str(CHAR_ID))
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_moments_worker_disabled",
+        }
+        mock_session.assert_not_called()
+        mock_publish.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_python_moments_worker_disabled_skips_ai_reply_without_database(self):
+        with (
+            patch(
+                "app.services.moments.get_settings",
+                return_value=MagicMock(PYTHON_MOMENTS_WORKER_ENABLED=False),
+            ),
+            patch("app.services.moments.async_session") as mock_session,
+            patch("app.services.moments.generate_ai_reply", new_callable=AsyncMock) as mock_reply,
+        ):
+            result = await moment_ai_reply_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                str(uuid.uuid4()),
+                str(uuid.uuid4()),
+                "moment body",
+                "comment body",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_moments_worker_disabled",
+        }
+        mock_session.assert_not_called()
+        mock_reply.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_python_moments_cron_disabled_skips_without_database(self):
         with (

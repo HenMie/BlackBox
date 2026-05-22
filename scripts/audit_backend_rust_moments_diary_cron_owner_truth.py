@@ -118,6 +118,13 @@ def audit_moments_service(content: str) -> dict[str, bool]:
             "results.append(await _evaluate_character_tick(db, user, char, now_utc))",
             "published = sum(1 for item in results if item.get(\"status\") == \"ok\")",
         ),
+        "moments_workers_expose_default_on_stop_consuming_gate": _has_all(
+            normalized,
+            "async def moment_publish_task(",
+            "async def moment_ai_reply_task(",
+            "if not settings.PYTHON_MOMENTS_WORKER_ENABLED:",
+            "\"reason\": \"python_moments_worker_disabled\"",
+        ),
         "moments_cron_keeps_python_auto_post_logic": _has_all(
             normalized,
             "rule = _load_auto_rule(char.moment_auto_rule)",
@@ -141,6 +148,12 @@ def audit_diary_service(content: str) -> dict[str, bool]:
             "tz = _safe_timezone(user.timezone)",
             "user_now = now_utc.astimezone(tz)",
         ),
+        "diary_worker_exposes_default_on_stop_consuming_gate": _has_all(
+            normalized,
+            "async def diary_generation_task(",
+            "if not settings.PYTHON_DIARY_WORKER_ENABLED:",
+            "\"reason\": \"python_diary_worker_disabled\"",
+        ),
         "diary_cron_keeps_python_auto_generation_logic": _has_all(
             normalized,
             "rule = _load_diary_rule(char.diary_auto_rule)",
@@ -157,6 +170,11 @@ def audit_backend_config(content: str) -> dict[str, bool]:
             content,
             "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
             "PYTHON_DIARY_CRON_ENABLED: bool = True",
+        ),
+        "backend_config_exposes_default_on_moments_diary_worker_gates": _has_all(
+            content,
+            "PYTHON_MOMENTS_WORKER_ENABLED: bool = True",
+            "PYTHON_DIARY_WORKER_ENABLED: bool = True",
         ),
     }
 
@@ -410,7 +428,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with default-on `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter stop-writing control surfaces, and with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision.",
+            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth",
+            "`PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter stop-writing control surfaces",
+            "the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims",
+            "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown",
+            "the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision",
         )
         and _has_all(
             normalized,
@@ -427,6 +449,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** diary cron runtime migration to Rust",
             "**not** scheduler owner transfer",
             "**not** auto-post or auto-generation handoff",
+            "**not** moments/diary Python worker shutdown proof",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -453,6 +476,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase3-prereq-execution-plan.md",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
+            "PYTHON_MOMENTS_WORKER_ENABLED",
+            "PYTHON_DIARY_WORKER_ENABLED",
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
@@ -464,6 +489,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove moments like/comment/generate ownership transfer",
             "does **not** prove scheduler owner transfer",
             "does **not** prove old-emitter shutdown",
+            "does **not** prove moments/diary Python worker shutdown",
             "does **not** prove auto-post or auto-generation handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
@@ -541,6 +567,9 @@ def build_summary(
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
             "while default-on Python moments/diary cron gates provide future "
             "old-emitter stop-writing control surfaces, and "
+            "default-on Python moments/diary worker gates provide future "
+            "stop-consuming control surfaces without proving worker shutdown, "
+            "and "
             "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "

@@ -8,6 +8,7 @@ import pytest
 
 from app.services.diary import (
     diary_cron_task,
+    diary_generation_task,
     generate_diary_content,
     vectorize_diary,
     _DEFAULT_DIARY_PROMPT,
@@ -226,6 +227,32 @@ class TestVectorizeDiary:
 
 
 class TestDiaryCronTask:
+    @pytest.mark.asyncio
+    async def test_python_diary_worker_disabled_skips_generation_without_database(self):
+        with (
+            patch(
+                "app.services.diary.get_settings",
+                return_value=MagicMock(PYTHON_DIARY_WORKER_ENABLED=False),
+            ),
+            patch("app.services.diary.async_session") as mock_session,
+            patch(
+                "app.services.diary.generate_diary_for_user_character",
+                new_callable=AsyncMock,
+            ) as mock_generate,
+        ):
+            result = await diary_generation_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                "2026-02-09",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_diary_worker_disabled",
+        }
+        mock_session.assert_not_called()
+        mock_generate.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_python_diary_cron_disabled_skips_without_database(self):
         with (

@@ -30,6 +30,8 @@ def _base_env():
         "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED": os.environ.get(
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"
         ),
+        "PYTHON_MOMENTS_WORKER_ENABLED": os.environ.get("PYTHON_MOMENTS_WORKER_ENABLED"),
+        "PYTHON_DIARY_WORKER_ENABLED": os.environ.get("PYTHON_DIARY_WORKER_ENABLED"),
     }
     os.environ["DATABASE_URL"] = "postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"
     os.environ["REDIS_URL"] = "redis://localhost:6379/0"
@@ -106,6 +108,8 @@ def test_settings_defaults_python_cron_emitters_enabled_true():
     assert settings.PYTHON_EXPORT_WORKER_ENABLED is True
     assert settings.PYTHON_RESTORE_WORKER_ENABLED is True
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is True
+    assert settings.PYTHON_MOMENTS_WORKER_ENABLED is True
+    assert settings.PYTHON_DIARY_WORKER_ENABLED is True
 
 
 def test_settings_can_disable_python_cron_emitters_explicitly():
@@ -120,6 +124,8 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     os.environ["PYTHON_EXPORT_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_RESTORE_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_MOMENTS_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_DIARY_WORKER_ENABLED"] = "false"
 
     settings = Settings(_env_file=None)
 
@@ -132,3 +138,5 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     assert settings.PYTHON_EXPORT_WORKER_ENABLED is False
     assert settings.PYTHON_RESTORE_WORKER_ENABLED is False
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is False
+    assert settings.PYTHON_MOMENTS_WORKER_ENABLED is False
+    assert settings.PYTHON_DIARY_WORKER_ENABLED is False

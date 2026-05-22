@@ -359,6 +359,13 @@ async def diary_generation_task(user_id: str, character_id: str, target_date: st
         character_id: UUID string
         target_date: ISO date string (YYYY-MM-DD)
     """
+    settings = get_settings()
+    if not settings.PYTHON_DIARY_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_diary_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     d = date.fromisoformat(target_date)
