@@ -33,7 +33,9 @@ use thiserror::Error;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
-use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
+use crate::cleanup_plan::{
+    plan_backup_cleanup_candidates, plan_export_cleanup_candidates, remove_cleanup_candidate_file,
+};
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
@@ -1483,8 +1485,7 @@ impl SqlxCandidateWriteRepository {
         let plan = plan_export_cleanup_candidates(exports_dir, KEEP)?;
         let mut removed = 0_u64;
         for candidate in plan.removal_candidates {
-            if candidate.path.exists() {
-                fs::remove_file(&candidate.path)?;
+            if remove_cleanup_candidate_file(&candidate)? {
                 removed += 1;
             }
         }
@@ -1496,8 +1497,7 @@ impl SqlxCandidateWriteRepository {
         let plan = plan_backup_cleanup_candidates(backups_dir, KEEP)?;
         let mut removed = 0_u64;
         for candidate in plan.removal_candidates {
-            if candidate.path.exists() {
-                fs::remove_file(&candidate.path)?;
+            if remove_cleanup_candidate_file(&candidate)? {
                 removed += 1;
             }
         }

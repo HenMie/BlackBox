@@ -96,6 +96,17 @@ pub fn plan_export_cleanup_candidates(
     })
 }
 
+pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Result<bool> {
+    let Ok(metadata) = fs::symlink_metadata(&candidate.path) else {
+        return Ok(false);
+    };
+    if !metadata.file_type().is_file() {
+        return Ok(false);
+    }
+    fs::remove_file(&candidate.path)?;
+    Ok(true)
+}
+
 fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, usize)> {
     if !dir.exists() {
         return Ok((vec![], 0));
@@ -299,5 +310,71 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&backups_dir);
+    }
+
+    #[test]
+    fn remove_cleanup_candidate_file_is_nofollow_and_missing_safe() {
+        let root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-remove-safe-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("root should exist");
+        let regular = root.join("regular.tar.gz");
+        std::fs::write(&regular, b"archive").expect("regular file should exist");
+
+        let regular_candidate = CleanupCandidateFile {
+            filename: "regular.tar.gz".to_string(),
+            path: regular.clone(),
+        };
+        assert_eq!(
+            remove_cleanup_candidate_file(&regular_candidate).expect("remove should succeed"),
+            true
+        );
+        assert!(!regular.exists());
+
+        let missing_candidate = CleanupCandidateFile {
+            filename: "missing.tar.gz".to_string(),
+            path: root.join("missing.tar.gz"),
+        };
+        assert_eq!(
+            remove_cleanup_candidate_file(&missing_candidate).expect("missing should be ok"),
+            false
+        );
+
+        let dir_path = root.join("directory.tar.gz");
+        std::fs::create_dir_all(&dir_path).expect("directory should exist");
+        let directory_candidate = CleanupCandidateFile {
+            filename: "directory.tar.gz".to_string(),
+            path: dir_path.clone(),
+        };
+        assert_eq!(
+            remove_cleanup_candidate_file(&directory_candidate).expect("dir should be skipped"),
+            false
+        );
+        assert!(dir_path.is_dir());
+
+        #[cfg(unix)]
+        {
+            let external_target = std::env::temp_dir()
+                .join(format!("blackbox-cleanup-remove-target-{}", Uuid::new_v4()));
+            std::fs::write(&external_target, b"target").expect("symlink target should exist");
+            let symlink_path = root.join("symlink.tar.gz");
+            std::os::unix::fs::symlink(&external_target, &symlink_path)
+                .expect("symlink should exist");
+            let symlink_candidate = CleanupCandidateFile {
+                filename: "symlink.tar.gz".to_string(),
+                path: symlink_path.clone(),
+            };
+            assert_eq!(
+                remove_cleanup_candidate_file(&symlink_candidate).expect("symlink should skip"),
+                false
+            );
+            assert!(
+                symlink_path.exists(),
+                "helper must not delete symlink targets"
+            );
+            assert!(external_target.exists());
+            let _ = std::fs::remove_file(&external_target);
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
