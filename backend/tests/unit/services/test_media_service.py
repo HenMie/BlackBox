@@ -1787,7 +1787,7 @@ class TestCandidateRuntimeFilePrimitives:
                     "storage_path": "uploads/rust/photo.png",
                     "asset_deleted": False,
                 },
-                "file_deleted": True,
+                "file_deleted": False,
             },
         ):
             deleted = await media_service.delete_media_upload_for_candidate_runtime(

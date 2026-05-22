@@ -365,6 +365,21 @@ pub async fn delete_media_upload(
 ) -> Result<MediaUploadDeleteResponseContract, MediaUploadError> {
     let asset_request = validate_media_upload_delete_request(request)?;
     let asset_response = delete_media_asset(pool, &asset_request).await?;
+    materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)
+}
+
+fn materialize_media_upload_delete_after_asset_response(
+    storage_root: &Path,
+    request: &MediaUploadDeleteRequest,
+    asset_response: MediaAssetDeleteResponseContract,
+) -> Result<MediaUploadDeleteResponseContract, MediaUploadError> {
+    if !asset_response.asset_deleted {
+        return Ok(MediaUploadDeleteResponseContract {
+            asset: asset_response,
+            file_deleted: false,
+        });
+    }
+
     let file_response = delete_media_file(
         storage_root,
         &MediaFileDeleteRequest {
@@ -385,10 +400,12 @@ mod tests {
 
     use super::{
         MediaUploadCreateRequest, MediaUploadDeleteRequest, delete_media_upload,
+        materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
     };
+    use crate::media_asset::MediaAssetDeleteResponseContract;
     use uuid::Uuid;
 
     fn valid_request() -> MediaUploadCreateRequest {
@@ -724,6 +741,39 @@ mod tests {
         assert!(
             full_path.exists(),
             "a failed DB delete must not remove the file first and leave visible MediaAsset metadata orphaned"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn delete_media_upload_preserves_file_when_asset_delete_misses() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-delete-miss-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let full_path = storage_root.join(&request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        fs::write(&full_path, b"still-visible").expect("existing media file should be created");
+
+        let response = materialize_media_upload_delete_after_asset_response(
+            &storage_root,
+            &request,
+            MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path.clone(),
+                asset_deleted: false,
+            },
+        )
+        .expect("asset delete miss should not fail file deletion");
+
+        assert_eq!(response.asset.asset_id, request.asset_id);
+        assert!(!response.asset.asset_deleted);
+        assert!(!response.file_deleted);
+        assert!(
+            full_path.exists(),
+            "a DB delete miss must not remove a same-user storage_path that may belong to another visible asset"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
