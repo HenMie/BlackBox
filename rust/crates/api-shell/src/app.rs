@@ -9241,6 +9241,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_restore_upload_stage_unsafe_upload_path_without_replacing_existing_uploads()
+     {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-upload-stage-unsafe-{}",
+            Uuid::new_v4()
+        ));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        let uploads_dir = storage_root.join("uploads").join(user_id.to_string());
+        let stage_dir = storage_root
+            .join("uploads")
+            .join(format!(".restore-stage-{user_id}"));
+        let backup_uploads_dir = storage_root
+            .join("uploads")
+            .join(format!(".restore-backup-{user_id}"));
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
+        let archive_path = backup_dir.join("2026-04-16.tar.gz");
+        write_restore_archive(&archive_path, true);
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "2026-04-16.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/upload-stage")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "unsafe restore upload archive path: uploads/../escape.txt"
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old upload"
+        );
+        assert!(!stage_dir.exists());
+        assert!(!backup_uploads_dir.exists());
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
     async fn router_preflights_restore_closeout_plan_without_mutating_rows() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
