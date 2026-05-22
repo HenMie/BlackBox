@@ -34,8 +34,9 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
-    CleanupArtifactClass, CleanupCandidatePlan, cleanup_artifact_scope,
-    execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
+    CleanupArtifactClass, CleanupCandidatePlan, CleanupExecutionReport, CleanupSkipReason,
+    CleanupSkippedCandidate, cleanup_artifact_scope, execute_cleanup_candidate_plan,
+    plan_cleanup_candidates_for_scope,
 };
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
@@ -189,12 +190,27 @@ pub struct CandidateExportExecuteRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateCleanupSkippedArtifact {
+    pub filename: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateCleanupExecutionSummary {
+    pub removed_count: u64,
+    pub skipped_count: u64,
+    pub skipped: Vec<CandidateCleanupSkippedArtifact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateExportExecuteResponse {
     pub job_id: String,
     pub status: String,
     pub filename: Option<String>,
     pub size_bytes: Option<u64>,
     pub cleaned_exports: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<CandidateCleanupExecutionSummary>,
     pub error: Option<String>,
 }
 
@@ -225,6 +241,8 @@ pub struct CandidateBackupExecuteResponse {
     pub filename: Option<String>,
     pub size_bytes: Option<u64>,
     pub cleaned_backups: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<CandidateCleanupExecutionSummary>,
     pub error: Option<String>,
 }
 
@@ -1381,6 +1399,43 @@ struct ExportArchiveData {
     uploads_root: PathBuf,
 }
 
+fn cleanup_skip_reason_label(reason: CleanupSkipReason) -> &'static str {
+    match reason {
+        CleanupSkipReason::CandidatePathMismatch => "candidate_path_mismatch",
+        CleanupSkipReason::DirectoryUnavailable => "directory_unavailable",
+        CleanupSkipReason::InvalidArchiveName => "invalid_archive_name",
+        CleanupSkipReason::Missing => "missing",
+        CleanupSkipReason::MissingParent => "missing_parent",
+        CleanupSkipReason::NonRegularFile => "non_regular_file",
+        CleanupSkipReason::OutsideDirectory => "outside_directory",
+    }
+}
+
+fn cleanup_skipped_artifact(skipped: &CleanupSkippedCandidate) -> CandidateCleanupSkippedArtifact {
+    CandidateCleanupSkippedArtifact {
+        filename: skipped.candidate.filename.clone(),
+        reason: cleanup_skip_reason_label(skipped.reason).to_string(),
+    }
+}
+
+fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanupExecutionSummary {
+    CandidateCleanupExecutionSummary {
+        removed_count: report.removed_candidates.len() as u64,
+        skipped_count: report.skipped_candidate_reasons.len() as u64,
+        skipped: report
+            .skipped_candidate_reasons
+            .iter()
+            .map(cleanup_skipped_artifact)
+            .collect(),
+    }
+}
+
+fn cleanup_summary_json(
+    summary: &CandidateCleanupExecutionSummary,
+) -> Result<Value, CandidateWriteError> {
+    serde_json::to_value(summary).map_err(CandidateWriteError::Serialization)
+}
+
 pub fn write_storage_archive(
     archive_path: &Path,
     payload: &Value,
@@ -1485,7 +1540,7 @@ impl SqlxCandidateWriteRepository {
         &self,
         storage_root: &Path,
         user_id: Uuid,
-    ) -> Result<u64, CandidateWriteError> {
+    ) -> Result<CandidateCleanupExecutionSummary, CandidateWriteError> {
         const KEEP: usize = 10;
         let scope = cleanup_artifact_scope(storage_root, CleanupArtifactClass::Export, user_id)
             .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
@@ -1496,16 +1551,16 @@ impl SqlxCandidateWriteRepository {
     async fn remove_planned_cleanup_candidates(
         &self,
         plan: CleanupCandidatePlan,
-    ) -> Result<u64, CandidateWriteError> {
+    ) -> Result<CandidateCleanupExecutionSummary, CandidateWriteError> {
         let report = execute_cleanup_candidate_plan(plan)?;
-        Ok(report.removed_candidates.len() as u64)
+        Ok(cleanup_execution_summary(&report))
     }
 
     async fn cleanup_old_backups_for_user(
         &self,
         storage_root: &Path,
         user_id: Uuid,
-    ) -> Result<u64, CandidateWriteError> {
+    ) -> Result<CandidateCleanupExecutionSummary, CandidateWriteError> {
         const KEEP: usize = 7;
         let scope = cleanup_artifact_scope(storage_root, CleanupArtifactClass::Backup, user_id)
             .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
@@ -2602,12 +2657,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let cleaned = self
                 .cleanup_old_backups_for_user(&storage_root, backups_scope.owner_user_id)
                 .await?;
-            Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
+            Ok::<(u64, CandidateCleanupExecutionSummary), CandidateWriteError>((size, cleaned))
         }
         .await;
 
         match result {
-            Ok((size, cleaned)) => {
+            Ok((size, cleanup)) => {
                 let filename = archive_path
                     .file_name()
                     .and_then(|v| v.to_str())
@@ -2618,7 +2673,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 let result_json = json!({
                     "filename": filename,
                     "size_bytes": size,
-                    "cleaned_backups": cleaned,
+                    "cleaned_backups": cleanup.removed_count,
+                    "cleanup": cleanup_summary_json(&cleanup)?,
                     "target_date": target_date,
                 });
                 sqlx::query(
@@ -2641,6 +2697,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     filename: result_json["filename"].as_str().map(str::to_string),
                     size_bytes: result_json["size_bytes"].as_u64(),
                     cleaned_backups: result_json["cleaned_backups"].as_u64(),
+                    cleanup: Some(cleanup),
                     error: None,
                 })
             }
@@ -2654,6 +2711,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     filename: None,
                     size_bytes: None,
                     cleaned_backups: None,
+                    cleanup: None,
                     error: Some(message),
                 })
             }
@@ -2794,12 +2852,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let cleaned = self
                 .cleanup_old_exports_for_user(&storage_root, exports_scope.owner_user_id)
                 .await?;
-            Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
+            Ok::<(u64, CandidateCleanupExecutionSummary), CandidateWriteError>((size, cleaned))
         }
         .await;
 
         match result {
-            Ok((size, cleaned)) => {
+            Ok((size, cleanup)) => {
                 let filename = archive_path
                     .file_name()
                     .and_then(|v| v.to_str())
@@ -2810,7 +2868,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 let result_json = json!({
                     "filename": filename,
                     "size_bytes": size,
-                    "cleaned_exports": cleaned,
+                    "cleaned_exports": cleanup.removed_count,
+                    "cleanup": cleanup_summary_json(&cleanup)?,
                 });
                 sqlx::query(
                     "UPDATE async_jobs
@@ -2832,6 +2891,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     filename: result_json["filename"].as_str().map(str::to_string),
                     size_bytes: result_json["size_bytes"].as_u64(),
                     cleaned_exports: result_json["cleaned_exports"].as_u64(),
+                    cleanup: Some(cleanup),
                     error: None,
                 })
             }
@@ -2845,6 +2905,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     filename: None,
                     size_bytes: None,
                     cleaned_exports: None,
+                    cleanup: None,
                     error: Some(message),
                 })
             }
@@ -5145,6 +5206,7 @@ pub async fn run_memory_rebuild_worker(
 mod tests {
     use super::*;
     use crate::MemoryTableFillEmbeddingCandidate;
+    use crate::cleanup_plan::CleanupCandidateFile;
     use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
     use std::sync::{Arc, Mutex};
 
@@ -5243,6 +5305,57 @@ mod tests {
                 .expect("task_id should be a uuid string"),
         )
         .expect("task_id should be uuid-shaped");
+    }
+
+    #[test]
+    fn cleanup_execution_summary_preserves_skip_reason_labels_for_worker_results() {
+        let removed = CleanupCandidateFile {
+            filename: "2026-04-01.tar.gz".to_string(),
+            path: PathBuf::from("/storage/backups/user/2026-04-01.tar.gz"),
+        };
+        let skipped = CleanupCandidateFile {
+            filename: "2026-04-02.tar.gz".to_string(),
+            path: PathBuf::from("/storage/backups/user/2026-04-02.tar.gz"),
+        };
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: PathBuf::from("/storage/backups/user"),
+            owner_user_id: Some(Uuid::new_v4()),
+            keep: 7,
+            retained_candidates: vec![],
+            removed_candidates: vec![removed],
+            skipped_candidates: vec![skipped.clone()],
+            skipped_candidate_reasons: vec![CleanupSkippedCandidate {
+                candidate: skipped,
+                reason: CleanupSkipReason::OutsideDirectory,
+            }],
+            ignored_non_archive_count: 0,
+        };
+
+        let summary = cleanup_execution_summary(&report);
+
+        assert_eq!(summary.removed_count, 1);
+        assert_eq!(summary.skipped_count, 1);
+        assert_eq!(
+            summary.skipped,
+            vec![CandidateCleanupSkippedArtifact {
+                filename: "2026-04-02.tar.gz".to_string(),
+                reason: "outside_directory".to_string(),
+            }]
+        );
+        assert_eq!(
+            cleanup_summary_json(&summary).expect("summary json"),
+            json!({
+                "removed_count": 1,
+                "skipped_count": 1,
+                "skipped": [
+                    {
+                        "filename": "2026-04-02.tar.gz",
+                        "reason": "outside_directory",
+                    }
+                ]
+            })
+        );
     }
 
     #[derive(Clone)]
@@ -5536,6 +5649,7 @@ mod tests {
                 filename: Some(format!("{}.tar.gz", request.target_date)),
                 size_bytes: Some(256),
                 cleaned_backups: Some(1),
+                cleanup: None,
                 error: None,
             })
         }
@@ -5609,6 +5723,7 @@ mod tests {
                 filename: Some(format!("{}.tar.gz", request.job_id)),
                 size_bytes: Some(128),
                 cleaned_exports: Some(0),
+                cleanup: None,
                 error: None,
             })
         }
@@ -6664,12 +6779,14 @@ mod tests {
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(backups_dir.join("partial-backup.gz"), b"ignore").expect("non tar.gz file");
 
-        let removed = repo
+        let cleanup = repo
             .cleanup_old_backups_for_user(&storage_root, user_id)
             .await
             .expect("cleanup should succeed");
 
-        assert_eq!(removed, 3);
+        assert_eq!(cleanup.removed_count, 3);
+        assert_eq!(cleanup.skipped_count, 0);
+        assert!(cleanup.skipped.is_empty());
         let mut remaining = std::fs::read_dir(&backups_dir)
             .expect("dir entries")
             .map(|entry| {
@@ -6729,12 +6846,14 @@ mod tests {
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
 
-        let removed = repo
+        let cleanup = repo
             .cleanup_old_exports_for_user(&storage_root, user_id)
             .await
             .expect("cleanup should succeed");
 
-        assert_eq!(removed, 2);
+        assert_eq!(cleanup.removed_count, 2);
+        assert_eq!(cleanup.skipped_count, 0);
+        assert!(cleanup.skipped.is_empty());
         let mut remaining = std::fs::read_dir(&exports_dir)
             .expect("dir entries")
             .map(|entry| {

@@ -147,6 +147,23 @@ def test_rust_candidate_writer_cleanup_primitive_missing_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_rust_candidate_writer_cleanup_summary_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "cleanup_summary_json(&cleanup)?",
+            "serde_json::Value::Null",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_writer_cleanup_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_python_cleanup_alias_missing_fails_audit():
     module = _load_module()
     backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
