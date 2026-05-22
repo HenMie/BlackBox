@@ -310,10 +310,10 @@ pub use character_write_contracts::{
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
-    CleanupExecutionReport, CleanupPlanError, cleanup_artifact_directory, cleanup_artifact_scope,
-    execute_cleanup_candidate_plan, plan_backup_cleanup_candidates,
-    plan_cleanup_candidates_for_scope, plan_export_cleanup_candidates,
-    remove_cleanup_candidate_file,
+    CleanupExecutionReport, CleanupPlanError, CleanupSkipReason, CleanupSkippedCandidate,
+    cleanup_artifact_directory, cleanup_artifact_scope, execute_cleanup_candidate_plan,
+    plan_backup_cleanup_candidates, plan_cleanup_candidates_for_scope,
+    plan_export_cleanup_candidates, remove_cleanup_candidate_file,
 };
 pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,

@@ -35,6 +35,23 @@ pub struct CleanupCandidatePlan {
     pub ignored_non_archive_count: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupSkipReason {
+    CandidatePathMismatch,
+    DirectoryUnavailable,
+    InvalidArchiveName,
+    Missing,
+    MissingParent,
+    NonRegularFile,
+    OutsideDirectory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupSkippedCandidate {
+    pub candidate: CleanupCandidateFile,
+    pub reason: CleanupSkipReason,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanupExecutionReport {
     pub artifact_class: CleanupArtifactClass,
@@ -44,6 +61,7 @@ pub struct CleanupExecutionReport {
     pub retained_candidates: Vec<CleanupCandidateFile>,
     pub removed_candidates: Vec<CleanupCandidateFile>,
     pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
     pub ignored_non_archive_count: usize,
 }
 
@@ -223,39 +241,47 @@ pub fn plan_cleanup_candidates_for_scope(
 }
 
 pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Result<bool> {
+    Ok(remove_cleanup_candidate_file_with_reason(candidate)?.is_none())
+}
+
+fn remove_cleanup_candidate_file_with_reason(
+    candidate: &CleanupCandidateFile,
+) -> io::Result<Option<CleanupSkipReason>> {
     let Ok(metadata) = fs::symlink_metadata(&candidate.path) else {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::Missing));
     };
     if !metadata.file_type().is_file() {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::NonRegularFile));
     }
     fs::remove_file(&candidate.path)?;
-    Ok(true)
+    Ok(None)
 }
 
 fn remove_cleanup_candidate_file_from_directory(
     directory: &Path,
     candidate: &CleanupCandidateFile,
-) -> io::Result<bool> {
-    if !is_tar_gz_archive_candidate(&candidate.filename)
-        || candidate.path.file_name().and_then(|name| name.to_str())
-            != Some(candidate.filename.as_str())
+) -> io::Result<Option<CleanupSkipReason>> {
+    if !is_tar_gz_archive_candidate(&candidate.filename) {
+        return Ok(Some(CleanupSkipReason::InvalidArchiveName));
+    }
+    if candidate.path.file_name().and_then(|name| name.to_str())
+        != Some(candidate.filename.as_str())
     {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::CandidatePathMismatch));
     }
     let Ok(canonical_directory) = directory.canonicalize() else {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
     let Some(parent) = candidate.path.parent() else {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::MissingParent));
     };
     let Ok(canonical_parent) = parent.canonicalize() else {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
     if canonical_parent != canonical_directory {
-        return Ok(false);
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
-    remove_cleanup_candidate_file(candidate)
+    remove_cleanup_candidate_file_with_reason(candidate)
 }
 
 pub fn execute_cleanup_candidate_plan(
@@ -263,11 +289,17 @@ pub fn execute_cleanup_candidate_plan(
 ) -> io::Result<CleanupExecutionReport> {
     let mut removed_candidates = vec![];
     let mut skipped_candidates = vec![];
+    let mut skipped_candidate_reasons = vec![];
     for candidate in plan.removal_candidates {
-        if remove_cleanup_candidate_file_from_directory(&plan.directory, &candidate)? {
-            removed_candidates.push(candidate);
-        } else {
-            skipped_candidates.push(candidate);
+        match remove_cleanup_candidate_file_from_directory(&plan.directory, &candidate)? {
+            None => removed_candidates.push(candidate),
+            Some(reason) => {
+                skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                    candidate: candidate.clone(),
+                    reason,
+                });
+                skipped_candidates.push(candidate);
+            }
         }
     }
     Ok(CleanupExecutionReport {
@@ -278,6 +310,7 @@ pub fn execute_cleanup_candidate_plan(
         retained_candidates: plan.retained_candidates,
         removed_candidates,
         skipped_candidates,
+        skipped_candidate_reasons,
         ignored_non_archive_count: plan.ignored_non_archive_count,
     })
 }
@@ -715,6 +748,16 @@ mod tests {
         assert_eq!(names(&report.removed_candidates), vec!["2026-04-01.tar.gz"]);
         assert_eq!(names(&report.skipped_candidates), vec!["2026-04-02.tar.gz"]);
         assert_eq!(
+            report.skipped_candidate_reasons,
+            vec![CleanupSkippedCandidate {
+                candidate: CleanupCandidateFile {
+                    filename: "2026-04-02.tar.gz".to_string(),
+                    path: missing.clone(),
+                },
+                reason: CleanupSkipReason::Missing,
+            }]
+        );
+        assert_eq!(
             names(&report.retained_candidates),
             vec!["2026-04-03.tar.gz"]
         );
@@ -762,6 +805,14 @@ mod tests {
 
         assert!(report.removed_candidates.is_empty());
         assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report
+                .skipped_candidate_reasons
+                .iter()
+                .map(|skipped| skipped.reason)
+                .collect::<Vec<_>>(),
+            vec![CleanupSkipReason::OutsideDirectory]
+        );
         assert!(
             forged_target.exists(),
             "cleanup execution must re-check candidate confinement before deletion"
@@ -806,6 +857,14 @@ mod tests {
 
         assert_eq!(names(&report.removed_candidates), vec!["2026-04-01.tar.gz"]);
         assert_eq!(names(&report.skipped_candidates), vec!["2026-04-02.tar.gz"]);
+        assert_eq!(
+            report
+                .skipped_candidate_reasons
+                .iter()
+                .map(|skipped| skipped.reason)
+                .collect::<Vec<_>>(),
+            vec![CleanupSkipReason::CandidatePathMismatch]
+        );
         assert!(
             non_archive.exists(),
             "cleanup execution must re-check candidate basename and archive shape before deletion"

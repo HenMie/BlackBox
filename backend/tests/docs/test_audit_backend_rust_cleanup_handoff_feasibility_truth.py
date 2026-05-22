@@ -97,6 +97,22 @@ def test_rust_cleanup_planner_missing_delete_revalidation_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_rust_cleanup_planner_missing_skip_reason_report_fails_audit():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(
+        module,
+        rust_cleanup_planner=planner.replace(
+            "pub struct CleanupSkippedCandidate",
+            "pub struct RemovedCleanupSkippedCandidate",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_rust_cleanup_tar_gz_glob_parity_missing_fails_audit():
     module = _load_module()
     planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
