@@ -89,6 +89,8 @@ def audit_sources(
         and _has_all(
             normalized_service,
             "async def export_user_task(",
+            "if not settings.PYTHON_EXPORT_WORKER_ENABLED:",
+            "python_export_worker_disabled",
             'job.status = "running"',
             "archive_path = export_file_path(uid, jid)",
             "size = await _write_archive(archive_path, payload, _uploads_dir(uid))",
@@ -115,6 +117,8 @@ def audit_sources(
         and _has_all(
             normalized_service,
             "async def restore_user_task(",
+            "if not settings.PYTHON_RESTORE_WORKER_ENABLED:",
+            "python_restore_worker_disabled",
             'job.status = "running"',
             "result = await restore_from_backup(db, uid, filename)",
             'job.status = "completed"',
@@ -168,6 +172,8 @@ def audit_sources(
         "backup_creation_has_manual_and_cron_producer_transfer_below_storage_handoff": _has_all(
             normalized_service,
             "async def backup_user_task(",
+            "if not settings.PYTHON_BACKUP_WORKER_ENABLED:",
+            "python_backup_worker_disabled",
             "async def backup_cron_task() -> dict:",
             "rust_job = await create_candidate_backup_start(",
             "validated_job = _validate_candidate_backup_cron_start_payload(",

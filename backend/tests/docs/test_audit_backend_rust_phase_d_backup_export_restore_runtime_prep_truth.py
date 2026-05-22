@@ -188,6 +188,22 @@ def test_backup_cron_missing_candidate_write_transfer_fails_audit():
     assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
 
 
+def test_backup_service_missing_export_worker_gate_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=service.replace(
+            "if not settings.PYTHON_EXPORT_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
 def test_runtime_ownership_missing_restore_trigger_ingress_scope_fails_audit():
     module = _load_module()
     runtime_domain_ownership = (

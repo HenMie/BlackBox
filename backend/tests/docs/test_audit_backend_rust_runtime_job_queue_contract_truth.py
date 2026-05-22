@@ -164,6 +164,22 @@ def test_backend_config_missing_memory_rebuild_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_backend_config_missing_backup_export_restore_worker_gates_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_EXPORT_WORKER_ENABLED: bool = True",
+            "PYTHON_EXPORT_WORKER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
     module = _load_module()
     error_log = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
@@ -202,6 +218,22 @@ def test_memory_rebuild_missing_python_worker_gate_fails_audit():
         module,
         memory_rebuild_service=memory_rebuild.replace(
             "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_backup_service_missing_export_worker_gate_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "if not settings.PYTHON_EXPORT_WORKER_ENABLED:",
             "if False:",
             1,
         ),

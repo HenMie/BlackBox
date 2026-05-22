@@ -258,6 +258,13 @@ def _apply_restore_job_closeout(
 
 @broker.task
 async def backup_user_task(user_id: str, target_date: str) -> dict:
+    settings = get_settings()
+    if not settings.PYTHON_BACKUP_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_backup_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     target = date.fromisoformat(target_date)
 
@@ -341,6 +348,13 @@ async def backup_cron_task() -> dict:
 
 @broker.task
 async def restore_user_task(user_id: str, filename: str) -> dict:
+    settings = get_settings()
+    if not settings.PYTHON_RESTORE_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_restore_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     async with async_session() as db:
         job_result = await db.execute(
@@ -369,6 +383,13 @@ async def restore_user_task(user_id: str, filename: str) -> dict:
 
 @broker.task
 async def export_user_task(user_id: str, job_id: str) -> dict:
+    settings = get_settings()
+    if not settings.PYTHON_EXPORT_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_export_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     jid = uuid.UUID(job_id)
 
