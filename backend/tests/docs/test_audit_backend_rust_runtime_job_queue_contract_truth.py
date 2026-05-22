@@ -56,6 +56,7 @@ def _summary(module, **overrides):
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
         "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
+        "moments_router": (REPO_ROOT / "backend/app/routers/moments.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
         "memory_rebuild_service": (
@@ -129,6 +130,22 @@ def test_backend_config_missing_backup_export_restore_emitter_gate_fails_audit()
         backend_config=config.replace(
             "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = True",
             "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_backend_config_missing_moments_emitter_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_MOMENTS_EMITTER_ENABLED: bool = True",
+            "PYTHON_MOMENTS_EMITTER_ENABLED: bool = False",
             1,
         ),
     )
@@ -335,6 +352,22 @@ def test_backup_router_missing_python_emitter_gate_fails_audit():
         module,
         backup_router=backup_router.replace(
             "if not get_settings().PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_moments_router_missing_python_emitter_gate_fails_audit():
+    module = _load_module()
+    moments_router = (REPO_ROOT / "backend/app/routers/moments.py").read_text()
+    summary = _summary(
+        module,
+        moments_router=moments_router.replace(
+            "if not get_settings().PYTHON_MOMENTS_EMITTER_ENABLED:",
             "if False:",
             1,
         ),

@@ -31,6 +31,7 @@ BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
 MEMORY_ROUTER = REPO_ROOT / "backend/app/routers/memory.py"
+MOMENTS_ROUTER = REPO_ROOT / "backend/app/routers/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
 MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
@@ -454,6 +455,7 @@ def audit_python_taskiq_truth(
     backup: str,
     backup_router: str,
     memory_router: str,
+    moments_router: str,
     diary: str,
     moments: str,
     memory_rebuild: str,
@@ -483,6 +485,10 @@ def audit_python_taskiq_truth(
         "backend_config_exposes_default_on_backup_export_restore_emitter_gate": _has_all(
             backend_config,
             "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = True",
+        ),
+        "backend_config_exposes_default_on_moments_emitter_gate": _has_all(
+            backend_config,
+            "PYTHON_MOMENTS_EMITTER_ENABLED: bool = True",
         ),
         "backend_config_exposes_default_on_error_log_cleanup_worker_gate": _has_all(
             backend_config,
@@ -602,6 +608,21 @@ def audit_python_taskiq_truth(
             "if not get_settings().PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED:"
         )
         == 3,
+        "moments_comment_ai_reply_trigger_has_default_on_python_stop_writing_gate": (
+            _has_all(
+                moments_router,
+                "PYTHON_MOMENTS_EMITTER_ENABLED",
+                "moment_ai_reply_task.kiq",
+            )
+            and moments_router.find(
+                "if not get_settings().PYTHON_MOMENTS_EMITTER_ENABLED:"
+            )
+            != -1
+            and moments_router.find(
+                "if not get_settings().PYTHON_MOMENTS_EMITTER_ENABLED:"
+            )
+            < moments_router.find("await moment_ai_reply_task.kiq(")
+        ),
     }
 
 
@@ -628,6 +649,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "`PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and `PYTHON_RESTORE_WORKER_ENABLED`",
             "`PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
+            "`PYTHON_MOMENTS_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "restore trigger still queues Python `restore_user_task`",
             "`PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces",
@@ -649,6 +671,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** memory rebuild emitter shutdown proof",
             "**not** backup/export/restore Python worker shutdown proof",
             "**not** backup/export/restore emitter shutdown proof",
+            "**not** moment comment AI-reply emitter shutdown proof",
             "**not** production export/backup/error-log cleanup stop-consuming",
             "**not** live Redis duplicate-suppression proof under production cron",
             "**not** broad public `/api` cutover",
@@ -675,6 +698,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/taskiq_scheduler.py",
             "backend/app/routers/memory.py",
             "backend/app/routers/backup.py",
+            "backend/app/routers/moments.py",
             "backend/app/services/backup_restore.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
             "reliable queue scaffold",
@@ -688,6 +712,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "PYTHON_EXPORT_WORKER_ENABLED",
             "PYTHON_RESTORE_WORKER_ENABLED",
             "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED",
+            "PYTHON_MOMENTS_EMITTER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
             "PYTHON_MOMENTS_WORKER_ENABLED",
@@ -708,6 +733,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove memory rebuild emitter shutdown",
             "does **not** prove backup/export/restore Python worker shutdown",
             "does **not** prove backup/export/restore emitter shutdown",
+            "does **not** prove moment comment AI-reply emitter shutdown",
             "does **not** prove moments/diary Python worker shutdown",
             "does **not** prove production export/backup/error-log cleanup stop-consuming",
             "does **not** prove error-log cleanup Python worker shutdown",
@@ -740,6 +766,7 @@ def build_summary(
     backup_service: str,
     backup_router: str,
     memory_router: str,
+    moments_router: str,
     diary_service: str,
     moments_service: str,
     memory_rebuild_service: str,
@@ -770,6 +797,7 @@ def build_summary(
         backup_service,
         backup_router,
         memory_router,
+        moments_router,
         diary_service,
         moments_service,
         memory_rebuild_service,
@@ -814,6 +842,7 @@ def build_summary(
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_router": display_path(BACKUP_ROUTER),
             "memory_router": display_path(MEMORY_ROUTER),
+            "moments_router": display_path(MOMENTS_ROUTER),
             "backup_restore_service": display_path(BACKUP_RESTORE_SERVICE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
@@ -877,6 +906,7 @@ def main() -> int:
         backup_service=_read(BACKUP_SERVICE),
         backup_router=_read(BACKUP_ROUTER),
         memory_router=_read(MEMORY_ROUTER),
+        moments_router=_read(MOMENTS_ROUTER),
         diary_service=_read(DIARY_SERVICE),
         moments_service=_read(MOMENTS_SERVICE),
         memory_rebuild_service=_read(MEMORY_REBUILD_SERVICE),

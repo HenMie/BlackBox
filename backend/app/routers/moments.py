@@ -2,9 +2,10 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func as sa_func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.constants import ActorType, InteractionType
 from app.db import get_db
 from app.deps import get_current_user
@@ -153,7 +154,7 @@ async def like_moment(
     db: AsyncSession = Depends(get_db),
 ):
     """Like a moment. Idempotent — liking again removes the like (toggle)."""
-    moment = await get_or_404(db, AIMoment, id=moment_id, user_id=user.id)
+    await get_or_404(db, AIMoment, id=moment_id, user_id=user.id)
 
     # Check if already liked
     existing = await db.execute(
@@ -208,6 +209,9 @@ async def comment_on_moment(
     db.add(interaction)
     await db.commit()
     await db.refresh(interaction)
+
+    if not get_settings().PYTHON_MOMENTS_EMITTER_ENABLED:
+        return interaction
 
     # Trigger async AI reply
     await moment_ai_reply_task.kiq(

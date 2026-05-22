@@ -129,6 +129,49 @@ async def test_comment_on_moment(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_comment_on_moment_python_emitter_gate_skips_ai_reply_enqueue(
+    client,
+    mock_db,
+):
+    """POST /api/v1/moments/{id}/comment still stores the comment when AI reply enqueue is disabled."""
+    moment = _make_moment()
+
+    result_moment = MagicMock()
+    result_moment.scalar_one_or_none = MagicMock(return_value=moment)
+    mock_db.execute = AsyncMock(return_value=result_moment)
+
+    def _refresh_side_effect(obj):
+        obj.id = INTERACTION_ID
+        obj.moment_id = MOMENT_ID
+        obj.user_id = USER_ID
+        obj.interaction_type = "comment"
+        obj.content = "Great post!"
+        obj.actor_type = "user"
+        obj.created_at = datetime(2026, 2, 9, 13, 0, tzinfo=timezone.utc)
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch(
+            "app.routers.moments.get_settings",
+            return_value=MagicMock(PYTHON_MOMENTS_EMITTER_ENABLED=False),
+        ),
+        patch("app.routers.moments.moment_ai_reply_task") as mock_task,
+    ):
+        mock_task.kiq = AsyncMock()
+        resp = await client.post(
+            f"/api/v1/moments/{MOMENT_ID}/comment",
+            json={"content": "Great post!"},
+        )
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["content"] == "Great post!"
+    assert data["interaction_type"] == "comment"
+    mock_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_list_interactions(client, mock_db):
     """GET /api/v1/moments/{id}/interactions returns interactions."""
     moment = _make_moment()
