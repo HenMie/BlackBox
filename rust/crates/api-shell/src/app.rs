@@ -135,21 +135,22 @@ use crate::{
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreUploadStageResult,
-    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, StickerContracts,
-    StorageArtifactHandoffContracts, UserProfileContracts, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_create_write_defaults_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_character_update_write_defaults_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
-    character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
-    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
-    delete_media_upload, error_report_contracts, export_download_missing_file_contracts,
+    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeMetricsPayload,
+    RuntimeProductionConfigSummary, RuntimeStatePayload, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
+    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
+    build_character_create_write_defaults_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_character_update_write_defaults_payload, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, calendar_contracts, character_conversation_contracts,
+    character_http_error_contracts, character_read_contracts, character_write_contracts,
+    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
+    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
+    error_report_contracts, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
@@ -198,7 +199,7 @@ use crate::{
     provider_model_policy_contracts, provider_model_prompt_contracts,
     provider_validation_contracts, public_route_family_migration_contracts,
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload,
+    runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload_with_config,
     settings_model_preset_validation_contracts, stage_restore_upload_files, sticker_contracts,
     storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
     validate_media_asset_create_request, validate_media_asset_delete_request,
@@ -216,12 +217,15 @@ pub struct AppState {
     pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
     pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
     pub storage_path: String,
+    pub cors_origins: Vec<String>,
+    pub max_upload_size_mb: u32,
+    pub provider_validation_public_https_only: bool,
+    pub openai_compat_litellm_enabled: bool,
     pub task_queue_name: String,
     pub db_pool: Option<sqlx::PgPool>,
     pub redis_client: Option<redis::Client>,
     pub auth_settings: Option<blackbox_auth::AuthTokenSettings>,
     pub bcrypt_cost: u32,
-    pub cors_origins: Vec<String>,
     pub encryption_key_b64: Option<String>,
 }
 
@@ -915,18 +919,9 @@ pub fn build_router(state: AppState) -> Router {
             "/_internal/parity-contracts",
             get(|| async move { Json(parity_contracts_payload()) }),
         )
-        .route(
-            "/runtime/state",
-            get(move || async move { Json(runtime_state_payload(state.ownership_mode)) }),
-        )
-        .route(
-            "/runtime/metrics",
-            get(move || async move { Json(runtime_metrics_payload(state.ownership_mode)) }),
-        )
-        .route(
-            "/_internal/runtime-state",
-            get(move || async move { Json(runtime_state_payload(state.ownership_mode)) }),
-        )
+        .route("/runtime/state", get(runtime_state_endpoint))
+        .route("/runtime/metrics", get(runtime_metrics_endpoint))
+        .route("/_internal/runtime-state", get(runtime_state_endpoint))
         .with_state(state)
         .layer(cors)
 }
@@ -944,6 +939,31 @@ fn build_optional_redis_client(
     redis_url
         .map(|value| redis::Client::open(value.as_str()).map_err(CandidateWriteError::Redis))
         .transpose()
+}
+
+fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
+    RuntimeProductionConfigSummary {
+        database_configured: state.db_pool.is_some(),
+        redis_configured: state.redis_client.is_some(),
+        storage_path: state.storage_path.clone(),
+        cors_origins: state.cors_origins.clone(),
+        max_upload_size_mb: state.max_upload_size_mb,
+        auth_secret_configured: state.auth_settings.is_some(),
+        encryption_key_configured: state.encryption_key_b64.is_some(),
+        provider_validation_public_https_only: state.provider_validation_public_https_only,
+        openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
+    }
+}
+
+async fn runtime_state_endpoint(State(state): State<AppState>) -> Json<RuntimeStatePayload> {
+    Json(runtime_state_payload_with_config(
+        state.ownership_mode,
+        runtime_config_summary(&state),
+    ))
+}
+
+async fn runtime_metrics_endpoint(State(state): State<AppState>) -> Json<RuntimeMetricsPayload> {
+    Json(runtime_metrics_payload(state.ownership_mode))
 }
 
 pub fn build_app_state_from_config(
@@ -990,11 +1010,7 @@ pub fn build_app_state_from_config(
 
     let redis_client = build_optional_redis_client(&config.redis_url, None)?;
 
-    let cors_origins: Vec<String> = std::env::var("CORS_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:3000".to_string())
-        .split(',')
-        .map(|s| s.trim().to_owned())
-        .collect();
+    let cors_origins = config.cors_origins.clone();
 
     let auth_settings = blackbox_auth::AuthTokenSettings::hs256(
         config.auth_secret_key.clone(),
@@ -1015,12 +1031,15 @@ pub fn build_app_state_from_config(
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
         storage_path: config.storage_path.clone(),
+        cors_origins,
+        max_upload_size_mb: config.max_upload_size_mb,
+        provider_validation_public_https_only: true,
+        openai_compat_litellm_enabled: config.openai_compat_litellm_enabled,
         task_queue_name: config.task_queue_name.clone(),
         db_pool: Some(db_pool),
         redis_client,
         auth_settings: Some(auth_settings),
         bcrypt_cost: config.bcrypt_cost,
-        cors_origins,
         encryption_key_b64,
     })
 }
@@ -2897,12 +2916,15 @@ impl AppState {
             export_history_lookup: None,
             backup_list_lookup: None,
             storage_path: "/app/storage".to_string(),
+            cors_origins: vec!["http://localhost:3000".to_string()],
+            max_upload_size_mb: 50,
+            provider_validation_public_https_only: true,
+            openai_compat_litellm_enabled: false,
             task_queue_name: "taskiq".to_string(),
             db_pool: None,
             redis_client: None,
             auth_settings: None,
             bcrypt_cost: 12,
-            cors_origins: vec![],
             encryption_key_b64: None,
         }
     }
@@ -2920,9 +2942,7 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    use super::{
-        AppState, build_router, health_payload, parity_contracts_payload, runtime_state_payload,
-    };
+    use super::{AppState, build_router, health_payload, parity_contracts_payload};
     use crate::candidate_write::{
         CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -2946,6 +2966,7 @@ mod tests {
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
     };
+    use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
         AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,

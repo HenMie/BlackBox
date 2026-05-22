@@ -29,6 +29,8 @@ pub struct ApiShellConfig {
     pub database_url: String,
     pub redis_url: String,
     pub storage_path: String,
+    pub cors_origins: Vec<String>,
+    pub max_upload_size_mb: u32,
     pub provider: ApiShellProviderConfig,
 }
 
@@ -54,6 +56,8 @@ pub struct ApiShellConfigParts<'a> {
     pub database_url: Option<&'a str>,
     pub redis_url: Option<&'a str>,
     pub storage_path: Option<&'a str>,
+    pub cors_origins: Option<&'a str>,
+    pub max_upload_size_mb: Option<&'a str>,
     pub secret_key: Option<&'a str>,
     pub jwt_algorithm: Option<&'a str>,
     pub jwt_access_ttl_minutes: Option<&'a str>,
@@ -71,6 +75,8 @@ impl Default for ApiShellConfigParts<'_> {
             database_url: None,
             redis_url: None,
             storage_path: None,
+            cors_origins: None,
+            max_upload_size_mb: None,
             secret_key: None,
             jwt_algorithm: None,
             jwt_access_ttl_minutes: None,
@@ -126,6 +132,12 @@ impl ApiShellConfig {
         )?
         .to_string();
         let storage_path = normalize_storage_path(parts.storage_path.unwrap_or("/app/storage"))?;
+        let cors_origins =
+            parse_cors_origins(parts.cors_origins.unwrap_or("http://localhost:3000"))?;
+        let max_upload_size_mb = parse_positive_u32(
+            "MAX_UPLOAD_SIZE_MB",
+            parts.max_upload_size_mb.unwrap_or("50"),
+        )?;
         let secret_key = required_non_empty(
             "SECRET_KEY",
             parts.secret_key.unwrap_or("change-me-in-production"),
@@ -172,6 +184,8 @@ impl ApiShellConfig {
             database_url,
             redis_url,
             storage_path,
+            cors_origins,
+            max_upload_size_mb,
             provider: ApiShellProviderConfig {
                 openai_compat_litellm_enabled,
             },
@@ -184,6 +198,8 @@ impl ApiShellConfig {
         let database_url = std::env::var("DATABASE_URL").ok();
         let redis_url = std::env::var("REDIS_URL").ok();
         let storage_path = std::env::var("STORAGE_PATH").ok();
+        let cors_origins = std::env::var("CORS_ORIGINS").ok();
+        let max_upload_size_mb = std::env::var("MAX_UPLOAD_SIZE_MB").ok();
         let secret_key = std::env::var("SECRET_KEY").ok();
         let jwt_algorithm = std::env::var("JWT_ALGORITHM").ok();
         let jwt_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES").ok();
@@ -197,6 +213,8 @@ impl ApiShellConfig {
             database_url: database_url.as_deref(),
             redis_url: redis_url.as_deref(),
             storage_path: storage_path.as_deref(),
+            cors_origins: cors_origins.as_deref(),
+            max_upload_size_mb: max_upload_size_mb.as_deref(),
             secret_key: secret_key.as_deref(),
             jwt_algorithm: jwt_algorithm.as_deref(),
             jwt_access_ttl_minutes: jwt_access_ttl_minutes.as_deref(),
@@ -240,6 +258,35 @@ fn normalize_storage_path(raw: &str) -> Result<String, ConfigError> {
         return Err(ConfigError::Invalid("STORAGE_PATH must be absolute"));
     }
     Ok(trimmed.to_string())
+}
+
+fn parse_cors_origins(raw: &str) -> Result<Vec<String>, ConfigError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ConfigError::Invalid(
+            "CORS_ORIGINS is required and cannot be empty",
+        ));
+    }
+
+    let values = if trimmed.starts_with('[') {
+        serde_json::from_str::<Vec<String>>(trimmed).map_err(|_| {
+            ConfigError::Invalid("CORS_ORIGINS must be a JSON list or comma-separated list")
+        })?
+    } else {
+        trimmed.split(',').map(str::to_string).collect()
+    };
+
+    let origins: Vec<String> = values
+        .into_iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if origins.is_empty() {
+        return Err(ConfigError::Invalid(
+            "CORS_ORIGINS must include at least one origin",
+        ));
+    }
+    Ok(origins)
 }
 
 fn parse_jwt_algorithm(raw: &str) -> Result<String, ConfigError> {
@@ -297,6 +344,11 @@ mod tests {
         );
         assert_eq!(config.redis_url, "redis://localhost:6379/0");
         assert_eq!(config.storage_path, "/app/storage");
+        assert_eq!(
+            config.cors_origins,
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(config.max_upload_size_mb, 50);
         assert_eq!(config.auth.secret_key, "change-me-in-production");
         assert_eq!(config.auth.jwt_algorithm, "HS256");
         assert_eq!(config.auth.access_ttl_minutes, 15);
@@ -332,6 +384,8 @@ mod tests {
             database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
             redis_url: Some("redis://redis:6379/2"),
             storage_path: Some("/app/backend/storage"),
+            cors_origins: Some(r#"["http://localhost:3000", "https://blackbox.example"]"#),
+            max_upload_size_mb: Some("75"),
             ..ApiShellConfigParts::default()
         })
         .expect("config should load");
@@ -342,6 +396,14 @@ mod tests {
         );
         assert_eq!(config.redis_url, "redis://redis:6379/2");
         assert_eq!(config.storage_path, "/app/backend/storage");
+        assert_eq!(
+            config.cors_origins,
+            vec![
+                "http://localhost:3000".to_string(),
+                "https://blackbox.example".to_string()
+            ]
+        );
+        assert_eq!(config.max_upload_size_mb, 75);
     }
 
     #[test]
@@ -412,6 +474,20 @@ mod tests {
         assert!(
             ApiShellConfig::from_config_parts(ApiShellConfigParts {
                 openai_compat_litellm_enabled: Some("sometimes"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                cors_origins: Some("[]"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                max_upload_size_mb: Some("0"),
                 ..ApiShellConfigParts::default()
             })
             .is_err()

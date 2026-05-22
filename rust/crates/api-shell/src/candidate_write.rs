@@ -482,6 +482,8 @@ pub enum CandidateWriteError {
 pub struct CandidateWriteConfig {
     pub database_url: String,
     pub storage_path: String,
+    pub cors_origins: Vec<String>,
+    pub max_upload_size_mb: u32,
     pub runtime_mode: RuntimeMode,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
@@ -555,6 +557,8 @@ impl CandidateWriteConfig {
         Ok(Self {
             database_url: config.database_url.clone(),
             storage_path: config.storage_path.clone(),
+            cors_origins: config.cors_origins.clone(),
+            max_upload_size_mb: config.max_upload_size_mb,
             runtime_mode,
             task_queue_name,
             memory_writeback_queue_name,
@@ -578,6 +582,14 @@ impl CandidateWriteConfig {
         );
         let storage_path =
             std::env::var("STORAGE_PATH").unwrap_or_else(|_| "/app/storage".to_string());
+        let cors_origins = parse_cors_origins_env(
+            &std::env::var("CORS_ORIGINS").unwrap_or_else(|_| "http://localhost:3000".to_string()),
+        );
+        let max_upload_size_mb = std::env::var("MAX_UPLOAD_SIZE_MB")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(50);
         let rust_role = std::env::var("BLACKBOX_RUST_ROLE").ok();
         let candidate_runtime_assets_required =
             candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
@@ -640,6 +652,8 @@ impl CandidateWriteConfig {
         Ok(Self {
             database_url,
             storage_path,
+            cors_origins,
+            max_upload_size_mb,
             runtime_mode,
             task_queue_name,
             memory_writeback_queue_name,
@@ -654,6 +668,24 @@ impl CandidateWriteConfig {
             auth_refresh_ttl_days,
             bcrypt_cost,
         })
+    }
+}
+
+fn parse_cors_origins_env(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('[') {
+        serde_json::from_str::<Vec<String>>(trimmed)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect()
+    } else {
+        trimmed
+            .split(',')
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect()
     }
 }
 

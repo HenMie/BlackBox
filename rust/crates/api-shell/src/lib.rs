@@ -561,9 +561,10 @@ pub use moments_diary_cron_schedule::{
     moments_cron_schedule_key,
 };
 pub use observability::{
-    RuntimeMetricsPayload, RuntimeOwnershipSurfaceCounts, RuntimeRouteFamilyReadiness,
-    RuntimeRouteFamilyReadinessCounts, RuntimeStatePayload, runtime_metrics_payload,
-    runtime_route_family_readiness, runtime_state_payload,
+    RuntimeMetricsPayload, RuntimeObservabilityDimensions, RuntimeOwnershipSurfaceCounts,
+    RuntimeProductionConfigSummary, RuntimeRouteFamilyReadiness, RuntimeRouteFamilyReadinessCounts,
+    RuntimeStatePayload, runtime_metrics_payload, runtime_route_family_readiness,
+    runtime_state_payload, runtime_state_payload_with_config,
 };
 pub use prompt_default_scaffolding::{
     PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract, PromptDefaultTemplateContract,

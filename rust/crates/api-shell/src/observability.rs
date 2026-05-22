@@ -15,6 +15,8 @@ pub struct RuntimeStatePayload {
     pub candidate_domains: Vec<&'static str>,
     pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
     pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
+    pub production_config: RuntimeProductionConfigSummary,
+    pub observability_dimensions: RuntimeObservabilityDimensions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,6 +36,7 @@ pub struct RuntimeMetricsPayload {
     pub production_write_allowed: bool,
     pub route_family_counts: RuntimeRouteFamilyReadinessCounts,
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
+    pub observability_dimensions: RuntimeObservabilityDimensions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,7 +54,37 @@ pub struct RuntimeOwnershipSurfaceCounts {
     pub hybrid: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeProductionConfigSummary {
+    pub database_configured: bool,
+    pub redis_configured: bool,
+    pub storage_path: String,
+    pub cors_origins: Vec<String>,
+    pub max_upload_size_mb: u32,
+    pub auth_secret_configured: bool,
+    pub encryption_key_configured: bool,
+    pub provider_validation_public_https_only: bool,
+    pub openai_compat_litellm_enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeObservabilityDimensions {
+    pub route_owner_mode: &'static str,
+    pub job_owner_mode: &'static str,
+    pub scheduler_owner_mode: &'static str,
+    pub storage_owner_mode: &'static str,
+    pub rollback_mode: &'static str,
+    pub python_fallback_usage: &'static str,
+}
+
 pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
+    runtime_state_payload_with_config(mode, default_runtime_production_config_summary())
+}
+
+pub fn runtime_state_payload_with_config(
+    mode: RuntimeMode,
+    production_config: RuntimeProductionConfigSummary,
+) -> RuntimeStatePayload {
     let production_write_allowed = matches!(mode, RuntimeMode::CandidateWrite);
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
@@ -62,6 +95,33 @@ pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
             .to_vec(),
         ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
         route_family_readiness: runtime_route_family_readiness(),
+        production_config,
+        observability_dimensions: runtime_observability_dimensions(),
+    }
+}
+
+fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary {
+    RuntimeProductionConfigSummary {
+        database_configured: false,
+        redis_configured: false,
+        storage_path: "/app/storage".to_string(),
+        cors_origins: vec!["http://localhost:3000".to_string()],
+        max_upload_size_mb: 50,
+        auth_secret_configured: false,
+        encryption_key_configured: false,
+        provider_validation_public_https_only: true,
+        openai_compat_litellm_enabled: false,
+    }
+}
+
+fn runtime_observability_dimensions() -> RuntimeObservabilityDimensions {
+    RuntimeObservabilityDimensions {
+        route_owner_mode: "runtime_mode",
+        job_owner_mode: "ownership_surfaces.owner",
+        scheduler_owner_mode: "ownership_surfaces.scheduler_owner",
+        storage_owner_mode: "route_family_readiness.db_write_owner_and_stop_line",
+        rollback_mode: "route_family_readiness.rollback_target",
+        python_fallback_usage: "write_owner_and_rollback_target",
     }
 }
 
@@ -103,6 +163,7 @@ pub fn runtime_metrics_payload(mode: RuntimeMode) -> RuntimeMetricsPayload {
         production_write_allowed: state.production_write_allowed,
         route_family_counts,
         ownership_surface_counts,
+        observability_dimensions: runtime_observability_dimensions(),
     }
 }
 
