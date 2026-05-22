@@ -92,6 +92,11 @@ class CandidateWriteClientError(RuntimeError):
         self.body = body
 
 
+_RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR = (
+    "Rust restore closeout plan response validation failed"
+)
+
+
 def rust_candidate_write_enabled() -> bool:
     settings = get_settings()
     return settings.RUST_RUNTIME_MODE == "candidate_write"
@@ -1935,14 +1940,81 @@ async def plan_candidate_restore_closeout(
     job_id: uuid.UUID,
     result: dict[str, Any],
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/closeout-plan",
-        {
-            "user_id": str(user_id),
-            "job_id": str(job_id),
-            "result": result,
-        },
+    return _validate_candidate_restore_closeout_plan_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/closeout-plan",
+            {
+                "user_id": str(user_id),
+                "job_id": str(job_id),
+                "result": result,
+            },
+        ),
+        user_id=user_id,
+        job_id=job_id,
+        result=result,
     )
+
+
+def _restore_error_message(result: dict[str, Any]) -> str:
+    error = result.get("error", "")
+    if not isinstance(error, str):
+        return ""
+    return error[:500]
+
+
+def _validate_candidate_restore_closeout_plan_response(
+    payload: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    result: dict[str, Any],
+) -> dict[str, object]:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            _RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR},
+        )
+
+    if not isinstance(payload, dict):
+        raise invalid_payload()
+    if set(payload.keys()) != {
+        "user_id",
+        "job_id",
+        "user_status_during_execution",
+        "user_status_after_closeout",
+        "job_closeout",
+    }:
+        raise invalid_payload()
+    if payload["user_id"] != str(user_id) or payload["job_id"] != str(job_id):
+        raise invalid_payload()
+    if payload["user_status_during_execution"] != "restoring":
+        raise invalid_payload()
+    if payload["user_status_after_closeout"] != "active":
+        raise invalid_payload()
+
+    job_closeout = payload["job_closeout"]
+    if not isinstance(job_closeout, dict):
+        raise invalid_payload()
+    if set(job_closeout.keys()) != {"job_status", "job_result", "error_message"}:
+        raise invalid_payload()
+
+    if result.get("status") == "ok":
+        if job_closeout["job_status"] != "completed":
+            raise invalid_payload()
+        if job_closeout["job_result"] != result:
+            raise invalid_payload()
+        if job_closeout["error_message"] is not None:
+            raise invalid_payload()
+    else:
+        if job_closeout["job_status"] != "failed":
+            raise invalid_payload()
+        if job_closeout["job_result"] is not None:
+            raise invalid_payload()
+        if job_closeout["error_message"] != _restore_error_message(result):
+            raise invalid_payload()
+
+    return payload
 
 
 async def persist_candidate_message_content(

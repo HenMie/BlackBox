@@ -3260,6 +3260,8 @@ async def test_import_upload_stage_posts_scoped_filename_to_generic_candidate_wr
 async def test_restore_closeout_plan_posts_result_to_generic_candidate_write_upstream():
     client = _successful_async_client(
         {
+            "user_id": str(USER_ID),
+            "job_id": str(JOB_ID),
             "user_status_during_execution": "restoring",
             "user_status_after_closeout": "active",
             "job_closeout": {
@@ -3280,14 +3282,56 @@ async def test_restore_closeout_plan_posts_result_to_generic_candidate_write_ups
         ),
     ):
         payload = await plan_candidate_restore_closeout(
+            user_id=USER_ID,
+            job_id=JOB_ID,
             result={"status": "ok", "message": "Restore completed successfully"},
         )
 
     assert payload["user_status_after_closeout"] == "active"
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/closeout-plan",
-        json={"result": {"status": "ok", "message": "Restore completed successfully"}},
+        json={
+            "user_id": str(USER_ID),
+            "job_id": str(JOB_ID),
+            "result": {"status": "ok", "message": "Restore completed successfully"},
+        },
     )
+
+
+@pytest.mark.asyncio
+async def test_restore_closeout_plan_rejects_malformed_job_closeout_shape():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "job_id": str(JOB_ID),
+            "user_status_during_execution": "restoring",
+            "user_status_after_closeout": "active",
+            "job_closeout": {
+                "job_status": "pending",
+                "job_result": None,
+                "error_message": None,
+            },
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore closeout plan response validation failed",
+        ):
+            await plan_candidate_restore_closeout(
+                user_id=USER_ID,
+                job_id=JOB_ID,
+                result={"status": "ok", "message": "Restore completed successfully"},
+            )
 
 
 @pytest.mark.asyncio
