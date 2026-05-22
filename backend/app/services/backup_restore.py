@@ -472,7 +472,12 @@ def _candidate_restore_archive_preflight_matches_python_plan(
     return False
 
 
-def _validate_restore_upload_stage_payload(payload: object) -> dict[str, object]:
+def _validate_restore_upload_stage_payload(
+    payload: object,
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, object]:
     def invalid_payload() -> CandidateWriteClientError:
         return CandidateWriteClientError(
             _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
@@ -482,7 +487,14 @@ def _validate_restore_upload_stage_payload(payload: object) -> dict[str, object]
 
     if not isinstance(payload, dict):
         raise invalid_payload()
-    if set(payload.keys()) != {"staged_files", "replaced_existing_uploads"}:
+    if set(payload.keys()) != {
+        "user_id",
+        "filename",
+        "staged_files",
+        "replaced_existing_uploads",
+    }:
+        raise invalid_payload()
+    if payload["user_id"] != str(user_id) or payload["filename"] != filename:
         raise invalid_payload()
     if not isinstance(payload["staged_files"], list) or not all(
         isinstance(item, str) for item in payload["staged_files"]
@@ -496,10 +508,14 @@ def _validate_restore_upload_stage_payload(payload: object) -> dict[str, object]
 def _candidate_restore_upload_stage_matches_python_plan(
     payload: dict[str, object],
     *,
+    user_id: uuid.UUID,
+    filename: str,
     upload_file_entries: list[str],
     uploads_dir_existed_before_stage: bool,
 ) -> bool:
     expected = {
+        "user_id": str(user_id),
+        "filename": filename,
         "staged_files": upload_file_entries,
         "replaced_existing_uploads": bool(upload_file_entries) and uploads_dir_existed_before_stage,
     }
@@ -526,9 +542,15 @@ async def _candidate_restore_upload_stage_or_false(
             user_id=user_id,
             filename=filename,
         )
-        stage_result = _validate_restore_upload_stage_payload(payload)
+        stage_result = _validate_restore_upload_stage_payload(
+            payload,
+            user_id=user_id,
+            filename=filename,
+        )
         return _candidate_restore_upload_stage_matches_python_plan(
             stage_result,
+            user_id=user_id,
+            filename=filename,
             upload_file_entries=upload_file_entries,
             uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
         )
@@ -554,9 +576,15 @@ async def _candidate_import_upload_stage_or_false(
             user_id=user_id,
             filename=filename,
         )
-        stage_result = _validate_restore_upload_stage_payload(payload)
+        stage_result = _validate_restore_upload_stage_payload(
+            payload,
+            user_id=user_id,
+            filename=filename,
+        )
         return _candidate_restore_upload_stage_matches_python_plan(
             stage_result,
+            user_id=user_id,
+            filename=filename,
             upload_file_entries=upload_file_entries,
             uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
         )

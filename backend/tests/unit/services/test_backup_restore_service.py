@@ -404,13 +404,52 @@ async def test_candidate_restore_upload_stage_falls_back_when_rust_payload_inval
 
 
 @pytest.mark.asyncio
+async def test_candidate_restore_upload_stage_falls_back_when_rust_identity_echo_mismatches(
+    monkeypatch,
+    caplog,
+):
+    filename = "2026-04-18.tar.gz"
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(uuid.uuid4()),
+            "filename": filename,
+            "staged_files": [],
+            "replaced_existing_uploads": False,
+        }
+    )
+
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_restore_upload_files",
+        upload_stage,
+    )
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    staged = await _candidate_restore_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=[],
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is False
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    assert "Rust restore upload-stage failed; falling back to Python upload extraction" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_candidate_restore_upload_stage_falls_back_when_rust_stage_drifts_from_python_plan(
     monkeypatch,
     caplog,
 ):
     filename = "2026-04-18.tar.gz"
     upload_stage = AsyncMock(
-        return_value={"staged_files": [], "replaced_existing_uploads": False}
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": filename,
+            "staged_files": [],
+            "replaced_existing_uploads": False,
+        }
     )
 
     monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)

@@ -2054,10 +2054,30 @@ async fn candidate_write_import_archive_preflight(
         .map_err(map_restore_archive_inspection_error)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct RestoreUploadStageResponse {
+    user_id: uuid::Uuid,
+    filename: String,
+    staged_files: Vec<String>,
+    replaced_existing_uploads: bool,
+}
+
+fn restore_upload_stage_response(
+    request: &RestoreArchivePreflightRequest,
+    result: RestoreUploadStageResult,
+) -> RestoreUploadStageResponse {
+    RestoreUploadStageResponse {
+        user_id: request.user_id,
+        filename: request.filename.clone(),
+        staged_files: result.staged_files,
+        replaced_existing_uploads: result.replaced_existing_uploads,
+    }
+}
+
 async fn candidate_write_restore_upload_stage(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
-) -> Result<Json<RestoreUploadStageResult>, (StatusCode, Json<ErrorPayload>)> {
+) -> Result<Json<RestoreUploadStageResponse>, (StatusCode, Json<ErrorPayload>)> {
     if !is_restore_archive_filename(&request.filename) {
         return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
     }
@@ -2068,14 +2088,14 @@ async fn candidate_write_restore_upload_stage(
     let backup_dir =
         restore_upload_backup_dir(&state.storage_path, request.user_id, &request.filename);
     stage_restore_upload_files(archive_path, uploads_dir, stage_dir, backup_dir)
-        .map(Json)
+        .map(|result| Json(restore_upload_stage_response(&request, result)))
         .map_err(map_restore_archive_inspection_error)
 }
 
 async fn candidate_write_import_upload_stage(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
-) -> Result<Json<RestoreUploadStageResult>, (StatusCode, Json<ErrorPayload>)> {
+) -> Result<Json<RestoreUploadStageResponse>, (StatusCode, Json<ErrorPayload>)> {
     if !is_import_archive_filename(request.user_id, &request.filename) {
         return Err(validation_error(
             RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR,
@@ -2088,7 +2108,7 @@ async fn candidate_write_import_upload_stage(
     let backup_dir =
         restore_upload_backup_dir(&state.storage_path, request.user_id, &request.filename);
     stage_restore_upload_files(archive_path, uploads_dir, stage_dir, backup_dir)
-        .map(Json)
+        .map(|result| Json(restore_upload_stage_response(&request, result)))
         .map_err(map_restore_archive_inspection_error)
 }
 
@@ -9399,6 +9419,8 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(json["user_id"], user_id.to_string());
+        assert_eq!(json["filename"], "2026-04-15.tar.gz");
         assert_eq!(json["staged_files"], json!(["uploads/images/hello.txt"]));
         assert_eq!(json["replaced_existing_uploads"], true);
         assert_eq!(
@@ -9502,6 +9524,11 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(json["user_id"], user_id.to_string());
+        assert_eq!(
+            json["filename"],
+            "import-00000000-0000-0000-0000-000000000111-incoming.tar.gz"
+        );
         assert_eq!(json["staged_files"], json!(["uploads/images/hello.txt"]));
         assert_eq!(json["replaced_existing_uploads"], true);
         assert_eq!(
