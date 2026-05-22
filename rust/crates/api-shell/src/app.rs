@@ -1982,16 +1982,16 @@ fn restore_uploads_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
         .join(user_id.to_string())
 }
 
-fn restore_upload_stage_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
+fn restore_upload_stage_dir(storage_path: &str, user_id: uuid::Uuid, filename: &str) -> PathBuf {
     PathBuf::from(storage_path)
         .join("uploads")
-        .join(format!(".restore-stage-{}", user_id))
+        .join(format!(".restore-stage-{}-{}", user_id, filename))
 }
 
-fn restore_upload_backup_dir(storage_path: &str, user_id: uuid::Uuid) -> PathBuf {
+fn restore_upload_backup_dir(storage_path: &str, user_id: uuid::Uuid, filename: &str) -> PathBuf {
     PathBuf::from(storage_path)
         .join("uploads")
-        .join(format!(".restore-backup-{}", user_id))
+        .join(format!(".restore-backup-{}-{}", user_id, filename))
 }
 
 async fn candidate_write_restore_archive_preflight(
@@ -2017,8 +2017,10 @@ async fn candidate_write_restore_upload_stage(
     }
     let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
-    let stage_dir = restore_upload_stage_dir(&state.storage_path, request.user_id);
-    let backup_dir = restore_upload_backup_dir(&state.storage_path, request.user_id);
+    let stage_dir =
+        restore_upload_stage_dir(&state.storage_path, request.user_id, &request.filename);
+    let backup_dir =
+        restore_upload_backup_dir(&state.storage_path, request.user_id, &request.filename);
     stage_restore_upload_files(archive_path, uploads_dir, stage_dir, backup_dir)
         .map(Json)
         .map_err(map_restore_archive_inspection_error)
@@ -9241,6 +9243,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_scopes_restore_upload_stage_scratch_dirs_by_archive_filename() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-upload-stage-filename-scope-{}",
+            Uuid::new_v4()
+        ));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        let uploads_dir = storage_root.join("uploads").join(user_id.to_string());
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
+        let filename = "2026-04-17.tar.gz";
+        let archive_path = backup_dir.join(filename);
+        write_restore_archive(&archive_path, true);
+
+        let stale_other_stage = storage_root
+            .join("uploads")
+            .join(format!(".restore-stage-{user_id}-2026-04-16.tar.gz"));
+        let stale_other_backup = storage_root
+            .join("uploads")
+            .join(format!(".restore-backup-{user_id}-2026-04-16.tar.gz"));
+        fs::create_dir_all(&stale_other_stage).expect("stale stage dir should exist");
+        fs::write(stale_other_stage.join("sentinel.txt"), b"other stage")
+            .expect("stale stage sentinel should write");
+        fs::create_dir_all(&stale_other_backup).expect("stale backup dir should exist");
+        fs::write(stale_other_backup.join("sentinel.txt"), b"other backup")
+            .expect("stale backup sentinel should write");
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": filename
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/upload-stage")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            stale_other_stage.join("sentinel.txt").exists(),
+            "staging one archive must not clear another archive's scratch stage dir"
+        );
+        assert!(
+            stale_other_backup.join("sentinel.txt").exists(),
+            "staging one archive must not clear another archive's scratch backup dir"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
     async fn router_rejects_restore_upload_stage_unsafe_upload_path_without_replacing_existing_uploads()
      {
         let user_id =
@@ -9251,16 +9315,17 @@ mod tests {
         ));
         let backup_dir = storage_root.join("backups").join(user_id.to_string());
         let uploads_dir = storage_root.join("uploads").join(user_id.to_string());
+        let filename = "2026-04-16.tar.gz";
         let stage_dir = storage_root
             .join("uploads")
-            .join(format!(".restore-stage-{user_id}"));
+            .join(format!(".restore-stage-{user_id}-{filename}"));
         let backup_uploads_dir = storage_root
             .join("uploads")
-            .join(format!(".restore-backup-{user_id}"));
+            .join(format!(".restore-backup-{user_id}-{filename}"));
         fs::create_dir_all(&backup_dir).expect("backup dir should exist");
         fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
         fs::write(uploads_dir.join("old.txt"), b"old upload").expect("old upload should write");
-        let archive_path = backup_dir.join("2026-04-16.tar.gz");
+        let archive_path = backup_dir.join(filename);
         write_restore_archive(&archive_path, true);
 
         let app = build_router(state_with_storage_path(
@@ -9268,7 +9333,7 @@ mod tests {
         ));
         let body = serde_json::json!({
             "user_id": user_id,
-            "filename": "2026-04-16.tar.gz"
+            "filename": filename
         });
         let response = app
             .oneshot(
