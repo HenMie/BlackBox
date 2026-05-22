@@ -98,6 +98,7 @@ pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
+pub mod scheduler_handoff_evidence;
 pub mod scheduler_lock;
 pub mod scheduler_lock_redis;
 pub mod scheduler_owner_flip_guard;
@@ -688,6 +689,11 @@ pub use runtime_domain_ownership::{
 };
 pub use runtime_job_queue_contracts::{
     RuntimeJobQueueContract, RuntimeJobQueueContracts, runtime_job_queue_contracts,
+};
+pub use scheduler_handoff_evidence::{
+    SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceDecision,
+    SchedulerHandoffEvidenceInput, SchedulerNoDualObservation, SchedulerUniquenessObservation,
+    evaluate_scheduler_handoff_evidence,
 };
 pub use scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,

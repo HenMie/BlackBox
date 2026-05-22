@@ -25,6 +25,9 @@ WORKER_OWNER_FLIP_GUARD_RS = (
 WORKER_HANDOFF_EVIDENCE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
 )
+SCHEDULER_HANDOFF_EVIDENCE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+)
 MOMENTS_DIARY_WORKER_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
 )
@@ -69,6 +72,7 @@ EXPECTED_DOMAINS = [
     "maintenance_error_log_cleanup",
     "reliable_queue_scaffold",
     "scheduler_lock_scaffold",
+    "scheduler_handoff_evidence",
 ]
 
 
@@ -165,6 +169,25 @@ def audit_runtime_job_queue_contract_catalog(
             "live Redis duplicate-suppression proof",
             "Python scheduler as sole production producer",
             "must not both emit the same schedule_key minute",
+        ),
+        "scheduler_handoff_contract_keeps_decision_evidence_nonclaim": _has_all(
+            json.dumps(rows["scheduler_handoff_evidence"], sort_keys=True),
+            "rust-scheduler-handoff-evidence",
+            "rust.scheduler_handoff.evaluate",
+            "backup_cron / moments_cron / diary_cron",
+            "Python TaskIQ scheduler remains current production and rollback producer",
+            "job-semantics approval",
+            "live scheduler uniqueness",
+            "Python old-emitter shutdown",
+            "no-dual-scheduler",
+            "rollback-target evidence",
+            "before any backup/moments/diary Rust scheduler owner adoption",
+            "does not acquire production cron locks",
+            "does not dispatch scheduled jobs",
+            "does not disable Python emitters",
+            "does not prove live duplicate-suppression under production cron",
+            "does not transfer scheduler ownership",
+            "does not retire Python",
         ),
         "table_fill_all_keeps_python_runtime_truth": _has_all(
             json.dumps(rows["memory_rebuild_table_fill_all"], sort_keys=True),
@@ -542,6 +565,73 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             "wire reliable queues to production workers",
             "execute jobs",
             "transfer storage/artifact ownership",
+            "retire Python",
+        ),
+    }
+
+
+def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "scheduler_handoff_evidence_declares_packet_and_decision": _has_all(
+            normalized,
+            "pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str =",
+            "pub struct SchedulerUniquenessObservation",
+            "pub struct SchedulerNoDualObservation",
+            "pub struct SchedulerHandoffEvidenceInput",
+            "pub struct SchedulerHandoffEvidenceDecision",
+            "pub fn evaluate_scheduler_handoff_evidence(",
+            "evaluate_scheduler_owner_flip_guard(guard_input)",
+            "scheduler_handoff_evidence_ready: bool",
+        ),
+        "scheduler_handoff_evidence_requires_live_uniqueness_observation": _has_all(
+            normalized,
+            "lock_key: String",
+            "schedule_key: String",
+            "run_at_epoch_ms: i64",
+            "rust_scheduler_owner_id: String",
+            "duplicate_suppressed: bool",
+            "observed_single_owner: bool",
+            "evidence_ref: String",
+            "observation.duplicate_suppressed",
+            "observation.observed_single_owner",
+        ),
+        "scheduler_handoff_evidence_requires_no_dual_scheduler_observation": _has_all(
+            normalized,
+            "rust_scheduler_identity: String",
+            "python_scheduler_identity: String",
+            "python_emitter_stopped: bool",
+            "rust_scheduler_single_owner: bool",
+            "same_schedule_key_checked: bool",
+            "&& observation.python_emitter_stopped",
+            "&& observation.rust_scheduler_single_owner",
+            "&& observation.same_schedule_key_checked",
+        ),
+        "scheduler_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
+            normalized,
+            "job_semantics_adr_approved: has_evidence(&input.job_semantics_approval_evidence)",
+            "rust_scheduler_runtime_ready: has_evidence(&input.rust_scheduler_runtime_evidence)",
+            "live_scheduler_uniqueness_proven: scheduler_uniqueness_observed(",
+            "python_old_emitter_shutdown_proven: has_evidence(",
+            "no_dual_scheduler_observed: no_dual_scheduler_observed(",
+            "rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence)",
+            "in_flight_duplicate_policy_recorded: has_evidence(",
+            "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+        ),
+        "scheduler_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 decision evidence only",
+            "job-semantics approval evidence",
+            "live scheduler uniqueness observation",
+            "Python old-emitter shutdown evidence",
+            "no-dual-scheduler observation",
+            "rollback-target evidence",
+            "does not acquire production cron locks",
+            "dispatch scheduled jobs",
+            "replace Python TaskIQ scheduler",
+            "disable Python emitters",
+            "prove live duplicate suppression",
+            "transfer scheduler ownership",
             "retire Python",
         ),
     }
@@ -1030,6 +1120,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`error_log_cleanup_plan.rs`",
             "`worker_owner_flip_guard.rs`",
             "`worker_handoff_evidence.rs`",
+            "`scheduler_handoff_evidence.rs`",
             "`moments_diary_worker_contracts.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
@@ -1048,6 +1139,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "status closeout parity",
             "verification before any worker owner adoption",
             "worker handoff evidence packet is Phase 2 decision evidence only",
+            "scheduler handoff evidence packet is Phase 2 decision evidence only",
+            "job-semantics approval evidence",
+            "live scheduler uniqueness observation",
+            "Python old-emitter shutdown evidence",
+            "no-dual-scheduler observation",
             "moments/diary worker contracts are Phase 2 prep only",
             "rust-moments-worker",
             "rust-diary-worker",
@@ -1113,6 +1209,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "error_log_cleanup_plan.rs",
             "worker_owner_flip_guard.rs",
             "worker_handoff_evidence.rs",
+            "scheduler_handoff_evidence.rs",
             "moments_diary_worker_contracts.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
@@ -1135,6 +1232,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler lock Redis adapter",
             "worker owner-flip guard",
             "worker handoff evidence packet",
+            "scheduler handoff evidence packet",
             "moments/diary worker contracts",
             "rust-moments-worker",
             "rust-diary-worker",
@@ -1172,6 +1270,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove production scheduler lock integration",
             "does **not** prove worker owner transfer, Python old-consumer shutdown, queue-drain proof, reliable-queue adapter production wiring, or live worker handoff",
             "does **not** prove worker handoff evidence completion, live old-owner shutdown, live queue drain, or no-dual-consumer production observation",
+            "does **not** prove scheduler handoff evidence completion, live old-emitter shutdown, or no-dual-scheduler production observation",
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",
             "does **not** prove memory rebuild emitter shutdown",
@@ -1203,6 +1302,7 @@ def build_summary(
     error_log_cleanup_plan_rs: str,
     worker_owner_flip_guard_rs: str,
     worker_handoff_evidence_rs: str,
+    scheduler_handoff_evidence_rs: str,
     moments_diary_worker_contracts_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
@@ -1247,6 +1347,9 @@ def build_summary(
     worker_handoff_evidence_audit = audit_worker_handoff_evidence_source(
         worker_handoff_evidence_rs
     )
+    scheduler_handoff_evidence_audit = audit_scheduler_handoff_evidence_source(
+        scheduler_handoff_evidence_rs
+    )
     moments_diary_worker_contracts_audit = audit_moments_diary_worker_contracts_source(
         moments_diary_worker_contracts_rs
     )
@@ -1282,6 +1385,7 @@ def build_summary(
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
         "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
         "worker_handoff_evidence_ready": _ready(worker_handoff_evidence_audit),
+        "scheduler_handoff_evidence_ready": _ready(scheduler_handoff_evidence_audit),
         "moments_diary_worker_contracts_source_ready": _ready(
             moments_diary_worker_contracts_audit
         ),
@@ -1307,6 +1411,7 @@ def build_summary(
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
             "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
             "worker_handoff_evidence_rs": display_path(WORKER_HANDOFF_EVIDENCE_RS),
+            "scheduler_handoff_evidence_rs": display_path(SCHEDULER_HANDOFF_EVIDENCE_RS),
             "moments_diary_worker_contracts_rs": display_path(
                 MOMENTS_DIARY_WORKER_CONTRACTS_RS
             ),
@@ -1336,6 +1441,7 @@ def build_summary(
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
             "worker_owner_flip_guard": worker_owner_flip_guard_audit,
             "worker_handoff_evidence": worker_handoff_evidence_audit,
+            "scheduler_handoff_evidence": scheduler_handoff_evidence_audit,
             "moments_diary_worker_contracts": moments_diary_worker_contracts_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
@@ -1384,6 +1490,7 @@ def main() -> int:
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
         worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
         worker_handoff_evidence_rs=_read(WORKER_HANDOFF_EVIDENCE_RS),
+        scheduler_handoff_evidence_rs=_read(SCHEDULER_HANDOFF_EVIDENCE_RS),
         moments_diary_worker_contracts_rs=_read(MOMENTS_DIARY_WORKER_CONTRACTS_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         backend_config=_read(BACKEND_CONFIG),

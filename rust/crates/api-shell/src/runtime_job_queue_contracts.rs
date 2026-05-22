@@ -234,6 +234,22 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 dual_completion_window: "forbidden by contract only: scaffold adoption must not run alongside Python TaskIQ scheduler for the same schedule_key without a live lease owner proof".to_string(),
                 stop_line: "Scheduler lock Redis adapter is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove live duplicate-suppression under production cron, transfer diary/moments/full cron ownership, or retire Python.".to_string(),
             },
+            RuntimeJobQueueContract {
+                domain: "scheduler_handoff_evidence".to_string(),
+                queue: "rust-scheduler-handoff-evidence".to_string(),
+                task_name: "rust.scheduler_handoff.evaluate".to_string(),
+                producer_owner: "operator/leader decision packet for backup_cron / moments_cron / diary_cron; not production-wired".to_string(),
+                consumer_owner: "Rust scheduler owner-flip guard evaluator only; Python TaskIQ scheduler remains current production and rollback producer".to_string(),
+                status_owner: "n/a decision evidence packet; no production AsyncJob or cron status mutation".to_string(),
+                idempotency_key: "domain + schedule_key + run_at_epoch_ms + rust_scheduler_owner_id evidence tuple".to_string(),
+                retry_policy: "n/a evidence packet; rollback policy must be recorded before any scheduler owner flip".to_string(),
+                visibility_timeout: "n/a evidence packet; live scheduler uniqueness observation must include lock key and duplicate suppression evidence".to_string(),
+                dead_letter: "n/a evidence packet; no production scheduler dead-letter lane".to_string(),
+                rollback_target: "Python TaskIQ scheduler remains current production and rollback path".to_string(),
+                in_flight_rollback_policy: "fail: evidence packet has no production in-flight work; any scheduler adoption must record suppress/drain behavior for duplicate schedule_key runs before wiring cron".to_string(),
+                dual_completion_window: "forbidden by contract only: backup/moments/diary Rust scheduler adoption must prove no-dual-scheduler for the same schedule_key before owner flip".to_string(),
+                stop_line: "Scheduler handoff evidence records job-semantics approval, live scheduler uniqueness, Python old-emitter shutdown, no-dual-scheduler, rollback behavior, in-flight duplicate policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner adoption; it does not acquire production cron locks, does not dispatch scheduled jobs, does not disable Python emitters, does not prove live duplicate-suppression under production cron, does not transfer scheduler ownership, and does not retire Python.".to_string(),
+            },
         ],
     }
 }

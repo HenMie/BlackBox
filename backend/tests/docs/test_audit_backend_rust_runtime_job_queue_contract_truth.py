@@ -55,6 +55,9 @@ def _summary(module, **overrides):
         "worker_handoff_evidence_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
         ).read_text(),
+        "scheduler_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+        ).read_text(),
         "moments_diary_worker_contracts_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
         ).read_text(),
@@ -107,6 +110,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "error_log_cleanup_plan_source_ready": True,
         "worker_owner_flip_guard_ready": True,
         "worker_handoff_evidence_ready": True,
+        "scheduler_handoff_evidence_ready": True,
         "moments_diary_worker_contracts_source_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
@@ -140,6 +144,43 @@ def test_fixture_missing_in_flight_policy_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
+
+
+def test_fixture_missing_scheduler_handoff_stop_line_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_fixture=fixture.replace(
+            "does not transfer scheduler ownership",
+            "scheduler handoff details are elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_scheduler_handoff_source_missing_no_dual_observation_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "&& observation.same_schedule_key_checked",
+            "&& true /* removed same schedule key check */",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 def test_source_missing_dual_completion_field_fails_audit():
     module = _load_module()
