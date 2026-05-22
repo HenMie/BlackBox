@@ -32,8 +32,20 @@ REQUIRED_SCHEMA_FIELDS = [
     "nginx_env_knob",
     "audit_command",
     "phase_gate",
+    "readiness_mode",
+    "route_owner_approval",
+    "job_semantics_approval",
+    "storage_migration_approval",
+    "shadow_review_approval",
     "stop_line",
 ]
+
+ALLOWED_READINESS_MODES = {"disabled", "shadow", "candidate_write", "rust_owner"}
+ALLOWED_APPROVAL_STATES = {
+    "pending_external_approval_no_owner_movement",
+    "not_applicable_no_job_owner_change",
+    "not_applicable_no_storage_surface",
+}
 
 OWNER_ALIAS_PAIRS = [
     ("db_owner", "db_write_owner"),
@@ -241,8 +253,30 @@ def audit_phase_gates_and_stop_lines(fixture_json: str) -> dict[str, bool]:
         ),
         "stop_lines_are_no_overclaim_boundaries": bool(rows)
         and all(_row_has_no_overclaim_stop_line(row) for row in rows),
+        "readiness_modes_use_existing_labels": bool(rows)
+        and all(row.get("readiness_mode") in ALLOWED_READINESS_MODES for row in rows),
         "cutover_ready_stays_false_for_all_rows": bool(rows)
         and all(row.get("cutover_ready") is False for row in rows),
+        "approval_states_are_explicit_before_owner_movement": bool(rows)
+        and all(
+            all(
+                row.get(field) in ALLOWED_APPROVAL_STATES
+                for field in (
+                    "route_owner_approval",
+                    "job_semantics_approval",
+                    "storage_migration_approval",
+                    "shadow_review_approval",
+                )
+            )
+            for row in rows
+        ),
+        "no_route_owner_approval_is_claimed_before_cutover_ready": bool(rows)
+        and all(
+            row.get("route_owner_approval")
+            == "pending_external_approval_no_owner_movement"
+            for row in rows
+            if row.get("cutover_ready") is False
+        ),
         "observability_security_rows_have_audit_commands_and_stop_lines": all(
             family in families
             and expectation["audit_script"] in str(families[family].get("audit_command", ""))
@@ -276,6 +310,11 @@ def audit_manifest_pointer(content: str) -> dict[str, bool]:
             "nginx_env_knob",
             "audit_command",
             "phase_gate",
+            "readiness_mode",
+            "route_owner_approval",
+            "job_semantics_approval",
+            "storage_migration_approval",
+            "shadow_review_approval",
             "stop_line",
         ),
         "manifest_explains_alias_mapping_and_nonclaim": _has_all(
@@ -284,6 +323,7 @@ def audit_manifest_pointer(content: str) -> dict[str, bool]:
             "`job_owner` is an alias of `job_emitter_owner`",
             "`storage_owner` is an alias of `storage_artifact_owner`",
             "schema proof only",
+            "approval state is explicit before owner movement",
             "does not authorize broad public `/api` cutover",
             "does not authorize Python retirement",
         ),
@@ -319,6 +359,11 @@ def audit_readme_and_verification_evidence(
             "nginx_env_knob",
             "audit_command",
             "phase_gate",
+            "readiness_mode",
+            "route_owner_approval",
+            "job_semantics_approval",
+            "storage_migration_approval",
+            "shadow_review_approval",
             "stop_line",
             "schema-only route-owner proof",
             "not broad public `/api` cutover",
@@ -332,6 +377,8 @@ def audit_readme_and_verification_evidence(
             "route-owner-manifest-v0.md",
             "audit_command scripts exist",
             "observability/security rows",
+            "readiness_mode",
+            "approval state is explicit",
             "schema-only",
         ),
         "verification_evidence_keeps_nonclaims_explicit": _has_all(
@@ -408,7 +455,9 @@ def build_summary(
             "Route-owner manifest schema truth is machine-verifiable as a "
             "schema-only G004 proof: rows expose route_family, traffic_owner, "
             "db_owner, job_owner, storage_owner, rollback_target, "
-            "nginx_env_knob, audit_command, phase_gate, and stop_line, including "
+            "nginx_env_knob, audit_command, phase_gate, readiness_mode, "
+            "route_owner_approval, job_semantics_approval, "
+            "storage_migration_approval, shadow_review_approval, and stop_line, including "
             "observability/security rows. This does not authorize broad /api "
             "cutover, route-family owner transfer, storage/artifact handoff, "
             "runtime/scheduler handoff, or Python retirement."

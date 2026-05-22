@@ -51,6 +51,11 @@ checks that every row exposes these fields before any future owner expansion:
 - `nginx_env_knob`
 - `audit_command`
 - `phase_gate`
+- `readiness_mode` (`disabled`, `shadow`, `candidate_write`, or `rust_owner`)
+- `route_owner_approval`
+- `job_semantics_approval`
+- `storage_migration_approval`
+- `shadow_review_approval`
 - `stop_line`
 
 Alias rule: `db_owner` is an alias of `db_write_owner`, `job_owner` is an
@@ -58,6 +63,9 @@ alias of `job_emitter_owner`, and `storage_owner` is an alias of
 `storage_artifact_owner`. The duplicated names are intentional so the row
 schema can be checked by migration-owner and route-owner gates without losing
 the older column names used by existing audits.
+
+The readiness and approval fields are Phase 0 ledger fields only: approval state
+is explicit before owner movement, and pending approval means no owner movement.
 
 This is a schema proof only. It does not authorize broad public `/api` cutover,
 does not authorize route-family owner transfer, does not authorize

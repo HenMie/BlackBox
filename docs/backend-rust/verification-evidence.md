@@ -961,10 +961,13 @@ Result:
   `public_route_family_migration_contracts.json` expose machine-verifiable row
   schema fields for `route_family`, `traffic_owner`, `db_owner`, `job_owner`,
   `storage_owner`, `rollback_target`, `nginx_env_knob`, `audit_command`,
-  `phase_gate`, and `stop_line`.
+  `phase_gate`, `readiness_mode`, `route_owner_approval`,
+  `job_semantics_approval`, `storage_migration_approval`,
+  `shadow_review_approval`, and `stop_line`.
 - PASS: `route-owner-manifest-v0.md` points to the machine-readable schema truth
   and records the alias mapping from `db_owner` / `job_owner` / `storage_owner`
-  to the existing owner columns.
+  to the existing owner columns; readiness uses existing labels
+  `disabled` / `shadow` / `candidate_write` / `rust_owner`, and approval state is explicit before owner movement.
 - PASS: audit_command scripts exist, every row carries a concrete
   `nginx_env_knob`, and observability/security rows keep row-level audit
   commands plus stop-lines for auth, error-report, admin audit/error-log, and
@@ -1176,6 +1179,35 @@ This verification maps broad API readiness gate truth only:
 - it does **not** prove route-family owner transfer
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove runtime/scheduler handoff
+- it does **not** prove Python retirement
+
+
+## Phase 0/Task 2 no-overclaim command matrix — 2026-05-21
+
+Scope: worker-1 verifier lane for the Phase 0 truth-freeze branch. This matrix
+records commands that prove the current branch remains a ledger/audit update
+only: no broad `/api` flip, no `DEFAULT_API_UPSTREAM` change, no Python
+retirement, and no storage/runtime handoff claim.
+
+| Check | Command | Expected proof / stop-line |
+| --- | --- | --- |
+| Route-owner/readiness ledger schema | `python3 scripts/audit_backend_rust_route_owner_manifest_schema_truth.py --artifacts-dir /tmp/worker1-task1-route-owner-schema` | PASS with `route_owner_manifest_schema_truth_ready=true`; rows expose `readiness_mode` plus approval fields, while `cutover_ready=false` and route-owner approval remains pending before movement. |
+| Broad `/api` default blocker | `python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir /tmp/worker1-task1-broad-api` | PASS with `broad_public_api_blocker_truth_ready=true`; default public `/api` still lands on `DEFAULT_API_UPSTREAM` / Python and Rust routes remain narrow exceptions only. |
+| Broad `/api` readiness gate | `python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir /tmp/worker1-task2-broad-api-readiness` | PASS with `broad_api_readiness_gate_truth_ready=true`, `broad_api_cutover_ready=false`, `route_family_owner_transfer_ready=false`, and `python_retirement_ready=false`. |
+| Phase 5 completion blocker truth | `python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir /tmp/worker1-task1-phase5` | PASS with `phase5_completion_truth_ready=true` while broad public API, auth retirement, runtime/scheduler handoff, storage/artifact handoff, approval/review closure, and Python retirement remain false. |
+| Rust/shared fixture parity | `cargo test --manifest-path rust/Cargo.toml public_route_family_migration_contracts_match_shared_truth_source --quiet` | PASS; Rust route-family contract source matches the shared JSON fixture after ledger-field updates. |
+| Formatting/type safety | `cargo fmt --manifest-path rust/Cargo.toml --all --check` and `cargo check --manifest-path rust/Cargo.toml --quiet` | PASS; ledger updates compile and formatting is unchanged. |
+| Python docs tests availability | `python3 -m pytest backend/tests/docs/test_audit_backend_rust_route_owner_manifest_schema_truth.py backend/tests/contracts/test_public_route_family_migration_contracts.py -q` | FAIL/BLOCKED in this worker only because the plain Python 3.13 environment lacks `pytest`. |
+| Python docs tests via pinned fallback | `cd backend && uv run --python /opt/homebrew/opt/python@3.13/libexec/bin/python3 --with-requirements requirements-test.txt pytest ../backend/tests/docs/test_audit_backend_rust_route_owner_manifest_schema_truth.py ../backend/tests/contracts/test_public_route_family_migration_contracts.py ../backend/tests/docs/test_audit_backend_rust_broad_api_readiness_gate_truth.py -q` | PASS (`14 passed`); temporary `.venv` and lockfile side effects must be removed/reverted after verification. |
+| Diff hygiene | `git diff --check` | PASS; no whitespace errors. |
+
+Explicit non-claims for this matrix:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** change `DEFAULT_API_UPSTREAM`
+- it does **not** prove route-family owner transfer
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
 ## Backup public-read shadow closeout verification

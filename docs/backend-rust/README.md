@@ -1326,12 +1326,16 @@ work:
    The shared `public_route_family_contracts.rs` /
    `public_route_family_migration_contracts.json` truth source now exposes
    `route_family`, `traffic_owner`, `db_owner`, `job_owner`, `storage_owner`,
-   `rollback_target`, `nginx_env_knob`, `audit_command`, `phase_gate`, and
-   `stop_line` for every route-family row, including observability/security
+   `rollback_target`, `nginx_env_knob`, `audit_command`, `phase_gate`,
+   `readiness_mode`, `route_owner_approval`, `job_semantics_approval`,
+   `storage_migration_approval`, `shadow_review_approval`, and `stop_line`
+   for every route-family row, including observability/security
    rows for auth, error-report, admin audit/error-log, and provider validation
    boundaries. `db_owner`, `job_owner`, and `storage_owner` are schema aliases
    for the existing `db_write_owner`, `job_emitter_owner`, and
-   `storage_artifact_owner` columns. This G004 proof is schema-only route-owner proof,
+   `storage_artifact_owner` columns. Readiness uses the existing labels
+   `disabled`, `shadow`, `candidate_write`, and `rust_owner`, and approval
+   state is explicit before owner movement. This G004 proof is schema-only route-owner proof,
    not broad public `/api` cutover, not route-family owner transfer, not
    storage/artifact ownership handoff, not runtime/scheduler handoff, and not
    Python retirement.
