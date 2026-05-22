@@ -47,6 +47,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_restore_backup_not_found_detail,
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
+    materialize_candidate_backup_start_response,
     materialize_candidate_export_start_response,
     materialize_candidate_import_success_response,
     materialize_candidate_backup_job_status,
@@ -1273,8 +1274,72 @@ async def test_backup_list_materialize_calls_backup_specific_upstream_when_prese
 
 
 @pytest.mark.asyncio
+async def test_backup_start_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            "target_date": "2026-04-15",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_backup_start_response(
+            job_id=str(JOB_ID),
+            target_date="2026-04-15",
+        )
+
+    assert payload["job_id"] == str(JOB_ID)
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/backup-start/materialize",
+        json={"job_id": str(JOB_ID), "target_date": "2026-04-15"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_start_materialize_rejects_malformed_target_date():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            "target_date": 20260415,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup start materialize response validation failed",
+        ):
+            await materialize_candidate_backup_start_response(
+                job_id=str(JOB_ID),
+                target_date="2026-04-15",
+            )
+
+
+@pytest.mark.asyncio
 async def test_export_start_materialize_calls_backup_specific_upstream_when_present():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending"})
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -1293,8 +1358,39 @@ async def test_export_start_materialize_calls_backup_specific_upstream_when_pres
 
 
 @pytest.mark.asyncio
+async def test_export_start_materialize_rejects_malformed_message():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": 123,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="export start materialize response validation failed",
+        ):
+            await materialize_candidate_export_start_response(job_id=str(JOB_ID))
+
+
+@pytest.mark.asyncio
 async def test_restore_start_materialize_calls_backup_specific_upstream_when_present():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending"})
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Restore job started. Your data will be read-only during restore.",
+            "warnings": None,
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -1310,6 +1406,31 @@ async def test_restore_start_materialize_calls_backup_specific_upstream_when_pre
         "http://backup-shadow.internal:48080/_internal/backup/restore-start/materialize",
         json={"job_id": str(JOB_ID)},
     )
+
+
+@pytest.mark.asyncio
+async def test_restore_start_materialize_rejects_malformed_warnings():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "message": "Restore job started. Your data will be read-only during restore.",
+            "warnings": "none",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore start materialize response validation failed",
+        ):
+            await materialize_candidate_restore_start_response(job_id=str(JOB_ID))
 
 
 @pytest.mark.asyncio

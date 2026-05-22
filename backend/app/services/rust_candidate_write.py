@@ -139,6 +139,15 @@ _MESSAGE_MEDIA_LINK_VALIDATION_ERROR = (
 _BACKUP_START_VALIDATION_ERROR = "Rust backup start response validation failed"
 _EXPORT_START_VALIDATION_ERROR = "Rust export start response validation failed"
 _RESTORE_START_VALIDATION_ERROR = "Rust restore start response validation failed"
+_BACKUP_START_MATERIALIZE_VALIDATION_ERROR = (
+    "Rust backup start materialize response validation failed"
+)
+_EXPORT_START_MATERIALIZE_VALIDATION_ERROR = (
+    "Rust export start materialize response validation failed"
+)
+_RESTORE_START_MATERIALIZE_VALIDATION_ERROR = (
+    "Rust restore start materialize response validation failed"
+)
 _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR = (
     "Rust cleanup retention preview response validation failed"
 )
@@ -433,13 +442,15 @@ async def materialize_candidate_backup_start_response(
     job_id: str,
     target_date: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/backup-start/materialize",
-        {
-            "job_id": job_id,
-            "target_date": target_date,
-        },
-        "Rust backup start materialize endpoint returned non-object JSON",
+    return _validate_candidate_backup_start_materialize_response(
+        await _post_internal_object_response(
+            "/_internal/backup/backup-start/materialize",
+            {
+                "job_id": job_id,
+                "target_date": target_date,
+            },
+            "Rust backup start materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -447,12 +458,14 @@ async def materialize_candidate_export_start_response(
     *,
     job_id: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/export-start/materialize",
-        {
-            "job_id": job_id,
-        },
-        "Rust export start materialize endpoint returned non-object JSON",
+    return _validate_candidate_export_start_materialize_response(
+        await _post_internal_object_response(
+            "/_internal/backup/export-start/materialize",
+            {
+                "job_id": job_id,
+            },
+            "Rust export start materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -460,12 +473,14 @@ async def materialize_candidate_restore_start_response(
     *,
     job_id: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/restore-start/materialize",
-        {
-            "job_id": job_id,
-        },
-        "Rust restore start materialize endpoint returned non-object JSON",
+    return _validate_candidate_restore_start_materialize_response(
+        await _post_internal_object_response(
+            "/_internal/backup/restore-start/materialize",
+            {
+                "job_id": job_id,
+            },
+            "Rust restore start materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -2213,6 +2228,86 @@ def _validate_candidate_restore_start_response(
             _RESTORE_START_VALIDATION_ERROR,
             status_code=502,
             body={"error": _RESTORE_START_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_backup_start_materialize_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+        "target_date",
+    }:
+        raise CandidateWriteClientError(
+            _BACKUP_START_MATERIALIZE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _BACKUP_START_MATERIALIZE_VALIDATION_ERROR},
+        )
+    for key in ("job_id", "status", "message", "target_date"):
+        if not isinstance(payload[key], str):
+            raise CandidateWriteClientError(
+                _BACKUP_START_MATERIALIZE_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _BACKUP_START_MATERIALIZE_VALIDATION_ERROR},
+            )
+    return payload
+
+
+def _validate_candidate_export_start_materialize_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+    }:
+        raise CandidateWriteClientError(
+            _EXPORT_START_MATERIALIZE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _EXPORT_START_MATERIALIZE_VALIDATION_ERROR},
+        )
+    for key in ("job_id", "status", "message"):
+        if not isinstance(payload[key], str):
+            raise CandidateWriteClientError(
+                _EXPORT_START_MATERIALIZE_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _EXPORT_START_MATERIALIZE_VALIDATION_ERROR},
+            )
+    return payload
+
+
+def _validate_candidate_restore_start_materialize_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+        "warnings",
+    }:
+        raise CandidateWriteClientError(
+            _RESTORE_START_MATERIALIZE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_START_MATERIALIZE_VALIDATION_ERROR},
+        )
+    for key in ("job_id", "status", "message"):
+        if not isinstance(payload[key], str):
+            raise CandidateWriteClientError(
+                _RESTORE_START_MATERIALIZE_VALIDATION_ERROR,
+                status_code=502,
+                body={"error": _RESTORE_START_MATERIALIZE_VALIDATION_ERROR},
+            )
+    warnings = payload["warnings"]
+    if warnings is not None and (
+        not isinstance(warnings, list) or not all(isinstance(item, str) for item in warnings)
+    ):
+        raise CandidateWriteClientError(
+            _RESTORE_START_MATERIALIZE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_START_MATERIALIZE_VALIDATION_ERROR},
         )
     return payload
 
