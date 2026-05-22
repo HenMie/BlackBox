@@ -841,6 +841,12 @@ async def build_storage_path_for_runtime(
     """Build upload/media storage path, delegating only path materialization to Rust when enabled."""
     if not rust_candidate_write_enabled():
         return build_storage_path(user_id, filename)
+    if detected_mime_type is None:
+        raise CandidateWriteClientError(
+            "Rust media storage-path request missing detected mime type",
+            status_code=502,
+            body={"error": "Rust media storage-path request missing detected mime type"},
+        )
     payload = await materialize_candidate_media_storage_path(
         user_id=user_id,
         filename=filename,

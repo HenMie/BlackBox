@@ -296,6 +296,24 @@ class TestBuildStoragePathForRuntime:
         )
 
     @pytest.mark.asyncio
+    async def test_candidate_write_enabled_rejects_missing_detected_mime_type(self):
+        from app.services import media as media_service
+        from app.services.rust_candidate_write import CandidateWriteClientError
+
+        with patch("app.services.media.rust_candidate_write_enabled", return_value=True), \
+             patch(
+                 "app.services.media.materialize_candidate_media_storage_path",
+                 new_callable=AsyncMock,
+             ) as mock_rust:
+            with pytest.raises(
+                CandidateWriteClientError,
+                match="missing detected mime type",
+            ):
+                await media_service.build_storage_path_for_runtime(USER_ID, "photo.png", None)
+
+        mock_rust.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_candidate_write_invalid_payload_raises_explicit_error(self):
         from app.services import media as media_service
         from app.services.rust_candidate_write import CandidateWriteClientError
