@@ -34,7 +34,8 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
-    plan_backup_cleanup_candidates, plan_export_cleanup_candidates, remove_cleanup_candidate_file,
+    CleanupArtifactClass, cleanup_artifact_directory, plan_backup_cleanup_candidates,
+    plan_export_cleanup_candidates, remove_cleanup_candidate_file,
 };
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
@@ -2573,11 +2574,15 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             ));
         }
 
-        let backups_dir = PathBuf::from(storage_path)
-            .join("backups")
-            .join(request.user_id.to_string());
+        let storage_root = PathBuf::from(storage_path);
+        let backups_dir = cleanup_artifact_directory(
+            &storage_root,
+            CleanupArtifactClass::Backup,
+            request.user_id,
+        )
+        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
         let archive_path = backups_dir.join(format!("{target_date}.tar.gz"));
-        let uploads_root = PathBuf::from(storage_path)
+        let uploads_root = storage_root
             .join("uploads")
             .join(request.user_id.to_string());
 
@@ -2761,11 +2766,15 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             ));
         }
 
-        let exports_dir = PathBuf::from(storage_path)
-            .join("exports")
-            .join(request.user_id.to_string());
+        let storage_root = PathBuf::from(storage_path);
+        let exports_dir = cleanup_artifact_directory(
+            &storage_root,
+            CleanupArtifactClass::Export,
+            request.user_id,
+        )
+        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
         let archive_path = exports_dir.join(format!("{}.tar.gz", request.job_id));
-        let uploads_root = PathBuf::from(storage_path)
+        let uploads_root = storage_root
             .join("uploads")
             .join(request.user_id.to_string());
 

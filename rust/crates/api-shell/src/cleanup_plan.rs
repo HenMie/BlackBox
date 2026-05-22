@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CleanupArtifactClass {
@@ -26,10 +27,40 @@ pub struct CleanupCandidatePlan {
     pub ignored_non_archive_count: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanupPlanError {
+    InvalidUserId,
+}
+
+impl std::fmt::Display for CleanupPlanError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidUserId => write!(formatter, "cleanup artifact user_id cannot be nil"),
+        }
+    }
+}
+
+impl std::error::Error for CleanupPlanError {}
+
 #[derive(Debug, Clone)]
 struct ArchiveCandidate {
     file: CleanupCandidateFile,
     modified_at: Option<SystemTime>,
+}
+
+pub fn cleanup_artifact_directory(
+    storage_root: &Path,
+    artifact_class: CleanupArtifactClass,
+    user_id: Uuid,
+) -> Result<PathBuf, CleanupPlanError> {
+    if user_id == Uuid::nil() {
+        return Err(CleanupPlanError::InvalidUserId);
+    }
+    let class_dir = match artifact_class {
+        CleanupArtifactClass::Backup => "backups",
+        CleanupArtifactClass::Export => "exports",
+    };
+    Ok(storage_root.join(class_dir).join(user_id.to_string()))
 }
 
 pub fn plan_backup_cleanup_candidates(
@@ -156,6 +187,36 @@ mod tests {
             .collect::<Vec<_>>();
         names.sort();
         names
+    }
+
+    #[test]
+    fn cleanup_artifact_directory_scopes_class_under_user_root() {
+        let storage_root = PathBuf::from("/app/backend/storage");
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+
+        assert_eq!(
+            cleanup_artifact_directory(&storage_root, CleanupArtifactClass::Backup, user_id)
+                .expect("backup directory"),
+            PathBuf::from("/app/backend/storage/backups/00000000-0000-0000-0000-000000000123")
+        );
+        assert_eq!(
+            cleanup_artifact_directory(&storage_root, CleanupArtifactClass::Export, user_id)
+                .expect("export directory"),
+            PathBuf::from("/app/backend/storage/exports/00000000-0000-0000-0000-000000000123")
+        );
+    }
+
+    #[test]
+    fn cleanup_artifact_directory_rejects_nil_user_id() {
+        let error = cleanup_artifact_directory(
+            Path::new("/app/backend/storage"),
+            CleanupArtifactClass::Backup,
+            Uuid::nil(),
+        )
+        .expect_err("nil user should fail");
+
+        assert_eq!(error, CleanupPlanError::InvalidUserId);
+        assert_eq!(error.to_string(), "cleanup artifact user_id cannot be nil");
     }
 
     #[test]

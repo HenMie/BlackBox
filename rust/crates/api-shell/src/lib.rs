@@ -309,8 +309,9 @@ pub use character_write_contracts::{
     character_write_contracts,
 };
 pub use cleanup_plan::{
-    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan,
-    plan_backup_cleanup_candidates, plan_export_cleanup_candidates, remove_cleanup_candidate_file,
+    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupPlanError,
+    cleanup_artifact_directory, plan_backup_cleanup_candidates, plan_export_cleanup_candidates,
+    remove_cleanup_candidate_file,
 };
 pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,
