@@ -555,7 +555,9 @@ work:
    Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
    truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep
    only rather than cron-runtime handoff, scheduler owner transfer,
-   auto-post/auto-generation handoff, or Phase 5 decommission claims.
+   auto-post/auto-generation handoff, or Phase 5 decommission claims; the
+   lease-gated dispatch helper only allows candidate dispatch after an acquired
+   scheduler lease decision.
 28b1. Phase D cron-domain prep remains prep-only in shared integration docs:
    `job-semantics-adr-template.md` already freezes the minute-scheduled
    duplicate-avoidance semantics for backup/moments/diary cron and requires

@@ -565,9 +565,11 @@ pub use model_preset_read_contracts::{
 };
 pub use moments_diary_cron_schedule::{
     DIARY_CRON_SCHEDULER_DOMAIN, DiaryCronCandidate, MOMENTS_CRON_SCHEDULER_DOMAIN,
-    MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate, MomentsDiaryCronSchedulePlan,
+    MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate,
+    MomentsDiaryCronLeaseGatedDispatchPlan, MomentsDiaryCronSchedulePlan,
     MomentsDiaryCronSchedulePlanError, MomentsDiaryCronStartPlan, MomentsDiaryCronStartRequest,
-    build_diary_cron_schedule_plan, build_moments_cron_schedule_plan, diary_cron_schedule_key,
+    build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
+    build_moments_diary_cron_lease_gated_dispatch_plan, diary_cron_schedule_key,
     moments_cron_schedule_key,
 };
 pub use observability::{

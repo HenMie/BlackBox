@@ -168,19 +168,31 @@ def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
             "pub struct DiaryCronCandidate",
             "pub struct MomentsDiaryCronSchedulePlan",
             "pub struct MomentsDiaryCronStartPlan",
+            "pub struct MomentsDiaryCronLeaseGatedDispatchPlan",
             "pub enum MomentsDiaryCronStartRequest",
             "pub enum MomentsDiaryCronSchedulePlanError",
             "pub fn build_moments_cron_schedule_plan(",
             "pub fn build_diary_cron_schedule_plan(",
+            "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
             "pub fn moments_cron_schedule_key(target_minute: &str) -> String",
             "pub fn diary_cron_schedule_key(target_minute: &str) -> String",
+            "fn validate_acquired_lease_matches_schedule_plan(",
         ),
         "moments_diary_cron_schedule_materializes_candidate_dispatch_and_lease_inputs": _has_all(
             normalized,
-            "use crate::scheduler_lock::{ SchedulerLeaseBuildError, SchedulerLeaseRequest, build_scheduler_lease_request, };",
+            "SchedulerLease",
+            "SchedulerLeaseBuildError",
+            "SchedulerLeaseDecision",
+            "SchedulerLeaseRequest",
             "lease_request: SchedulerLeaseRequest",
+            "lease_decision: SchedulerLeaseDecision",
+            "dispatch_allowed: bool",
             "starts: Vec<MomentsDiaryCronStartPlan>",
             "build_scheduler_lease_request(",
+            "validate_acquired_lease_matches_schedule_plan(",
+            "SchedulerLeaseDecision::Acquired",
+            "SchedulerLeaseDecision::DuplicateSuppressed",
+            "SchedulerLeaseDecision::ExpiredCanRetry",
             "MOMENTS_CRON_SCHEDULER_DOMAIN",
             "DIARY_CRON_SCHEDULER_DOMAIN",
             "MomentsDiaryCronStartRequest::MomentPublish",
@@ -192,6 +204,7 @@ def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
             normalized,
             "Phase 2 prep only",
             "Rust-side moments/diary cron candidate dispatch inputs plus scheduler lease input",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
             "does not query active users or characters",
             "evaluate Python auto-rule semantics in production",
             "call LLMs",
@@ -379,7 +392,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims.",
+            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth, with the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision.",
         )
         and _has_all(
             normalized,
@@ -420,6 +433,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
@@ -503,8 +517,10 @@ def build_summary(
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
             "while moments_diary_cron_schedule.rs can only materialize candidate "
-            "dispatch inputs plus scheduler lease input and any Rust cron-runtime "
-            "handoff remains out of scope."
+            "dispatch inputs plus scheduler lease input, and the lease-gated "
+            "dispatch helper only allows candidate dispatch after an acquired "
+            "scheduler lease decision; any Rust cron-runtime handoff remains out "
+            "of scope."
         )
     else:
         conclusion = (

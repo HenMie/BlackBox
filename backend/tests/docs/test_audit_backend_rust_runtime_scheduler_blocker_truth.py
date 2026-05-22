@@ -160,6 +160,24 @@ def test_backup_creation_cron_audit_missing_split_producer_boundary_fails_audit(
     assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
 
 
+def test_backup_creation_cron_audit_missing_lease_gate_boundary_fails_audit():
+    module = _load_module()
+    audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_creation_cron_audit=audit.replace(
+            '"the lease-gated dispatch helper only allows candidate dispatch after "',
+            '"backup cron lease details are tracked elsewhere"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_creation_cron_audit_ready"] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
+
+
 def test_backup_creation_cron_audit_missing_python_gated_boundary_fails_audit():
     module = _load_module()
     audit = (
@@ -188,6 +206,24 @@ def test_moments_diary_cron_audit_missing_auto_generation_nonclaim_fails_audit()
         moments_diary_cron_audit=audit.replace(
             '"**not** auto-post or auto-generation handoff"',
             '"**not** review status"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_audit_ready"] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
+
+
+def test_moments_diary_cron_audit_missing_lease_gate_boundary_fails_audit():
+    module = _load_module()
+    audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_audit=audit.replace(
+            '"dispatch helper only allows candidate dispatch after an acquired "',
+            '"dispatch gate details are tracked elsewhere"',
             1,
         ),
     )

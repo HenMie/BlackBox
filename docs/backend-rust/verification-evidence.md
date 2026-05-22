@@ -1636,13 +1636,15 @@ like/comment/generate traffic grounded as Python-owned truth while Rust handles
 GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
 exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs
-plus scheduler lease input without replacing Python scheduler/runtime ownership.
+plus scheduler lease input and the lease-gated dispatch helper only allows
+candidate dispatch after an acquired scheduler lease decision, without replacing
+Python scheduler/runtime ownership.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
 - it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership
 - it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
-- it does **not** prove moments cron runtime migration to Rust
+- it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
 - it does **not** prove diary cron runtime migration to Rust
 - it does **not** prove diary generation handoff
 - it does **not** prove moments like/comment/generate ownership transfer

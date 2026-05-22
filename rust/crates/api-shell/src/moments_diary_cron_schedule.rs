@@ -2,12 +2,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::scheduler_lock::{
-    SchedulerLeaseBuildError, SchedulerLeaseRequest, build_scheduler_lease_request,
+    SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseRequest,
+    build_scheduler_lease_request,
 };
 
 pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = "moments_cron";
 pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = "diary_cron";
-pub const MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE: &str = "Moments/diary cron schedule plan is Phase 2 prep only: it materializes Rust-side moments/diary cron candidate dispatch inputs plus scheduler lease input, but it does not query active users or characters, evaluate Python auto-rule semantics in production, call LLMs, write AIMoment or AIDiaryEntry rows, enqueue or execute publish/generation workers, replace Python TaskIQ scheduler, prove live duplicate suppression, transfer auto-post or auto-generation ownership, or retire Python.";
+pub const MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE: &str = "Moments/diary cron schedule plan is Phase 2 prep only: it materializes Rust-side moments/diary cron candidate dispatch inputs plus scheduler lease input and only allows candidate dispatch after an acquired scheduler lease decision, but it does not query active users or characters, evaluate Python auto-rule semantics in production, call LLMs, write AIMoment or AIDiaryEntry rows, enqueue or execute publish/generation workers, replace Python TaskIQ scheduler, prove live duplicate suppression, transfer auto-post or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MomentsCronCandidate {
@@ -43,6 +44,17 @@ pub struct MomentsDiaryCronStartPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryCronLeaseGatedDispatchPlan {
+    pub domain: &'static str,
+    pub target_minute: String,
+    pub scheduler_owner_id: String,
+    pub lease_decision: SchedulerLeaseDecision,
+    pub dispatch_allowed: bool,
+    pub starts: Vec<MomentsDiaryCronStartPlan>,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MomentsDiaryCronStartRequest {
     MomentPublish {
@@ -65,6 +77,7 @@ pub enum MomentsDiaryCronSchedulePlanError {
     EmptyTriggerKind,
     EmptyTargetDate,
     SchedulerLease(SchedulerLeaseBuildError),
+    LeaseMismatch,
 }
 
 impl From<SchedulerLeaseBuildError> for MomentsDiaryCronSchedulePlanError {
@@ -149,6 +162,30 @@ pub fn diary_cron_schedule_key(target_minute: &str) -> String {
     format!("diary:{target_minute}")
 }
 
+pub fn build_moments_diary_cron_lease_gated_dispatch_plan(
+    schedule_plan: &MomentsDiaryCronSchedulePlan,
+    lease_decision: SchedulerLeaseDecision,
+) -> Result<MomentsDiaryCronLeaseGatedDispatchPlan, MomentsDiaryCronSchedulePlanError> {
+    let (dispatch_allowed, starts) = match &lease_decision {
+        SchedulerLeaseDecision::Acquired { lease } => {
+            validate_acquired_lease_matches_schedule_plan(schedule_plan, lease)?;
+            (true, schedule_plan.starts.clone())
+        }
+        SchedulerLeaseDecision::DuplicateSuppressed { .. }
+        | SchedulerLeaseDecision::ExpiredCanRetry { .. } => (false, Vec::new()),
+    };
+
+    Ok(MomentsDiaryCronLeaseGatedDispatchPlan {
+        domain: schedule_plan.domain,
+        target_minute: schedule_plan.target_minute.clone(),
+        scheduler_owner_id: schedule_plan.scheduler_owner_id.clone(),
+        lease_decision,
+        dispatch_allowed,
+        starts,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE,
+    })
+}
+
 fn build_moments_cron_start_plan(
     candidate: MomentsCronCandidate,
     target_minute: &str,
@@ -174,6 +211,21 @@ fn build_moments_cron_start_plan(
             trigger_kind: candidate.trigger_kind,
         },
     })
+}
+
+fn validate_acquired_lease_matches_schedule_plan(
+    schedule_plan: &MomentsDiaryCronSchedulePlan,
+    lease: &SchedulerLease,
+) -> Result<(), MomentsDiaryCronSchedulePlanError> {
+    if lease.domain == schedule_plan.lease_request.domain
+        && lease.schedule_key == schedule_plan.lease_request.schedule_key
+        && lease.owner_id == schedule_plan.lease_request.owner_id
+        && lease.run_at_epoch_ms == schedule_plan.lease_request.run_at_epoch_ms
+    {
+        Ok(())
+    } else {
+        Err(MomentsDiaryCronSchedulePlanError::LeaseMismatch)
+    }
 }
 
 fn build_diary_cron_start_plan(
@@ -202,11 +254,17 @@ fn build_diary_cron_start_plan(
 mod tests {
     use uuid::uuid;
 
+    use crate::scheduler_lock::{
+        SchedulerLeaseDecision, SchedulerLeaseObservation, build_scheduler_lease_request,
+        decide_scheduler_lease, scheduler_lock_key,
+    };
+
     use super::{
         DIARY_CRON_SCHEDULER_DOMAIN, DiaryCronCandidate, MOMENTS_CRON_SCHEDULER_DOMAIN,
         MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate,
         MomentsDiaryCronSchedulePlanError, MomentsDiaryCronStartRequest,
-        build_diary_cron_schedule_plan, build_moments_cron_schedule_plan, diary_cron_schedule_key,
+        build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
+        build_moments_diary_cron_lease_gated_dispatch_plan, diary_cron_schedule_key,
         moments_cron_schedule_key,
     };
 
@@ -400,6 +458,151 @@ mod tests {
         assert!(
             plan.stop_line
                 .contains("transfer auto-post or auto-generation ownership")
+        );
+    }
+
+    #[test]
+    fn moments_diary_dispatch_requires_acquired_matching_scheduler_lease() {
+        let user_id = uuid!("00000000-0000-0000-0000-00000000000a");
+        let character_id = uuid!("00000000-0000-0000-0000-00000000000b");
+        let plan = build_moments_cron_schedule_plan(
+            [MomentsCronCandidate {
+                user_id,
+                character_id,
+                local_minute: "2026-05-14T20:30+08:00".to_string(),
+                trigger_kind: "random_window".to_string(),
+            }],
+            "2026-05-14T12:30Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("moments cron plan should build");
+        let lease_decision = decide_scheduler_lease(plan.lease_request.clone(), None, 1_500);
+
+        let dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(&plan, lease_decision)
+            .expect("matching acquired lease should allow dispatch");
+
+        assert!(dispatch.dispatch_allowed);
+        assert_eq!(dispatch.starts, plan.starts);
+        assert!(matches!(
+            dispatch.lease_decision,
+            SchedulerLeaseDecision::Acquired { .. }
+        ));
+        assert!(
+            dispatch
+                .stop_line
+                .contains("only allows candidate dispatch after an acquired scheduler lease")
+        );
+    }
+
+    #[test]
+    fn moments_diary_dispatch_suppresses_duplicate_without_materializing_starts() {
+        let user_id = uuid!("00000000-0000-0000-0000-00000000000a");
+        let character_id = uuid!("00000000-0000-0000-0000-00000000000b");
+        let plan = build_diary_cron_schedule_plan(
+            [DiaryCronCandidate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }],
+            "2026-05-14T15:00Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("diary cron plan should build");
+        let existing = SchedulerLeaseObservation {
+            lock_key: scheduler_lock_key(
+                &plan.lease_request.domain,
+                &plan.lease_request.schedule_key,
+                plan.lease_request.run_at_epoch_ms,
+            ),
+            owner_id: "scheduler-b".to_string(),
+            expires_at_epoch_ms: 20_000,
+        };
+        let lease_decision =
+            decide_scheduler_lease(plan.lease_request.clone(), Some(existing), 19_999);
+
+        let dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(&plan, lease_decision)
+            .expect("duplicate lease decision should be represented without dispatch");
+
+        assert!(!dispatch.dispatch_allowed);
+        assert!(dispatch.starts.is_empty());
+        assert!(matches!(
+            dispatch.lease_decision,
+            SchedulerLeaseDecision::DuplicateSuppressed { .. }
+        ));
+    }
+
+    #[test]
+    fn moments_diary_dispatch_treats_expired_lock_as_retryable_without_dispatching() {
+        let user_id = uuid!("00000000-0000-0000-0000-00000000000a");
+        let character_id = uuid!("00000000-0000-0000-0000-00000000000b");
+        let plan = build_diary_cron_schedule_plan(
+            [DiaryCronCandidate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }],
+            "2026-05-14T15:00Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("diary cron plan should build");
+        let existing = SchedulerLeaseObservation {
+            lock_key: scheduler_lock_key(
+                &plan.lease_request.domain,
+                &plan.lease_request.schedule_key,
+                plan.lease_request.run_at_epoch_ms,
+            ),
+            owner_id: "scheduler-b".to_string(),
+            expires_at_epoch_ms: 20_000,
+        };
+        let lease_decision =
+            decide_scheduler_lease(plan.lease_request.clone(), Some(existing), 20_000);
+
+        let dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(&plan, lease_decision)
+            .expect("expired lease decision should stay retry-only until reacquired");
+
+        assert!(!dispatch.dispatch_allowed);
+        assert!(dispatch.starts.is_empty());
+        assert!(matches!(
+            dispatch.lease_decision,
+            SchedulerLeaseDecision::ExpiredCanRetry { .. }
+        ));
+    }
+
+    #[test]
+    fn moments_diary_dispatch_rejects_acquired_lease_for_different_schedule() {
+        let user_id = uuid!("00000000-0000-0000-0000-00000000000a");
+        let character_id = uuid!("00000000-0000-0000-0000-00000000000b");
+        let plan = build_diary_cron_schedule_plan(
+            [DiaryCronCandidate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }],
+            "2026-05-14T15:00Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("diary cron plan should build");
+        let other_request = build_scheduler_lease_request(
+            DIARY_CRON_SCHEDULER_DOMAIN,
+            diary_cron_schedule_key("2026-05-15T15:00Z"),
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("other request should build");
+        let other_decision = decide_scheduler_lease(other_request, None, 1_500);
+
+        assert_eq!(
+            build_moments_diary_cron_lease_gated_dispatch_plan(&plan, other_decision).unwrap_err(),
+            MomentsDiaryCronSchedulePlanError::LeaseMismatch
         );
     }
 }

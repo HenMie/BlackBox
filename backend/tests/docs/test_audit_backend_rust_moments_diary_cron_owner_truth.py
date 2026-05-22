@@ -123,6 +123,42 @@ def test_moments_diary_cron_schedule_missing_key_symbol_fails_audit():
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
+def test_moments_diary_cron_schedule_missing_lease_gated_dispatch_helper_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs.replace(
+            "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
+            "pub fn removed_moments_diary_cron_lease_gated_dispatch_plan(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_cron_schedule_missing_dispatch_helper_stop_line_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs.replace(
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+            "allows candidate dispatch unconditionally",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
 def test_moments_diary_cron_schedule_runtime_side_effect_fails_audit():
     module = _load_module()
     schedule_rs = (
@@ -335,6 +371,26 @@ def test_readme_missing_moments_diary_truth_index_fails_audit():
     )
 
     assert summary["stop_line"]["backend_rust_readme_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_verification_missing_dispatch_helper_stop_line_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "only allows\ncandidate dispatch after an acquired scheduler lease decision",
+            "allows candidate dispatch unconditionally",
+        ).replace(
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+            "allows candidate dispatch unconditionally",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
