@@ -104,7 +104,8 @@ __all__ = [
 
 
 def python_storage_cleanup_enabled() -> bool:
-    return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED
+    settings = get_settings()
+    return settings.PYTHON_STORAGE_CLEANUP_ENABLED and not rust_candidate_write_enabled()
 
 
 def cleanup_old_backups_if_enabled(
@@ -113,8 +114,7 @@ def cleanup_old_backups_if_enabled(
 ) -> int:
     if not python_storage_cleanup_enabled():
         logger.info(
-            "Skipping Python backup cleanup for user %s because "
-            "PYTHON_STORAGE_CLEANUP_ENABLED=false",
+            "Skipping Python backup cleanup for user %s because Python storage cleanup is disabled",
             user_id,
         )
         return 0
@@ -127,8 +127,7 @@ def cleanup_old_exports_if_enabled(
 ) -> int:
     if not python_storage_cleanup_enabled():
         logger.info(
-            "Skipping Python export cleanup for user %s because "
-            "PYTHON_STORAGE_CLEANUP_ENABLED=false",
+            "Skipping Python export cleanup for user %s because Python storage cleanup is disabled",
             user_id,
         )
         return 0
