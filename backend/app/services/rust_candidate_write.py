@@ -150,6 +150,9 @@ _RESTORE_START_MATERIALIZE_VALIDATION_ERROR = (
 )
 _BACKUP_LIST_VALIDATION_ERROR = "Rust backup list response validation failed"
 _EXPORT_HISTORY_VALIDATION_ERROR = "Rust export history response validation failed"
+_BACKUP_JOB_STATUS_VALIDATION_ERROR = (
+    "Rust backup job-status response validation failed"
+)
 _IMPORT_SUCCESS_VALIDATION_ERROR = "Rust import success response validation failed"
 _BACKUP_ERROR_DETAIL_VALIDATION_ERROR = (
     "Rust backup error detail response validation failed"
@@ -360,13 +363,15 @@ async def get_candidate_backup_job_status(
     user_id: uuid.UUID,
     job_id: uuid.UUID,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/job-status/lookup",
-        {
-            "user_id": str(user_id),
-            "job_id": str(job_id),
-        },
-        "Rust backup job-status endpoint returned non-object JSON",
+    return _validate_candidate_backup_job_status_response(
+        await _post_internal_object_response(
+            "/_internal/backup/job-status/lookup",
+            {
+                "user_id": str(user_id),
+                "job_id": str(job_id),
+            },
+            "Rust backup job-status endpoint returned non-object JSON",
+        )
     )
 
 
@@ -404,12 +409,14 @@ async def materialize_candidate_backup_job_status(
     *,
     job: dict[str, Any],
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/job-status/materialize",
-        {
-            "job": job,
-        },
-        "Rust backup job-status materialize endpoint returned non-object JSON",
+    return _validate_candidate_backup_job_status_response(
+        await _post_internal_object_response(
+            "/_internal/backup/job-status/materialize",
+            {
+                "job": job,
+            },
+            "Rust backup job-status materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -2346,6 +2353,55 @@ def _backup_validation_error(message: str) -> CandidateWriteClientError:
         status_code=502,
         body={"error": message},
     )
+
+
+def _validate_candidate_backup_job_status_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "id",
+        "job_type",
+        "status",
+        "result",
+        "error_message",
+        "created_at",
+        "updated_at",
+    }:
+        raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+
+    try:
+        uuid.UUID(str(payload["id"]))
+    except ValueError:
+        raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR) from None
+
+    for key in ("job_type", "status", "created_at", "updated_at"):
+        if not isinstance(payload[key], str):
+            raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+
+    result = payload["result"]
+    if result is not None and not isinstance(result, dict):
+        raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+
+    error_message = payload["error_message"]
+    if error_message is not None and not isinstance(error_message, str):
+        raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+
+    if payload["job_type"] == "export" and isinstance(result, dict):
+        allowed_export_result_keys = {"download_ready", "filename", "size_bytes"}
+        if not set(result.keys()).issubset(allowed_export_result_keys):
+            raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+        if "download_ready" not in result or not isinstance(
+            result["download_ready"], bool
+        ):
+            raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+        if "filename" in result and not isinstance(result["filename"], str):
+            raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+        if "size_bytes" in result and (
+            not _is_strict_int(result["size_bytes"]) or result["size_bytes"] < 0
+        ):
+            raise _backup_validation_error(_BACKUP_JOB_STATUS_VALIDATION_ERROR)
+
+    return payload
 
 
 def _validate_candidate_backup_list_response(

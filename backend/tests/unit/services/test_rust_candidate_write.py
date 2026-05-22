@@ -149,6 +149,24 @@ def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
     return client
 
 
+def _backup_job_status_response(**overrides):
+    payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "download_ready": True,
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+    payload.update(overrides)
+    return payload
+
+
 def test_chat_candidate_write_routes_use_chat_upstream_when_present():
     with patch(
         "app.services.rust_candidate_write.get_settings",
@@ -1097,7 +1115,7 @@ def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():
 
 @pytest.mark.asyncio
 async def test_backup_job_status_calls_backup_specific_upstream_when_present():
-    client = _successful_async_client({"id": str(JOB_ID)})
+    client = _successful_async_client(_backup_job_status_response())
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -1111,11 +1129,32 @@ async def test_backup_job_status_calls_backup_specific_upstream_when_present():
             job_id=JOB_ID,
         )
 
-    assert payload == {"id": str(JOB_ID)}
+    assert payload["id"] == str(JOB_ID)
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/job-status/lookup",
         json={"user_id": str(USER_ID), "job_id": str(JOB_ID)},
     )
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_rejects_malformed_result_shape():
+    client = _successful_async_client(_backup_job_status_response(result=[]))
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup job-status response validation failed",
+        ):
+            await get_candidate_backup_job_status(
+                user_id=USER_ID,
+                job_id=JOB_ID,
+            )
 
 
 @pytest.mark.asyncio
@@ -1222,7 +1261,7 @@ async def test_backup_list_rejects_malformed_size_bytes():
 
 @pytest.mark.asyncio
 async def test_backup_job_status_materialize_calls_backup_specific_upstream_when_present():
-    client = _successful_async_client({"id": str(JOB_ID)})
+    client = _successful_async_client(_backup_job_status_response())
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -1244,7 +1283,7 @@ async def test_backup_job_status_materialize_calls_backup_specific_upstream_when
             }
         )
 
-    assert payload == {"id": str(JOB_ID)}
+    assert payload["id"] == str(JOB_ID)
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/job-status/materialize",
         json={
@@ -1260,6 +1299,43 @@ async def test_backup_job_status_materialize_calls_backup_specific_upstream_when
             }
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_materialize_rejects_malformed_export_result():
+    client = _successful_async_client(
+        _backup_job_status_response(
+            result={
+                "download_ready": "true",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 1024,
+            }
+        )
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup job-status response validation failed",
+        ):
+            await materialize_candidate_backup_job_status(
+                job={
+                    "id": str(JOB_ID),
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+                    "error_message": None,
+                    "created_at": "2026-02-09T00:00:00Z",
+                    "updated_at": "2026-02-09T00:00:00Z",
+                    "export_file_exists": True,
+                }
+            )
 
 
 @pytest.mark.asyncio
