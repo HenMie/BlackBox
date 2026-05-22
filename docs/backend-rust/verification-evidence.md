@@ -1358,8 +1358,9 @@ Python-only stop line while the default-enabled
 `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper,
 not completed old-cleaner disablement proof. The Rust cleanup retention execute
 prep response now returns retained, removed, and skipped candidate lists plus
-skip reasons, so future no-duplicate-deletion and rollback-discoverability
-checks can audit exact artifact identities instead of relying on counts alone.
+skip reasons, and rejects malformed candidate or skipped-entry shapes, so
+future no-duplicate-deletion and rollback-discoverability checks can audit
+exact artifact identities instead of relying on counts alone.
 
 This verification maps cleanup-authority truth only:
 
