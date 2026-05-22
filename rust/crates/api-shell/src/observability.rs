@@ -7,6 +7,8 @@ use crate::{
     runtime_state_write_owner,
 };
 
+pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue-depth/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeStatePayload {
     pub runtime_mode: &'static str,
@@ -36,6 +38,7 @@ pub struct RuntimeMetricsPayload {
     pub production_write_allowed: bool,
     pub route_family_counts: RuntimeRouteFamilyReadinessCounts,
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
+    pub job_queue_metrics: RuntimeJobQueueMetricsPayload,
     pub observability_dimensions: RuntimeObservabilityDimensions,
 }
 
@@ -52,6 +55,35 @@ pub struct RuntimeOwnershipSurfaceCounts {
     pub python: usize,
     pub rust: usize,
     pub hybrid: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeJobQueueMetricsPayload {
+    pub queues: Vec<RuntimeJobQueueMetric>,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeJobQueueMetric {
+    pub domain: &'static str,
+    pub queue_name: String,
+    pub dead_letter_queue_name: Option<String>,
+    pub queue_depth: Option<i64>,
+    pub dead_letter_depth: Option<i64>,
+    pub retry_policy: &'static str,
+    pub observation_status: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeJobQueueMetricNames {
+    pub task_queue_name: String,
+    pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
+    pub backup_queue_name: String,
+    pub error_log_cleanup_queue_name: String,
+    pub error_log_cleanup_dead_letter_queue_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,6 +158,20 @@ fn runtime_observability_dimensions() -> RuntimeObservabilityDimensions {
 }
 
 pub fn runtime_metrics_payload(mode: RuntimeMode) -> RuntimeMetricsPayload {
+    runtime_metrics_payload_with_job_queue_metrics(
+        mode,
+        runtime_job_queue_metrics_with_status(
+            default_runtime_job_queue_metric_names(),
+            "redis_not_configured",
+            Some("redis client is not configured for this metrics payload".to_string()),
+        ),
+    )
+}
+
+pub fn runtime_metrics_payload_with_job_queue_metrics(
+    mode: RuntimeMode,
+    job_queue_metrics: RuntimeJobQueueMetricsPayload,
+) -> RuntimeMetricsPayload {
     let state = runtime_state_payload(mode);
     let mut route_family_counts = RuntimeRouteFamilyReadinessCounts {
         disabled: 0,
@@ -163,8 +209,120 @@ pub fn runtime_metrics_payload(mode: RuntimeMode) -> RuntimeMetricsPayload {
         production_write_allowed: state.production_write_allowed,
         route_family_counts,
         ownership_surface_counts,
+        job_queue_metrics,
         observability_dimensions: runtime_observability_dimensions(),
     }
+}
+
+pub fn default_runtime_job_queue_metric_names() -> RuntimeJobQueueMetricNames {
+    RuntimeJobQueueMetricNames {
+        task_queue_name: "taskiq".to_string(),
+        memory_writeback_queue_name: "rust-memory-writeback".to_string(),
+        memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
+        export_queue_name: "rust-export-artifact".to_string(),
+        backup_queue_name: "rust-backup-artifact".to_string(),
+        error_log_cleanup_queue_name: "rust-maintenance-error-log-cleanup".to_string(),
+        error_log_cleanup_dead_letter_queue_name: "rust-maintenance-error-log-cleanup-dead-letter"
+            .to_string(),
+    }
+}
+
+pub fn runtime_job_queue_metrics_with_status(
+    names: RuntimeJobQueueMetricNames,
+    observation_status: impl Into<String>,
+    error: Option<String>,
+) -> RuntimeJobQueueMetricsPayload {
+    let observation_status = observation_status.into();
+    let queues = runtime_job_queue_metric_targets(&names)
+        .into_iter()
+        .map(|mut metric| {
+            metric.observation_status = observation_status.clone();
+            metric.error = error.clone();
+            metric
+        })
+        .collect();
+
+    RuntimeJobQueueMetricsPayload {
+        queues,
+        stop_line: RUNTIME_JOB_QUEUE_METRICS_STOP_LINE,
+    }
+}
+
+pub fn runtime_job_queue_metric_targets(
+    names: &RuntimeJobQueueMetricNames,
+) -> Vec<RuntimeJobQueueMetric> {
+    vec![
+        RuntimeJobQueueMetric {
+            domain: "memory_writeback_execute",
+            queue_name: names.memory_writeback_queue_name.clone(),
+            dead_letter_queue_name: None,
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "terminal progress/error status; no Rust dead-letter queue proven",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "memory_rebuild_vectors",
+            queue_name: names.memory_rebuild_queue_name.clone(),
+            dead_letter_queue_name: None,
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "terminal AsyncJob status; no Rust dead-letter queue proven",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "export_artifact_execute",
+            queue_name: names.export_queue_name.clone(),
+            dead_letter_queue_name: Some(format!("{}-dead-letter", names.export_queue_name)),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then export dead-letter queue",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "backup_artifact_execute",
+            queue_name: names.backup_queue_name.clone(),
+            dead_letter_queue_name: Some(format!("{}-dead-letter", names.backup_queue_name)),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then backup dead-letter queue",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "restore_trigger_to_python_taskiq",
+            queue_name: names.task_queue_name.clone(),
+            dead_letter_queue_name: None,
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "Python TaskIQ/Redis semantics; restore worker remains Python-owned",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "python_taskiq_shared",
+            queue_name: names.task_queue_name.clone(),
+            dead_letter_queue_name: None,
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "shared Python TaskIQ fallback queue visibility only",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "maintenance_error_log_cleanup",
+            queue_name: names.error_log_cleanup_queue_name.clone(),
+            dead_letter_queue_name: Some(names.error_log_cleanup_dead_letter_queue_name.clone()),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then maintenance cleanup dead-letter queue",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+    ]
 }
 
 pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
@@ -240,6 +398,18 @@ mod tests {
         assert!(metrics.route_family_counts.candidate_write > 0);
         assert!(metrics.route_family_counts.shadow > 0);
         assert!(metrics.route_family_counts.disabled > 0);
+        assert_eq!(metrics.job_queue_metrics.queues.len(), 7);
+        assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
+            queue.domain == "python_taskiq_shared"
+                && queue.queue_name == "taskiq"
+                && queue.observation_status == "redis_not_configured"
+        }));
+        assert!(
+            metrics
+                .job_queue_metrics
+                .stop_line
+                .contains("do not prove Python TaskIQ shutdown")
+        );
     }
 
     #[test]

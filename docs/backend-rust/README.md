@@ -1344,9 +1344,13 @@ work:
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
    scheduler still owns diary/moments/full cron evaluation, in-flight job
    handling remains drain/fail/requeue policy evidence only, dual-completion
-   windows remain forbidden by contract rather than live shutdown proof, and Rust
-   vectors-mode memory rebuild does not migrate `table_fill` / `all`. The
-   runtime job queue contract truth audit is **not** full runtime/scheduler
+   windows remain forbidden by contract rather than live shutdown proof, and
+   `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter
+   observations for Rust queue names plus the shared Python TaskIQ queue with a
+   stop-line that says the metrics are operational visibility only, not Python
+   TaskIQ shutdown or old-consumer drain proof. Rust vectors-mode memory
+   rebuild does not migrate `table_fill` / `all`. The runtime job queue
+   contract truth audit is **not** full runtime/scheduler
    handoff, **not** Rust restore executor ownership, **not** diary/moments
    scheduler owner transfer, **not** table-fill/all runtime migration, **not**
    storage/artifact ownership handoff, **not** production reliable-queue

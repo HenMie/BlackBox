@@ -476,6 +476,22 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
         )
         and "restore-worker" not in main_rs
         and "scheduler-worker" not in main_rs,
+        "runtime_metrics_expose_read_only_queue_depth_observations": _has_all(
+            app_rs,
+            "RuntimeJobQueueMetric",
+            "RuntimeJobQueueMetricNames",
+            "RuntimeJobQueueMetricsPayload",
+            "runtime_metrics_payload_with_job_queue_metrics",
+            "runtime_job_queue_metrics_for_state",
+            "observe_runtime_job_queue_metrics",
+            "observe_runtime_job_queue_metric",
+            'redis::cmd("LLEN")',
+            "queue_depth",
+            "dead_letter_depth",
+            "redis_not_configured",
+            "redis_error",
+        )
+        and app_rs.count('redis::cmd("LLEN")') >= 2,
     }
 
 
@@ -674,6 +690,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
             "in-flight rollback policy and dual-completion stop-lines",
+            "`GET /runtime/metrics` now exposes read-only queue-depth/dead-letter",
             "export/backup artifact workers and error-log cleanup now have Rust candidate",
             "retry/dead-letter queue materialization",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
@@ -697,6 +714,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** table-fill/all runtime migration",
             "**not** storage/artifact ownership handoff",
             "**not** production reliable-queue runtime integration",
+            "not Python TaskIQ shutdown or old-consumer drain proof",
             "**not** production scheduler lock integration",
             "**not** memory writeback Python worker shutdown proof",
             "**not** memory rebuild table-fill/all Python worker shutdown proof",
@@ -735,6 +753,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
             "in-flight rollback policy",
             "dual-completion",
+            "GET /runtime/metrics",
+            "queue-depth/dead-letter observations",
+            "redis_not_configured",
+            "redis_error",
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
             "error-log cleanup",
@@ -761,6 +783,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove table-fill/all runtime migration",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove production reliable-queue runtime integration",
+            "does **not** prove Python TaskIQ shutdown",
+            "does **not** prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, or production reliable-queue runtime integration",
             "does **not** prove production scheduler lock integration",
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",

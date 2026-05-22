@@ -135,7 +135,8 @@ use crate::{
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreUploadStageResult,
-    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeMetricsPayload,
+    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeJobQueueMetric,
+    RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload,
     RuntimeProductionConfigSummary, RuntimeStatePayload, SettingsModelPresetValidationContracts,
     SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
     StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
@@ -199,13 +200,14 @@ use crate::{
     provider_model_policy_contracts, provider_model_prompt_contracts,
     provider_validation_contracts, public_route_family_migration_contracts,
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
-    runtime_job_queue_contracts, runtime_metrics_payload, runtime_state_payload_with_config,
-    settings_model_preset_validation_contracts, stage_restore_upload_files, sticker_contracts,
-    storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
-    validate_media_asset_create_request, validate_media_asset_delete_request,
-    validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_request, write_media_file,
+    runtime_job_queue_contracts, runtime_job_queue_metric_targets,
+    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_job_queue_metrics,
+    runtime_state_payload_with_config, settings_model_preset_validation_contracts,
+    stage_restore_upload_files, sticker_contracts, storage_artifact_handoff_contracts,
+    table_fill_finalize_plan, user_profile_contracts, validate_media_asset_create_request,
+    validate_media_asset_delete_request, validate_media_upload_create_request,
+    validate_media_upload_delete_request, validate_memory_rebuild_start_mode,
+    validate_message_media_link_owner_gate, validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -222,6 +224,10 @@ pub struct AppState {
     pub provider_validation_public_https_only: bool,
     pub openai_compat_litellm_enabled: bool,
     pub task_queue_name: String,
+    pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
+    pub backup_queue_name: String,
     pub error_log_cleanup_queue_name: String,
     pub error_log_cleanup_dead_letter_queue_name: String,
     pub db_pool: Option<sqlx::PgPool>,
@@ -965,7 +971,77 @@ async fn runtime_state_endpoint(State(state): State<AppState>) -> Json<RuntimeSt
 }
 
 async fn runtime_metrics_endpoint(State(state): State<AppState>) -> Json<RuntimeMetricsPayload> {
-    Json(runtime_metrics_payload(state.ownership_mode))
+    Json(runtime_metrics_payload_with_job_queue_metrics(
+        state.ownership_mode,
+        runtime_job_queue_metrics_for_state(&state).await,
+    ))
+}
+
+async fn runtime_job_queue_metrics_for_state(state: &AppState) -> RuntimeJobQueueMetricsPayload {
+    let names = RuntimeJobQueueMetricNames {
+        task_queue_name: state.task_queue_name.clone(),
+        memory_writeback_queue_name: state.memory_writeback_queue_name.clone(),
+        memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
+        export_queue_name: state.export_queue_name.clone(),
+        backup_queue_name: state.backup_queue_name.clone(),
+        error_log_cleanup_queue_name: state.error_log_cleanup_queue_name.clone(),
+        error_log_cleanup_dead_letter_queue_name: state
+            .error_log_cleanup_dead_letter_queue_name
+            .clone(),
+    };
+    let Some(client) = &state.redis_client else {
+        return runtime_job_queue_metrics_with_status(
+            names,
+            "redis_not_configured",
+            Some("redis client is not configured for runtime metrics".to_string()),
+        );
+    };
+
+    match observe_runtime_job_queue_metrics(client, &names).await {
+        Ok(metrics) => metrics,
+        Err(error) => {
+            runtime_job_queue_metrics_with_status(names, "redis_error", Some(error.to_string()))
+        }
+    }
+}
+
+async fn observe_runtime_job_queue_metrics(
+    client: &redis::Client,
+    names: &RuntimeJobQueueMetricNames,
+) -> redis::RedisResult<RuntimeJobQueueMetricsPayload> {
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let mut queues = Vec::new();
+    for target in runtime_job_queue_metric_targets(names) {
+        queues.push(observe_runtime_job_queue_metric(&mut conn, target).await?);
+    }
+
+    Ok(RuntimeJobQueueMetricsPayload {
+        queues,
+        stop_line: crate::RUNTIME_JOB_QUEUE_METRICS_STOP_LINE,
+    })
+}
+
+async fn observe_runtime_job_queue_metric<C>(
+    conn: &mut C,
+    mut metric: RuntimeJobQueueMetric,
+) -> redis::RedisResult<RuntimeJobQueueMetric>
+where
+    C: redis::aio::ConnectionLike + Send,
+{
+    let queue_depth: i64 = redis::cmd("LLEN")
+        .arg(&metric.queue_name)
+        .query_async(conn)
+        .await?;
+    metric.queue_depth = Some(queue_depth);
+    if let Some(dead_letter_queue_name) = &metric.dead_letter_queue_name {
+        let dead_letter_depth: i64 = redis::cmd("LLEN")
+            .arg(dead_letter_queue_name)
+            .query_async(conn)
+            .await?;
+        metric.dead_letter_depth = Some(dead_letter_depth);
+    }
+    metric.observation_status = "ok".to_string();
+    Ok(metric)
 }
 
 pub fn build_app_state_from_config(
@@ -1038,6 +1114,10 @@ pub fn build_app_state_from_config(
         provider_validation_public_https_only: true,
         openai_compat_litellm_enabled: config.openai_compat_litellm_enabled,
         task_queue_name: config.task_queue_name.clone(),
+        memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
+        memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
+        export_queue_name: config.export_queue_name.clone(),
+        backup_queue_name: config.backup_queue_name.clone(),
         error_log_cleanup_queue_name: config.error_log_cleanup_queue_name.clone(),
         error_log_cleanup_dead_letter_queue_name: config
             .error_log_cleanup_dead_letter_queue_name
@@ -2927,6 +3007,10 @@ impl AppState {
             provider_validation_public_https_only: true,
             openai_compat_litellm_enabled: false,
             task_queue_name: "taskiq".to_string(),
+            memory_writeback_queue_name: "rust-memory-writeback".to_string(),
+            memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
+            export_queue_name: "rust-export-artifact".to_string(),
+            backup_queue_name: "rust-backup-artifact".to_string(),
             error_log_cleanup_queue_name: crate::ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
             error_log_cleanup_dead_letter_queue_name:
                 crate::ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),
@@ -4104,6 +4188,23 @@ mod tests {
         );
         assert_eq!(json["ownership_surface_counts"]["python"], 9);
         assert_eq!(json["ownership_surface_counts"]["rust"], 0);
+        let queue_metrics = json["job_queue_metrics"]["queues"]
+            .as_array()
+            .expect("queue metrics should be an array");
+        assert!(queue_metrics.iter().any(|queue| {
+            queue["domain"] == "export_artifact_execute"
+                && queue["queue_name"] == "rust-export-artifact"
+                && queue["dead_letter_queue_name"] == "rust-export-artifact-dead-letter"
+                && queue["queue_depth"].is_null()
+                && queue["dead_letter_depth"].is_null()
+                && queue["observation_status"] == "redis_not_configured"
+        }));
+        assert!(
+            json["job_queue_metrics"]["stop_line"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("do not prove Python TaskIQ shutdown")
+        );
     }
 
     async fn assert_public_backup_read_route_is_registered(path: &str) {

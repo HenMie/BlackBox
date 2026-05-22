@@ -223,6 +223,18 @@ def test_backend_config_missing_error_log_cleanup_emitter_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_runtime_metrics_missing_queue_depth_probe_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace('redis::cmd("LLEN")', 'redis::cmd("GET")', 1),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
