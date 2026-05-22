@@ -121,6 +121,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "public restore trigger exact-match ingress/job-emitter helper" in summary["conclusion"]
     assert "rejects non-basename archive filenames before backup-list lookup/restore-start service lookup" in summary["conclusion"]
     assert "restore_archive readability/import/profile/normalization/preflight/stage prep" in summary["conclusion"]
+    assert "archive preflight adapter with `user_id`/`filename` identity echo validation" in summary["conclusion"]
     assert "upload-stage adapter with `user_id`/`filename` identity echo validation" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/archive-preflight" in summary["conclusion"]
     assert "/_internal/candidate-write/restore/closeout-plan" in summary["conclusion"]

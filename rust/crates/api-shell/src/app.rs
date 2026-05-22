@@ -2013,17 +2013,36 @@ fn restore_upload_backup_dir(storage_path: &str, user_id: uuid::Uuid, filename: 
         .join(format!(".restore-backup-{}-{}", user_id, filename))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct RestoreArchivePreflightResponse {
+    user_id: uuid::Uuid,
+    filename: String,
+    #[serde(flatten)]
+    preflight: RestoreArchivePreflight,
+}
+
+fn restore_archive_preflight_response(
+    request: &RestoreArchivePreflightRequest,
+    preflight: RestoreArchivePreflight,
+) -> RestoreArchivePreflightResponse {
+    RestoreArchivePreflightResponse {
+        user_id: request.user_id,
+        filename: request.filename.clone(),
+        preflight,
+    }
+}
+
 async fn candidate_write_restore_archive_preflight(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
-) -> Result<Json<RestoreArchivePreflight>, (StatusCode, Json<ErrorPayload>)> {
+) -> Result<Json<RestoreArchivePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
     if !is_restore_archive_filename(&request.filename) {
         return Err(validation_error(RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR));
     }
     let archive_path = backup_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
     plan_restore_archive_preflight(archive_path, uploads_dir)
-        .map(Json)
+        .map(|preflight| Json(restore_archive_preflight_response(&request, preflight)))
         .map_err(map_restore_archive_inspection_error)
 }
 
@@ -2041,7 +2060,7 @@ fn import_archive_path(storage_path: &str, _user_id: uuid::Uuid, filename: &str)
 async fn candidate_write_import_archive_preflight(
     State(state): State<AppState>,
     Json(request): Json<RestoreArchivePreflightRequest>,
-) -> Result<Json<RestoreArchivePreflight>, (StatusCode, Json<ErrorPayload>)> {
+) -> Result<Json<RestoreArchivePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
     if !is_import_archive_filename(request.user_id, &request.filename) {
         return Err(validation_error(
             RESTORE_IMPORT_ARCHIVE_FILENAME_BASENAME_ERROR,
@@ -2050,7 +2069,7 @@ async fn candidate_write_import_archive_preflight(
     let archive_path = import_archive_path(&state.storage_path, request.user_id, &request.filename);
     let uploads_dir = restore_uploads_dir(&state.storage_path, request.user_id);
     plan_restore_archive_preflight(archive_path, uploads_dir)
-        .map(Json)
+        .map(|preflight| Json(restore_archive_preflight_response(&request, preflight)))
         .map_err(map_restore_archive_inspection_error)
 }
 
@@ -9353,6 +9372,8 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(json["user_id"], user_id.to_string());
+        assert_eq!(json["filename"], "2026-04-15.tar.gz");
         assert_eq!(
             json["upload_file_entries"],
             json!(["uploads/images/hello.txt"])
@@ -9471,6 +9492,11 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(json["user_id"], user_id.to_string());
+        assert_eq!(
+            json["filename"],
+            "import-00000000-0000-0000-0000-000000000111-incoming.tar.gz"
+        );
         assert_eq!(
             json["upload_file_entries"],
             json!(["uploads/images/hello.txt"])

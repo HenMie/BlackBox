@@ -217,6 +217,9 @@ async def _materialize_restore_backup_not_found_detail() -> str:
 
 def _validate_restore_archive_preflight_payload(
     payload: object,
+    *,
+    user_id: uuid.UUID,
+    filename: str,
 ) -> dict[str, object]:
     def invalid_payload() -> CandidateWriteClientError:
         return CandidateWriteClientError(
@@ -228,6 +231,8 @@ def _validate_restore_archive_preflight_payload(
     if not isinstance(payload, dict):
         raise invalid_payload()
     if set(payload.keys()) != {
+        "user_id",
+        "filename",
         "data_json_tables",
         "upload_file_entries",
         "import_table_rows",
@@ -238,6 +243,8 @@ def _validate_restore_archive_preflight_payload(
         "normalization",
         "upload_stage_would_replace_existing",
     }:
+        raise invalid_payload()
+    if payload["user_id"] != str(user_id) or payload["filename"] != filename:
         raise invalid_payload()
     if not isinstance(payload["data_json_tables"], list) or not all(
         isinstance(item, str) for item in payload["data_json_tables"]
@@ -430,6 +437,8 @@ def _normalization_plan_from_backup_data(backup_data: dict) -> dict[str, object]
 
 def _expected_restore_archive_preflight_payload(
     *,
+    user_id: uuid.UUID,
+    filename: str,
     backup_data: dict,
     upload_file_entries: list[str],
     uploads_dir_exists: bool,
@@ -437,6 +446,8 @@ def _expected_restore_archive_preflight_payload(
     user_profiles = backup_data.get("user_profiles")
     has_user_profiles = isinstance(user_profiles, list) and bool(user_profiles)
     return {
+        "user_id": str(user_id),
+        "filename": filename,
         "data_json_tables": sorted(backup_data.keys()),
         "upload_file_entries": upload_file_entries,
         "import_table_rows": _import_rows_from_backup_data(backup_data),
@@ -454,11 +465,15 @@ def _expected_restore_archive_preflight_payload(
 def _candidate_restore_archive_preflight_matches_python_plan(
     preflight: dict[str, object],
     *,
+    user_id: uuid.UUID,
+    filename: str,
     backup_data: dict,
     upload_file_entries: list[str],
     uploads_dir_exists: bool,
 ) -> bool:
     expected = _expected_restore_archive_preflight_payload(
+        user_id=user_id,
+        filename=filename,
         backup_data=backup_data,
         upload_file_entries=upload_file_entries,
         uploads_dir_exists=uploads_dir_exists,
@@ -612,6 +627,8 @@ async def _candidate_restore_archive_preflight_matches_python_plan_or_none(
         return None
     if _candidate_restore_archive_preflight_matches_python_plan(
         preflight,
+        user_id=user_id,
+        filename=filename,
         backup_data=backup_data,
         upload_file_entries=upload_file_entries,
         uploads_dir_exists=uploads_dir_exists,
@@ -636,6 +653,8 @@ async def _candidate_import_archive_preflight_matches_python_plan_or_none(
         return None
     if _candidate_restore_archive_preflight_matches_python_plan(
         preflight,
+        user_id=user_id,
+        filename=filename,
         backup_data=backup_data,
         upload_file_entries=upload_file_entries,
         uploads_dir_exists=uploads_dir_exists,
@@ -657,7 +676,11 @@ async def _candidate_restore_archive_preflight_or_none(
             user_id=user_id,
             filename=filename,
         )
-        return _validate_restore_archive_preflight_payload(preflight)
+        return _validate_restore_archive_preflight_payload(
+            preflight,
+            user_id=user_id,
+            filename=filename,
+        )
     except CandidateWriteClientError as exc:
         logger.warning(
             "Rust restore archive preflight failed; falling back to Python restore archive handling: %s",
@@ -679,7 +702,11 @@ async def _candidate_import_archive_preflight_or_none(
             user_id=user_id,
             filename=filename,
         )
-        return _validate_restore_archive_preflight_payload(preflight)
+        return _validate_restore_archive_preflight_payload(
+            preflight,
+            user_id=user_id,
+            filename=filename,
+        )
     except CandidateWriteClientError as exc:
         logger.warning(
             "Rust import archive preflight failed; falling back to Python import archive handling: %s",
