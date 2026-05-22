@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportSuccessResponseContract {
@@ -15,7 +16,7 @@ pub struct ImportSuccessContracts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportSuccessMaterializeRequest {
-    pub job_id: String,
+    pub job_id: Uuid,
     pub message: String,
     pub warnings: Option<Vec<String>>,
 }

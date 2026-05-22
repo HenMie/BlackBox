@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreStartResponseContract {
@@ -15,7 +16,7 @@ pub struct RestoreStartContracts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreStartMaterializeRequest {
-    pub job_id: String,
+    pub job_id: Uuid,
 }
 
 pub fn restore_start_contracts() -> RestoreStartContracts {

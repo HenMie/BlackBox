@@ -2181,8 +2181,13 @@ async fn candidate_write_cleanup_retention_execute(
 
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
-) -> Json<crate::RestoreStartResponseContract> {
-    Json(materialize_restore_start_response(&request.job_id))
+) -> Result<Json<crate::RestoreStartResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    if request.job_id.is_nil() {
+        return Err(validation_error_owned("job_id must be non-nil"));
+    }
+    Ok(Json(materialize_restore_start_response(
+        &request.job_id.to_string(),
+    )))
 }
 
 async fn restore_backup_not_found_materialize() -> Json<RestoreErrorDetailContract> {
@@ -2191,12 +2196,15 @@ async fn restore_backup_not_found_materialize() -> Json<RestoreErrorDetailContra
 
 async fn import_success_materialize(
     Json(request): Json<ImportSuccessMaterializeRequest>,
-) -> Json<crate::ImportSuccessResponseContract> {
-    Json(materialize_import_success_response(
-        &request.job_id,
+) -> Result<Json<crate::ImportSuccessResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    if request.job_id.is_nil() {
+        return Err(validation_error_owned("job_id must be non-nil"));
+    }
+    Ok(Json(materialize_import_success_response(
+        &request.job_id.to_string(),
         &request.message,
         request.warnings,
-    ))
+    )))
 }
 
 async fn import_invalid_archive_materialize() -> Json<ImportErrorMaterializedDetailContract> {
@@ -9247,7 +9255,8 @@ mod tests {
     async fn router_materializes_internal_restore_start_response() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&RestoreStartMaterializeRequest {
-            job_id: "00000000-0000-0000-0000-000000000070".to_string(),
+            job_id: Uuid::parse_str("00000000-0000-0000-0000-000000000070")
+                .expect("job id should parse"),
         })
         .expect("body should serialize");
         let response = app
@@ -9272,6 +9281,34 @@ mod tests {
             json,
             serde_json::json!(crate::restore_start_contracts().response_contract)
         );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_restore_start_nil_job_id() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::to_string(&RestoreStartMaterializeRequest {
+            job_id: Uuid::nil(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/restore-start/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "job_id must be non-nil");
     }
 
     fn write_restore_archive(path: &std::path::Path, include_unsafe_upload: bool) {
@@ -10111,7 +10148,7 @@ mod tests {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let contract = crate::import_success_contracts().response_contract;
         let body = serde_json::to_string(&ImportSuccessMaterializeRequest {
-            job_id: contract.job_id.clone(),
+            job_id: Uuid::parse_str(&contract.job_id).expect("job id should parse"),
             message: contract.message.clone(),
             warnings: contract.warnings.clone(),
         })
@@ -10135,6 +10172,37 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json, serde_json::json!(contract));
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_import_success_nil_job_id() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let contract = crate::import_success_contracts().response_contract;
+        let body = serde_json::to_string(&ImportSuccessMaterializeRequest {
+            job_id: Uuid::nil(),
+            message: contract.message.clone(),
+            warnings: contract.warnings.clone(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/import-success/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "job_id must be non-nil");
     }
 
     #[tokio::test]
