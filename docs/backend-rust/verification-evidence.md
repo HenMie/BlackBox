@@ -753,7 +753,9 @@ Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
 The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, while stop-consuming and live operational promotion proof remain open.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
-backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains:
+backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains. The export/backup artifact workers now carry candidate
+3-attempt retry/dead-letter envelope materialization, matching the error-log
+cleanup candidate lane, while still stopping below live operational promotion:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
 scheduler still owns diary/moments/full cron evaluation, Rust vectors-mode
 memory rebuild does not migrate table-fill/all, and maintenance cleanup still
@@ -768,7 +770,7 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
 - it does **not** prove production scheduler lock integration
-- it does **not** prove production error-log cleanup stop-consuming
+- it does **not** prove production export/backup/error-log cleanup stop-consuming
 - it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement

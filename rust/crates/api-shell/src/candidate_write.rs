@@ -519,6 +519,8 @@ const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
+const ARTIFACT_WORKER_MAX_ATTEMPTS: u32 = 3;
+const ARTIFACT_WORKER_DEAD_LETTER_SUFFIX: &str = "-dead-letter";
 const RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
@@ -752,6 +754,17 @@ fn build_queue_payload(task_name: &str, kwargs: serde_json::Value) -> serde_json
     })
 }
 
+fn build_artifact_worker_queue_payload(
+    task_name: &str,
+    kwargs: serde_json::Value,
+) -> serde_json::Value {
+    let mut payload = build_queue_payload(task_name, kwargs);
+    payload["attempts"] = json!(0);
+    payload["max_attempts"] = json!(ARTIFACT_WORKER_MAX_ATTEMPTS);
+    payload["last_error"] = serde_json::Value::Null;
+    payload
+}
+
 fn build_memory_writeback_execute_payload(command: &MemoryWritebackCommand) -> serde_json::Value {
     build_queue_payload(
         MEMORY_WRITEBACK_EXECUTE_TASK_NAME,
@@ -782,7 +795,7 @@ fn build_memory_rebuild_execute_payload(
 }
 
 fn build_export_execute_payload(request: &CandidateExportExecuteRequest) -> serde_json::Value {
-    build_queue_payload(
+    build_artifact_worker_queue_payload(
         EXPORT_EXECUTE_TASK_NAME,
         json!({
             "user_id": request.user_id.to_string(),
@@ -792,7 +805,7 @@ fn build_export_execute_payload(request: &CandidateExportExecuteRequest) -> serd
 }
 
 fn build_backup_execute_payload(request: &CandidateBackupExecuteRequest) -> serde_json::Value {
-    build_queue_payload(
+    build_artifact_worker_queue_payload(
         BACKUP_EXECUTE_TASK_NAME,
         json!({
             "user_id": request.user_id.to_string(),
@@ -3081,6 +3094,46 @@ struct QueuedTaskEnvelope<T> {
     task_id: String,
     task_name: String,
     kwargs: T,
+    #[serde(default)]
+    attempts: u32,
+    #[serde(default = "default_artifact_worker_max_attempts")]
+    max_attempts: u32,
+    #[serde(default)]
+    last_error: Option<String>,
+}
+
+fn default_artifact_worker_max_attempts() -> u32 {
+    ARTIFACT_WORKER_MAX_ATTEMPTS
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum ArtifactWorkerFailureDisposition<T> {
+    Retry(QueuedTaskEnvelope<T>),
+    DeadLetter(QueuedTaskEnvelope<T>),
+}
+
+fn materialize_artifact_worker_failure_disposition<T>(
+    mut envelope: QueuedTaskEnvelope<T>,
+    error: impl Into<String>,
+) -> Result<ArtifactWorkerFailureDisposition<T>, CandidateWriteError> {
+    if envelope.max_attempts == 0 || envelope.attempts > envelope.max_attempts {
+        return Err(CandidateWriteError::InvalidInput(
+            "artifact worker attempt budget is invalid".to_string(),
+        ));
+    }
+    envelope.attempts = envelope.attempts.saturating_add(1);
+    if envelope.attempts > envelope.max_attempts {
+        return Err(CandidateWriteError::InvalidInput(
+            "artifact worker attempts exceed max attempts".to_string(),
+        ));
+    }
+    envelope.last_error = Some(error.into().chars().take(500).collect());
+
+    if envelope.attempts >= envelope.max_attempts {
+        Ok(ArtifactWorkerFailureDisposition::DeadLetter(envelope))
+    } else {
+        Ok(ArtifactWorkerFailureDisposition::Retry(envelope))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -3105,11 +3158,13 @@ struct MemoryRebuildExecuteTask {
 struct RedisExportWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    dead_letter_queue_name: String,
 }
 
 struct RedisBackupWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    dead_letter_queue_name: String,
 }
 
 struct RedisMemoryWritebackWorkerQueue {
@@ -3212,13 +3267,17 @@ impl RedisErrorLogCleanupWorkerQueue {
 impl RedisExportWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
+        let queue_name = queue_name.into();
         Ok(Self {
+            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
             client,
-            queue_name: queue_name.into(),
+            queue_name,
         })
     }
 
-    async fn dequeue_export(&self) -> Result<CandidateExportExecuteRequest, CandidateWriteError> {
+    async fn dequeue_export(
+        &self,
+    ) -> Result<QueuedTaskEnvelope<CandidateExportExecuteRequest>, CandidateWriteError> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
             .arg(&self.queue_name)
@@ -3233,20 +3292,45 @@ impl RedisExportWorkerQueue {
                 envelope.task_name
             )));
         }
-        Ok(envelope.kwargs)
+        Ok(envelope)
+    }
+
+    async fn handle_export_failure(
+        &self,
+        envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest>,
+        error: &CandidateWriteError,
+    ) -> Result<(), CandidateWriteError> {
+        let disposition =
+            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        match disposition {
+            ArtifactWorkerFailureDisposition::Retry(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
+            }
+            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
+            }
+        }
+        Ok(())
     }
 }
 
 impl RedisBackupWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
+        let queue_name = queue_name.into();
         Ok(Self {
+            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
             client,
-            queue_name: queue_name.into(),
+            queue_name,
         })
     }
 
-    async fn dequeue_backup(&self) -> Result<CandidateBackupExecuteRequest, CandidateWriteError> {
+    async fn dequeue_backup(
+        &self,
+    ) -> Result<QueuedTaskEnvelope<CandidateBackupExecuteRequest>, CandidateWriteError> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
             .arg(&self.queue_name)
@@ -3261,7 +3345,28 @@ impl RedisBackupWorkerQueue {
                 envelope.task_name
             )));
         }
-        Ok(envelope.kwargs)
+        Ok(envelope)
+    }
+
+    async fn handle_backup_failure(
+        &self,
+        envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest>,
+        error: &CandidateWriteError,
+    ) -> Result<(), CandidateWriteError> {
+        let disposition =
+            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        match disposition {
+            ArtifactWorkerFailureDisposition::Retry(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
+            }
+            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -4917,10 +5022,13 @@ pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisBackupWorkerQueue::new(&config.redis_url, config.backup_queue_name.clone())?;
 
     loop {
-        let request = queue.dequeue_backup().await?;
-        let _ = service
-            .execute_backup_runtime_live(&request, &config.storage_path)
-            .await?;
+        let envelope = queue.dequeue_backup().await?;
+        if let Err(err) = service
+            .execute_backup_runtime_live(&envelope.kwargs, &config.storage_path)
+            .await
+        {
+            queue.handle_backup_failure(envelope, &err).await?;
+        }
     }
 }
 
@@ -4951,10 +5059,13 @@ pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisExportWorkerQueue::new(&config.redis_url, config.export_queue_name.clone())?;
 
     loop {
-        let request = queue.dequeue_export().await?;
-        let _ = service
-            .execute_export_runtime_live(&request, &config.storage_path)
-            .await?;
+        let envelope = queue.dequeue_export().await?;
+        if let Err(err) = service
+            .execute_export_runtime_live(&envelope.kwargs, &config.storage_path)
+            .await
+        {
+            queue.handle_export_failure(envelope, &err).await?;
+        }
     }
 }
 
@@ -6320,6 +6431,9 @@ mod tests {
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
         assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
         assert_eq!(payload["kwargs"]["target_date"], request.target_date);
+        assert_eq!(payload["attempts"], 0);
+        assert_eq!(payload["max_attempts"], ARTIFACT_WORKER_MAX_ATTEMPTS);
+        assert!(payload["last_error"].is_null());
     }
 
     #[test]
@@ -6334,6 +6448,9 @@ mod tests {
         assert_eq!(payload["task_name"], EXPORT_EXECUTE_TASK_NAME);
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
         assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
+        assert_eq!(payload["attempts"], 0);
+        assert_eq!(payload["max_attempts"], ARTIFACT_WORKER_MAX_ATTEMPTS);
+        assert!(payload["last_error"].is_null());
     }
 
     #[test]
@@ -6348,6 +6465,83 @@ mod tests {
         assert_eq!(payload["task_name"], RESTORE_EXECUTE_TASK_NAME);
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
         assert_eq!(payload["kwargs"]["filename"], request.filename);
+        assert!(payload.get("attempts").is_none());
+    }
+
+    #[test]
+    fn artifact_worker_envelope_remains_backward_compatible_with_old_payloads() {
+        let request = CandidateBackupExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+            target_date: "2026-04-15".to_string(),
+        };
+        let legacy_payload = build_queue_payload(
+            BACKUP_EXECUTE_TASK_NAME,
+            serde_json::to_value(&request).expect("request should serialize"),
+        );
+
+        let envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest> =
+            serde_json::from_value(legacy_payload).expect("legacy payload should parse");
+
+        assert_eq!(envelope.kwargs, request);
+        assert_eq!(envelope.attempts, 0);
+        assert_eq!(envelope.max_attempts, ARTIFACT_WORKER_MAX_ATTEMPTS);
+        assert_eq!(envelope.last_error, None);
+    }
+
+    #[test]
+    fn artifact_worker_failure_retries_then_dead_letters_with_last_error() {
+        let request = CandidateExportExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+        };
+        let envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest> =
+            serde_json::from_value(build_export_execute_payload(&request))
+                .expect("payload should parse");
+
+        let first = materialize_artifact_worker_failure_disposition(
+            envelope,
+            "temporary archive write failure",
+        )
+        .expect("first failure should produce disposition");
+        let retried = match first {
+            ArtifactWorkerFailureDisposition::Retry(envelope) => envelope,
+            ArtifactWorkerFailureDisposition::DeadLetter(_) => {
+                panic!("first failure should retry")
+            }
+        };
+        assert_eq!(retried.attempts, 1);
+        assert_eq!(
+            retried.last_error.as_deref(),
+            Some("temporary archive write failure")
+        );
+
+        let second = materialize_artifact_worker_failure_disposition(retried, "still failing")
+            .expect("second failure should produce disposition");
+        let retried = match second {
+            ArtifactWorkerFailureDisposition::Retry(envelope) => envelope,
+            ArtifactWorkerFailureDisposition::DeadLetter(_) => {
+                panic!("second failure should still retry")
+            }
+        };
+        assert_eq!(retried.attempts, 2);
+
+        let third =
+            materialize_artifact_worker_failure_disposition(retried, "permanent artifact failure")
+                .expect("third failure should produce disposition");
+        match third {
+            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
+                assert_eq!(envelope.attempts, ARTIFACT_WORKER_MAX_ATTEMPTS);
+                assert_eq!(
+                    envelope.last_error.as_deref(),
+                    Some("permanent artifact failure")
+                );
+                assert_eq!(envelope.kwargs, request);
+            }
+            ArtifactWorkerFailureDisposition::Retry(_) => {
+                panic!("third failure should dead-letter")
+            }
+        }
     }
 
     #[test]

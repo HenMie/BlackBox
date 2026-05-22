@@ -50,11 +50,11 @@
       "consumer_owner": "rust export-worker",
       "status_owner": "rust AsyncJob export closeout",
       "idempotency_key": "job_id",
-      "retry_policy": "none at Redis list layer; live worker marks AsyncJob failed on execution error",
-      "visibility_timeout": "none; Redis BRPOP removes the item when consumed",
-      "dead_letter": "none; AsyncJob failed status is the current failure surface",
+      "retry_policy": "Rust candidate worker has 3-attempt message contract; live operational promotion still not proven",
+      "visibility_timeout": "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented",
+      "dead_letter": "rust-export-artifact-dead-letter receives failed envelopes after 3 attempts; live storage/artifact handoff still not proven",
       "rollback_target": "Python export_user_task",
-      "stop_line": "Export trigger/worker progress is not storage/artifact owner handoff or broad /api cutover."
+      "stop_line": "Export trigger/worker retry progress is not storage/artifact owner handoff, production reliable-queue integration, or broad /api cutover."
     },
     {
       "domain": "backup_artifact_execute",
@@ -64,11 +64,11 @@
       "consumer_owner": "rust backup-worker",
       "status_owner": "rust AsyncJob backup closeout",
       "idempotency_key": "job_id + target_date",
-      "retry_policy": "none at Redis list layer; live worker marks AsyncJob failed on execution error",
-      "visibility_timeout": "none; Redis BRPOP removes the item when consumed",
-      "dead_letter": "none; AsyncJob failed status is the current failure surface",
+      "retry_policy": "Rust candidate worker has 3-attempt message contract; live operational promotion still not proven",
+      "visibility_timeout": "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented",
+      "dead_letter": "rust-backup-artifact-dead-letter receives failed envelopes after 3 attempts; backup cleanup-coupled handoff and live storage/artifact ownership still not proven",
       "rollback_target": "Python backup_user_task / backup_cron_task",
-      "stop_line": "Manual/cron producer transfer does not prove backup storage/artifact ownership, cleanup ownership, scheduler handoff, or rollback discoverability after real handoff."
+      "stop_line": "Manual/cron producer retry progress does not prove backup storage/artifact ownership, cleanup ownership, scheduler handoff, production reliable-queue integration, or rollback discoverability after real handoff."
     },
     {
       "domain": "restore_trigger_to_python_taskiq",
@@ -131,14 +131,14 @@
       "queue": "rust-reliable-queue-scaffold",
       "task_name": "rust.reliable_queue.claim_ack_retry_dead_letter",
       "producer_owner": "rust scaffold only; not wired to production workers",
-      "consumer_owner": "rust scaffold only; maintenance cleanup now has a bounded retry/dead-letter queue candidate, while other workers still use current Redis list/BRPOP queues",
+      "consumer_owner": "rust scaffold only; export/backup and maintenance cleanup now have bounded retry/dead-letter queue candidates, while other workers still use current Redis list/BRPOP queues",
       "status_owner": "n/a scaffold; no production AsyncJob mutation",
       "idempotency_key": "required message field; validated before enqueue shape is accepted",
       "retry_policy": "pure Rust claim/failure disposition supports retry until max_attempts then dead-letter",
-      "visibility_timeout": "pure Rust lease deadline model; maintenance cleanup has envelope attempt/dead-letter materialization, but the generic reliable queue is not yet wired to all production queues",
+      "visibility_timeout": "pure Rust lease deadline model; export/backup and maintenance cleanup have envelope attempt/dead-letter materialization, but the generic reliable queue is not yet wired to all production queues",
       "dead_letter": "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp",
       "rollback_target": "current BRPOP/ListQueueBroker paths remain production rollback/current path",
-      "stop_line": "Reliable queue scaffold plus the maintenance retry/dead-letter candidate is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing non-maintenance Redis worker dequeue paths, or any broad production job runtime."
+      "stop_line": "Reliable queue scaffold plus the export/backup and maintenance retry/dead-letter candidates is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing non-artifact/non-maintenance Redis worker dequeue paths, or any broad production job runtime."
     },
     {
       "domain": "scheduler_lock_scaffold",
