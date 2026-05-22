@@ -3120,6 +3120,8 @@ async def test_cleanup_retention_preview_omits_keep_when_not_supplied():
 async def test_restore_archive_preflight_posts_filename_to_generic_candidate_write_upstream():
     client = _successful_async_client(
         {
+            "user_id": str(USER_ID),
+            "filename": "2026-04-15.tar.gz",
             "data_json_tables": ["user", "messages"],
             "upload_file_entries": ["uploads/images/photo.png"],
             "import_table_rows": [{"table_name": "messages", "row_count": 1}],
@@ -3163,6 +3165,8 @@ async def test_restore_archive_preflight_posts_filename_to_generic_candidate_wri
 async def test_import_archive_preflight_posts_scoped_filename_to_generic_candidate_write_upstream():
     client = _successful_async_client(
         {
+            "user_id": str(USER_ID),
+            "filename": f"import-{USER_ID}-incoming.tar.gz",
             "data_json_tables": ["user"],
             "upload_file_entries": [],
             "import_table_rows": [],
@@ -3205,7 +3209,12 @@ async def test_import_archive_preflight_posts_scoped_filename_to_generic_candida
 @pytest.mark.asyncio
 async def test_restore_upload_stage_posts_filename_to_generic_candidate_write_upstream():
     client = _successful_async_client(
-        {"staged_files": ["uploads/images/photo.png"], "replaced_existing_uploads": True}
+        {
+            "user_id": str(USER_ID),
+            "filename": "2026-04-15.tar.gz",
+            "staged_files": ["uploads/images/photo.png"],
+            "replaced_existing_uploads": True,
+        }
     )
 
     with patch(
@@ -3232,7 +3241,12 @@ async def test_restore_upload_stage_posts_filename_to_generic_candidate_write_up
 @pytest.mark.asyncio
 async def test_import_upload_stage_posts_scoped_filename_to_generic_candidate_write_upstream():
     client = _successful_async_client(
-        {"staged_files": ["uploads/images/photo.png"], "replaced_existing_uploads": True}
+        {
+            "user_id": str(USER_ID),
+            "filename": f"import-{USER_ID}-incoming.tar.gz",
+            "staged_files": ["uploads/images/photo.png"],
+            "replaced_existing_uploads": True,
+        }
     )
 
     with patch(
@@ -3254,6 +3268,156 @@ async def test_import_upload_stage_posts_scoped_filename_to_generic_candidate_wr
         "http://rust-control-plane.internal:58080/_internal/candidate-write/restore/import-upload-stage",
         json={"user_id": str(USER_ID), "filename": f"import-{USER_ID}-incoming.tar.gz"},
     )
+
+
+@pytest.mark.asyncio
+async def test_restore_archive_preflight_rejects_malformed_upload_stage_flag():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "filename": "2026-04-15.tar.gz",
+            "data_json_tables": ["user"],
+            "upload_file_entries": [],
+            "import_table_rows": [{"table_name": "messages", "row_count": 1}],
+            "rebuild_character_ids": [str(JOB_ID)],
+            "has_user_metadata": True,
+            "has_user_profiles": False,
+            "keep_existing_user_profiles": True,
+            "normalization": {
+                "restorable_user_metadata_fields": [],
+                "sticker_legacy_field_cleanup_rows": 0,
+                "sticker_tag_migrations": [
+                    {"row_id": None, "planned_tags": "tag1"},
+                ],
+                "ai_character_profile_fields_to_clear": 0,
+                "conversation_rows_needing_default_profile": 0,
+            },
+            "upload_stage_would_replace_existing": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore archive preflight response validation failed",
+        ):
+            await plan_candidate_restore_archive_preflight(
+                user_id=USER_ID,
+                filename="2026-04-15.tar.gz",
+            )
+
+
+@pytest.mark.asyncio
+async def test_restore_upload_stage_rejects_malformed_flag_shape():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "filename": "2026-04-15.tar.gz",
+            "staged_files": ["uploads/images/photo.png"],
+            "replaced_existing_uploads": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore upload stage response validation failed",
+        ):
+            await stage_candidate_restore_upload_files(
+                user_id=USER_ID,
+                filename="2026-04-15.tar.gz",
+            )
+
+
+@pytest.mark.asyncio
+async def test_import_archive_preflight_rejects_malformed_upload_stage_flag():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "filename": f"import-{USER_ID}-incoming.tar.gz",
+            "data_json_tables": ["user"],
+            "upload_file_entries": [],
+            "import_table_rows": [{"table_name": "messages", "row_count": 1}],
+            "rebuild_character_ids": [str(JOB_ID)],
+            "has_user_metadata": True,
+            "has_user_profiles": False,
+            "keep_existing_user_profiles": True,
+            "normalization": {
+                "restorable_user_metadata_fields": [],
+                "sticker_legacy_field_cleanup_rows": 0,
+                "sticker_tag_migrations": [
+                    {"row_id": None, "planned_tags": "tag1"},
+                ],
+                "ai_character_profile_fields_to_clear": 0,
+                "conversation_rows_needing_default_profile": 0,
+            },
+            "upload_stage_would_replace_existing": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore archive preflight response validation failed",
+        ):
+            await plan_candidate_import_archive_preflight(
+                user_id=USER_ID,
+                filename=f"import-{USER_ID}-incoming.tar.gz",
+            )
+
+
+@pytest.mark.asyncio
+async def test_import_upload_stage_rejects_malformed_flag_shape():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "filename": f"import-{USER_ID}-incoming.tar.gz",
+            "staged_files": ["uploads/images/photo.png"],
+            "replaced_existing_uploads": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="restore upload stage response validation failed",
+        ):
+            await stage_candidate_import_upload_files(
+                user_id=USER_ID,
+                filename=f"import-{USER_ID}-incoming.tar.gz",
+            )
 
 
 @pytest.mark.asyncio

@@ -95,6 +95,12 @@ class CandidateWriteClientError(RuntimeError):
 _RESTORE_CLOSEOUT_PLAN_VALIDATION_ERROR = (
     "Rust restore closeout plan response validation failed"
 )
+_RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR = (
+    "Rust restore archive preflight response validation failed"
+)
+_RESTORE_UPLOAD_STAGE_VALIDATION_ERROR = (
+    "Rust restore upload stage response validation failed"
+)
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -1883,12 +1889,16 @@ async def plan_candidate_restore_archive_preflight(
     user_id: uuid.UUID,
     filename: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/archive-preflight",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-        },
+    return _validate_candidate_restore_archive_preflight_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/archive-preflight",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+            },
+        ),
+        user_id=user_id,
+        filename=filename,
     )
 
 
@@ -1897,12 +1907,16 @@ async def plan_candidate_import_archive_preflight(
     user_id: uuid.UUID,
     filename: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/import-archive-preflight",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-        },
+    return _validate_candidate_restore_archive_preflight_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/import-archive-preflight",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+            },
+        ),
+        user_id=user_id,
+        filename=filename,
     )
 
 
@@ -1911,12 +1925,16 @@ async def stage_candidate_restore_upload_files(
     user_id: uuid.UUID,
     filename: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/upload-stage",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-        },
+    return _validate_candidate_restore_upload_stage_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/upload-stage",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+            },
+        ),
+        user_id=user_id,
+        filename=filename,
     )
 
 
@@ -1925,12 +1943,16 @@ async def stage_candidate_import_upload_files(
     user_id: uuid.UUID,
     filename: str,
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/restore/import-upload-stage",
-        {
-            "user_id": str(user_id),
-            "filename": filename,
-        },
+    return _validate_candidate_restore_upload_stage_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/restore/import-upload-stage",
+            {
+                "user_id": str(user_id),
+                "filename": filename,
+            },
+        ),
+        user_id=user_id,
+        filename=filename,
     )
 
 
@@ -1960,6 +1982,190 @@ def _restore_error_message(result: dict[str, Any]) -> str:
     if not isinstance(error, str):
         return ""
     return error[:500]
+
+
+def _validate_candidate_restore_archive_row(payload: dict[str, object]) -> dict[str, object]:
+    if set(payload.keys()) != {"table_name", "row_count"}:
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["table_name"], str) or not _is_strict_int(payload["row_count"]):
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    if payload["row_count"] < 0:
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_restore_tag_migration(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if set(payload.keys()) != {"row_id", "planned_tags"}:
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    row_id = payload["row_id"]
+    if row_id is not None and not isinstance(row_id, str):
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["planned_tags"], str):
+        raise CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+    return payload
+
+
+def _validate_candidate_restore_archive_preflight_response(
+    payload: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, object]:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR},
+        )
+
+    expected_keys = {
+        "user_id",
+        "filename",
+        "data_json_tables",
+        "upload_file_entries",
+        "import_table_rows",
+        "rebuild_character_ids",
+        "has_user_metadata",
+        "has_user_profiles",
+        "keep_existing_user_profiles",
+        "normalization",
+        "upload_stage_would_replace_existing",
+    }
+    normalization_keys = {
+        "restorable_user_metadata_fields",
+        "sticker_legacy_field_cleanup_rows",
+        "sticker_tag_migrations",
+        "ai_character_profile_fields_to_clear",
+        "conversation_rows_needing_default_profile",
+    }
+
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise invalid_payload()
+    if payload["user_id"] != str(user_id) or payload["filename"] != filename:
+        raise invalid_payload()
+
+    for key in ("data_json_tables", "upload_file_entries", "rebuild_character_ids"):
+        if not isinstance(payload[key], list):
+            raise invalid_payload()
+    if not isinstance(payload["has_user_metadata"], bool) or not isinstance(
+        payload["has_user_profiles"], bool
+    ) or not isinstance(payload["keep_existing_user_profiles"], bool):
+        raise invalid_payload()
+    if not isinstance(payload["upload_stage_would_replace_existing"], bool):
+        raise invalid_payload()
+
+    if not all(isinstance(item, str) for item in payload["data_json_tables"]):
+        raise invalid_payload()
+    if not all(isinstance(item, str) for item in payload["upload_file_entries"]):
+        raise invalid_payload()
+
+    for item in payload["rebuild_character_ids"]:
+        try:
+            rebuild_character_id = uuid.UUID(str(item))
+        except ValueError:
+            raise invalid_payload() from None
+        if rebuild_character_id.int == 0:
+            raise invalid_payload()
+
+    import_table_rows = payload["import_table_rows"]
+    if not isinstance(import_table_rows, list):
+        raise invalid_payload()
+    for item in import_table_rows:
+        if not isinstance(item, dict):
+            raise invalid_payload()
+        _validate_candidate_restore_archive_row(item)
+
+    normalization = payload["normalization"]
+    if not isinstance(normalization, dict) or set(normalization.keys()) != normalization_keys:
+        raise invalid_payload()
+    if not isinstance(normalization["restorable_user_metadata_fields"], list):
+        raise invalid_payload()
+    if not all(
+        isinstance(item, str) for item in normalization["restorable_user_metadata_fields"]
+    ):
+        raise invalid_payload()
+    if not _is_strict_int(normalization["sticker_legacy_field_cleanup_rows"]):
+        raise invalid_payload()
+    if normalization["sticker_legacy_field_cleanup_rows"] < 0:
+        raise invalid_payload()
+    if not isinstance(normalization["sticker_tag_migrations"], list):
+        raise invalid_payload()
+    for item in normalization["sticker_tag_migrations"]:
+        if not isinstance(item, dict):
+            raise invalid_payload()
+        _validate_candidate_restore_tag_migration(item)
+    if not _is_strict_int(normalization["ai_character_profile_fields_to_clear"]):
+        raise invalid_payload()
+    if normalization["ai_character_profile_fields_to_clear"] < 0:
+        raise invalid_payload()
+    if not _is_strict_int(normalization["conversation_rows_needing_default_profile"]):
+        raise invalid_payload()
+    if normalization["conversation_rows_needing_default_profile"] < 0:
+        raise invalid_payload()
+
+    return payload
+
+
+def _validate_candidate_restore_upload_stage_response(
+    payload: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict[str, object]:
+    expected_keys = {"user_id", "filename", "staged_files", "replaced_existing_uploads"}
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR},
+        )
+    if payload["user_id"] != str(user_id) or payload["filename"] != filename:
+        raise CandidateWriteClientError(
+            _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["staged_files"], list) or not all(
+        isinstance(item, str) for item in payload["staged_files"]
+    ):
+        raise CandidateWriteClientError(
+            _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR},
+        )
+    if not isinstance(payload["replaced_existing_uploads"], bool):
+        raise CandidateWriteClientError(
+            _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR},
+        )
+    return payload
 
 
 def _validate_candidate_restore_closeout_plan_response(
