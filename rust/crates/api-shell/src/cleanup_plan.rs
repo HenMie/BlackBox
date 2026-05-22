@@ -233,13 +233,38 @@ pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Re
     Ok(true)
 }
 
+fn remove_cleanup_candidate_file_from_directory(
+    directory: &Path,
+    candidate: &CleanupCandidateFile,
+) -> io::Result<bool> {
+    if !is_tar_gz_archive_candidate(&candidate.filename)
+        || candidate.path.file_name().and_then(|name| name.to_str())
+            != Some(candidate.filename.as_str())
+    {
+        return Ok(false);
+    }
+    let Ok(canonical_directory) = directory.canonicalize() else {
+        return Ok(false);
+    };
+    let Some(parent) = candidate.path.parent() else {
+        return Ok(false);
+    };
+    let Ok(canonical_parent) = parent.canonicalize() else {
+        return Ok(false);
+    };
+    if canonical_parent != canonical_directory {
+        return Ok(false);
+    }
+    remove_cleanup_candidate_file(candidate)
+}
+
 pub fn execute_cleanup_candidate_plan(
     plan: CleanupCandidatePlan,
 ) -> io::Result<CleanupExecutionReport> {
     let mut removed_candidates = vec![];
     let mut skipped_candidates = vec![];
     for candidate in plan.removal_candidates {
-        if remove_cleanup_candidate_file(&candidate)? {
+        if remove_cleanup_candidate_file_from_directory(&plan.directory, &candidate)? {
             removed_candidates.push(candidate);
         } else {
             skipped_candidates.push(candidate);
@@ -695,6 +720,97 @@ mod tests {
         );
         assert!(!stale.exists());
         assert!(fresh.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_skips_forged_candidate_outside_directory() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-confine-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        let other_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, other_user_id)
+                .expect("other scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        std::fs::create_dir_all(&other_scope.directory).expect("other backup dir should exist");
+        let forged_target = other_scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&forged_target, b"other-user-archive")
+            .expect("other user's backup should exist");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: scope
+                    .directory
+                    .join("../")
+                    .join(other_user_id.to_string())
+                    .join("2026-04-01.tar.gz"),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("forged candidate should be skipped instead of deleted");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert!(
+            forged_target.exists(),
+            "cleanup execution must re-check candidate confinement before deletion"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_revalidates_candidate_filename_before_delete() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-basename-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let non_archive = scope.directory.join("must-survive.txt");
+        std::fs::write(&non_archive, b"not-an-archive").expect("non archive should exist");
+        let archive = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&archive, b"archive").expect("archive should exist");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![
+                CleanupCandidateFile {
+                    filename: "2026-04-02.tar.gz".to_string(),
+                    path: non_archive.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: archive.clone(),
+                },
+            ],
+            ignored_non_archive_count: 0,
+        })
+        .expect("basename mismatch should be skipped instead of deleting");
+
+        assert_eq!(names(&report.removed_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-02.tar.gz"]);
+        assert!(
+            non_archive.exists(),
+            "cleanup execution must re-check candidate basename and archive shape before deletion"
+        );
+        assert!(!archive.exists());
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }

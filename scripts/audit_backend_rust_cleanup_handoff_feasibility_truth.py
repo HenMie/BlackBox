@@ -153,7 +153,7 @@ def audit_storage_mixed_drill(content: str) -> dict[str, bool]:
 def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "rust_cleanup_planner_is_dry_run_only": _has_all(
+        "rust_cleanup_planner_collects_candidates_without_deleting": _has_all(
             normalized,
             "pub fn plan_backup_cleanup_candidates",
             "pub fn plan_export_cleanup_candidates",
@@ -161,9 +161,16 @@ def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
             "removal_candidates",
             "ignored_non_archive_count",
             "directory_exists",
-        )
-        and "remove_file" not in normalized
-        and "unlink" not in normalized,
+        ),
+        "rust_cleanup_execution_revalidates_candidate_before_delete": _has_all(
+            normalized,
+            "fn remove_cleanup_candidate_file_from_directory",
+            "canonical_parent != canonical_directory",
+            "is_tar_gz_archive_candidate(&candidate.filename)",
+            "candidate.path.file_name().and_then(|name| name.to_str()) != Some(candidate.filename.as_str())",
+            "execute_cleanup_candidate_plan_skips_forged_candidate_outside_directory",
+            "execute_cleanup_candidate_plan_revalidates_candidate_filename_before_delete",
+        ),
         "rust_cleanup_candidate_selection_matches_python_tar_gz_glob": _has_all(
             normalized,
             "fn is_tar_gz_archive_candidate(filename: &str) -> bool",
@@ -180,11 +187,12 @@ def audit_rust_candidate_writer_cleanup(content: str) -> dict[str, bool]:
     return {
         "rust_candidate_writer_executes_backup_export_retention_cleanup_only": _has_all(
             normalized,
-            "async fn cleanup_old_backups(&self, backups_dir: &Path)",
-            "async fn cleanup_old_exports(&self, exports_dir: &Path)",
-            "plan_backup_cleanup_candidates(backups_dir, KEEP)?",
-            "plan_export_cleanup_candidates(exports_dir, KEEP)?",
-            "fs::remove_file(&candidate.path)?",
+            "async fn cleanup_old_backups_for_user(",
+            "async fn cleanup_old_exports_for_user(",
+            "cleanup_artifact_scope(storage_root, CleanupArtifactClass::Backup, user_id)",
+            "cleanup_artifact_scope(storage_root, CleanupArtifactClass::Export, user_id)",
+            "plan_cleanup_candidates_for_scope(&scope, KEEP)?",
+            "execute_cleanup_candidate_plan(plan)?",
             "cleanup_old_backups_removes_oldest_archives_beyond_keep_limit",
             "cleanup_old_exports_removes_oldest_archives_beyond_keep_limit",
             "partial-backup.gz",
