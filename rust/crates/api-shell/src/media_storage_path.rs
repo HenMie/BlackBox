@@ -356,6 +356,13 @@ pub fn delete_media_file(
     if !canonical_file.starts_with(&canonical_root) {
         return Err(MediaFileError::InvalidStoragePath);
     }
+    let metadata = fs::metadata(&canonical_file)?;
+    if !metadata.is_file() {
+        return Ok(MediaFileDeleteResponseContract {
+            storage_path: request.storage_path.clone(),
+            deleted: false,
+        });
+    }
     fs::remove_file(canonical_file)?;
     Ok(MediaFileDeleteResponseContract {
         storage_path: request.storage_path.clone(),
@@ -594,6 +601,26 @@ mod tests {
 
         assert!(first.deleted);
         assert!(!second.deleted);
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn delete_media_file_skips_non_file_targets() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-dir-{}", Uuid::new_v4()));
+        let target_dir = storage_root.join("uploads/user/photo.txt");
+        fs::create_dir_all(&target_dir).expect("directory target should exist");
+
+        let response = delete_media_file(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("directory target should be skipped instead of failing");
+
+        assert!(!response.deleted);
+        assert!(target_dir.is_dir());
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
