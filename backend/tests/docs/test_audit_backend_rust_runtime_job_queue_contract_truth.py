@@ -54,10 +54,14 @@ def _summary(module, **overrides):
         "taskiq_broker": (REPO_ROOT / "backend/app/taskiq_broker.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
         "memory_rebuild_service": (
             REPO_ROOT / "backend/app/services/memory_rebuild.py"
+        ).read_text(),
+        "backup_restore_service": (
+            REPO_ROOT / "backend/app/services/backup_restore.py"
         ).read_text(),
         "error_log_service": (
             REPO_ROOT / "backend/app/services/error_log.py"
@@ -164,6 +168,22 @@ def test_backend_config_missing_memory_rebuild_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_backend_config_missing_memory_rebuild_emitter_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True",
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_backend_config_missing_backup_export_restore_worker_gates_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
@@ -234,6 +254,38 @@ def test_memory_rebuild_missing_python_worker_gate_fails_audit():
         module,
         memory_rebuild_service=memory_rebuild.replace(
             "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_memory_router_missing_python_emitter_gate_fails_audit():
+    module = _load_module()
+    memory_router = (REPO_ROOT / "backend/app/routers/memory.py").read_text()
+    summary = _summary(
+        module,
+        memory_router=memory_router.replace(
+            "if not get_settings().PYTHON_MEMORY_REBUILD_EMITTER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_backup_restore_missing_python_emitter_gate_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore_service=backup_restore.replace(
+            "if not settings.PYTHON_MEMORY_REBUILD_EMITTER_ENABLED:",
             "if False:",
             1,
         ),

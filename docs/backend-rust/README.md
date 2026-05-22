@@ -1319,6 +1319,9 @@ work:
    for the Python memory writeback and finalize workers,
    `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory rebuild worker that still owns `table_fill` / `all`,
+   `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` now provides a default-on future
+   stop-writing control surface for Python memory rebuild emitters in the
+   memory rebuild API and backup/restore vector-rebuild follow-up path,
    `PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and
    `PYTHON_RESTORE_WORKER_ENABLED` now provide default-on future stop-consuming
    control surfaces for Python backup/export/restore workers,
@@ -1336,6 +1339,7 @@ work:
    runtime integration, **not** production scheduler lock integration,
    **not** memory writeback Python worker shutdown proof,
    **not** memory rebuild table-fill/all Python worker shutdown proof,
+   **not** memory rebuild emitter shutdown proof,
    **not** backup/export/restore Python worker shutdown proof,
    **not** moments/diary Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,

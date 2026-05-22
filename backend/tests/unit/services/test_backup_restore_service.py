@@ -1066,3 +1066,42 @@ async def test_enqueue_vector_rebuilds_returns_empty_without_characters(mock_db,
     assert result.queued_jobs == []
     assert result.warnings == []
     rust_enqueue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_disabled_python_emitter_returns_warnings(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "shadow")
+    monkeypatch.setattr(
+        "app.services.backup_restore.settings.PYTHON_MEMORY_REBUILD_EMITTER_ENABLED",
+        False,
+    )
+    kiq = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.memory_rebuild.memory_rebuild_task.kiq",
+        kiq,
+    )
+
+    result = await enqueue_vector_rebuilds(
+        mock_db,
+        USER_ID,
+        [
+            uuid.UUID("00000000-0000-0000-0000-000000000010"),
+            uuid.UUID("00000000-0000-0000-0000-000000000011"),
+        ],
+    )
+
+    assert result.queued_jobs == []
+    assert result.warnings == [
+        "Failed to queue vector rebuild for character "
+        "00000000-0000-0000-0000-000000000010: "
+        "python_memory_rebuild_emitter_disabled",
+        "Failed to queue vector rebuild for character "
+        "00000000-0000-0000-0000-000000000011: "
+        "python_memory_rebuild_emitter_disabled",
+    ]
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    kiq.assert_not_awaited()

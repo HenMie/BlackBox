@@ -879,6 +879,14 @@ async def enqueue_vector_rebuilds(
             expected_character_ids=unique_character_ids,
         )
 
+    if not settings.PYTHON_MEMORY_REBUILD_EMITTER_ENABLED:
+        warnings.extend(
+            "Failed to queue vector rebuild for character "
+            f"{character_id}: python_memory_rebuild_emitter_disabled"
+            for character_id in unique_character_ids
+        )
+        return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
+
     from app.services.memory_rebuild import memory_rebuild_task
 
     for character_id in unique_character_ids:

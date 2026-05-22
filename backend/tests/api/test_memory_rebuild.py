@@ -817,6 +817,36 @@ async def test_start_rebuild_skips_rust_start_payload_when_candidate_write_disab
 
 
 @pytest.mark.asyncio
+async def test_start_rebuild_disabled_python_emitter_fails_before_job_or_kiq(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.memory.get_settings",
+            return_value=MagicMock(PYTHON_MEMORY_REBUILD_EMITTER_ENABLED=False),
+        ),
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch(
+            "app.services.memory_rebuild.memory_rebuild_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "table_fill"},
+        )
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Python memory rebuild emitter disabled"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_start_rebuild_surfaces_rust_start_payload_service_error_when_candidate_write_enabled(
     client,
     mock_db,

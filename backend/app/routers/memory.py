@@ -9,6 +9,7 @@ from sse_starlette import EventSourceResponse
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.constants import JobStatus
 from app.db import get_db
 from app.deps import get_current_user
@@ -177,6 +178,13 @@ def _raise_memory_rebuild_control_plane_error(err: CandidateWriteClientError) ->
     raise HTTPException(
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
+    )
+
+
+def _raise_memory_rebuild_emitter_disabled() -> NoReturn:
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Python memory rebuild emitter disabled",
     )
 
 
@@ -968,6 +976,9 @@ async def start_rebuild(
             status=payload["status"],
             mode=payload.get("mode", body.mode),
         )
+
+    if not get_settings().PYTHON_MEMORY_REBUILD_EMITTER_ENABLED:
+        _raise_memory_rebuild_emitter_disabled()
 
     if rust_candidate_write_enabled():
         try:
