@@ -30,6 +30,9 @@ def _summary(module, **overrides):
         "backup_catalog": (
             REPO_ROOT / "backend/app/services/backup_catalog.py"
         ).read_text(),
+        "backup_service_tests": (
+            REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+        ).read_text(),
         "storage_migration_adr": (
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
@@ -151,6 +154,24 @@ def test_python_cleanup_disablement_scaffold_missing_fails_audit():
     assert summary["stop_line"]["python_cleanup_sources_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
+
+def test_python_disabled_cleanup_worker_regression_tests_missing_fails_audit():
+    module = _load_module()
+    backup_service_tests = (
+        REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        backup_service_tests=backup_service_tests.replace(
+            "test_backup_user_task_storage_cleanup_disabled_preserves_success_without_cleaner",
+            "test_backup_user_task_cleanup_disabled_removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 def test_storage_adr_missing_duplicate_deletion_guard_fails_audit():
     module = _load_module()

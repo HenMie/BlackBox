@@ -440,8 +440,11 @@ work:
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the repo explicitly records
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
-   exists with default `True`, while Rust cleanup candidate collection now
-   mirrors Python `*.tar.gz` archive selection and Rust candidate backup/export
+   exists with default `True`, and unit tests lock the disabled path so
+   `backup_user_task`, `backup_cron_task`, and `export_user_task` still succeed
+   with zero cleaned artifacts without calling the old cleaner, while Rust
+   cleanup candidate collection now mirrors Python `*.tar.gz` archive selection
+   and Rust candidate backup/export
    workers have an executable retention cleanup primitive, but no standalone
    cleanup owner switch or cleanup-handoff runner is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
    preparation-only context rather than live docker inspect evidence or

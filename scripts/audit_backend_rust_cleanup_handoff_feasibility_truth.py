@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
+BACKUP_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
 STORAGE_MIGRATION_ADR = (
     REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
 )
@@ -77,9 +78,12 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> dict[str, bool]:
+def audit_python_cleanup_sources(
+    backup_service: str, backup_catalog: str, backup_service_tests: str
+) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
+    normalized_tests = _normalize(backup_service_tests)
     normalized_settings = _normalize(SETTINGS.read_text())
     return {
         "python_cleanup_paths_are_default_enabled_but_switchable": _has_all(
@@ -99,6 +103,13 @@ def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> di
             "cleaned = cleanup_old_backups_if_enabled(uid)",
             "cleaned = cleanup_old_backups_if_enabled(user.id)",
             "cleaned = cleanup_old_exports_if_enabled(uid)",
+        )
+        and _has_all(
+            normalized_tests,
+            "test_backup_user_task_storage_cleanup_disabled_preserves_success_without_cleaner",
+            "test_legacy_cron_path_storage_cleanup_disabled_skips_old_cleaner",
+            "test_export_user_task_storage_cleanup_disabled_preserves_success_without_cleaner",
+            "mock_cleanup.assert_not_called()",
         )
         and _has_all(
             normalized_catalog,
@@ -270,6 +281,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
+            "unit tests lock the disabled path so `backup_user_task`, `backup_cron_task`, and `export_user_task` still succeed with zero cleaned artifacts without calling the old cleaner",
             "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive selection",
             "Rust candidate backup/export workers have an executable retention cleanup primitive",
             "still no standalone cleanup owner switch or cleanup-handoff runner",
@@ -292,6 +304,7 @@ def build_summary(
     *,
     backup_service: str,
     backup_catalog: str,
+    backup_service_tests: str,
     storage_migration_adr: str,
     storage_mixed_drill: str,
     route_owner_manifest: str,
@@ -303,7 +316,7 @@ def build_summary(
 ) -> dict[str, Any]:
     rust_planner = audit_rust_cleanup_planner(rust_cleanup_planner)
     rust_candidate_writer = audit_rust_candidate_writer_cleanup(rust_candidate_write)
-    python_sources = audit_python_cleanup_sources(backup_service, backup_catalog)
+    python_sources = audit_python_cleanup_sources(backup_service, backup_catalog, backup_service_tests)
     storage_adr = audit_storage_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
     manifest = audit_route_owner_manifest(route_owner_manifest)
@@ -337,8 +350,10 @@ def build_summary(
             "The repo still lacks a truthful live cleanup-handoff proof runner because "
             "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive "
             "selection and candidate backup/export workers can execute retention cleanup, "
-            "while the Python old-cleaner scaffold remains default-enabled and no "
-            "standalone cleanup owner switch or cleanup-handoff runner is recorded."
+            "while unit tests now lock that the Python disabled-cleanup path returns "
+            "success with zero cleaned artifacts and does not call the old cleaner. The "
+            "Python old-cleaner scaffold remains default-enabled and no standalone "
+            "cleanup owner switch or cleanup-handoff runner is recorded."
         )
     else:
         conclusion = (
@@ -352,6 +367,7 @@ def build_summary(
             "settings": display_path(SETTINGS),
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_catalog": display_path(BACKUP_CATALOG),
+            "backup_service_tests": display_path(BACKUP_SERVICE_TESTS),
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -391,6 +407,7 @@ def main() -> int:
     summary = build_summary(
         backup_service=_read(BACKUP_SERVICE),
         backup_catalog=_read(BACKUP_CATALOG),
+        backup_service_tests=_read(BACKUP_SERVICE_TESTS),
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

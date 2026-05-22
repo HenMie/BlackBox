@@ -789,6 +789,47 @@ class TestBackupExportRestoreWorkerGates:
         mock_create.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_backup_user_task_storage_cleanup_disabled_preserves_success_without_cleaner(
+        self, tmp_path
+    ):
+        from app.services import backup as backup_module
+
+        archive_path = tmp_path / "2026-04-19.tar.gz"
+        archive_path.write_bytes(b"backup")
+        session = AsyncMock()
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))
+
+        with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(
+                    PYTHON_BACKUP_WORKER_ENABLED=True,
+                    PYTHON_STORAGE_CLEANUP_ENABLED=False,
+                ),
+            ),
+            patch("app.services.backup.async_session", async_session_factory),
+            patch(
+                "app.services.backup.create_backup",
+                new_callable=AsyncMock,
+                return_value=archive_path,
+            ) as mock_create,
+            patch("app.services.backup.cleanup_old_backups") as mock_cleanup,
+        ):
+            result = await backup_module.backup_user_task.original_func(
+                str(USER_ID),
+                "2026-04-19",
+            )
+
+        assert result == {
+            "status": "ok",
+            "path": str(archive_path),
+            "size_bytes": len(b"backup"),
+            "old_backups_cleaned": 0,
+        }
+        mock_create.assert_awaited_once_with(session, USER_ID, date(2026, 4, 19))
+        mock_cleanup.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_restore_worker_disabled_skips_without_database(self):
         from app.services import backup as backup_module
 
@@ -841,6 +882,69 @@ class TestBackupExportRestoreWorkerGates:
         }
         mock_session.assert_not_called()
         mock_export.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_export_user_task_storage_cleanup_disabled_preserves_success_without_cleaner(
+        self, tmp_path
+    ):
+        from app.services import backup as backup_module
+
+        archive_path = tmp_path / f"{JOB_ID}.tar.gz"
+        job = SimpleNamespace(
+            status="pending",
+            attempts=0,
+            result=None,
+            error_message=None,
+        )
+        select_result = MagicMock()
+        select_result.scalar_one_or_none = MagicMock(return_value=job)
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=select_result)
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))
+
+        with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(
+                    PYTHON_EXPORT_WORKER_ENABLED=True,
+                    PYTHON_STORAGE_CLEANUP_ENABLED=False,
+                ),
+            ),
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.export_file_path", return_value=archive_path),
+            patch(
+                "app.services.backup._export_user_data",
+                new_callable=AsyncMock,
+                return_value={"user": {"id": str(USER_ID)}},
+            ) as mock_export,
+            patch(
+                "app.services.backup._write_archive",
+                new_callable=AsyncMock,
+                return_value=1234,
+            ) as mock_write,
+            patch("app.services.backup.cleanup_old_exports") as mock_cleanup,
+        ):
+            result = await backup_module.export_user_task.original_func(
+                str(USER_ID),
+                str(JOB_ID),
+            )
+
+        assert result == {
+            "status": "ok",
+            "filename": archive_path.name,
+            "size_bytes": 1234,
+            "cleaned_exports": 0,
+        }
+        assert job.status == "completed"
+        assert job.attempts == 1
+        assert job.result == {
+            "filename": archive_path.name,
+            "size_bytes": 1234,
+            "cleaned_exports": 0,
+        }
+        mock_export.assert_awaited_once_with(session, USER_ID)
+        mock_write.assert_awaited_once()
+        mock_cleanup.assert_not_called()
 
 
 class TestRestoreUserTaskCloseout:
@@ -1296,6 +1400,62 @@ class TestBackupCronTask:
         }
         mock_create_backup.assert_awaited_once_with(worker_session, USER_ID, today)
         mock_cleanup.assert_called_once_with(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_legacy_cron_path_storage_cleanup_disabled_skips_old_cleaner(self):
+        from app.services.backup import backup_cron_task
+
+        worker_user = MagicMock(id=USER_ID, status="active")
+        initial_session = AsyncMock()
+        initial_result = MagicMock()
+        initial_result.scalars.return_value.all.return_value = [worker_user]
+        initial_session.execute = AsyncMock(return_value=initial_result)
+        worker_session = AsyncMock()
+        async_session_factory = MagicMock(
+            side_effect=[
+                _AsyncSessionContext(initial_session),
+                _AsyncSessionContext(worker_session),
+            ]
+        )
+
+        today = date(2026, 4, 19)
+        archive_path = MagicMock()
+        archive_path.stat.return_value.st_size = 4096
+
+        with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(
+                    PYTHON_BACKUP_CRON_ENABLED=True,
+                    PYTHON_STORAGE_CLEANUP_ENABLED=False,
+                ),
+            ),
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=False),
+            patch(
+                "app.services.backup.create_backup",
+                new_callable=AsyncMock,
+                return_value=archive_path,
+            ) as mock_create_backup,
+            patch("app.services.backup.cleanup_old_backups") as mock_cleanup,
+            patch("app.services.backup.date") as mock_date,
+        ):
+            mock_date.today.return_value = today
+            result = await backup_cron_task()
+
+        assert result == {
+            "total": 1,
+            "results": [
+                {
+                    "user_id": str(USER_ID),
+                    "status": "ok",
+                    "size_bytes": 4096,
+                    "old_backups_cleaned": 0,
+                }
+            ],
+        }
+        mock_create_backup.assert_awaited_once_with(worker_session, USER_ID, today)
+        mock_cleanup.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

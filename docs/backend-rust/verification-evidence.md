@@ -1432,8 +1432,11 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `README.md`, and `verification-evidence.md` still keep cleanup handoff grounded
 as a blocked future step rather than an executable current handoff path.
 Today the repo records an operator-controlled
-`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, while Rust
-cleanup candidate collection now mirrors Python `*.tar.gz` archive selection and
+`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, and unit tests
+lock the disabled path so `backup_user_task`, `backup_cron_task`, and
+`export_user_task` still succeed with zero cleaned artifacts without calling the
+old cleaner, while Rust cleanup candidate collection now mirrors Python
+`*.tar.gz` archive selection and
 Rust candidate backup/export workers have an executable retention cleanup
 primitive, but still no standalone cleanup owner switch or cleanup-handoff
 runner. The optional Rust cleanup-owner candidate

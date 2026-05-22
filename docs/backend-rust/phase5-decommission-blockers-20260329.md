@@ -369,7 +369,9 @@ remaining stop-line into a vague “approval pending” summary.
   `backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with
   default `True`, and `backend/app/services/backup.py` routes cleanup through
   `cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`
-  before delegating to Python `backup_catalog.py`;
+  before delegating to Python `backup_catalog.py`; unit tests lock the disabled
+  path so `backup_user_task`, `backup_cron_task`, and `export_user_task` still
+  succeed with zero cleaned artifacts without calling the old cleaner;
   the optional resolved compose storage visibility only records the generated
   env/override pair as scaffold-only compose shape rather than live docker
   inspect evidence;
