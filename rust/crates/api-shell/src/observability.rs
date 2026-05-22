@@ -2,12 +2,14 @@ use blackbox_runtime_kernel::{CandidateWriteDomain, RuntimeMode};
 use serde::Serialize;
 
 use crate::{
+    BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
     PublicRouteFamilyMigrationContract, RuntimeDomainOwnershipSurface,
     public_route_family_migration_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner,
 };
 
 pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue-depth/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
+pub const RUNTIME_SCHEDULER_METRICS_STOP_LINE: &str = "Runtime scheduler metrics are read-only scheduler-lock target observations for Phase 2 operational visibility only; they do not prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, scheduler ownership transfer, old-emitter shutdown, broad /api cutover, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeStatePayload {
@@ -39,6 +41,7 @@ pub struct RuntimeMetricsPayload {
     pub route_family_counts: RuntimeRouteFamilyReadinessCounts,
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
     pub job_queue_metrics: RuntimeJobQueueMetricsPayload,
+    pub scheduler_metrics: RuntimeSchedulerMetricsPayload,
     pub observability_dimensions: RuntimeObservabilityDimensions,
 }
 
@@ -84,6 +87,24 @@ pub struct RuntimeJobQueueMetricNames {
     pub backup_queue_name: String,
     pub error_log_cleanup_queue_name: String,
     pub error_log_cleanup_dead_letter_queue_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeSchedulerMetricsPayload {
+    pub scheduler_domains: Vec<RuntimeSchedulerMetric>,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeSchedulerMetric {
+    pub domain: &'static str,
+    pub schedule_key_shape: &'static str,
+    pub lock_key_pattern: String,
+    pub observed_active_locks: Option<usize>,
+    pub sample_lock_keys: Vec<String>,
+    pub duplicate_suppression_surface: &'static str,
+    pub observation_status: String,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -172,6 +193,21 @@ pub fn runtime_metrics_payload_with_job_queue_metrics(
     mode: RuntimeMode,
     job_queue_metrics: RuntimeJobQueueMetricsPayload,
 ) -> RuntimeMetricsPayload {
+    runtime_metrics_payload_with_operational_metrics(
+        mode,
+        job_queue_metrics,
+        runtime_scheduler_metrics_with_status(
+            "redis_not_configured",
+            Some("redis client is not configured for this metrics payload".to_string()),
+        ),
+    )
+}
+
+pub fn runtime_metrics_payload_with_operational_metrics(
+    mode: RuntimeMode,
+    job_queue_metrics: RuntimeJobQueueMetricsPayload,
+    scheduler_metrics: RuntimeSchedulerMetricsPayload,
+) -> RuntimeMetricsPayload {
     let state = runtime_state_payload(mode);
     let mut route_family_counts = RuntimeRouteFamilyReadinessCounts {
         disabled: 0,
@@ -210,6 +246,7 @@ pub fn runtime_metrics_payload_with_job_queue_metrics(
         route_family_counts,
         ownership_surface_counts,
         job_queue_metrics,
+        scheduler_metrics,
         observability_dimensions: runtime_observability_dimensions(),
     }
 }
@@ -325,6 +362,65 @@ pub fn runtime_job_queue_metric_targets(
     ]
 }
 
+pub fn runtime_scheduler_metrics_with_status(
+    observation_status: impl Into<String>,
+    error: Option<String>,
+) -> RuntimeSchedulerMetricsPayload {
+    let observation_status = observation_status.into();
+    let scheduler_domains = runtime_scheduler_metric_targets()
+        .into_iter()
+        .map(|mut metric| {
+            metric.observation_status = observation_status.clone();
+            metric.error = error.clone();
+            metric
+        })
+        .collect();
+
+    RuntimeSchedulerMetricsPayload {
+        scheduler_domains,
+        stop_line: RUNTIME_SCHEDULER_METRICS_STOP_LINE,
+    }
+}
+
+pub fn runtime_scheduler_metric_targets() -> Vec<RuntimeSchedulerMetric> {
+    vec![
+        RuntimeSchedulerMetric {
+            domain: BACKUP_CRON_SCHEDULER_DOMAIN,
+            schedule_key_shape: "backup:{target_date}",
+            lock_key_pattern: scheduler_lock_pattern(BACKUP_CRON_SCHEDULER_DOMAIN),
+            observed_active_locks: None,
+            sample_lock_keys: Vec::new(),
+            duplicate_suppression_surface: "Redis scheduler lock SET PX NX adapter plus backup lease-gated dispatch plan",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeSchedulerMetric {
+            domain: MOMENTS_CRON_SCHEDULER_DOMAIN,
+            schedule_key_shape: "moments:{target_minute}",
+            lock_key_pattern: scheduler_lock_pattern(MOMENTS_CRON_SCHEDULER_DOMAIN),
+            observed_active_locks: None,
+            sample_lock_keys: Vec::new(),
+            duplicate_suppression_surface: "Redis scheduler lock SET PX NX adapter plus moments lease-gated dispatch plan",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeSchedulerMetric {
+            domain: DIARY_CRON_SCHEDULER_DOMAIN,
+            schedule_key_shape: "diary:{target_minute}",
+            lock_key_pattern: scheduler_lock_pattern(DIARY_CRON_SCHEDULER_DOMAIN),
+            observed_active_locks: None,
+            sample_lock_keys: Vec::new(),
+            duplicate_suppression_surface: "Redis scheduler lock SET PX NX adapter plus diary lease-gated dispatch plan",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+    ]
+}
+
+fn scheduler_lock_pattern(domain: &str) -> String {
+    format!("rust:scheduler-lock:{domain}:*")
+}
+
 pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
     public_route_family_migration_contracts()
         .contracts
@@ -409,6 +505,24 @@ mod tests {
                 .job_queue_metrics
                 .stop_line
                 .contains("do not prove Python TaskIQ shutdown")
+        );
+        assert_eq!(metrics.scheduler_metrics.scheduler_domains.len(), 3);
+        assert!(
+            metrics
+                .scheduler_metrics
+                .scheduler_domains
+                .iter()
+                .any(|domain| {
+                    domain.domain == "moments_cron"
+                        && domain.lock_key_pattern == "rust:scheduler-lock:moments_cron:*"
+                        && domain.observation_status == "redis_not_configured"
+                })
+        );
+        assert!(
+            metrics
+                .scheduler_metrics
+                .stop_line
+                .contains("do not prove Python TaskIQ scheduler shutdown")
         );
     }
 

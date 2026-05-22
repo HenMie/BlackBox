@@ -137,7 +137,8 @@ use crate::{
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreUploadStageResult,
     RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeJobQueueMetric,
     RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload,
-    RuntimeProductionConfigSummary, RuntimeStatePayload, SettingsModelPresetValidationContracts,
+    RuntimeProductionConfigSummary, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
+    RuntimeStatePayload, SettingsModelPresetValidationContracts,
     SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
     StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
     apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
@@ -201,7 +202,8 @@ use crate::{
     provider_validation_contracts, public_route_family_migration_contracts,
     restore_error_contracts, restore_start_contracts, runtime_domain_ownership_contracts,
     runtime_job_queue_contracts, runtime_job_queue_metric_targets,
-    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_job_queue_metrics,
+    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_operational_metrics,
+    runtime_scheduler_metric_targets, runtime_scheduler_metrics_with_status,
     runtime_state_payload_with_config, settings_model_preset_validation_contracts,
     stage_restore_upload_files, sticker_contracts, storage_artifact_handoff_contracts,
     table_fill_finalize_plan, user_profile_contracts, validate_media_asset_create_request,
@@ -971,9 +973,10 @@ async fn runtime_state_endpoint(State(state): State<AppState>) -> Json<RuntimeSt
 }
 
 async fn runtime_metrics_endpoint(State(state): State<AppState>) -> Json<RuntimeMetricsPayload> {
-    Json(runtime_metrics_payload_with_job_queue_metrics(
+    Json(runtime_metrics_payload_with_operational_metrics(
         state.ownership_mode,
         runtime_job_queue_metrics_for_state(&state).await,
+        runtime_scheduler_metrics_for_state(&state).await,
     ))
 }
 
@@ -1040,6 +1043,52 @@ where
             .await?;
         metric.dead_letter_depth = Some(dead_letter_depth);
     }
+    metric.observation_status = "ok".to_string();
+    Ok(metric)
+}
+
+async fn runtime_scheduler_metrics_for_state(state: &AppState) -> RuntimeSchedulerMetricsPayload {
+    let Some(client) = &state.redis_client else {
+        return runtime_scheduler_metrics_with_status(
+            "redis_not_configured",
+            Some("redis client is not configured for scheduler metrics".to_string()),
+        );
+    };
+
+    match observe_runtime_scheduler_metrics(client).await {
+        Ok(metrics) => metrics,
+        Err(error) => runtime_scheduler_metrics_with_status("redis_error", Some(error.to_string())),
+    }
+}
+
+async fn observe_runtime_scheduler_metrics(
+    client: &redis::Client,
+) -> redis::RedisResult<RuntimeSchedulerMetricsPayload> {
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let mut scheduler_domains = Vec::new();
+    for target in runtime_scheduler_metric_targets() {
+        scheduler_domains.push(observe_runtime_scheduler_metric(&mut conn, target).await?);
+    }
+
+    Ok(RuntimeSchedulerMetricsPayload {
+        scheduler_domains,
+        stop_line: crate::RUNTIME_SCHEDULER_METRICS_STOP_LINE,
+    })
+}
+
+async fn observe_runtime_scheduler_metric<C>(
+    conn: &mut C,
+    mut metric: RuntimeSchedulerMetric,
+) -> redis::RedisResult<RuntimeSchedulerMetric>
+where
+    C: redis::aio::ConnectionLike + Send,
+{
+    let keys: Vec<String> = redis::cmd("KEYS")
+        .arg(&metric.lock_key_pattern)
+        .query_async(conn)
+        .await?;
+    metric.observed_active_locks = Some(keys.len());
+    metric.sample_lock_keys = keys.into_iter().take(5).collect();
     metric.observation_status = "ok".to_string();
     Ok(metric)
 }
@@ -4204,6 +4253,25 @@ mod tests {
                 .as_str()
                 .unwrap_or_default()
                 .contains("do not prove Python TaskIQ shutdown")
+        );
+        let scheduler_metrics = json["scheduler_metrics"]["scheduler_domains"]
+            .as_array()
+            .expect("scheduler metrics should be an array");
+        assert!(scheduler_metrics.iter().any(|domain| {
+            domain["domain"] == "backup_cron"
+                && domain["schedule_key_shape"] == "backup:{target_date}"
+                && domain["lock_key_pattern"] == "rust:scheduler-lock:backup_cron:*"
+                && domain["observed_active_locks"].is_null()
+                && domain["sample_lock_keys"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                && domain["observation_status"] == "redis_not_configured"
+        }));
+        assert!(
+            json["scheduler_metrics"]["stop_line"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("do not prove Python TaskIQ scheduler shutdown")
         );
     }
 

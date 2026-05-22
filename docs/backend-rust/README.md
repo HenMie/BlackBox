@@ -1346,9 +1346,11 @@ work:
    handling remains drain/fail/requeue policy evidence only, dual-completion
    windows remain forbidden by contract rather than live shutdown proof, and
    `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter
-   observations for Rust queue names plus the shared Python TaskIQ queue with a
-   stop-line that says the metrics are operational visibility only, not Python
-   TaskIQ shutdown or old-consumer drain proof. Rust vectors-mode memory
+   observations for Rust queue names plus the shared Python TaskIQ queue and
+   read-only scheduler-lock target observations for backup/moments/diary cron
+   lease keys, with stop-lines that say the metrics are operational visibility
+   only, not Python TaskIQ shutdown, old-consumer drain proof, live duplicate
+   suppression, or scheduler handoff proof. Rust vectors-mode memory
    rebuild does not migrate `table_fill` / `all`. The runtime job queue
    contract truth audit is **not** full runtime/scheduler
    handoff, **not** Rust restore executor ownership, **not** diary/moments
