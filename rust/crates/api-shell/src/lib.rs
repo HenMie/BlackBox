@@ -691,7 +691,7 @@ pub use restore_archive::{
 };
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
-    plan_restore_runtime_closeout,
+    plan_restore_runtime_closeout, plan_restore_runtime_closeout_for_task,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,

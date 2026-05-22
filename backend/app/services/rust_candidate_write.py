@@ -1731,11 +1731,15 @@ async def stage_candidate_import_upload_files(
 
 async def plan_candidate_restore_closeout(
     *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
     result: dict[str, Any],
 ) -> dict[str, Any]:
     return await _post_candidate_write(
         "/_internal/candidate-write/restore/closeout-plan",
         {
+            "user_id": str(user_id),
+            "job_id": str(job_id),
             "result": result,
         },
     )

@@ -957,6 +957,7 @@ class TestRestoreUserTaskCloseout:
         from app.services import backup as backup_module
 
         job = SimpleNamespace(
+            id=uuid.UUID("00000000-0000-0000-0000-000000000301"),
             status="pending",
             attempts=0,
             result=None,
@@ -1000,6 +1001,7 @@ class TestRestoreUserTaskCloseout:
         from app.services import backup as backup_module
 
         job = SimpleNamespace(
+            id=uuid.UUID("00000000-0000-0000-0000-000000000301"),
             status="pending",
             attempts=0,
             result=None,
@@ -1014,6 +1016,8 @@ class TestRestoreUserTaskCloseout:
             "queued_rebuild_jobs": [],
         }
         closeout_plan = {
+            "user_id": str(USER_ID),
+            "job_id": str(job.id),
             "user_status_during_execution": "restoring",
             "user_status_after_closeout": "active",
             "job_closeout": {
@@ -1048,7 +1052,69 @@ class TestRestoreUserTaskCloseout:
         assert job.result == restore_result
         assert job.error_message is None
         mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
-        mock_plan.assert_awaited_once_with(result=restore_result)
+        mock_plan.assert_awaited_once_with(user_id=USER_ID, job_id=job.id, result=restore_result)
+        assert session.commit.await_count == 2
+        async_session_factory.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_restore_user_task_falls_back_when_rust_closeout_plan_identity_mismatches(
+        self,
+    ):
+        from app.services import backup as backup_module
+
+        job = SimpleNamespace(
+            id=uuid.UUID("00000000-0000-0000-0000-000000000302"),
+            status="pending",
+            attempts=0,
+            result=None,
+            error_message="previous failure",
+        )
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=_ExecuteScalarResult(job))
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))
+        restore_result = {
+            "status": "ok",
+            "message": "Restore completed successfully",
+            "queued_rebuild_jobs": [],
+        }
+        closeout_plan = {
+            "user_id": str(uuid.uuid4()),
+            "job_id": str(job.id),
+            "user_status_during_execution": "restoring",
+            "user_status_after_closeout": "active",
+            "job_closeout": {
+                "job_status": "completed",
+                "job_result": restore_result,
+                "error_message": None,
+            },
+        }
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.backup.restore_from_backup",
+                new_callable=AsyncMock,
+                return_value=restore_result,
+            ) as mock_restore,
+            patch(
+                "app.services.backup.plan_candidate_restore_closeout",
+                new_callable=AsyncMock,
+                return_value=closeout_plan,
+            ) as mock_plan,
+        ):
+            result = await backup_module.restore_user_task.original_func(
+                str(USER_ID),
+                "2026-04-18.tar.gz",
+            )
+
+        assert result == restore_result
+        assert job.status == "completed"
+        assert job.attempts == 1
+        assert job.result == restore_result
+        assert job.error_message is None
+        mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
+        mock_plan.assert_awaited_once_with(user_id=USER_ID, job_id=job.id, result=restore_result)
         assert session.commit.await_count == 2
         async_session_factory.assert_called_once_with()
 
@@ -1058,6 +1124,7 @@ class TestRestoreUserTaskCloseout:
 
         long_error = "restore boom " * 80
         job = SimpleNamespace(
+            id=uuid.UUID("00000000-0000-0000-0000-000000000303"),
             status="pending",
             attempts=2,
             result={"previous": "result"},
@@ -1098,6 +1165,7 @@ class TestRestoreUserTaskCloseout:
 
         long_error = "restore boom " * 80
         job = SimpleNamespace(
+            id=uuid.UUID("00000000-0000-0000-0000-000000000304"),
             status="pending",
             attempts=2,
             result={"previous": "result"},
@@ -1120,6 +1188,8 @@ class TestRestoreUserTaskCloseout:
                 "app.services.backup.plan_candidate_restore_closeout",
                 new_callable=AsyncMock,
                 return_value={
+                    "user_id": str(USER_ID),
+                    "job_id": str(job.id),
                     "user_status_during_execution": "restoring",
                     "user_status_after_closeout": "active",
                     "job_closeout": {
@@ -1141,7 +1211,7 @@ class TestRestoreUserTaskCloseout:
         assert job.result == {"previous": "result"}
         assert job.error_message == long_error[:500]
         mock_restore.assert_awaited_once_with(session, USER_ID, "2026-04-18.tar.gz")
-        mock_plan.assert_awaited_once_with(result=restore_result)
+        mock_plan.assert_awaited_once_with(user_id=USER_ID, job_id=job.id, result=restore_result)
         assert session.commit.await_count == 2
         async_session_factory.assert_called_once_with()
 

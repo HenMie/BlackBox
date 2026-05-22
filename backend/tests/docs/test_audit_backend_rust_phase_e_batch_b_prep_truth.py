@@ -128,6 +128,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "plan import table row counts plus rebuild character ids, user-profile retention, and Python import-row normalization" in summary["conclusion"]
     assert "non-mutating preflight summary" in summary["conclusion"]
     assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
+    assert "closeout-plan adapter with `user_id`/`job_id` identity echo validation" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
 
 
@@ -883,7 +884,7 @@ def test_restore_user_task_missing_candidate_closeout_plan_usage_fails_audit():
     summary = _summary(
         module,
         backup_service=backup_service.replace(
-            "closeout_plan = await _candidate_restore_closeout_plan_or_none(result)",
+            "closeout_plan = await _candidate_restore_closeout_plan_or_none(",
             "closeout_plan = None",
             1,
         ),

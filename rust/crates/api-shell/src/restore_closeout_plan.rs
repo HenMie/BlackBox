@@ -10,6 +10,10 @@ pub struct RestoreJobCloseoutPlan {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RestoreRuntimeCloseoutPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
     pub user_status_during_execution: String,
     pub user_status_after_closeout: String,
     pub job_closeout: RestoreJobCloseoutPlan,
@@ -41,9 +45,23 @@ pub fn plan_restore_job_closeout(result: Value) -> RestoreJobCloseoutPlan {
 
 pub fn plan_restore_runtime_closeout(result: Value) -> RestoreRuntimeCloseoutPlan {
     RestoreRuntimeCloseoutPlan {
+        user_id: None,
+        job_id: None,
         user_status_during_execution: "restoring".to_string(),
         user_status_after_closeout: "active".to_string(),
         job_closeout: plan_restore_job_closeout(result),
+    }
+}
+
+pub fn plan_restore_runtime_closeout_for_task(
+    user_id: impl Into<String>,
+    job_id: impl Into<String>,
+    result: Value,
+) -> RestoreRuntimeCloseoutPlan {
+    RestoreRuntimeCloseoutPlan {
+        user_id: Some(user_id.into()),
+        job_id: Some(job_id.into()),
+        ..plan_restore_runtime_closeout(result)
     }
 }
 
@@ -53,7 +71,7 @@ mod tests {
 
     use super::{
         RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
-        plan_restore_runtime_closeout,
+        plan_restore_runtime_closeout, plan_restore_runtime_closeout_for_task,
     };
 
     #[test]
@@ -110,6 +128,8 @@ mod tests {
         assert_eq!(
             plan_restore_runtime_closeout(result.clone()),
             RestoreRuntimeCloseoutPlan {
+                user_id: None,
+                job_id: None,
                 user_status_during_execution: "restoring".to_string(),
                 user_status_after_closeout: "active".to_string(),
                 job_closeout: RestoreJobCloseoutPlan {
@@ -126,12 +146,39 @@ mod tests {
         assert_eq!(
             plan_restore_runtime_closeout(json!({"status": "error", "error": "restore exploded"})),
             RestoreRuntimeCloseoutPlan {
+                user_id: None,
+                job_id: None,
                 user_status_during_execution: "restoring".to_string(),
                 user_status_after_closeout: "active".to_string(),
                 job_closeout: RestoreJobCloseoutPlan {
                     job_status: "failed".to_string(),
                     job_result: None,
                     error_message: Some("restore exploded".to_string()),
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn plan_restore_runtime_closeout_for_task_echoes_restore_task_identity() {
+        assert_eq!(
+            plan_restore_runtime_closeout_for_task(
+                "00000000-0000-0000-0000-000000000111",
+                "00000000-0000-0000-0000-000000000222",
+                json!({"status": "ok", "message": "Restore completed successfully"}),
+            ),
+            RestoreRuntimeCloseoutPlan {
+                user_id: Some("00000000-0000-0000-0000-000000000111".to_string()),
+                job_id: Some("00000000-0000-0000-0000-000000000222".to_string()),
+                user_status_during_execution: "restoring".to_string(),
+                user_status_after_closeout: "active".to_string(),
+                job_closeout: RestoreJobCloseoutPlan {
+                    job_status: "completed".to_string(),
+                    job_result: Some(json!({
+                        "status": "ok",
+                        "message": "Restore completed successfully"
+                    })),
+                    error_message: None,
                 },
             }
         );

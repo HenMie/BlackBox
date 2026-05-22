@@ -174,6 +174,8 @@ def _restore_error_message(result: dict[str, Any]) -> str:
 def _validate_candidate_restore_closeout_plan(
     payload: dict[str, object],
     *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
     result: dict[str, Any],
 ) -> dict[str, object]:
     def invalid_payload() -> ValueError:
@@ -182,10 +184,14 @@ def _validate_candidate_restore_closeout_plan(
     if not isinstance(payload, dict):
         raise invalid_payload()
     if set(payload.keys()) != {
+        "user_id",
+        "job_id",
         "user_status_during_execution",
         "user_status_after_closeout",
         "job_closeout",
     }:
+        raise invalid_payload()
+    if payload["user_id"] != str(user_id) or payload["job_id"] != str(job_id):
         raise invalid_payload()
     if payload["user_status_during_execution"] != "restoring":
         raise invalid_payload()
@@ -217,14 +223,26 @@ def _validate_candidate_restore_closeout_plan(
 
 
 async def _candidate_restore_closeout_plan_or_none(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
     result: dict[str, Any],
 ) -> dict[str, object] | None:
     if not rust_candidate_write_enabled():
         return None
 
     try:
-        plan = await plan_candidate_restore_closeout(result=result)
-        return _validate_candidate_restore_closeout_plan(plan, result=result)
+        plan = await plan_candidate_restore_closeout(
+            user_id=user_id,
+            job_id=job_id,
+            result=result,
+        )
+        return _validate_candidate_restore_closeout_plan(
+            plan,
+            user_id=user_id,
+            job_id=job_id,
+            result=result,
+        )
     except (CandidateWriteClientError, ValueError) as exc:
         logger.warning(
             "Rust restore closeout plan failed; falling back to Python restore closeout: %s",
@@ -375,7 +393,11 @@ async def restore_user_task(user_id: str, filename: str) -> dict:
         if job is None:
             return result
 
-        closeout_plan = await _candidate_restore_closeout_plan_or_none(result)
+        closeout_plan = await _candidate_restore_closeout_plan_or_none(
+            user_id=uid,
+            job_id=job.id,
+            result=result,
+        )
         _apply_restore_job_closeout(job, result, closeout_plan=closeout_plan)
         await db.commit()
         return result

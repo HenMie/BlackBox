@@ -184,13 +184,14 @@ use crate::{
     memory_rebuild_runtime_start_gate, memory_route_family_contracts,
     memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
     model_preset_http_error_contracts, model_preset_read_contracts, plan_memory_table_fill_batches,
-    plan_restore_archive_preflight, plan_restore_runtime_closeout, preflight_character_create,
-    preflight_character_delete, preflight_character_update, preflight_conversation_branch_switch,
-    preflight_conversation_chat_import, preflight_conversation_create,
-    preflight_conversation_delete, preflight_conversation_message_batch_delete,
-    preflight_conversation_message_delete, preflight_conversation_message_edit,
-    preflight_conversation_message_regenerate, preflight_conversation_message_send,
-    preflight_conversation_update, preflight_memory_table_fill_auto_config_upsert,
+    plan_restore_archive_preflight, plan_restore_runtime_closeout_for_task,
+    preflight_character_create, preflight_character_delete, preflight_character_update,
+    preflight_conversation_branch_switch, preflight_conversation_chat_import,
+    preflight_conversation_create, preflight_conversation_delete,
+    preflight_conversation_message_batch_delete, preflight_conversation_message_delete,
+    preflight_conversation_message_edit, preflight_conversation_message_regenerate,
+    preflight_conversation_message_send, preflight_conversation_update,
+    preflight_memory_table_fill_auto_config_upsert,
     preflight_memory_table_fill_scheme_block_create,
     preflight_memory_table_fill_scheme_block_delete,
     preflight_memory_table_fill_scheme_block_reorder,
@@ -2133,13 +2134,19 @@ async fn candidate_write_import_upload_stage(
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct RestoreCloseoutPlanRequest {
+    user_id: uuid::Uuid,
+    job_id: uuid::Uuid,
     result: Value,
 }
 
 async fn candidate_write_restore_closeout_plan(
     Json(request): Json<RestoreCloseoutPlanRequest>,
 ) -> Json<RestoreRuntimeCloseoutPlan> {
-    Json(plan_restore_runtime_closeout(request.result))
+    Json(plan_restore_runtime_closeout_for_task(
+        request.user_id.to_string(),
+        request.job_id.to_string(),
+        request.result,
+    ))
 }
 
 async fn candidate_write_cleanup_retention_preview(
@@ -9694,7 +9701,13 @@ mod tests {
     #[tokio::test]
     async fn router_preflights_restore_closeout_plan_without_mutating_rows() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
         let body = serde_json::json!({
+            "user_id": user_id,
+            "job_id": job_id,
             "result": {
                 "status": "ok",
                 "message": "Restore completed successfully",
@@ -9719,6 +9732,8 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(json["user_id"], user_id.to_string());
+        assert_eq!(json["job_id"], job_id.to_string());
         assert_eq!(json["user_status_during_execution"], "restoring");
         assert_eq!(json["user_status_after_closeout"], "active");
         assert_eq!(json["job_closeout"]["job_status"], "completed");
