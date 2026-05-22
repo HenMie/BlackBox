@@ -1358,7 +1358,10 @@ work:
    handoff, **not** Rust restore executor ownership, **not** diary/moments
    scheduler owner transfer, **not** table-fill/all runtime migration, **not**
    storage/artifact ownership handoff, **not** production reliable-queue
-   runtime integration, **not** production scheduler lock integration,
+   runtime integration, even though a Redis reliable-queue adapter candidate now
+   materializes ready/processing/dead-letter queue names plus RPOPLPUSH/LREM/LPUSH
+   claim/ack/retry/dead-letter plans below any production worker adoption, **not**
+   production scheduler lock integration,
    **not** memory writeback Python worker shutdown proof,
    **not** memory rebuild table-fill/all Python worker shutdown proof,
    **not** memory rebuild emitter shutdown proof,

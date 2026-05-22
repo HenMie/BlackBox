@@ -91,6 +91,7 @@ pub mod provider_validation;
 pub mod public_api;
 pub mod public_route_family_contracts;
 pub mod reliable_queue;
+pub mod reliable_queue_redis;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod runtime_domain_ownership;
@@ -638,6 +639,13 @@ pub use reliable_queue::{
     ReliableQueueFailureDisposition, ReliableQueueLease, ReliableQueueMessage,
     acknowledge_reliable_queue_message, build_reliable_queue_message, claim_reliable_queue_message,
     handle_reliable_queue_failure, lease_is_expired,
+};
+pub use reliable_queue_redis::{
+    RedisReliableQueueClaimPlan, RedisReliableQueueDeadLetterPlan, RedisReliableQueueError,
+    RedisReliableQueueFailurePlan, RedisReliableQueueNames, RedisReliableQueueRetryPlan,
+    RedisReliableQueueStore, build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
+    build_redis_reliable_queue_failure_plan, default_redis_reliable_queue_names,
+    validate_ack_matches_lease,
 };
 pub use restore_archive::{
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,

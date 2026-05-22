@@ -37,6 +37,9 @@ def _summary(module, **overrides):
         "reliable_queue_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
         ).read_text(),
+        "reliable_queue_redis_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/reliable_queue_redis.rs"
+        ).read_text(),
         "scheduler_lock_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
         ).read_text(),
@@ -87,6 +90,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "runtime_job_queue_contract_catalog_ready": True,
         "reliable_queue_scaffold_source_ready": True,
+        "reliable_queue_redis_adapter_source_ready": True,
         "scheduler_lock_scaffold_source_ready": True,
         "scheduler_lock_redis_adapter_source_ready": True,
         "error_log_cleanup_plan_source_ready": True,
@@ -526,6 +530,24 @@ def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     )
 
     assert summary["stop_line"]["reliable_queue_scaffold_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_reliable_queue_redis_adapter_missing_claim_operation_fails_audit():
+    module = _load_module()
+    reliable_queue_redis = (
+        REPO_ROOT / "rust/crates/api-shell/src/reliable_queue_redis.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        reliable_queue_redis_rs=reliable_queue_redis.replace(
+            'redis::cmd("RPOPLPUSH")',
+            'redis::cmd("RPOP")',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["reliable_queue_redis_adapter_source_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 

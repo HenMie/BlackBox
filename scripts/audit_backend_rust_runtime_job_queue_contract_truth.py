@@ -12,6 +12,9 @@ RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
 )
 RELIABLE_QUEUE_RS = REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+RELIABLE_QUEUE_REDIS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/reliable_queue_redis.rs"
+)
 SCHEDULER_LOCK_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
 SCHEDULER_LOCK_REDIS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock_redis.rs"
@@ -175,7 +178,7 @@ def audit_runtime_job_queue_contract_catalog(
             "active Rust export job_id finishes",
             "active Rust backup job_id/target_date finishes",
             "active Rust cleanup envelopes finish/retry/dead-letter",
-            "scaffold has no production in-flight work",
+            "adapter candidate has no production in-flight work",
             "must choose drain/fail/requeue per domain before wiring",
             "must not both write/close out the same export AsyncJob job_id",
             "must not both write/close out the same backup AsyncJob job_id",
@@ -198,9 +201,12 @@ def audit_runtime_job_queue_contract_catalog(
             json.dumps(rows["reliable_queue_scaffold"], sort_keys=True),
             "rust-reliable-queue-scaffold",
             "rust.reliable_queue.claim_ack_retry_dead_letter",
-            "export/backup and maintenance cleanup now have bounded retry/dead-letter queue candidates",
-            "other workers still use current Redis list/BRPOP queues",
+            "RPOPLPUSH",
+            "LREM",
+            "LPUSH retry/dead-letter",
+            "adapter candidate",
             "generic reliable queue is not yet wired to all production queues",
+            "existing production worker dequeue paths",
             "Phase 2 prep only",
             "does not replace TaskIQ",
             "scheduler ownership",
@@ -268,6 +274,36 @@ def audit_reliable_queue_scaffold_source(source: str) -> dict[str, bool]:
             and "AsyncJob" not in source
             and "TaskIQ" not in source
             and "BRPOP" not in source
+        ),
+    }
+
+
+def audit_reliable_queue_redis_adapter_source(source: str) -> dict[str, bool]:
+    return {
+        "redis_adapter_exposes_claim_ack_retry_dead_letter_plans": _has_all(
+            source,
+            "pub struct RedisReliableQueueNames",
+            "pub struct RedisReliableQueueClaimPlan",
+            "pub struct RedisReliableQueueRetryPlan",
+            "pub struct RedisReliableQueueDeadLetterPlan",
+            "pub enum RedisReliableQueueFailurePlan",
+            "RedisReliableQueueStore",
+            "build_redis_reliable_queue_claim_plan",
+            "build_redis_reliable_queue_failure_plan",
+            "build_redis_reliable_queue_ack",
+            "validate_ack_matches_lease",
+        ),
+        "redis_adapter_materializes_rpoplpush_lrem_lpush_shape": _has_all(
+            source,
+            'redis::cmd("RPOPLPUSH")',
+            'redis::cmd("LREM")',
+            ".lpush(",
+            "default_redis_reliable_queue_names",
+        ),
+        "redis_adapter_stays_below_production_runtime_wiring": (
+            "TaskIQ" not in source
+            and "scheduler" not in source.lower()
+            and "scheduler_lock" not in source
         ),
     }
 
@@ -845,6 +881,7 @@ def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
     reliable_queue_rs: str,
+    reliable_queue_redis_rs: str,
     scheduler_lock_rs: str,
     scheduler_lock_redis_rs: str,
     error_log_cleanup_plan_rs: str,
@@ -873,6 +910,9 @@ def build_summary(
         runtime_job_queue_fixture,
     )
     reliable_queue_audit = audit_reliable_queue_scaffold_source(reliable_queue_rs)
+    reliable_queue_redis_audit = audit_reliable_queue_redis_adapter_source(
+        reliable_queue_redis_rs
+    )
     scheduler_lock_audit = audit_scheduler_lock_scaffold_source(scheduler_lock_rs)
     scheduler_lock_redis_audit = audit_scheduler_lock_redis_adapter_source(
         scheduler_lock_redis_rs
@@ -903,6 +943,9 @@ def build_summary(
     stop_line = {
         "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
         "reliable_queue_scaffold_source_ready": _ready(reliable_queue_audit),
+        "reliable_queue_redis_adapter_source_ready": _ready(
+            reliable_queue_redis_audit
+        ),
         "scheduler_lock_scaffold_source_ready": _ready(scheduler_lock_audit),
         "scheduler_lock_redis_adapter_source_ready": _ready(scheduler_lock_redis_audit),
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
@@ -921,6 +964,7 @@ def build_summary(
                 RUNTIME_JOB_QUEUE_CONTRACTS_RS
             ),
             "reliable_queue_rs": display_path(RELIABLE_QUEUE_RS),
+            "reliable_queue_redis_rs": display_path(RELIABLE_QUEUE_REDIS_RS),
             "scheduler_lock_rs": display_path(SCHEDULER_LOCK_RS),
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
@@ -942,6 +986,7 @@ def build_summary(
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
             "reliable_queue_scaffold_source": reliable_queue_audit,
+            "reliable_queue_redis_adapter_source": reliable_queue_redis_audit,
             "scheduler_lock_scaffold_source": scheduler_lock_audit,
             "scheduler_lock_redis_adapter_source": scheduler_lock_redis_audit,
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
@@ -985,6 +1030,7 @@ def main() -> int:
     summary = build_summary(
         runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
         reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
+        reliable_queue_redis_rs=_read(RELIABLE_QUEUE_REDIS_RS),
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),

@@ -1,0 +1,395 @@
+use crate::reliable_queue::{
+    ReliableQueueAck, ReliableQueueDeadLetter, ReliableQueueFailureDisposition, ReliableQueueLease,
+    ReliableQueueMessage, acknowledge_reliable_queue_message, claim_reliable_queue_message,
+    handle_reliable_queue_failure,
+};
+use redis::AsyncCommands;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueNames {
+    pub ready_queue_name: String,
+    pub processing_queue_name: String,
+    pub dead_letter_queue_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueClaimPlan {
+    pub source_queue_name: String,
+    pub processing_queue_name: String,
+    pub serialized_message: String,
+    pub processing_key: String,
+    pub lease: ReliableQueueLease,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueRetryPlan {
+    pub queue_name: String,
+    pub serialized_message: String,
+    pub retry_at_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueDeadLetterPlan {
+    pub queue_name: String,
+    pub serialized_dead_letter: String,
+    pub dead_letter: ReliableQueueDeadLetter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RedisReliableQueueFailurePlan {
+    Retry(RedisReliableQueueRetryPlan),
+    DeadLetter(RedisReliableQueueDeadLetterPlan),
+}
+
+#[derive(Debug, Error)]
+pub enum RedisReliableQueueError {
+    #[error("reliable queue name must not be empty")]
+    EmptyQueueName,
+    #[error("reliable queue processing key must not be empty")]
+    EmptyProcessingKey,
+    #[error("reliable queue message id does not match ack id")]
+    AckMessageMismatch,
+    #[error("reliable queue processing key does not match ack key")]
+    AckProcessingKeyMismatch,
+    #[error(transparent)]
+    Redis(#[from] redis::RedisError),
+    #[error(transparent)]
+    Serde(#[from] serde_json::Error),
+}
+
+pub struct RedisReliableQueueStore {
+    client: redis::Client,
+    names: RedisReliableQueueNames,
+}
+
+impl RedisReliableQueueStore {
+    pub fn new(
+        redis_url: &str,
+        names: RedisReliableQueueNames,
+    ) -> Result<Self, RedisReliableQueueError> {
+        validate_queue_names(&names)?;
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self { client, names })
+    }
+
+    pub async fn enqueue_ready(
+        &self,
+        message: &ReliableQueueMessage,
+    ) -> Result<i64, RedisReliableQueueError> {
+        let payload = serde_json::to_string(message)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        Ok(conn.lpush(&self.names.ready_queue_name, payload).await?)
+    }
+
+    pub async fn claim_next(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+    ) -> Result<Option<RedisReliableQueueClaimPlan>, RedisReliableQueueError> {
+        validate_processing_key(processing_key)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let payload: Option<String> = redis::cmd("RPOPLPUSH")
+            .arg(&self.names.ready_queue_name)
+            .arg(&self.names.processing_queue_name)
+            .query_async(&mut conn)
+            .await?;
+        let Some(serialized_message) = payload else {
+            return Ok(None);
+        };
+        Ok(Some(build_redis_reliable_queue_claim_plan(
+            &self.names,
+            serialized_message,
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+        )?))
+    }
+
+    pub async fn ack(
+        &self,
+        lease: &ReliableQueueLease,
+        ack: &ReliableQueueAck,
+    ) -> Result<i64, RedisReliableQueueError> {
+        validate_ack_matches_lease(lease, ack)?;
+        let payload = serde_json::to_string(&lease.message)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        Ok(redis::cmd("LREM")
+            .arg(&self.names.processing_queue_name)
+            .arg(1)
+            .arg(payload)
+            .query_async(&mut conn)
+            .await?)
+    }
+
+    pub async fn record_failure(
+        &self,
+        lease: ReliableQueueLease,
+        error: &str,
+        now_epoch_ms: i64,
+        retry_delay_ms: i64,
+    ) -> Result<RedisReliableQueueFailurePlan, RedisReliableQueueError> {
+        let plan = build_redis_reliable_queue_failure_plan(
+            &self.names,
+            lease,
+            error,
+            now_epoch_ms,
+            retry_delay_ms,
+        )?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        match &plan {
+            RedisReliableQueueFailurePlan::Retry(retry) => {
+                let _: i64 = conn
+                    .lpush(&retry.queue_name, retry.serialized_message.clone())
+                    .await?;
+            }
+            RedisReliableQueueFailurePlan::DeadLetter(dead) => {
+                let _: i64 = conn
+                    .lpush(&dead.queue_name, dead.serialized_dead_letter.clone())
+                    .await?;
+            }
+        }
+        Ok(plan)
+    }
+}
+
+pub fn default_redis_reliable_queue_names(domain: &str) -> RedisReliableQueueNames {
+    let normalized = domain
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string();
+    let domain = if normalized.is_empty() {
+        "unknown".to_string()
+    } else {
+        normalized
+    };
+    RedisReliableQueueNames {
+        ready_queue_name: format!("rust-reliable:{domain}:ready"),
+        processing_queue_name: format!("rust-reliable:{domain}:processing"),
+        dead_letter_queue_name: format!("rust-reliable:{domain}:dead-letter"),
+    }
+}
+
+pub fn build_redis_reliable_queue_claim_plan(
+    names: &RedisReliableQueueNames,
+    serialized_message: String,
+    processing_key: &str,
+    now_epoch_ms: i64,
+    visibility_timeout_ms: i64,
+) -> Result<RedisReliableQueueClaimPlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    validate_processing_key(processing_key)?;
+    let message: ReliableQueueMessage = serde_json::from_str(&serialized_message)?;
+    let lease = claim_reliable_queue_message(
+        message,
+        processing_key.to_string(),
+        now_epoch_ms,
+        visibility_timeout_ms,
+    );
+    Ok(RedisReliableQueueClaimPlan {
+        source_queue_name: names.ready_queue_name.clone(),
+        processing_queue_name: names.processing_queue_name.clone(),
+        serialized_message,
+        processing_key: processing_key.to_string(),
+        lease,
+    })
+}
+
+pub fn build_redis_reliable_queue_failure_plan(
+    names: &RedisReliableQueueNames,
+    lease: ReliableQueueLease,
+    error: &str,
+    now_epoch_ms: i64,
+    retry_delay_ms: i64,
+) -> Result<RedisReliableQueueFailurePlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    let disposition = handle_reliable_queue_failure(lease, error, now_epoch_ms, retry_delay_ms);
+    match disposition {
+        ReliableQueueFailureDisposition::Retry {
+            message,
+            retry_at_epoch_ms,
+        } => Ok(RedisReliableQueueFailurePlan::Retry(
+            RedisReliableQueueRetryPlan {
+                queue_name: names.ready_queue_name.clone(),
+                serialized_message: serde_json::to_string(&message)?,
+                retry_at_epoch_ms,
+            },
+        )),
+        ReliableQueueFailureDisposition::DeadLetter(dead_letter) => Ok(
+            RedisReliableQueueFailurePlan::DeadLetter(RedisReliableQueueDeadLetterPlan {
+                queue_name: names.dead_letter_queue_name.clone(),
+                serialized_dead_letter: serde_json::to_string(&dead_letter)?,
+                dead_letter,
+            }),
+        ),
+    }
+}
+
+pub fn build_redis_reliable_queue_ack(lease: &ReliableQueueLease) -> ReliableQueueAck {
+    acknowledge_reliable_queue_message(lease)
+}
+
+pub fn validate_ack_matches_lease(
+    lease: &ReliableQueueLease,
+    ack: &ReliableQueueAck,
+) -> Result<(), RedisReliableQueueError> {
+    if ack.message_id != lease.message.id {
+        return Err(RedisReliableQueueError::AckMessageMismatch);
+    }
+    if ack.processing_key != lease.processing_key {
+        return Err(RedisReliableQueueError::AckProcessingKeyMismatch);
+    }
+    Ok(())
+}
+
+fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
+    if names.ready_queue_name.trim().is_empty()
+        || names.processing_queue_name.trim().is_empty()
+        || names.dead_letter_queue_name.trim().is_empty()
+    {
+        return Err(RedisReliableQueueError::EmptyQueueName);
+    }
+    Ok(())
+}
+
+fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueueError> {
+    if processing_key.trim().is_empty() {
+        return Err(RedisReliableQueueError::EmptyProcessingKey);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{
+        RedisReliableQueueError, RedisReliableQueueFailurePlan, build_redis_reliable_queue_ack,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
+        default_redis_reliable_queue_names, validate_ack_matches_lease,
+    };
+    use crate::reliable_queue::{build_reliable_queue_message, claim_reliable_queue_message};
+
+    #[test]
+    fn reliable_queue_redis_names_are_domain_scoped() {
+        let names = default_redis_reliable_queue_names("Export Artifact Execute");
+
+        assert_eq!(
+            names.ready_queue_name,
+            "rust-reliable:export-artifact-execute:ready"
+        );
+        assert_eq!(
+            names.processing_queue_name,
+            "rust-reliable:export-artifact-execute:processing"
+        );
+        assert_eq!(
+            names.dead_letter_queue_name,
+            "rust-reliable:export-artifact-execute:dead-letter"
+        );
+    }
+
+    #[test]
+    fn reliable_queue_redis_claim_plan_increments_attempts_and_keeps_processing_payload() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:789:2026-05-22",
+            json!({"job_id":"789"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+        let serialized = serde_json::to_string(&message).expect("message should serialize");
+
+        let plan = build_redis_reliable_queue_claim_plan(
+            &names,
+            serialized.clone(),
+            "backup-worker-1",
+            2000,
+            30_000,
+        )
+        .expect("claim plan should build");
+
+        assert_eq!(plan.source_queue_name, names.ready_queue_name);
+        assert_eq!(plan.processing_queue_name, names.processing_queue_name);
+        assert_eq!(plan.serialized_message, serialized);
+        assert_eq!(plan.processing_key, "backup-worker-1");
+        assert_eq!(plan.lease.message.attempts, 1);
+        assert_eq!(plan.lease.leased_until_epoch_ms, 32_000);
+    }
+
+    #[test]
+    fn reliable_queue_redis_ack_requires_matching_message_and_worker() {
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:456",
+            json!({"job_id":"456"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message.clone(), "export-worker-1", 1000, 10_000);
+        let ack = build_redis_reliable_queue_ack(&lease);
+
+        validate_ack_matches_lease(&lease, &ack).expect("ack should match");
+
+        let other = claim_reliable_queue_message(message, "export-worker-2", 1000, 10_000);
+        assert!(matches!(
+            validate_ack_matches_lease(&other, &ack),
+            Err(RedisReliableQueueError::AckProcessingKeyMismatch)
+        ));
+    }
+
+    #[test]
+    fn reliable_queue_redis_failure_plan_requeues_then_dead_letters() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let message = build_reliable_queue_message(
+            "maintenance_error_log_cleanup",
+            "rust.maintenance.error_log_cleanup.execute",
+            "maintenance_error_log_cleanup:30:1779380000",
+            json!({"retention_days":30}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message, "maintenance-worker-1", 1000, 10_000);
+
+        let retry =
+            build_redis_reliable_queue_failure_plan(&names, lease, "transient", 2000, 5_000)
+                .expect("failure plan should build");
+        let retry_message = match retry {
+            RedisReliableQueueFailurePlan::Retry(retry) => {
+                assert_eq!(retry.queue_name, names.ready_queue_name);
+                assert_eq!(retry.retry_at_epoch_ms, 7000);
+                serde_json::from_str(&retry.serialized_message).expect("retry message should parse")
+            }
+            RedisReliableQueueFailurePlan::DeadLetter(_) => panic!("first failure should retry"),
+        };
+
+        let second_lease =
+            claim_reliable_queue_message(retry_message, "maintenance-worker-1", 7000, 10_000);
+        let dead =
+            build_redis_reliable_queue_failure_plan(&names, second_lease, "permanent", 8000, 5_000)
+                .expect("dead-letter plan should build");
+
+        match dead {
+            RedisReliableQueueFailurePlan::DeadLetter(dead) => {
+                assert_eq!(dead.queue_name, names.dead_letter_queue_name);
+                assert_eq!(dead.dead_letter.error, "permanent");
+                assert_eq!(dead.dead_letter.failed_at_epoch_ms, 8000);
+                assert_eq!(dead.dead_letter.message.attempts, 2);
+                assert!(dead.serialized_dead_letter.contains("permanent"));
+            }
+            RedisReliableQueueFailurePlan::Retry(_) => panic!("second failure should dead-letter"),
+        }
+    }
+}

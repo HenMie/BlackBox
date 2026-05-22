@@ -44,7 +44,7 @@ def test_runtime_job_queue_contract_records_in_flight_rollback_policy_for_every_
     assert "must not both emit the same schedule_key minute" in scheduler["dual_completion_window"]
 
     reliable = _row("reliable_queue_scaffold")
-    assert "scaffold has no production in-flight work" in reliable["in_flight_rollback_policy"]
+    assert "adapter candidate has no production in-flight work" in reliable["in_flight_rollback_policy"]
     assert "must choose drain/fail/requeue per domain" in reliable["in_flight_rollback_policy"]
 
 
@@ -115,14 +115,17 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
         reliable_queue["task_name"]
         == "rust.reliable_queue.claim_ack_retry_dead_letter"
     )
-    assert "not wired to production workers" in reliable_queue["producer_owner"]
-    assert "current Redis list/BRPOP queues" in reliable_queue["consumer_owner"]
+    assert "adapter candidate only" in reliable_queue["producer_owner"]
+    assert "RPOPLPUSH" in reliable_queue["consumer_owner"]
+    assert "LREM" in reliable_queue["consumer_owner"]
+    assert "LPUSH retry/dead-letter" in reliable_queue["consumer_owner"]
     assert (
         "generic reliable queue is not yet wired to all production queues"
         in reliable_queue["visibility_timeout"]
     )
     assert "Phase 2 prep only" in reliable_queue["stop_line"]
     assert "does not replace TaskIQ" in reliable_queue["stop_line"]
+    assert "existing production worker dequeue paths" in reliable_queue["stop_line"]
     assert "production job runtime" in reliable_queue["stop_line"]
 
 
