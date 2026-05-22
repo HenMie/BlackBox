@@ -139,6 +139,13 @@ def _raise_backup_control_plane_error(err: CandidateWriteClientError) -> None:
     )
 
 
+def _raise_backup_export_restore_emitter_disabled() -> None:
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Python backup/export/restore emitter disabled",
+    )
+
+
 def _validate_candidate_start_status(
     payload: dict[str, object],
     *,
@@ -1235,6 +1242,9 @@ async def trigger_backup(
         except CandidateWriteClientError as err:
             _raise_backup_control_plane_error(err)
 
+    if not get_settings().PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED:
+        _raise_backup_export_restore_emitter_disabled()
+
     job = AsyncJob(
         user_id=user.id,
         job_type=JobType.BACKUP,
@@ -1297,6 +1307,9 @@ async def trigger_restore(
         except CandidateWriteClientError as err:
             _raise_backup_control_plane_error(err)
 
+    if not get_settings().PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED:
+        _raise_backup_export_restore_emitter_disabled()
+
     # Create async job
     job = AsyncJob(
         user_id=user.id,
@@ -1345,6 +1358,9 @@ async def trigger_export(
             ) from exc
         except CandidateWriteClientError as err:
             _raise_backup_control_plane_error(err)
+
+    if not get_settings().PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED:
+        _raise_backup_export_restore_emitter_disabled()
 
     job = AsyncJob(
         user_id=user.id,

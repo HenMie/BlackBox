@@ -1329,6 +1329,9 @@ work:
    `PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and
    `PYTHON_RESTORE_WORKER_ENABLED` now provide default-on future stop-consuming
    control surfaces for Python backup/export/restore workers,
+   `PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` now provides a default-on
+   future stop-writing control surface for Python backup/export/restore
+   emitters before Python `AsyncJob` creation / TaskIQ enqueue,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
    `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future
@@ -1347,6 +1350,7 @@ work:
    **not** memory rebuild table-fill/all Python worker shutdown proof,
    **not** memory rebuild emitter shutdown proof,
    **not** backup/export/restore Python worker shutdown proof,
+   **not** backup/export/restore emitter shutdown proof,
    **not** moments/diary Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,

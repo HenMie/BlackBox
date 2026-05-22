@@ -27,6 +27,9 @@ def _base_env():
         "PYTHON_BACKUP_WORKER_ENABLED": os.environ.get("PYTHON_BACKUP_WORKER_ENABLED"),
         "PYTHON_EXPORT_WORKER_ENABLED": os.environ.get("PYTHON_EXPORT_WORKER_ENABLED"),
         "PYTHON_RESTORE_WORKER_ENABLED": os.environ.get("PYTHON_RESTORE_WORKER_ENABLED"),
+        "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED": os.environ.get(
+            "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED"
+        ),
         "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED": os.environ.get(
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"
         ),
@@ -113,6 +116,7 @@ def test_settings_defaults_python_cron_emitters_enabled_true():
     assert settings.PYTHON_BACKUP_WORKER_ENABLED is True
     assert settings.PYTHON_EXPORT_WORKER_ENABLED is True
     assert settings.PYTHON_RESTORE_WORKER_ENABLED is True
+    assert settings.PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED is True
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is True
     assert settings.PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED is True
     assert settings.PYTHON_MOMENTS_WORKER_ENABLED is True
@@ -131,6 +135,7 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     os.environ["PYTHON_BACKUP_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_EXPORT_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_RESTORE_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED"] = "false"
     os.environ["PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED"] = "false"
     os.environ["PYTHON_MOMENTS_WORKER_ENABLED"] = "false"
@@ -147,6 +152,7 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     assert settings.PYTHON_BACKUP_WORKER_ENABLED is False
     assert settings.PYTHON_EXPORT_WORKER_ENABLED is False
     assert settings.PYTHON_RESTORE_WORKER_ENABLED is False
+    assert settings.PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED is False
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is False
     assert settings.PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED is False
     assert settings.PYTHON_MOMENTS_WORKER_ENABLED is False

@@ -1003,6 +1003,37 @@ async def test_trigger_backup(client, mock_db, backup_materialize_mocks):
 
 
 @pytest.mark.asyncio
+async def test_trigger_backup_python_emitter_gate_returns_503_before_async_job_or_enqueue(
+    client,
+    mock_db,
+):
+    mock_db.add = MagicMock()
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_settings",
+            return_value=MagicMock(PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED=False),
+        ),
+        patch("app.routers.backup.backup_user_task") as mock_backup_task,
+    ):
+        mock_backup_task.kiq = AsyncMock()
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Python backup/export/restore emitter disabled"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
+    mock_backup_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_trigger_backup_candidate_write_path_skips_python_async_job_creation_and_writer_enqueue(
     client,
     mock_db,
@@ -1424,6 +1455,34 @@ async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     assert "job_id" in data
     backup_materialize_mocks["export_start"].assert_awaited_once_with(job_id=str(JOB_ID))
     mock_export_start.assert_awaited_once_with(user_id=USER_ID)
+    mock_export_task.kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_trigger_export_python_emitter_gate_returns_503_before_async_job_or_enqueue(
+    client,
+    mock_db,
+):
+    mock_db.add = MagicMock()
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_settings",
+            return_value=MagicMock(PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED=False),
+        ),
+        patch("app.routers.backup.export_user_task") as mock_export_task,
+    ):
+        mock_export_task.kiq = AsyncMock()
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Python backup/export/restore emitter disabled"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
     mock_export_task.kiq.assert_not_awaited()
 
 
@@ -2692,6 +2751,46 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
     )
     mock_task.kiq.assert_not_awaited()
     backup_materialize_mocks["restore_start"].assert_awaited_once_with(job_id=str(JOB_ID))
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_python_emitter_gate_returns_503_before_async_job_or_enqueue(
+    client,
+    mock_db,
+):
+    mock_db.add = MagicMock()
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_settings",
+            return_value=MagicMock(PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED=False),
+        ),
+        patch("app.routers.backup.restore_user_task") as mock_restore_task,
+    ):
+        mock_list.return_value = [
+            {
+                "filename": "backup-2026.tar.gz",
+                "date": "2026-02-09",
+                "size_bytes": 1024,
+                "size_human": "1.0 KB",
+            }
+        ]
+        mock_restore_task.kiq = AsyncMock()
+        resp = await client.post(
+            "/api/v1/data/restore",
+            json={"filename": "backup-2026.tar.gz"},
+        )
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Python backup/export/restore emitter disabled"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
+    mock_restore_task.kiq.assert_not_awaited()
 
 
 @pytest.mark.asyncio
