@@ -53,6 +53,37 @@ class TestGetRebuildEstimate:
 
 class TestMemoryRebuildTaskMissingJob:
     @pytest.mark.asyncio
+    async def test_worker_disabled_skips_without_database(self):
+        mock_async_session = MagicMock(
+            side_effect=AssertionError("async_session should not run")
+        )
+        mock_rebuild_vectors = AsyncMock(
+            side_effect=AssertionError("rebuild_vectors should not run")
+        )
+
+        with (
+            patch(
+                "app.services.memory_rebuild.get_settings",
+                return_value=MagicMock(PYTHON_MEMORY_REBUILD_WORKER_ENABLED=False),
+            ),
+            patch("app.services.memory_rebuild.async_session", mock_async_session),
+            patch("app.services.memory_rebuild.rebuild_vectors", mock_rebuild_vectors),
+        ):
+            result = await memory_rebuild_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                str(uuid.uuid4()),
+                "vectors",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_memory_rebuild_worker_disabled",
+        }
+        mock_async_session.assert_not_called()
+        mock_rebuild_vectors.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_returns_public_not_found_error_when_job_missing(self):
         mock_session = AsyncMock()
         mock_session.commit = AsyncMock()

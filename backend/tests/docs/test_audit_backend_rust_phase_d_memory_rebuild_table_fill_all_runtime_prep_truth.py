@@ -215,6 +215,27 @@ def test_memory_rebuild_service_missing_python_apply_loop_fails_audit():
     )
 
 
+def test_memory_rebuild_service_missing_python_worker_gate_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/memory_rebuild.py").read_text()
+    summary = _summary(
+        module,
+        memory_rebuild_service=service.replace(
+            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["memory_rebuild_service_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
 def test_table_fill_apply_plan_missing_stop_line_fails_audit():
     module = _load_module()
     source = (

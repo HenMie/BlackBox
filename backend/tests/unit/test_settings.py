@@ -21,6 +21,9 @@ def _base_env():
         "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED": os.environ.get(
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED"
         ),
+        "PYTHON_MEMORY_REBUILD_WORKER_ENABLED": os.environ.get(
+            "PYTHON_MEMORY_REBUILD_WORKER_ENABLED"
+        ),
         "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED": os.environ.get(
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"
         ),
@@ -95,6 +98,7 @@ def test_settings_defaults_python_cron_emitters_enabled_true():
     assert settings.PYTHON_MOMENTS_CRON_ENABLED is True
     assert settings.PYTHON_DIARY_CRON_ENABLED is True
     assert settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED is True
+    assert settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED is True
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is True
 
 
@@ -105,6 +109,7 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     os.environ["PYTHON_MOMENTS_CRON_ENABLED"] = "false"
     os.environ["PYTHON_DIARY_CRON_ENABLED"] = "false"
     os.environ["PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_MEMORY_REBUILD_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED"] = "false"
 
     settings = Settings(_env_file=None)
@@ -113,4 +118,5 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     assert settings.PYTHON_MOMENTS_CRON_ENABLED is False
     assert settings.PYTHON_DIARY_CRON_ENABLED is False
     assert settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED is False
     assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is False

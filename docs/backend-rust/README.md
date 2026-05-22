@@ -1314,6 +1314,8 @@ work:
    retry/dead-letter queue materialization, and
    `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory writeback and finalize workers,
+   `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
+   for the Python memory rebuild worker that still owns `table_fill` / `all`,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -1325,6 +1327,7 @@ work:
    storage/artifact ownership handoff, **not** production reliable-queue
    runtime integration, **not** production scheduler lock integration,
    **not** memory writeback Python worker shutdown proof,
+   **not** memory rebuild table-fill/all Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,

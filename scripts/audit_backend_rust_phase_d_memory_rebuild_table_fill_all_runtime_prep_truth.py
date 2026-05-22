@@ -618,6 +618,8 @@ def audit_memory_rebuild_service(content: str) -> dict[str, bool]:
             "batch_source_message_ids = (",
             "_table_fill_batch_source_message_ids(batch_messages)",
             "if rust_candidate_write_enabled()",
+            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "python_memory_rebuild_worker_disabled",
             "apply_result = await apply_fill_instructions(",
             "source_message_ids=batch_source_message_ids or None",
             "async def rebuild_all(",

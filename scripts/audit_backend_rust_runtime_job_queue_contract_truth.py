@@ -460,6 +460,10 @@ def audit_python_taskiq_truth(
             backend_config,
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = True",
         ),
+        "backend_config_exposes_default_on_memory_rebuild_worker_gate": _has_all(
+            backend_config,
+            "PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = True",
+        ),
         "backend_config_exposes_default_on_error_log_cleanup_worker_gate": _has_all(
             backend_config,
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
@@ -498,6 +502,8 @@ def audit_python_taskiq_truth(
             memory_rebuild,
             "@broker.task",
             "async def memory_rebuild_task",
+            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "python_memory_rebuild_worker_disabled",
             "table_fill",
         )
         and _has_all(
@@ -538,6 +544,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "export/backup artifact workers and error-log cleanup now have Rust candidate",
             "retry/dead-letter queue materialization",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
+            "`PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
@@ -553,6 +560,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** production reliable-queue runtime integration",
             "**not** production scheduler lock integration",
             "**not** memory writeback Python worker shutdown proof",
+            "**not** memory rebuild table-fill/all Python worker shutdown proof",
             "**not** production export/backup/error-log cleanup stop-consuming",
             "**not** live Redis duplicate-suppression proof under production cron",
             "**not** broad public `/api` cutover",
@@ -583,6 +591,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "error-log cleanup",
             "export/backup artifact workers",
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
+            "PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
         ),
@@ -596,6 +605,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove production reliable-queue runtime integration",
             "does **not** prove production scheduler lock integration",
             "does **not** prove memory writeback Python worker shutdown",
+            "does **not** prove memory rebuild table-fill/all Python worker shutdown",
             "does **not** prove production export/backup/error-log cleanup stop-consuming",
             "does **not** prove error-log cleanup Python worker shutdown",
             "does **not** prove live Redis duplicate-suppression proof under production cron",

@@ -7,6 +7,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.constants import JobStatus, MemoryRebuildMode
 from app.db import async_session
 from app.models.ai_character import AICharacter
@@ -738,6 +739,13 @@ async def memory_rebuild_task(
     and dispatches to the appropriate rebuild function based on mode.
     When start_from > 0, runs in incremental mode without clearing existing data.
     """
+    settings = get_settings()
+    if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:
+        return {
+            "status": "skipped",
+            "reason": "python_memory_rebuild_worker_disabled",
+        }
+
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     jid = uuid.UUID(job_id)
