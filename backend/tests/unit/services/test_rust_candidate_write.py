@@ -3050,6 +3050,49 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
 
 
 @pytest.mark.asyncio
+async def test_cleanup_retention_execute_rejects_malformed_candidate_lists():
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "keep": 2,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 0,
+            "retained_count": 2,
+            "retained_candidates": [{"filename": "newer.tar.gz", "path": "/app/storage/backups/user/newer.tar.gz"}],
+            "removed_candidates": [{"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [{"candidate": {"filename": "bad.tar.gz"}, "reason": "missing_path"}],
+            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="cleanup retention execute response validation failed",
+        ):
+            await execute_candidate_cleanup_retention(
+                user_id=USER_ID,
+                artifact_class="backup",
+                keep=2,
+            )
+
+
+@pytest.mark.asyncio
 async def test_cleanup_retention_preview_omits_keep_when_not_supplied():
     client = _successful_async_client({"preview_only": True})
 

@@ -1667,10 +1667,210 @@ async def execute_candidate_cleanup_retention(
     }
     if keep is not None:
         payload["keep"] = keep
-    return await _post_candidate_write(
-        "/_internal/candidate-write/cleanup/retention-execute",
-        payload,
+    return _validate_candidate_cleanup_retention_execute(
+        await _post_candidate_write(
+            "/_internal/candidate-write/cleanup/retention-execute",
+            payload,
+        ),
+        expected_artifact_class=artifact_class,
+        expected_keep=keep,
     )
+
+
+def _is_strict_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_candidate_cleanup_retention_candidate(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if set(payload.keys()) != {"filename", "path"}:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    if not isinstance(payload["filename"], str) or not isinstance(payload["path"], str):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    return payload
+
+
+def _validate_candidate_cleanup_retention_skipped_candidate(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if set(payload.keys()) != {"candidate", "reason"}:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    candidate = payload["candidate"]
+    if not isinstance(candidate, dict) or not isinstance(payload["reason"], str):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    _validate_candidate_cleanup_retention_candidate(candidate)
+    return payload
+
+
+def _validate_candidate_cleanup_retention_execute_cleanup(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if set(payload.keys()) != {"removed_count", "skipped_count", "skipped"}:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    removed_count = payload["removed_count"]
+    skipped_count = payload["skipped_count"]
+    skipped = payload["skipped"]
+    if (
+        not _is_strict_int(removed_count)
+        or removed_count < 0
+        or not _is_strict_int(skipped_count)
+        or skipped_count < 0
+        or not isinstance(skipped, list)
+    ):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    for item in skipped:
+        if not isinstance(item, dict):
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            )
+        _validate_candidate_cleanup_retention_skipped_candidate(item)
+    return payload
+
+
+def _validate_candidate_cleanup_retention_execute(
+    payload: dict[str, object],
+    *,
+    expected_artifact_class: str,
+    expected_keep: int | None,
+) -> dict[str, object]:
+    expected_keys = {
+        "artifact_class",
+        "owner_user_id",
+        "directory",
+        "keep",
+        "removed_count",
+        "skipped_count",
+        "ignored_non_archive_count",
+        "retained_count",
+        "retained_candidates",
+        "removed_candidates",
+        "skipped_candidates",
+        "skipped_candidate_reasons",
+        "cleanup",
+        "executed",
+        "stop_line",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    if payload["artifact_class"] != expected_artifact_class or not isinstance(
+        payload["directory"], str
+    ):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    if payload["owner_user_id"] is not None:
+        try:
+            owner_user_id = uuid.UUID(str(payload["owner_user_id"]))
+        except ValueError:
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            ) from None
+        if owner_user_id.int == 0:
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            )
+    if not _is_strict_int(payload["keep"]) or payload["keep"] < 0:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    if expected_keep is not None and payload["keep"] != expected_keep:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    for key in ("removed_count", "skipped_count", "ignored_non_archive_count", "retained_count"):
+        if not _is_strict_int(payload[key]) or payload[key] < 0:
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            )
+    for key in ("retained_candidates", "removed_candidates", "skipped_candidates"):
+        value = payload[key]
+        if not isinstance(value, list):
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            )
+        for item in value:
+            if not isinstance(item, dict):
+                raise CandidateWriteClientError(
+                    "Rust cleanup retention execute response validation failed",
+                    status_code=502,
+                    body={"error": "Rust cleanup retention execute response validation failed"},
+                )
+            _validate_candidate_cleanup_retention_candidate(item)
+    skipped_candidate_reasons = payload["skipped_candidate_reasons"]
+    if not isinstance(skipped_candidate_reasons, list):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    for item in skipped_candidate_reasons:
+        if not isinstance(item, dict):
+            raise CandidateWriteClientError(
+                "Rust cleanup retention execute response validation failed",
+                status_code=502,
+                body={"error": "Rust cleanup retention execute response validation failed"},
+            )
+        _validate_candidate_cleanup_retention_skipped_candidate(item)
+    cleanup = payload["cleanup"]
+    if not isinstance(cleanup, dict):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    _validate_candidate_cleanup_retention_execute_cleanup(cleanup)
+    if payload["executed"] is not True or not isinstance(payload["stop_line"], str):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    return payload
 
 
 async def plan_candidate_restore_archive_preflight(
