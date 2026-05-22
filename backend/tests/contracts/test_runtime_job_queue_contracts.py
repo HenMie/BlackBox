@@ -29,6 +29,25 @@ def test_runtime_job_queue_contract_has_expected_domains():
     ]
 
 
+def test_runtime_job_queue_contract_records_in_flight_rollback_policy_for_every_domain():
+    for row in QUEUE_FIXTURE["contracts"]:
+        assert row["in_flight_rollback_policy"].startswith(("drain:", "fail:", "requeue:"))
+        assert row["dual_completion_window"].startswith(("forbidden:", "forbidden by contract only:"))
+
+    backup = _row("backup_artifact_execute")
+    assert "drain:" in backup["in_flight_rollback_policy"]
+    assert "job_id/target_date" in backup["in_flight_rollback_policy"]
+    assert "must not both write/close out" in backup["dual_completion_window"]
+
+    scheduler = _row("python_scheduler_cron_domains")
+    assert "Python scheduler as sole production producer" in scheduler["in_flight_rollback_policy"]
+    assert "must not both emit the same schedule_key minute" in scheduler["dual_completion_window"]
+
+    reliable = _row("reliable_queue_scaffold")
+    assert "scaffold has no production in-flight work" in reliable["in_flight_rollback_policy"]
+    assert "must choose drain/fail/requeue per domain" in reliable["in_flight_rollback_policy"]
+
+
 def test_runtime_job_queue_contract_keeps_restore_trigger_python_runtime_explicit():
     restore = _row("restore_trigger_to_python_taskiq")
 

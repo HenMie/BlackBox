@@ -103,6 +103,43 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
     )
 
 
+def test_fixture_missing_in_flight_policy_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_fixture=fixture.replace(
+            "active Rust export job_id finishes",
+            "export rollback policy removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_source_missing_dual_completion_field_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_contracts_rs=source.replace(
+            "pub dual_completion_window: String,",
+            "pub removed_dual_completion_window: String,",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
     module = _load_module()
     fixture = (

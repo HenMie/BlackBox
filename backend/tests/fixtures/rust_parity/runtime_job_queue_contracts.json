@@ -12,6 +12,8 @@
       "visibility_timeout": "none; Redis BRPOP removes the item when consumed",
       "dead_letter": "none; terminal progress/error status is the current failure surface",
       "rollback_target": "Python TaskIQ memory_writeback_task / memory_writeback_finalize_task",
+      "in_flight_rollback_policy": "drain: let already-claimed Rust execute messages finish to a terminal progress state; rollback keeps Python finalize as the follow-up owner and does not requeue the same command into both runtimes",
+      "dual_completion_window": "forbidden: Rust execute and Python memory_writeback_task must not both process the same ordered message_ids; Python finalize is allowed only as the explicit Rust follow-up path",
       "stop_line": "Rust execute ownership does not retire the Python auto-fill/result-shaping finalize path."
     },
     {
@@ -26,6 +28,8 @@
       "visibility_timeout": "TaskIQ/Redis semantics",
       "dead_letter": "not proven in Rust runtime",
       "rollback_target": "Python TaskIQ worker",
+      "in_flight_rollback_policy": "drain: already-emitted TaskIQ finalize messages finish in Python before any future Rust finalize owner is enabled",
+      "dual_completion_window": "forbidden: Python finalize and a future Rust finalize must not both close out the same execute_result/message_ids",
       "stop_line": "Presence of this contract proves the Rust worker still hands successful/partial writeback follow-up back to Python."
     },
     {
@@ -40,6 +44,8 @@
       "visibility_timeout": "none; Redis BRPOP removes the item when consumed",
       "dead_letter": "none; AsyncJob failed status is the current failure surface",
       "rollback_target": "Python memory_rebuild_task",
+      "in_flight_rollback_policy": "drain: active Rust vectors jobs finish or write failed/cancelled AsyncJob status before rollback re-enables Python vectors ownership",
+      "dual_completion_window": "forbidden: Python memory_rebuild_task and Rust memory-rebuild-worker must not both mutate vectors for the same AsyncJob job_id",
       "stop_line": "Vectors mode only; table_fill/all, auto-fill orchestration, scheduler ownership, and public /api/v1/memory traffic remain Python-owned."
     },
     {
@@ -54,6 +60,8 @@
       "visibility_timeout": "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented",
       "dead_letter": "rust-export-artifact-dead-letter receives failed envelopes after 3 attempts; live storage/artifact handoff still not proven",
       "rollback_target": "Python export_user_task",
+      "in_flight_rollback_policy": "drain: active Rust export job_id finishes through Rust closeout or fails/dead-letters before Python export_user_task rollback handles new export jobs",
+      "dual_completion_window": "forbidden: Python export_user_task and Rust export-worker must not both write/close out the same export AsyncJob job_id",
       "stop_line": "Export trigger/worker retry progress is not storage/artifact owner handoff, production reliable-queue integration, or broad /api cutover."
     },
     {
@@ -68,6 +76,8 @@
       "visibility_timeout": "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented",
       "dead_letter": "rust-backup-artifact-dead-letter receives failed envelopes after 3 attempts; backup cleanup-coupled handoff and live storage/artifact ownership still not proven",
       "rollback_target": "Python backup_user_task / backup_cron_task",
+      "in_flight_rollback_policy": "drain: active Rust backup job_id/target_date finishes through Rust closeout or fails/dead-letters before Python backup rollback handles new backup jobs",
+      "dual_completion_window": "forbidden: Python backup_user_task/backup_cron_task and Rust backup-worker must not both write/close out the same backup AsyncJob job_id",
       "stop_line": "Manual/cron producer retry progress does not prove backup storage/artifact ownership, cleanup ownership, scheduler handoff, production reliable-queue integration, or rollback discoverability after real handoff."
     },
     {
@@ -82,6 +92,8 @@
       "visibility_timeout": "TaskIQ/Redis semantics",
       "dead_letter": "not proven in Rust runtime",
       "rollback_target": "Python POST /api/v1/data/restore router and restore_user_task",
+      "in_flight_rollback_policy": "drain: already-enqueued Python restore_user_task jobs remain on Python; Rust exact-match trigger rollback switches new restore ingress back to Python router",
+      "dual_completion_window": "forbidden: a future Rust restore executor must not run in parallel with Python restore_user_task for the same restore AsyncJob/filename",
       "stop_line": "Exact restore trigger ingress is not restore runtime, import closeout, uploads extraction, or storage/artifact rollback handoff."
     },
     {
@@ -96,6 +108,8 @@
       "visibility_timeout": "TaskIQ/Redis semantics",
       "dead_letter": "not proven in Rust scheduler",
       "rollback_target": "Python TaskIQ scheduler",
+      "in_flight_rollback_policy": "drain: keep Python scheduler as sole production producer until Rust scheduler has a live lease proof; rollback leaves cron production on Python",
+      "dual_completion_window": "forbidden: Python TaskIQ scheduler and a future Rust scheduler must not both emit the same schedule_key minute for backup/diary/moments",
       "stop_line": "Rust has no production scheduler owner or live Redis duplicate-suppression proof for diary/moments/full cron runtime yet."
     },
     {
@@ -110,6 +124,8 @@
       "visibility_timeout": "TaskIQ/Redis semantics",
       "dead_letter": "not proven in Rust runtime",
       "rollback_target": "Python memory_rebuild_task",
+      "in_flight_rollback_policy": "drain: table_fill/all jobs remain Python TaskIQ-owned; future rollback must let active Python jobs finish before any Rust table-fill owner is enabled",
+      "dual_completion_window": "forbidden: Python table_fill/all and Rust vectors/table-fill runtimes must not both mutate the same rebuild AsyncJob job_id",
       "stop_line": "Rust vectors-mode runtime does not migrate table_fill/all or auto-fill orchestration."
     },
     {
@@ -124,6 +140,8 @@
       "visibility_timeout": "300000 ms Rust maintenance worker visibility window contract",
       "dead_letter": "rust-maintenance-error-log-cleanup-dead-letter queue receives failed envelopes after 3 attempts; live operational promotion still not proven",
       "rollback_target": "Python admin cleanup route and Python TaskIQ worker",
+      "in_flight_rollback_policy": "drain: active Rust cleanup envelopes finish/retry/dead-letter before Python cleanup rollback handles new retention cleanup requests",
+      "dual_completion_window": "forbidden: Python cleanup_error_logs_task and Rust maintenance worker must not both delete for the same retention_days/requested_at cleanup envelope",
       "stop_line": "Maintenance cleanup now has Rust trigger/worker candidate path with retry/dead-letter queue materialization, but Python stop-consuming, scheduler transfer, live operational proof, broad admin ownership, and Python retirement remain unproven."
     },
     {
@@ -138,6 +156,8 @@
       "visibility_timeout": "pure Rust lease deadline model; export/backup and maintenance cleanup have envelope attempt/dead-letter materialization, but the generic reliable queue is not yet wired to all production queues",
       "dead_letter": "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp",
       "rollback_target": "current BRPOP/ListQueueBroker paths remain production rollback/current path",
+      "in_flight_rollback_policy": "fail: scaffold has no production in-flight work; any production adoption must choose drain/fail/requeue per domain before wiring",
+      "dual_completion_window": "forbidden by contract only: scaffold adoption must not introduce a dual consumer over an existing Redis/TaskIQ queue without a domain-specific owner gate",
       "stop_line": "Reliable queue scaffold plus the export/backup and maintenance retry/dead-letter candidates is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing non-artifact/non-maintenance Redis worker dequeue paths, or any broad production job runtime."
     },
     {
@@ -152,6 +172,8 @@
       "visibility_timeout": "Rust Redis adapter can materialize SET PX NX lock writes; not wired to production cron",
       "dead_letter": "n/a scaffold; no production scheduler dead-letter lane",
       "rollback_target": "Python TaskIQ scheduler remains current production and rollback path",
+      "in_flight_rollback_policy": "fail: scaffold has no production in-flight work; any production adoption must define duplicate-suppression rollback before wiring cron",
+      "dual_completion_window": "forbidden by contract only: scaffold adoption must not run alongside Python TaskIQ scheduler for the same schedule_key without a live lease owner proof",
       "stop_line": "Scheduler lock Redis adapter is Phase 2 prep only and does not replace Python TaskIQ scheduler, prove live duplicate-suppression under production cron, transfer diary/moments/full cron ownership, or retire Python."
     }
   ]

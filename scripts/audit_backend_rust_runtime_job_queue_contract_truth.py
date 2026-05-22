@@ -123,10 +123,12 @@ def audit_runtime_job_queue_contract_catalog(
             "pub struct RuntimeJobQueueContract",
             "pub struct RuntimeJobQueueContracts",
             "pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts",
-            "visibility_timeout",
-            "dead_letter",
-            "rollback_target",
-            "stop_line",
+            "pub visibility_timeout: String,",
+            "pub dead_letter: String,",
+            "pub rollback_target: String,",
+            "pub in_flight_rollback_policy: String,",
+            "pub dual_completion_window: String,",
+            "pub stop_line: String,",
         ),
         "restore_trigger_keeps_python_runtime_stop_line": _has_all(
             json.dumps(rows["restore_trigger_to_python_taskiq"], sort_keys=True),
@@ -134,6 +136,8 @@ def audit_runtime_job_queue_contract_catalog(
             "python TaskIQ restore worker",
             "no Rust restore executor idempotency key",
             "Exact restore trigger ingress is not restore runtime",
+            "already-enqueued Python restore_user_task jobs remain on Python",
+            "must not run in parallel with Python restore_user_task",
         ),
         "scheduler_contract_keeps_no_rust_scheduler_truth": _has_all(
             json.dumps(rows["python_scheduler_cron_domains"], sort_keys=True),
@@ -143,12 +147,39 @@ def audit_runtime_job_queue_contract_catalog(
             "no production leader-election key is wired yet",
             "Rust has no production scheduler owner",
             "live Redis duplicate-suppression proof",
+            "Python scheduler as sole production producer",
+            "must not both emit the same schedule_key minute",
         ),
         "table_fill_all_keeps_python_runtime_truth": _has_all(
             json.dumps(rows["memory_rebuild_table_fill_all"], sort_keys=True),
             "app.services.memory_rebuild:memory_rebuild_task",
             "python TaskIQ worker",
             "Rust vectors-mode runtime does not migrate table_fill/all",
+        ),
+        "runtime_contracts_record_in_flight_policy_and_dual_completion_for_every_domain": all(
+            _has_all(
+                json.dumps(row, sort_keys=True),
+                "in_flight_rollback_policy",
+                "dual_completion_window",
+            )
+            and str(row.get("in_flight_rollback_policy", "")).startswith(
+                ("drain:", "fail:", "requeue:")
+            )
+            and str(row.get("dual_completion_window", "")).startswith(
+                ("forbidden:", "forbidden by contract only:")
+            )
+            for row in rows.values()
+        ),
+        "runtime_contracts_make_key_in_flight_policies_executable": _has_all(
+            json.dumps(rows, sort_keys=True),
+            "active Rust export job_id finishes",
+            "active Rust backup job_id/target_date finishes",
+            "active Rust cleanup envelopes finish/retry/dead-letter",
+            "scaffold has no production in-flight work",
+            "must choose drain/fail/requeue per domain before wiring",
+            "must not both write/close out the same export AsyncJob job_id",
+            "must not both write/close out the same backup AsyncJob job_id",
+            "must not both delete for the same retention_days/requested_at cleanup envelope",
         ),
         "rust_worker_lanes_keep_nonclaim_stop_lines": _has_all(
             json.dumps(rows, sort_keys=True),
@@ -642,6 +673,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
+            "in-flight rollback policy and dual-completion stop-lines",
             "export/backup artifact workers and error-log cleanup now have Rust candidate",
             "retry/dead-letter queue materialization",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
@@ -701,6 +733,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/routers/moments.py",
             "backend/app/services/backup_restore.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
+            "in-flight rollback policy",
+            "dual-completion",
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
             "error-log cleanup",

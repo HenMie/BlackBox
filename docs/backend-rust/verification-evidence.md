@@ -751,11 +751,11 @@ to confirm `runtime_job_queue_contracts.rs`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
 `backend/app/routers/memory.py`, `backend/app/routers/backup.py`,
 `backend/app/routers/moments.py`, `backend/app/services/backup_restore.py`, Python cron/task modules, the Rust API parity surface, README, and verification
-summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
+summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract plus in-flight rollback policy and dual-completion stop-lines.
 The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory writeback and finalize workers, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory rebuild worker that still owns `table_fill` / `all`, `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python memory rebuild emitters in the memory rebuild API and backup/restore vector-rebuild follow-up path, `PYTHON_BACKUP_WORKER_ENABLED` / `PYTHON_EXPORT_WORKER_ENABLED` / `PYTHON_RESTORE_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for the Python backup/export/restore workers, `PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python backup/export/restore emitters before Python `AsyncJob` creation / TaskIQ enqueue, `PYTHON_MOMENTS_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the moment comment AI-reply enqueue path, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` provides a default-on future stop-consuming control surface, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the Python admin error-log cleanup emitter while real stop-consuming, stop-writing, and live operational promotion proof remain open.
 `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
-backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains. The export/backup artifact workers now carry candidate
+backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains, records drain/fail/requeue in-flight rollback policy for every domain, and marks dual-completion windows as forbidden contract state rather than live shutdown proof. The export/backup artifact workers now carry candidate
 3-attempt retry/dead-letter envelope materialization, matching the error-log
 cleanup candidate lane, while still stopping below live operational promotion:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -772,6 +772,7 @@ This verification maps runtime job queue contract truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
 - it does **not** prove production scheduler lock integration
+- it records per-domain in-flight rollback policy and forbidden dual-completion windows; it does **not** prove live drain, failover, requeue, or old-consumer shutdown execution
 - it records that `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` defaults on and can skip Python memory writeback/finalize workers when explicitly disabled; it does **not** prove memory writeback Python worker shutdown
 - it records that `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` defaults on and can skip the Python memory rebuild worker when explicitly disabled; it does **not** prove memory rebuild table-fill/all Python worker shutdown
 - it records that `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` defaults on and can skip Python memory rebuild emitters before AsyncJob creation / TaskIQ enqueue when explicitly disabled; it does **not** prove memory rebuild emitter shutdown
@@ -2859,6 +2860,32 @@ This verification maps Phase 1 observability/foundation only:
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove any new route-family owner flip
+- it does **not** prove Python retirement
+
+## Runtime queue in-flight rollback policy evidence
+
+Fresh verification on 2026-05-22:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime_job_queue_contracts --quiet`
+- `cd backend && uv run --frozen --python /opt/homebrew/opt/python@3.13/libexec/bin/python3 --with-requirements requirements-test.txt pytest tests/contracts/test_runtime_job_queue_contracts.py tests/docs/test_audit_backend_rust_runtime_job_queue_contract_truth.py -q`
+- `python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit`
+
+Result:
+
+- PASS: `runtime_job_queue_contracts.rs` and `runtime_job_queue_contracts.json` now carry `in_flight_rollback_policy` and `dual_completion_window` for every runtime domain.
+- PASS: key Rust-owned/candidate lanes require drain before rollback (`export`, `backup`, `maintenance cleanup`, `memory rebuild vectors`) while scaffolds stay `fail:` because they have no production in-flight work.
+- PASS: dual-completion windows are explicitly forbidden for job id / schedule key / cleanup envelope identities before any future owner movement.
+
+This verification maps Phase 2 runtime policy truth only:
+
+- it does **not** prove live drain execution
+- it does **not** prove production failover or requeue execution
+- it does **not** prove old-consumer shutdown
+- it does **not** prove production reliable-queue runtime integration
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 ## Rust reliable queue scaffold evidence

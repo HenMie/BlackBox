@@ -1316,6 +1316,7 @@ work:
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
    stop-lines executable. This freezes current truth that the Rust runtime
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
+   in-flight rollback policy and dual-completion stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    export/backup artifact workers and error-log cleanup now have Rust candidate
    retry/dead-letter queue materialization, and
@@ -1341,7 +1342,9 @@ work:
    `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
    for Python moments publish/AI-reply and diary generation workers,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
-   scheduler still owns diary/moments/full cron evaluation, and Rust
+   scheduler still owns diary/moments/full cron evaluation, in-flight job
+   handling remains drain/fail/requeue policy evidence only, dual-completion
+   windows remain forbidden by contract rather than live shutdown proof, and Rust
    vectors-mode memory rebuild does not migrate `table_fill` / `all`. The
    runtime job queue contract truth audit is **not** full runtime/scheduler
    handoff, **not** Rust restore executor ownership, **not** diary/moments
