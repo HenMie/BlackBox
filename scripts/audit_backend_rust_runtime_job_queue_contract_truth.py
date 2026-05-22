@@ -19,6 +19,9 @@ SCHEDULER_LOCK_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
 SCHEDULER_LOCK_REDIS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock_redis.rs"
 )
+WORKER_OWNER_FLIP_GUARD_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+)
 ERROR_LOG_CLEANUP_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
 )
@@ -369,6 +372,71 @@ def audit_scheduler_lock_redis_adapter_source(source: str) -> dict[str, bool]:
         ),
     }
 
+
+
+def audit_worker_owner_flip_guard_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "worker_owner_flip_guard_declares_supported_domain_gate": _has_all(
+            normalized,
+            "pub const WORKER_OWNER_FLIP_GUARD_STOP_LINE: &str =",
+            "pub struct WorkerOwnerFlipGuardInput",
+            "pub struct WorkerOwnerFlipGuardDecision",
+            "pub fn evaluate_worker_owner_flip_guard(",
+            '"memory_writeback_finalize" | "memory_rebuild_table_fill_all" | "export_artifact_execute"',
+            '| "backup_artifact_execute" | "restore_executor" | "maintenance_error_log_cleanup"',
+            '| "moments_publish_ai_reply" | "diary_generation"',
+            "rust_worker_owner_flip_allowed: bool",
+        ),
+        "worker_owner_flip_guard_requires_pre_flip_evidence": _has_all(
+            normalized,
+            "rust_worker_runtime_ready: bool",
+            "reliable_queue_or_visibility_timeout_ready: bool",
+            "retry_dead_letter_policy_ready: bool",
+            "python_old_consumer_shutdown_proven: bool",
+            "queue_drain_observed: bool",
+            "no_dual_consumer_observed: bool",
+            "status_closeout_parity_proven: bool",
+            "in_flight_rollback_policy_recorded: bool",
+            "rollback_target_verified: bool",
+            "Rust worker runtime readiness is not proven",
+            "reliable queue or visibility-timeout readiness is not proven",
+            "retry/dead-letter policy is not proven",
+            "Python old-consumer shutdown proof is missing",
+            "queue drain observation is missing",
+            "no-dual-consumer evidence is missing",
+            "status closeout parity is not proven",
+            "in-flight rollback policy is not recorded",
+            "Python rollback target verification is missing",
+        ),
+        "worker_owner_flip_guard_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 prep only",
+            "Rust worker readiness",
+            "reliable queue or visibility-timeout readiness",
+            "retry/dead-letter policy",
+            "Python old-consumer shutdown",
+            "queue drain observation",
+            "no-dual-consumer evidence",
+            "status closeout parity",
+            "in-flight rollback policy",
+            "rollback-target verification",
+            "does not stop Python workers",
+            "drain queues",
+            "switch dequeue roles",
+            "wire the reliable-queue adapter to production",
+            "execute jobs",
+            "transfer storage/artifact or auto-generation ownership",
+            "retire Python",
+        ),
+        "worker_owner_flip_guard_requires_rollback_policy": _has_all(
+            normalized,
+            "drain or requeue active owner queue",
+            "forbid dual consumers for the same job identity",
+            "preserve status closeout ownership",
+            "verify Python rollback target",
+        ),
+    }
 
 def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
     return {
@@ -743,6 +811,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`scheduler_lock.rs`",
             "`scheduler_lock_redis.rs`",
             "`error_log_cleanup_plan.rs`",
+            "`worker_owner_flip_guard.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
@@ -753,6 +822,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Python runtime gate requested-state observations for worker",
             "export/backup artifact workers and error-log cleanup now have Rust candidate",
             "retry/dead-letter queue materialization",
+            "worker owner-flip guard is Phase 2",
+            "Python old-consumer",
+            "queue drain observation",
+            "no-dual-consumer evidence",
+            "status closeout parity",
+            "verification before any worker owner adoption",
             "`PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface",
             "`PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
@@ -781,6 +856,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "container stop",
             "queue-drain proof",
             "**not** production scheduler lock integration",
+            "**not** worker owner transfer",
+            "**not** Python old-consumer shutdown proof",
+            "**not** reliable-queue adapter production wiring",
             "**not** memory writeback Python worker shutdown proof",
             "**not** memory rebuild table-fill/all Python worker shutdown proof",
             "**not** memory rebuild emitter shutdown proof",
@@ -808,6 +886,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "scheduler_lock.rs",
             "scheduler_lock_redis.rs",
             "error_log_cleanup_plan.rs",
+            "worker_owner_flip_guard.rs",
             "candidate_write.rs",
             "backend/app/taskiq_broker.py",
             "backend/app/taskiq_scheduler.py",
@@ -827,6 +906,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "redis_error",
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
+            "worker owner-flip guard",
             "error-log cleanup",
             "export/backup artifact workers",
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
@@ -856,6 +936,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, old-emitter shutdown, or scheduler handoff",
             "does **not** prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, or Python retirement",
             "does **not** prove production scheduler lock integration",
+            "does **not** prove worker owner transfer, Python old-consumer shutdown, queue-drain proof, reliable-queue adapter production wiring, or live worker handoff",
             "does **not** prove memory writeback Python worker shutdown",
             "does **not** prove memory rebuild table-fill/all Python worker shutdown",
             "does **not** prove memory rebuild emitter shutdown",
@@ -885,6 +966,7 @@ def build_summary(
     scheduler_lock_rs: str,
     scheduler_lock_redis_rs: str,
     error_log_cleanup_plan_rs: str,
+    worker_owner_flip_guard_rs: str,
     runtime_job_queue_fixture: str,
     candidate_write_rs: str,
     app_rs: str,
@@ -920,6 +1002,9 @@ def build_summary(
     error_log_cleanup_plan_audit = audit_error_log_cleanup_plan_source(
         error_log_cleanup_plan_rs
     )
+    worker_owner_flip_guard_audit = audit_worker_owner_flip_guard_source(
+        worker_owner_flip_guard_rs
+    )
     candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
@@ -949,6 +1034,7 @@ def build_summary(
         "scheduler_lock_scaffold_source_ready": _ready(scheduler_lock_audit),
         "scheduler_lock_redis_adapter_source_ready": _ready(scheduler_lock_redis_audit),
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
+        "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
         "candidate_write_queue_source_ready": _ready(candidate_write_audit),
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "python_taskiq_runtime_truth_ready": _ready(python_taskiq_audit),
@@ -968,6 +1054,7 @@ def build_summary(
             "scheduler_lock_rs": display_path(SCHEDULER_LOCK_RS),
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
+            "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "backend_config": display_path(BACKEND_CONFIG),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
@@ -990,6 +1077,7 @@ def build_summary(
             "scheduler_lock_scaffold_source": scheduler_lock_audit,
             "scheduler_lock_redis_adapter_source": scheduler_lock_redis_audit,
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
+            "worker_owner_flip_guard": worker_owner_flip_guard_audit,
             "candidate_write_queue_source": candidate_write_audit,
             "rust_parity_surface": rust_parity_audit,
             "python_taskiq_runtime_truth": python_taskiq_audit,
@@ -1034,6 +1122,7 @@ def main() -> int:
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
+        worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
         runtime_job_queue_fixture=_read(RUNTIME_JOB_QUEUE_FIXTURE),
         backend_config=_read(BACKEND_CONFIG),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),

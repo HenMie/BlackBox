@@ -49,6 +49,9 @@ def _summary(module, **overrides):
         "error_log_cleanup_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
         ).read_text(),
+        "worker_owner_flip_guard_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+        ).read_text(),
         "candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
@@ -94,6 +97,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "scheduler_lock_scaffold_source_ready": True,
         "scheduler_lock_redis_adapter_source_ready": True,
         "error_log_cleanup_plan_source_ready": True,
+        "worker_owner_flip_guard_ready": True,
         "candidate_write_queue_source_ready": True,
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
@@ -615,6 +619,42 @@ def test_error_log_cleanup_plan_runtime_integration_fails_audit():
         "cleanup_plan_has_no_direct_io_or_scheduler_integration"
     ] is False
     assert summary["stop_line"]["error_log_cleanup_plan_source_ready"] is False
+
+
+def test_worker_owner_flip_guard_missing_old_consumer_gate_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_owner_flip_guard_rs=guard.replace(
+            "python_old_consumer_shutdown_proven: bool",
+            "python_old_consumer_seen: bool",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["worker_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_worker_owner_flip_guard_missing_backup_domain_fails_audit():
+    module = _load_module()
+    guard = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_owner_flip_guard_rs=guard.replace(
+            '| "backup_artifact_execute"',
+            '"backup_worker_domain_removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["worker_owner_flip_guard_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
 def test_app_missing_runtime_queue_parity_surface_fails_audit():

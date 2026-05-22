@@ -1325,7 +1325,7 @@ work:
 39b. `runtime_job_queue_contracts.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
    `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`,
-   and
+   `worker_owner_flip_guard.rs`, and
    `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
    stop-lines executable. This freezes current truth that the Rust runtime
@@ -1333,7 +1333,12 @@ work:
    in-flight rollback policy and dual-completion stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    export/backup artifact workers and error-log cleanup now have Rust candidate
-   retry/dead-letter queue materialization, and
+   retry/dead-letter queue materialization, worker owner-flip guard is Phase 2
+   prep only and requires Rust worker readiness, reliable queue or
+   visibility-timeout readiness, retry/dead-letter policy, Python old-consumer
+   shutdown proof, queue drain observation, no-dual-consumer evidence, status
+   closeout parity, in-flight rollback policy, and Python rollback target
+   verification before any worker owner adoption, and
    `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory writeback and finalize workers,
    `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
@@ -1376,6 +1381,8 @@ work:
    materializes ready/processing/dead-letter queue names plus RPOPLPUSH/LREM/LPUSH
    claim/ack/retry/dead-letter plans below any production worker adoption, **not**
    production scheduler lock integration,
+   **not** worker owner transfer, **not** Python old-consumer shutdown proof,
+   **not** queue-drain proof, **not** reliable-queue adapter production wiring,
    **not** memory writeback Python worker shutdown proof,
    **not** memory rebuild table-fill/all Python worker shutdown proof,
    **not** memory rebuild emitter shutdown proof,
