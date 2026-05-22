@@ -34,7 +34,7 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::cleanup_plan::{
-    CleanupArtifactClass, CleanupCandidatePlan, CleanupCandidatePlanPreview,
+    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupCandidatePlanPreview,
     CleanupExecutionReport, CleanupSkipReason, CleanupSkippedCandidate, cleanup_artifact_scope,
     execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
     preview_cleanup_candidate_plan,
@@ -283,6 +283,10 @@ pub struct CandidateCleanupRetentionExecuteResponse {
     pub skipped_count: u64,
     pub ignored_non_archive_count: usize,
     pub retained_count: usize,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub removed_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
     pub cleanup: CandidateCleanupExecutionSummary,
     pub executed: bool,
     pub stop_line: String,
@@ -1469,6 +1473,29 @@ fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanu
             .iter()
             .map(cleanup_skipped_artifact)
             .collect(),
+    }
+}
+
+pub(crate) fn cleanup_retention_execute_response_from_report(
+    report: CleanupExecutionReport,
+) -> CandidateCleanupRetentionExecuteResponse {
+    let cleanup = cleanup_execution_summary(&report);
+    CandidateCleanupRetentionExecuteResponse {
+        artifact_class: report.artifact_class,
+        owner_user_id: report.owner_user_id,
+        directory: report.directory,
+        keep: report.keep,
+        removed_count: cleanup.removed_count,
+        skipped_count: cleanup.skipped_count,
+        ignored_non_archive_count: report.ignored_non_archive_count,
+        retained_count: report.retained_candidates.len(),
+        retained_candidates: report.retained_candidates,
+        removed_candidates: report.removed_candidates,
+        skipped_candidates: report.skipped_candidates,
+        skipped_candidate_reasons: report.skipped_candidate_reasons,
+        cleanup,
+        executed: true,
+        stop_line: CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE.to_string(),
     }
 }
 
@@ -4592,23 +4619,8 @@ where
         )
         .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
         let plan = plan_cleanup_candidates_for_scope(&scope, keep)?;
-        let ignored_non_archive_count = plan.ignored_non_archive_count;
-        let retained_count = plan.retained_candidates.len();
         let report = execute_cleanup_candidate_plan(plan)?;
-        let summary = cleanup_execution_summary(&report);
-        Ok(CandidateCleanupRetentionExecuteResponse {
-            artifact_class: report.artifact_class,
-            owner_user_id: report.owner_user_id,
-            directory: report.directory,
-            keep: report.keep,
-            removed_count: summary.removed_count,
-            skipped_count: summary.skipped_count,
-            ignored_non_archive_count,
-            retained_count,
-            cleanup: summary,
-            executed: true,
-            stop_line: CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE.to_string(),
-        })
+        Ok(cleanup_retention_execute_response_from_report(report))
     }
 
     pub async fn cancel_memory_rebuild_runtime(
@@ -5446,6 +5458,10 @@ mod tests {
 
     #[test]
     fn cleanup_execution_summary_preserves_skip_reason_labels_for_worker_results() {
+        let retained = CleanupCandidateFile {
+            filename: "2026-04-03.tar.gz".to_string(),
+            path: PathBuf::from("/storage/backups/user/2026-04-03.tar.gz"),
+        };
         let removed = CleanupCandidateFile {
             filename: "2026-04-01.tar.gz".to_string(),
             path: PathBuf::from("/storage/backups/user/2026-04-01.tar.gz"),
@@ -5459,11 +5475,11 @@ mod tests {
             directory: PathBuf::from("/storage/backups/user"),
             owner_user_id: Some(Uuid::new_v4()),
             keep: 7,
-            retained_candidates: vec![],
-            removed_candidates: vec![removed],
+            retained_candidates: vec![retained.clone()],
+            removed_candidates: vec![removed.clone()],
             skipped_candidates: vec![skipped.clone()],
             skipped_candidate_reasons: vec![CleanupSkippedCandidate {
-                candidate: skipped,
+                candidate: skipped.clone(),
                 reason: CleanupSkipReason::OutsideDirectory,
             }],
             ignored_non_archive_count: 0,
@@ -5492,6 +5508,18 @@ mod tests {
                     }
                 ]
             })
+        );
+        let response = cleanup_retention_execute_response_from_report(report);
+        assert_eq!(response.removed_count, 1);
+        assert_eq!(response.skipped_count, 1);
+        assert_eq!(response.retained_count, 1);
+        assert_eq!(response.retained_candidates, vec![retained]);
+        assert_eq!(response.removed_candidates, vec![removed]);
+        assert_eq!(response.skipped_candidates, vec![skipped.clone()]);
+        assert_eq!(response.skipped_candidate_reasons[0].candidate, skipped);
+        assert_eq!(
+            response.stop_line,
+            CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE
         );
     }
 

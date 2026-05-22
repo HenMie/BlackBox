@@ -1895,6 +1895,12 @@ work:
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
+- Rust cleanup retention execute prep now reports exact retained, removed, and
+  skipped artifact candidate lists plus skip reasons for scoped backup/export
+  cleanup evidence. This is still candidate_write-gated Phase 3 prep only: it
+  does **not** disable Python cleanup, prove old-cleaner disablement, complete
+  cleanup handoff, transfer storage/artifact ownership, broaden `/api`, or
+  retire Python.
 - The cleanup-handoff feasibility truth audit is **not** cleanup-handoff /
   old-cleaner-disablement proof completion, **not** storage/artifact ownership
   handoff, **not** Phase 5 decommission, and **not** Python retirement.

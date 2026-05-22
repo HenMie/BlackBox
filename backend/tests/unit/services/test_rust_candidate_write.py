@@ -3009,6 +3009,14 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
             "skipped_count": 0,
             "ignored_non_archive_count": 0,
             "retained_count": 2,
+            "retained_candidates": [
+                {"filename": "newer.tar.gz", "path": "/app/storage/backups/user/newer.tar.gz"}
+            ],
+            "removed_candidates": [
+                {"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}
+            ],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [],
             "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
             "executed": True,
             "stop_line": "candidate_write-gated: does not disable Python cleanup",
@@ -3033,6 +3041,8 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
 
     assert payload["executed"] is True
     assert payload["cleanup"]["removed_count"] == 1
+    assert payload["removed_candidates"][0]["filename"] == "old.tar.gz"
+    assert payload["retained_candidates"][0]["filename"] == "newer.tar.gz"
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
         json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},

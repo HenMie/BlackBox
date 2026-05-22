@@ -3272,7 +3272,7 @@ mod tests {
         CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
         CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
-        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
     };
     use crate::runtime_state_payload;
     use crate::{
@@ -3699,38 +3699,8 @@ mod tests {
                 crate::cleanup_plan::CleanupArtifactClass::Export => 10,
             });
             let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
-            let ignored_non_archive_count = plan.ignored_non_archive_count;
-            let retained_count = plan.retained_candidates.len();
             let report = crate::cleanup_plan::execute_cleanup_candidate_plan(plan)?;
-            let skipped = report
-                .skipped_candidate_reasons
-                .iter()
-                .map(
-                    |skipped| crate::candidate_write::CandidateCleanupSkippedArtifact {
-                        filename: skipped.candidate.filename.clone(),
-                        reason: format!("{:?}", skipped.reason).to_ascii_lowercase(),
-                    },
-                )
-                .collect::<Vec<_>>();
-            let cleanup = crate::candidate_write::CandidateCleanupExecutionSummary {
-                removed_count: report.removed_candidates.len() as u64,
-                skipped_count: report.skipped_candidate_reasons.len() as u64,
-                skipped,
-            };
-            Ok(CandidateCleanupRetentionExecuteResponse {
-                artifact_class: report.artifact_class,
-                owner_user_id: report.owner_user_id,
-                directory: report.directory,
-                keep: report.keep,
-                removed_count: cleanup.removed_count,
-                skipped_count: cleanup.skipped_count,
-                ignored_non_archive_count,
-                retained_count,
-                cleanup,
-                executed: true,
-                stop_line: crate::candidate_write::CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE
-                    .to_string(),
-            })
+            Ok(cleanup_retention_execute_response_from_report(report))
         }
     }
 
@@ -9937,6 +9907,32 @@ mod tests {
         assert_eq!(json["retained_count"], 2);
         assert_eq!(json["cleanup"]["removed_count"], 2);
         assert_eq!(json["cleanup"]["skipped_count"], 0);
+        assert_eq!(
+            json["removed_candidates"]
+                .as_array()
+                .expect("removed candidates should be array")
+                .iter()
+                .map(|candidate| candidate["filename"]
+                    .as_str()
+                    .expect("filename should be string")
+                    .to_string())
+                .collect::<Vec<_>>(),
+            vec!["2026-04-01.tar.gz", "2026-04-02.tar.gz"]
+        );
+        assert_eq!(
+            json["retained_candidates"]
+                .as_array()
+                .expect("retained candidates should be array")
+                .iter()
+                .map(|candidate| candidate["filename"]
+                    .as_str()
+                    .expect("filename should be string")
+                    .to_string())
+                .collect::<Vec<_>>(),
+            vec!["2026-04-03.tar.gz", "2026-04-04.tar.gz"]
+        );
+        assert_eq!(json["skipped_candidates"], serde_json::json!([]));
+        assert_eq!(json["skipped_candidate_reasons"], serde_json::json!([]));
         assert_eq!(json["executed"], true);
         assert!(
             json["stop_line"]
