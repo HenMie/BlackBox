@@ -622,6 +622,7 @@ work:
    remaining-domain migration claims.
 28e. `audit_backend_rust_admin_owner_truth.py` now audits
    `backend/app/main.py`,
+   `backend/app/config.py`,
    `backend/app/routers/admin.py`,
    `backend/app/routers/admin_model_presets.py`,
    `backend/app/routers/admin_model_task_defaults.py`,
@@ -637,7 +638,10 @@ work:
    `phase3-prereq-execution-plan.md` plus `nginx.conf` so admin GET/OPTIONS
    reads plus the task-default assignment PATCH stay grounded as rollback-scoped Rust gateway exceptions while residual admin
    writes, broad authz/audit-write side effects, secret-management, residual settings writes,
-   cleanup runtime, and rollback ownership remain Python-owned rather than
+   cleanup runtime, and rollback ownership remain Python-owned, and
+   `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` only provides a default-on
+   future stop-writing control surface for the Python admin cleanup emitter
+   rather than proof of emitter shutdown, rather than
    drifting into Rust admin write/runtime handoff, admin/auth boundary merge,
    or broader remaining-domain migration claims.
 28f. `audit_backend_rust_provider_credentials_owner_truth.py` now audits
@@ -1327,6 +1331,8 @@ work:
    control surfaces for Python backup/export/restore workers,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
+   `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future
+   stop-writing control surface for the Python admin error-log cleanup emitter,
    `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
    for Python moments publish/AI-reply and diary generation workers,
    restore trigger still queues Python `restore_user_task`, Python TaskIQ
@@ -1344,6 +1350,7 @@ work:
    **not** moments/diary Python worker shutdown proof,
    **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
+   **not** error-log cleanup emitter shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,
    **not** broad public `/api` cutover, and **not** Python retirement.
 39b2. `audit_backend_rust_route_family_flip_gate_truth.py` now makes the G005
@@ -1932,7 +1939,8 @@ work:
   remaining-domain migration claim, **not** Phase 5 decommission, and **not**
   Python retirement.
 - The admin owner-boundary truth audit is **not** broad Rust admin write/runtime cutover,
-  **not** Rust admin cleanup runtime migration, **not** admin/auth boundary merge,
+  **not** Rust admin cleanup runtime migration, **not** error-log cleanup
+  emitter shutdown proof, **not** admin/auth boundary merge,
   **not** broader remaining-domain migration claim, **not** Phase 5
   decommission, and **not** Python retirement.
 - The provider credentials / validation owner-boundary truth audit is **not**

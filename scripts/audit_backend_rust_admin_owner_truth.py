@@ -10,6 +10,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MAIN_APP = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
+BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 ADMIN_ROUTER = REPO_ROOT / "backend/app/routers/admin.py"
 ADMIN_MODEL_PRESETS_ROUTER = REPO_ROOT / "backend/app/routers/admin_model_presets.py"
 ADMIN_MODEL_TASK_DEFAULTS_ROUTER = (
@@ -302,6 +303,7 @@ def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
 
 def audit_routers(
     *,
+    backend_config: str,
     admin_router: str,
     admin_model_presets_router: str,
     admin_model_task_defaults_router: str,
@@ -312,11 +314,17 @@ def audit_routers(
             _normalize(admin_router),
             'router = APIRouter( prefix="/api/v1/admin",',
             "dependencies=[Depends(get_admin_user)]",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
+            "Python error-log cleanup emitter disabled",
             "users, total = await admin_service.list_users(",
             "return AdminUserListResponse(",
             "return await admin_service.get_system_stats(db)",
             "return await error_log_service.get_error_stats(db)",
             "await error_log_service.cleanup_error_logs_task.kiq(",
+        ),
+        "backend_config_exposes_default_on_cleanup_emitter_gate": _has_all(
+            backend_config,
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
         ),
         "admin_model_presets_router_keeps_python_secret_and_validation_side_effects": _has_all(
             _normalize(admin_model_presets_router),
@@ -477,6 +485,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_admin_owner_truth.py`",
             "`backend/app/main.py`",
+            "`backend/app/config.py`",
             "`backend/app/routers/admin.py`",
             "`backend/app/routers/admin_model_presets.py`",
             "`backend/app/routers/admin_model_task_defaults.py`",
@@ -492,6 +501,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "The admin owner-boundary truth audit is **not** broad Rust admin write/runtime cutover",
             "**not** Rust admin cleanup runtime migration",
+            "**not** error-log cleanup emitter shutdown proof",
             "**not** admin/auth boundary merge",
             "**not** broader remaining-domain migration claim",
             "**not** Phase 5 decommission",
@@ -508,6 +518,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_admin_owner_truth.py --artifacts-dir .omx/artifacts/admin-owner-truth-audit",
             "backend/app/main.py",
+            "backend/app/config.py",
             "backend/app/routers/admin.py",
             "backend/app/routers/admin_model_presets.py",
             "backend/app/routers/admin_model_task_defaults.py",
@@ -523,6 +534,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             section,
             "does **not** prove broad Rust admin write/runtime cutover",
             "does **not** prove Rust admin cleanup runtime migration",
+            "does **not** prove error-log cleanup emitter shutdown",
             "does **not** prove admin/auth boundary merge",
             "does **not** prove broader remaining-domain migration claim",
             "does **not** prove Phase 5 decommission",
@@ -537,6 +549,7 @@ def build_summary(
     rust_public_admin: str,
     main_app: str,
     nginx_conf: str,
+    backend_config: str,
     admin_router: str,
     admin_model_presets_router: str,
     admin_model_task_defaults_router: str,
@@ -560,6 +573,7 @@ def build_summary(
     main_app_checks = audit_main_app(main_app)
     nginx_checks = audit_nginx_gateway(nginx_conf)
     router_checks = audit_routers(
+        backend_config=backend_config,
         admin_router=admin_router,
         admin_model_presets_router=admin_model_presets_router,
         admin_model_task_defaults_router=admin_model_task_defaults_router,
@@ -620,6 +634,7 @@ def build_summary(
             "rust_public_admin": display_path(RUST_PUBLIC_ADMIN),
             "main_app": display_path(MAIN_APP),
             "nginx_conf": display_path(NGINX_CONF),
+            "backend_config": display_path(BACKEND_CONFIG),
             "admin_router": display_path(ADMIN_ROUTER),
             "admin_model_presets_router": display_path(ADMIN_MODEL_PRESETS_ROUTER),
             "admin_model_task_defaults_router": display_path(
@@ -673,6 +688,7 @@ def main() -> int:
         rust_public_admin=_read(RUST_PUBLIC_ADMIN),
         main_app=_read(MAIN_APP),
         nginx_conf=_read(NGINX_CONF),
+        backend_config=_read(BACKEND_CONFIG),
         admin_router=_read(ADMIN_ROUTER),
         admin_model_presets_router=_read(ADMIN_MODEL_PRESETS_ROUTER),
         admin_model_task_defaults_router=_read(ADMIN_MODEL_TASK_DEFAULTS_ROUTER),

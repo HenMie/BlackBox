@@ -32,6 +32,7 @@ def _summary(module, **overrides):
         ).read_text(),
         "main_app": (REPO_ROOT / "backend/app/main.py").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "backend_config": (REPO_ROOT / "backend/app/config.py").read_text(),
         "admin_router": (REPO_ROOT / "backend/app/routers/admin.py").read_text(),
         "admin_model_presets_router": (
             REPO_ROOT / "backend/app/routers/admin_model_presets.py"
@@ -136,6 +137,38 @@ def test_router_missing_cleanup_schedule_fails_audit():
         admin_router=admin_router.replace(
             "await error_log_service.cleanup_error_logs_task.kiq(",
             "await error_log_service.cleanup_old_error_logs(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["routers_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_backend_config_missing_cleanup_emitter_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["routers_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_router_missing_cleanup_emitter_gate_fails_audit():
+    module = _load_module()
+    admin_router = (REPO_ROOT / "backend/app/routers/admin.py").read_text()
+    summary = _summary(
+        module,
+        admin_router=admin_router.replace(
+            "if not get_settings().PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED:",
+            "if False:",
             1,
         ),
     )

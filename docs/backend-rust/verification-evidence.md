@@ -752,7 +752,7 @@ to confirm `runtime_job_queue_contracts.rs`,
 `backend/app/routers/memory.py`, `backend/app/services/backup_restore.py`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
-The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory writeback and finalize workers, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory rebuild worker that still owns `table_fill` / `all`, `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python memory rebuild emitters in the memory rebuild API and backup/restore vector-rebuild follow-up path, `PYTHON_BACKUP_WORKER_ENABLED` / `PYTHON_EXPORT_WORKER_ENABLED` / `PYTHON_RESTORE_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for the Python backup/export/restore workers, and `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` provides a default-on future stop-consuming control surface while real stop-consuming and live operational promotion proof remain open.
+The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory writeback and finalize workers, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory rebuild worker that still owns `table_fill` / `all`, `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python memory rebuild emitters in the memory rebuild API and backup/restore vector-rebuild follow-up path, `PYTHON_BACKUP_WORKER_ENABLED` / `PYTHON_EXPORT_WORKER_ENABLED` / `PYTHON_RESTORE_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for the Python backup/export/restore workers, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` provides a default-on future stop-consuming control surface, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the Python admin error-log cleanup emitter while real stop-consuming, stop-writing, and live operational promotion proof remain open.
 `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains. The export/backup artifact workers now carry candidate
@@ -777,6 +777,7 @@ This verification maps runtime job queue contract truth only:
 - it records that `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` defaults on and can skip Python memory rebuild emitters before AsyncJob creation / TaskIQ enqueue when explicitly disabled; it does **not** prove memory rebuild emitter shutdown
 - it records that `PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and `PYTHON_RESTORE_WORKER_ENABLED` default on and can skip their Python workers when explicitly disabled; it does **not** prove backup/export/restore Python worker shutdown
 - it records that `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` defaults on and can skip the Python cleanup worker when explicitly disabled; it does **not** prove error-log cleanup Python worker shutdown
+- it records that `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` defaults on and can skip the Python admin error-log cleanup emitter when explicitly disabled; it does **not** prove error-log cleanup emitter shutdown
 - it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip Python moments publish/AI-reply and diary generation workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove production export/backup/error-log cleanup stop-consuming
 - it does **not** prove live Redis duplicate-suppression proof under production cron
@@ -1751,6 +1752,7 @@ This verification maps long-tail CRUD owner-boundary truth only:
 Run
 `python3 scripts/audit_backend_rust_admin_owner_truth.py --artifacts-dir .omx/artifacts/admin-owner-truth-audit`
 to confirm `backend/app/main.py`,
+`backend/app/config.py`,
 `backend/app/routers/admin.py`,
 `backend/app/routers/admin_model_presets.py`,
 `backend/app/routers/admin_model_task_defaults.py`,
@@ -1765,12 +1767,13 @@ to confirm `backend/app/main.py`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH as rollback-scoped Rust gateway exceptions
 while residual admin writes, broad authz/audit-write side effects, cleanup worker/runtime execution, and residual settings writes remain grounded as Python-owned truth
-rather than drifting into Rust admin write/runtime handoff claims.
+rather than drifting into Rust admin write/runtime handoff claims; `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` is a default-on future stop-writing control surface only, not emitter shutdown proof.
 
 This verification maps admin owner-boundary truth only:
 
 - it does **not** prove broad Rust admin write/runtime cutover
 - it does **not** prove Rust admin cleanup runtime migration
+- it does **not** prove error-log cleanup emitter shutdown
 - it does **not** prove admin/auth boundary merge
 - it does **not** prove broader remaining-domain migration claim
 - it does **not** prove Phase 5 decommission

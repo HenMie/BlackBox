@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import get_db
 from app.deps import get_admin_user
 from app.models.user import User
@@ -193,6 +194,12 @@ async def delete_error_logs(
 
 @router.post("/error-logs/cleanup", status_code=202)
 async def cleanup_error_logs(body: ErrorLogCleanupRequest):
+    if not get_settings().PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Python error-log cleanup emitter disabled",
+        )
+
     await error_log_service.cleanup_error_logs_task.kiq(
         retention_days=body.retention_days,
     )

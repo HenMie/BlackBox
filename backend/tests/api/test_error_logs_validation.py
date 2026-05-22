@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -49,6 +50,54 @@ async def test_admin_error_logs_rejects_invalid_start_date(admin_client):
     )
 
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_admin_error_log_cleanup_disabled_python_emitter_fails_before_kiq(
+    admin_client,
+):
+    with (
+        patch(
+            "app.routers.admin.get_settings",
+            return_value=MagicMock(PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED=False),
+        ),
+        patch(
+            "app.services.error_log.cleanup_error_logs_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/error-logs/cleanup",
+            json={"retention_days": 45},
+        )
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Python error-log cleanup emitter disabled"
+    mock_kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_error_log_cleanup_enabled_python_emitter_keeps_existing_kiq(
+    admin_client,
+):
+    with (
+        patch(
+            "app.routers.admin.get_settings",
+            return_value=MagicMock(PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED=True),
+        ),
+        patch(
+            "app.services.error_log.cleanup_error_logs_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/error-logs/cleanup",
+            json={"retention_days": 45},
+        )
+
+    assert resp.status_code == 202
+    assert resp.json() == {"status": "cleanup_scheduled", "retention_days": 45}
+    mock_kiq.assert_awaited_once_with(retention_days=45)
 
 
 @pytest.mark.asyncio

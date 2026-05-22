@@ -136,6 +136,22 @@ def test_backend_config_missing_error_log_cleanup_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_backend_config_missing_error_log_cleanup_emitter_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
