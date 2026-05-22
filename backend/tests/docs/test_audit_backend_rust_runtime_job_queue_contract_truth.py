@@ -208,7 +208,7 @@ def test_error_log_cleanup_plan_runtime_integration_fails_audit():
     )
 
     assert summary["details"]["error_log_cleanup_plan_source"][
-        "cleanup_plan_is_not_production_runtime_integration"
+        "cleanup_plan_has_no_direct_io_or_scheduler_integration"
     ] is False
     assert summary["stop_line"]["error_log_cleanup_plan_source_ready"] is False
 

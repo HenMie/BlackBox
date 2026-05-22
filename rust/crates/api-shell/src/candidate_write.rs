@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use std::collections::{HashMap, HashSet};
@@ -35,6 +35,12 @@ use walkdir::WalkDir;
 
 use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
 use crate::config::ApiShellConfig;
+use crate::error_log_cleanup_plan::{
+    ERROR_LOG_CLEANUP_QUEUE_NAME, ErrorLogCleanupExecuteTask, ErrorLogCleanupPlanError,
+    ErrorLogCleanupResultPlan, build_error_log_cleanup_plan, build_error_log_cleanup_task_envelope,
+    error_log_cleanup_delete_sql, materialize_error_log_cleanup_result,
+    parse_error_log_cleanup_task_envelope,
+};
 use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeError, MemoryTableFillApplyRuntimeRequest,
     MemoryTableFillApplyRuntimeResponse,
@@ -490,6 +496,7 @@ pub struct CandidateWriteConfig {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub error_log_cleanup_queue_name: String,
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
@@ -553,6 +560,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
+            .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
 
         Ok(Self {
             database_url: config.database_url.clone(),
@@ -565,6 +574,7 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            error_log_cleanup_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
@@ -627,6 +637,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
+            .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -660,6 +672,7 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            error_log_cleanup_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
@@ -704,6 +717,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "memory-rebuild-worker"
                     | "export-worker"
                     | "backup-worker"
+                    | "maintenance-worker"
             )
         )
 }
@@ -3098,6 +3112,11 @@ struct RedisMemoryRebuildWorkerQueue {
     queue_name: String,
 }
 
+struct RedisErrorLogCleanupWorkerQueue {
+    client: redis::Client,
+    queue_name: String,
+}
+
 impl RedisMemoryRebuildWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
@@ -3125,6 +3144,28 @@ impl RedisMemoryRebuildWorkerQueue {
             )));
         }
         Ok(envelope.kwargs)
+    }
+}
+
+impl RedisErrorLogCleanupWorkerQueue {
+    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self {
+            client,
+            queue_name: queue_name.into(),
+        })
+    }
+
+    async fn dequeue_error_log_cleanup(
+        &self,
+    ) -> Result<ErrorLogCleanupExecuteTask, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+            .arg(&self.queue_name)
+            .arg(0)
+            .query_async(&mut conn)
+            .await?;
+        parse_error_log_cleanup_task_envelope(&payload).map_err(map_error_log_cleanup_plan_error)
     }
 }
 
@@ -4683,6 +4724,50 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
     }
 }
 
+fn map_error_log_cleanup_plan_error(err: ErrorLogCleanupPlanError) -> CandidateWriteError {
+    match err {
+        ErrorLogCleanupPlanError::RetentionDaysOutOfRange => CandidateWriteError::InvalidInput(
+            "retention_days must be between 1 and 365".to_string(),
+        ),
+        ErrorLogCleanupPlanError::InvalidRequestedAt => CandidateWriteError::InvalidInput(
+            "requested_at_epoch_seconds must be non-negative".to_string(),
+        ),
+        ErrorLogCleanupPlanError::UnexpectedTaskName => {
+            CandidateWriteError::InvalidInput("unexpected error-log cleanup task name".to_string())
+        }
+    }
+}
+
+pub fn build_error_log_cleanup_execute_payload(
+    retention_days: i32,
+    requested_at_epoch_seconds: i64,
+) -> Result<serde_json::Value, CandidateWriteError> {
+    let envelope =
+        build_error_log_cleanup_task_envelope(retention_days, requested_at_epoch_seconds)
+            .map_err(map_error_log_cleanup_plan_error)?;
+    serde_json::to_value(envelope).map_err(CandidateWriteError::Serialization)
+}
+
+pub async fn execute_error_log_cleanup_runtime(
+    pool: &PgPool,
+    task: &ErrorLogCleanupExecuteTask,
+) -> Result<ErrorLogCleanupResultPlan, CandidateWriteError> {
+    let plan = build_error_log_cleanup_plan(task.retention_days, task.requested_at_epoch_seconds)
+        .map_err(map_error_log_cleanup_plan_error)?;
+    let cutoff =
+        DateTime::<Utc>::from_timestamp(plan.cutoff_epoch_seconds, 0).ok_or_else(|| {
+            CandidateWriteError::InvalidInput(
+                "error-log cleanup cutoff is out of range".to_string(),
+            )
+        })?;
+    let deleted = sqlx::query(error_log_cleanup_delete_sql())
+        .bind(cutoff)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    Ok(materialize_error_log_cleanup_result(deleted))
+}
+
 pub fn build_live_candidate_write_service(
     config: &CandidateWriteConfig,
 ) -> Result<LiveCandidateWriteService, CandidateWriteError> {
@@ -4796,6 +4881,23 @@ pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     }
 }
 
+pub async fn run_maintenance_worker(
+    config: &CandidateWriteConfig,
+) -> Result<(), CandidateWriteError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_lazy(&config.database_url)?;
+    let queue = RedisErrorLogCleanupWorkerQueue::new(
+        &config.redis_url,
+        config.error_log_cleanup_queue_name.clone(),
+    )?;
+
+    loop {
+        let task = queue.dequeue_error_log_cleanup().await?;
+        let _ = execute_error_log_cleanup_runtime(&pool, &task).await?;
+    }
+}
+
 pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), CandidateWriteError> {
     let service = build_live_candidate_write_service(config)?;
     let queue = RedisExportWorkerQueue::new(&config.redis_url, config.export_queue_name.clone())?;
@@ -4878,6 +4980,55 @@ mod tests {
         assert_eq!(config.auth_refresh_ttl_days, 10);
         assert_eq!(config.bcrypt_cost, 14);
         assert!(config.openai_compat_litellm_enabled);
+    }
+
+    #[test]
+    fn candidate_write_config_includes_error_log_cleanup_queue_for_maintenance_worker_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("maintenance-worker".to_string()),
+        )
+        .expect("maintenance worker should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(
+            config.error_log_cleanup_queue_name,
+            ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_execute_payload_matches_worker_envelope_contract() {
+        let payload = build_error_log_cleanup_execute_payload(30, 1_700_000_000)
+            .expect("payload should build");
+
+        assert_eq!(
+            payload["task_name"],
+            crate::ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME
+        );
+        assert_eq!(payload["kwargs"]["retention_days"], 30);
+        assert_eq!(
+            payload["kwargs"]["requested_at_epoch_seconds"],
+            1_700_000_000
+        );
+        Uuid::parse_str(
+            payload["task_id"]
+                .as_str()
+                .expect("task_id should be a uuid string"),
+        )
+        .expect("task_id should be uuid-shaped");
     }
 
     #[derive(Clone)]

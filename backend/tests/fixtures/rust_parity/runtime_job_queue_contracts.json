@@ -114,17 +114,17 @@
     },
     {
       "domain": "maintenance_error_log_cleanup",
-      "queue": "taskiq",
-      "task_name": "app.services.error_log:cleanup_error_logs_task",
-      "producer_owner": "python admin router",
-      "consumer_owner": "python TaskIQ worker",
-      "status_owner": "python",
-      "idempotency_key": "Rust cleanup plan scaffold exists for retention_days + cutoff delete SQL shape; no production Rust maintenance worker idempotency key",
-      "retry_policy": "TaskIQ/Python worker semantics; Rust cleanup plan does not prove retry/dead-letter behavior",
-      "visibility_timeout": "TaskIQ/Redis semantics",
-      "dead_letter": "not proven in Rust runtime",
+      "queue": "rust-maintenance-error-log-cleanup",
+      "task_name": "rust.maintenance.error_log_cleanup.execute",
+      "producer_owner": "Rust admin cleanup trigger",
+      "consumer_owner": "Rust maintenance worker candidate path",
+      "status_owner": "Rust deleted-count result contract; no public job status endpoint",
+      "idempotency_key": "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}",
+      "retry_policy": "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted",
+      "visibility_timeout": "300000 ms Rust maintenance worker visibility window contract",
+      "dead_letter": "contracted in Rust message plan; production dead-letter storage not yet promoted",
       "rollback_target": "Python admin cleanup route and Python TaskIQ worker",
-      "stop_line": "Maintenance cleanup remains Python-owned; error_log_cleanup_plan.rs is Phase 2 prep only and does not execute production DELETEs, replace the Python TaskIQ worker, enqueue through the reliable queue, or retire Python."
+      "stop_line": "Maintenance cleanup now has Rust trigger/worker candidate path, but Python stop-consuming, scheduler transfer, live retry/dead-letter evidence, broad admin ownership, and Python retirement remain unproven."
     },
     {
       "domain": "reliable_queue_scaffold",

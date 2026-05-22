@@ -254,8 +254,10 @@ pub use candidate_write::{
     CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
     CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
-    build_live_candidate_write_service, run_backup_worker, run_export_worker,
-    run_memory_rebuild_worker, run_memory_writeback_worker, write_storage_archive,
+    build_error_log_cleanup_execute_payload, build_live_candidate_write_service,
+    execute_error_log_cleanup_runtime, run_backup_worker, run_export_worker,
+    run_maintenance_worker, run_memory_rebuild_worker, run_memory_writeback_worker,
+    write_storage_archive,
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
@@ -376,11 +378,17 @@ pub use conversation_update_preflight::{
     ConversationUpdatePreflightResponse, preflight_conversation_update,
 };
 pub use error_log_cleanup_plan::{
-    ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
-    ERROR_LOG_CLEANUP_TASK_NAME, ErrorLogCleanupPlan, ErrorLogCleanupPlanError,
-    ErrorLogCleanupResultPlan, ErrorLogCleanupTaskPayloadPlan, build_error_log_cleanup_plan,
+    ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME, ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
+    ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_QUEUE_NAME,
+    ERROR_LOG_CLEANUP_RETRY_DELAY_MS, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
+    ERROR_LOG_CLEANUP_TASK_NAME, ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS,
+    ErrorLogCleanupExecuteTask, ErrorLogCleanupPlan, ErrorLogCleanupPlanError,
+    ErrorLogCleanupResultPlan, ErrorLogCleanupRuntimeMessagePlan, ErrorLogCleanupTaskEnvelope,
+    ErrorLogCleanupTaskPayloadPlan, build_error_log_cleanup_plan,
+    build_error_log_cleanup_runtime_message_plan, build_error_log_cleanup_task_envelope,
     build_error_log_cleanup_task_payload_plan, error_log_cleanup_delete_sql,
-    materialize_error_log_cleanup_result, validate_error_log_cleanup_retention_days,
+    materialize_error_log_cleanup_result, parse_error_log_cleanup_task_envelope,
+    validate_error_log_cleanup_retention_days,
 };
 pub use error_report_contracts::{
     ErrorReportConstraintsContract, ErrorReportContracts, ErrorReportCreateContract,

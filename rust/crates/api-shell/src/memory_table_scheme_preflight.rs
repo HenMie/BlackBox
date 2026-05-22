@@ -401,10 +401,10 @@ pub async fn preflight_memory_table_scheme_update(
     request: &MemoryTableSchemeUpdatePreflightRequest,
 ) -> Result<MemoryTableSchemeUpdatePreflightResponse, MemoryTableSchemePreflightError> {
     validate_update_fields(&request.update_fields)?;
-    if request.update_fields.iter().any(|field| field == "name") {
-        if let Some(name) = &request.name {
-            validate_scheme_name(name)?;
-        }
+    if request.update_fields.iter().any(|field| field == "name")
+        && let Some(name) = &request.name
+    {
+        validate_scheme_name(name)?;
     }
     let table_count = if request.update_fields.iter().any(|field| field == "tables") {
         Some(table_count(

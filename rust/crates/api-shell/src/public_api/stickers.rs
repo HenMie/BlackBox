@@ -15,17 +15,12 @@ const STICKER_MAX_SIZE_MB: i64 = 5;
 const STICKER_MAX_SIZE_BYTES: i64 = STICKER_MAX_SIZE_MB * 1024 * 1024;
 const STICKER_SEARCH_LIMIT: i64 = 50;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum NullablePatchField<T> {
+    #[default]
     Missing,
     Null,
     Value(T),
-}
-
-impl<T> Default for NullablePatchField<T> {
-    fn default() -> Self {
-        Self::Missing
-    }
 }
 
 impl<'de, T> Deserialize<'de> for NullablePatchField<T>

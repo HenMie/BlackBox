@@ -66,6 +66,7 @@ def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff
     backup = _row("backup_artifact_execute")
     export = _row("export_artifact_execute")
     memory_rebuild = _row("memory_rebuild_vectors")
+    maintenance_cleanup = _row("maintenance_error_log_cleanup")
 
     assert backup["queue"] == "rust-backup-artifact"
     assert backup["consumer_owner"] == "rust backup-worker"
@@ -79,6 +80,11 @@ def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff
         "public /api/v1/memory traffic remain Python-owned"
         in memory_rebuild["stop_line"]
     )
+    assert maintenance_cleanup["queue"] == "rust-maintenance-error-log-cleanup"
+    assert maintenance_cleanup["consumer_owner"] == "Rust maintenance worker candidate path"
+    assert "Python stop-consuming" in maintenance_cleanup["stop_line"]
+    assert "live retry/dead-letter evidence" in maintenance_cleanup["stop_line"]
+    assert "Python retirement remain unproven" in maintenance_cleanup["stop_line"]
 
 
 def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():

@@ -129,6 +129,13 @@ run_rust_backup_worker() {
   exec blackbox-rust-api
 }
 
+run_rust_maintenance_worker() {
+  export BLACKBOX_RUST_ROLE="maintenance-worker"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
+  exec blackbox-rust-api
+}
+
 run_all() {
   export PYTHON_API_HOST="127.0.0.1"
   export FRONTEND_HOST="127.0.0.1"
@@ -188,11 +195,18 @@ run_all() {
       RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
       blackbox-rust-api &
       RUST_BACKUP_WORKER_PID=$!
+
+      echo "Starting Rust maintenance worker..."
+      BLACKBOX_RUST_ROLE="maintenance-worker" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
+      blackbox-rust-api &
+      RUST_MAINTENANCE_WORKER_PID=$!
     else
       RUST_WRITEBACK_WORKER_PID=""
       RUST_MEMORY_REBUILD_WORKER_PID=""
       RUST_EXPORT_WORKER_PID=""
       RUST_BACKUP_WORKER_PID=""
+      RUST_MAINTENANCE_WORKER_PID=""
     fi
   else
     RUST_API_PID=""
@@ -200,6 +214,7 @@ run_all() {
     RUST_MEMORY_REBUILD_WORKER_PID=""
     RUST_EXPORT_WORKER_PID=""
     RUST_BACKUP_WORKER_PID=""
+    RUST_MAINTENANCE_WORKER_PID=""
   fi
 
   echo "Starting gateway..."
@@ -247,6 +262,9 @@ case "$ROLE" in
     ;;
   rust-backup-worker)
     run_rust_backup_worker
+    ;;
+  rust-maintenance-worker)
+    run_rust_maintenance_worker
     ;;
   all)
     run_all

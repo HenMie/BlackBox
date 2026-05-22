@@ -49,7 +49,7 @@ pub struct ApiShellProviderConfig {
     pub openai_compat_litellm_enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ApiShellConfigParts<'a> {
     pub bind_addr: Option<&'a str>,
     pub runtime_mode: Option<&'a str>,
@@ -65,27 +65,6 @@ pub struct ApiShellConfigParts<'a> {
     pub bcrypt_cost: Option<&'a str>,
     pub encryption_key: Option<&'a str>,
     pub openai_compat_litellm_enabled: Option<&'a str>,
-}
-
-impl Default for ApiShellConfigParts<'_> {
-    fn default() -> Self {
-        Self {
-            bind_addr: None,
-            runtime_mode: None,
-            database_url: None,
-            redis_url: None,
-            storage_path: None,
-            cors_origins: None,
-            max_upload_size_mb: None,
-            secret_key: None,
-            jwt_algorithm: None,
-            jwt_access_ttl_minutes: None,
-            jwt_refresh_ttl_days: None,
-            bcrypt_cost: None,
-            encryption_key: None,
-            openai_compat_litellm_enabled: None,
-        }
-    }
 }
 
 impl ApiShellConfig {

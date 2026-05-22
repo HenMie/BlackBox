@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
 use crate::{
-    app::AppState, canonicalize_model_preset_type, expected_preset_type_for_task,
-    resolve_model_preset_request_filter,
+    app::AppState, build_error_log_cleanup_execute_payload, canonicalize_model_preset_type,
+    expected_preset_type_for_task, resolve_model_preset_request_filter,
 };
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
@@ -28,7 +28,6 @@ const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
     "vision",
     "table_fill",
 ];
-const CLEANUP_ERROR_LOGS_TASK_NAME: &str = "app.services.error_log:cleanup_error_logs_task";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -481,17 +480,9 @@ fn validate_error_log_cleanup_retention_days(retention_days: i32) -> Result<(), 
     Ok(())
 }
 
-fn error_log_cleanup_task_payload(retention_days: i32) -> Value {
-    serde_json::json!({
-        "task_id": Uuid::new_v4().to_string(),
-        "task_name": CLEANUP_ERROR_LOGS_TASK_NAME,
-        "labels": {},
-        "labels_types": Value::Null,
-        "args": [],
-        "kwargs": {
-            "retention_days": retention_days,
-        },
-    })
+fn error_log_cleanup_task_payload(retention_days: i32) -> Result<Value, ApiError> {
+    build_error_log_cleanup_execute_payload(retention_days, Utc::now().timestamp())
+        .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
@@ -1509,14 +1500,14 @@ pub async fn cleanup_error_logs(
         .redis_client
         .as_ref()
         .ok_or_else(|| ApiError::internal("redis not configured"))?;
-    let payload = serde_json::to_string(&error_log_cleanup_task_payload(body.retention_days))
+    let payload = serde_json::to_string(&error_log_cleanup_task_payload(body.retention_days)?)
         .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
     let mut conn = redis_client
         .get_multiplexed_async_connection()
         .await
         .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
     let _: i64 = conn
-        .lpush(&state.task_queue_name, payload)
+        .lpush(&state.error_log_cleanup_queue_name, payload)
         .await
         .map_err(|_| ApiError::internal("Failed to enqueue error-log cleanup task"))?;
 
@@ -1539,7 +1530,7 @@ mod tests {
         http::{HeaderMap, StatusCode},
     };
     use chrono::{DateTime, Utc};
-    use serde_json::{Value, json};
+    use serde_json::json;
     use uuid::Uuid;
 
     use super::{
@@ -1548,11 +1539,11 @@ mod tests {
         AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserListQuery,
-        AdminUserListResponse, AdminUserResponse, AdminUserRow, CLEANUP_ERROR_LOGS_TASK_NAME,
-        ErrorLogCleanupRequest, ErrorLogCleanupResponse, ErrorLogDeleteRequest,
-        ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
-        ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
-        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
+        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogCleanupRequest,
+        ErrorLogCleanupResponse, ErrorLogDeleteRequest, ErrorLogDeleteResponse,
+        ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
+        ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
+        admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_detail_query, admin_model_preset_list_query,
         admin_model_preset_response_from_row, admin_model_task_default_audit_insert_query,
         admin_model_task_default_insert_query, admin_model_task_default_list_query,
@@ -2329,12 +2320,13 @@ mod tests {
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "retention_days must be between 1 and 365");
 
-        let payload = error_log_cleanup_task_payload(45);
-        assert_eq!(payload["task_name"], CLEANUP_ERROR_LOGS_TASK_NAME);
-        assert_eq!(payload["labels"], json!({}));
-        assert_eq!(payload["labels_types"], Value::Null);
-        assert_eq!(payload["args"], json!([]));
-        assert_eq!(payload["kwargs"], json!({"retention_days": 45}));
+        let payload = error_log_cleanup_task_payload(45).expect("payload should build");
+        assert_eq!(
+            payload["task_name"],
+            crate::ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME
+        );
+        assert_eq!(payload["kwargs"]["retention_days"], 45);
+        assert!(payload["kwargs"]["requested_at_epoch_seconds"].is_i64());
         Uuid::parse_str(
             payload["task_id"]
                 .as_str()

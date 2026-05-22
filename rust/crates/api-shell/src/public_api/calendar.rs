@@ -44,17 +44,12 @@ pub struct AnniversaryCreate {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum NullablePatchField<T> {
+    #[default]
     Missing,
     Null,
     Value(T),
-}
-
-impl<T> Default for NullablePatchField<T> {
-    fn default() -> Self {
-        Self::Missing
-    }
 }
 
 impl<'de, T> Deserialize<'de> for NullablePatchField<T>
@@ -545,15 +540,15 @@ fn get_festivals_for_month(year: i32, month: u32) -> Vec<FestivalInfo> {
         else {
             continue;
         };
-        if festival_month == month {
-            if let Some(date) = NaiveDate::from_ymd_opt(year, festival_month, day) {
-                results.push(FestivalInfo {
-                    code: festival.code,
-                    title: festival.title,
-                    date,
-                    is_lunar: false,
-                });
-            }
+        if festival_month == month
+            && let Some(date) = NaiveDate::from_ymd_opt(year, festival_month, day)
+        {
+            results.push(FestivalInfo {
+                code: festival.code,
+                title: festival.title,
+                date,
+                is_lunar: false,
+            });
         }
     }
 
@@ -589,7 +584,7 @@ fn get_festivals_for_month(year: i32, month: u32) -> Vec<FestivalInfo> {
     results.sort_by(|left, right| {
         left.date
             .cmp(&right.date)
-            .then_with(|| left.code.cmp(&right.code))
+            .then_with(|| left.code.cmp(right.code))
     });
     results
 }

@@ -180,14 +180,19 @@ def audit_runtime_job_queue_contract_catalog(
             "diary/moments/full cron ownership",
             "retire Python",
         ),
-        "maintenance_cleanup_keeps_python_runtime_with_rust_prep_plan_truth": _has_all(
+        "maintenance_cleanup_has_rust_trigger_worker_candidate_without_retirement_claim": _has_all(
             json.dumps(rows["maintenance_error_log_cleanup"], sort_keys=True),
-            "app.services.error_log:cleanup_error_logs_task",
-            "python TaskIQ worker",
-            "Rust cleanup plan scaffold exists",
-            "retention_days + cutoff delete SQL shape",
-            "no production Rust maintenance worker",
-            "Maintenance cleanup remains Python-owned",
+            "rust-maintenance-error-log-cleanup",
+            "rust.maintenance.error_log_cleanup.execute",
+            "Rust admin cleanup trigger",
+            "Rust maintenance worker candidate path",
+            "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}",
+            "3-attempt message contract",
+            "300000 ms Rust maintenance worker visibility window contract",
+            "production dead-letter storage not yet promoted",
+            "Python admin cleanup route and Python TaskIQ worker",
+            "Python stop-consuming",
+            "Python retirement remain unproven",
         ),
     }
 
@@ -298,9 +303,15 @@ def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
             "pub struct ErrorLogCleanupPlan",
             "pub struct ErrorLogCleanupTaskPayloadPlan",
             "pub struct ErrorLogCleanupResultPlan",
+            "pub struct ErrorLogCleanupExecuteTask",
+            "pub struct ErrorLogCleanupRuntimeMessagePlan",
+            "pub struct ErrorLogCleanupTaskEnvelope",
             "pub enum ErrorLogCleanupPlanError",
             "pub fn build_error_log_cleanup_plan(",
             "pub fn build_error_log_cleanup_task_payload_plan(",
+            "pub fn build_error_log_cleanup_runtime_message_plan(",
+            "pub fn build_error_log_cleanup_task_envelope(",
+            "pub fn parse_error_log_cleanup_task_envelope(",
             "pub fn materialize_error_log_cleanup_result(",
             "pub fn validate_error_log_cleanup_retention_days(",
             "pub fn error_log_cleanup_delete_sql() -> &'static str",
@@ -312,19 +323,21 @@ def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
             "requested_at_epoch_seconds.saturating_sub(retention_seconds)",
             "\"DELETE FROM error_logs WHERE created_at < $1\"",
             "taskiq_compatible_payload",
+            "rust.maintenance.error_log_cleanup.execute",
+            "rust-maintenance-error-log-cleanup",
+            "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}",
             "cleanup_completed",
         ),
         "cleanup_plan_keeps_runtime_nonclaims_explicit": _has_all(
             source,
             "Phase 2 prep only",
-            "does not replace the Python TaskIQ cleanup worker",
-            "execute DELETE statements in production",
-            "enqueue through the reliable queue",
-            "prove retry/dead-letter behavior",
-            "transfer maintenance cleanup runtime ownership",
-            "retire Python",
+            "Rust cleanup trigger/worker candidate path",
+            "does not by itself prove production stop-consuming",
+            "scheduler ownership transfer",
+            "broad admin ownership",
+            "Python retirement",
         ),
-        "cleanup_plan_is_not_production_runtime_integration": (
+        "cleanup_plan_has_no_direct_io_or_scheduler_integration": (
             "redis::" not in source
             and "sqlx" not in source
             and "AsyncSession" not in source
@@ -361,12 +374,23 @@ def audit_candidate_write_queue_source(source: str) -> dict[str, bool]:
             ".lpush(&self.task_queue_name",
             'redis::cmd("BRPOP")',
         ),
+        "maintenance_cleanup_candidate_queue_and_worker_are_explicit": _has_all(
+            source,
+            "error_log_cleanup_queue_name",
+            "RUST_ERROR_LOG_CLEANUP_QUEUE_NAME",
+            "RedisErrorLogCleanupWorkerQueue",
+            "dequeue_error_log_cleanup",
+            "build_error_log_cleanup_execute_payload",
+            "execute_error_log_cleanup_runtime",
+            "pub async fn run_maintenance_worker",
+        ),
         "worker_loops_match_rust_owned_runtime_lanes": _has_all(
             source,
             "pub async fn run_memory_writeback_worker",
             "pub async fn run_memory_rebuild_worker",
             "pub async fn run_export_worker",
             "pub async fn run_backup_worker",
+            "pub async fn run_maintenance_worker",
             "memory_writeback_status_requires_python_finalize",
             "close_memory_writeback_terminal_progress_if_possible",
         ),
@@ -390,6 +414,7 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
             'Some("memory-rebuild-worker")',
             'Some("export-worker")',
             'Some("backup-worker")',
+            'Some("maintenance-worker")',
         )
         and "restore-worker" not in main_rs
         and "scheduler-worker" not in main_rs,
@@ -473,7 +498,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
-            "error-log cleanup plan is Phase 2 prep only",
+            "error-log cleanup now has a Rust trigger/worker candidate path",
             "restore trigger still queues Python `restore_user_task`",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
             "Rust vectors-mode memory rebuild does not migrate `table_fill` / `all`",
@@ -514,7 +539,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
             "reliable queue scaffold",
             "scheduler lock Redis adapter",
-            "error-log cleanup plan",
+            "error-log cleanup",
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
@@ -635,7 +660,8 @@ def build_summary(
             "Runtime job queue contract truth is now explicit and executable for "
             "Phase 2 mapping only; this does not prove runtime/scheduler handoff, "
             "restore executor ownership, production reliable-queue runtime "
-            "integration, production scheduler lock integration, live Redis "
+            "integration, production scheduler lock integration, production error-log "
+            "cleanup stop-consuming/dead-letter promotion, live Redis "
             "duplicate-suppression proof under production cron, storage/artifact "
             "handoff, broad /api cutover, or Python retirement."
         ),

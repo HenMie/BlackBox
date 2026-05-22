@@ -1,8 +1,15 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 pub const ERROR_LOG_CLEANUP_TASK_NAME: &str = "app.services.error_log:cleanup_error_logs_task";
 pub const ERROR_LOG_CLEANUP_RUNTIME_DOMAIN: &str = "maintenance_error_log_cleanup";
-pub const ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str = "Error-log cleanup plan is Phase 2 prep only: it materializes Rust-side retention validation, cutoff/delete SQL shape, task payload identity, and result response semantics, but it does not replace the Python TaskIQ cleanup worker, execute DELETE statements in production, enqueue through the reliable queue, prove retry/dead-letter behavior, transfer maintenance cleanup runtime ownership, or retire Python.";
+pub const ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str = "Error-log cleanup plan is Phase 2 prep only: it materializes Rust-side retention validation, cutoff/delete SQL shape, task payload identity, and result response semantics, and now shares the same payload contract used by the Rust cleanup trigger/worker candidate path, but it does not by itself prove production stop-consuming for the Python TaskIQ cleanup worker, scheduler ownership transfer, broad admin ownership, or Python retirement.";
+
+pub const ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME: &str = "rust.maintenance.error_log_cleanup.execute";
+pub const ERROR_LOG_CLEANUP_QUEUE_NAME: &str = "rust-maintenance-error-log-cleanup";
+pub const ERROR_LOG_CLEANUP_MAX_ATTEMPTS: u32 = 3;
+pub const ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS: i64 = 300_000;
+pub const ERROR_LOG_CLEANUP_RETRY_DELAY_MS: i64 = 60_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorLogCleanupPlan {
@@ -24,6 +31,32 @@ pub struct ErrorLogCleanupTaskPayloadPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorLogCleanupExecuteTask {
+    pub retention_days: i32,
+    pub requested_at_epoch_seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorLogCleanupRuntimeMessagePlan {
+    pub domain: &'static str,
+    pub queue_name: &'static str,
+    pub task_name: &'static str,
+    pub idempotency_key: String,
+    pub max_attempts: u32,
+    pub visibility_timeout_ms: i64,
+    pub retry_delay_ms: i64,
+    pub payload: ErrorLogCleanupExecuteTask,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorLogCleanupTaskEnvelope {
+    pub task_id: Uuid,
+    pub task_name: String,
+    pub kwargs: ErrorLogCleanupExecuteTask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorLogCleanupResultPlan {
     pub deleted_count: u64,
     pub response_status: &'static str,
@@ -33,6 +66,7 @@ pub struct ErrorLogCleanupResultPlan {
 pub enum ErrorLogCleanupPlanError {
     RetentionDaysOutOfRange,
     InvalidRequestedAt,
+    UnexpectedTaskName,
 }
 
 pub fn build_error_log_cleanup_plan(
@@ -70,6 +104,63 @@ pub fn build_error_log_cleanup_task_payload_plan(
     })
 }
 
+pub fn build_error_log_cleanup_runtime_message_plan(
+    retention_days: i32,
+    requested_at_epoch_seconds: i64,
+) -> Result<ErrorLogCleanupRuntimeMessagePlan, ErrorLogCleanupPlanError> {
+    validate_error_log_cleanup_retention_days(retention_days)?;
+    if requested_at_epoch_seconds < 0 {
+        return Err(ErrorLogCleanupPlanError::InvalidRequestedAt);
+    }
+
+    Ok(ErrorLogCleanupRuntimeMessagePlan {
+        domain: ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
+        queue_name: ERROR_LOG_CLEANUP_QUEUE_NAME,
+        task_name: ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
+        idempotency_key: format!(
+            "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}"
+        ),
+        max_attempts: ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
+        visibility_timeout_ms: ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS,
+        retry_delay_ms: ERROR_LOG_CLEANUP_RETRY_DELAY_MS,
+        payload: ErrorLogCleanupExecuteTask {
+            retention_days,
+            requested_at_epoch_seconds,
+        },
+        stop_line: ERROR_LOG_CLEANUP_PLAN_STOP_LINE,
+    })
+}
+
+pub fn build_error_log_cleanup_task_envelope(
+    retention_days: i32,
+    requested_at_epoch_seconds: i64,
+) -> Result<ErrorLogCleanupTaskEnvelope, ErrorLogCleanupPlanError> {
+    Ok(ErrorLogCleanupTaskEnvelope {
+        task_id: Uuid::new_v4(),
+        task_name: ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME.to_string(),
+        kwargs: build_error_log_cleanup_runtime_message_plan(
+            retention_days,
+            requested_at_epoch_seconds,
+        )?
+        .payload,
+    })
+}
+
+pub fn parse_error_log_cleanup_task_envelope(
+    raw_payload: &str,
+) -> Result<ErrorLogCleanupExecuteTask, ErrorLogCleanupPlanError> {
+    let envelope: ErrorLogCleanupTaskEnvelope = serde_json::from_str(raw_payload)
+        .map_err(|_| ErrorLogCleanupPlanError::UnexpectedTaskName)?;
+    if envelope.task_name != ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME {
+        return Err(ErrorLogCleanupPlanError::UnexpectedTaskName);
+    }
+    validate_error_log_cleanup_retention_days(envelope.kwargs.retention_days)?;
+    if envelope.kwargs.requested_at_epoch_seconds < 0 {
+        return Err(ErrorLogCleanupPlanError::InvalidRequestedAt);
+    }
+    Ok(envelope.kwargs)
+}
+
 pub fn materialize_error_log_cleanup_result(deleted_count: u64) -> ErrorLogCleanupResultPlan {
     ErrorLogCleanupResultPlan {
         deleted_count,
@@ -93,10 +184,15 @@ pub fn error_log_cleanup_delete_sql() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
-        ERROR_LOG_CLEANUP_TASK_NAME, ErrorLogCleanupPlanError, build_error_log_cleanup_plan,
+        ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME, ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
+        ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_QUEUE_NAME,
+        ERROR_LOG_CLEANUP_RETRY_DELAY_MS, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
+        ERROR_LOG_CLEANUP_TASK_NAME, ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS,
+        ErrorLogCleanupPlanError, build_error_log_cleanup_plan,
+        build_error_log_cleanup_runtime_message_plan, build_error_log_cleanup_task_envelope,
         build_error_log_cleanup_task_payload_plan, error_log_cleanup_delete_sql,
-        materialize_error_log_cleanup_result, validate_error_log_cleanup_retention_days,
+        materialize_error_log_cleanup_result, parse_error_log_cleanup_task_envelope,
+        validate_error_log_cleanup_retention_days,
     };
 
     #[test]
@@ -158,19 +254,60 @@ mod tests {
     }
 
     #[test]
+    fn runtime_message_plan_declares_queue_retry_visibility_and_idempotency() {
+        let plan = build_error_log_cleanup_runtime_message_plan(30, 1_700_000_000)
+            .expect("runtime message plan should build");
+
+        assert_eq!(plan.domain, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN);
+        assert_eq!(plan.queue_name, ERROR_LOG_CLEANUP_QUEUE_NAME);
+        assert_eq!(plan.task_name, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME);
+        assert_eq!(plan.max_attempts, ERROR_LOG_CLEANUP_MAX_ATTEMPTS);
+        assert_eq!(
+            plan.visibility_timeout_ms,
+            ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS
+        );
+        assert_eq!(plan.retry_delay_ms, ERROR_LOG_CLEANUP_RETRY_DELAY_MS);
+        assert_eq!(plan.payload.retention_days, 30);
+        assert_eq!(plan.payload.requested_at_epoch_seconds, 1_700_000_000);
+        assert_eq!(
+            plan.idempotency_key,
+            "maintenance_error_log_cleanup:30:1700000000"
+        );
+    }
+
+    #[test]
+    fn runtime_task_envelope_round_trips_and_rejects_wrong_task_name() {
+        let envelope = build_error_log_cleanup_task_envelope(45, 1_700_000_000)
+            .expect("task envelope should build");
+        assert_eq!(envelope.task_name, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME);
+        assert_eq!(envelope.kwargs.retention_days, 45);
+
+        let raw = serde_json::to_string(&envelope).expect("envelope should serialize");
+        let parsed =
+            parse_error_log_cleanup_task_envelope(&raw).expect("valid envelope should parse");
+        assert_eq!(parsed, envelope.kwargs);
+
+        let wrong_task = raw.replace(
+            ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
+            ERROR_LOG_CLEANUP_TASK_NAME,
+        );
+        assert_eq!(
+            parse_error_log_cleanup_task_envelope(&wrong_task).unwrap_err(),
+            ErrorLogCleanupPlanError::UnexpectedTaskName
+        );
+    }
+
+    #[test]
     fn stop_line_keeps_runtime_nonclaims_explicit() {
         assert!(ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("Phase 2 prep only"));
         assert!(
-            ERROR_LOG_CLEANUP_PLAN_STOP_LINE
-                .contains("does not replace the Python TaskIQ cleanup worker")
-        );
-        assert!(
-            ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("execute DELETE statements in production")
+            ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("Rust cleanup trigger/worker candidate path")
         );
         assert!(
             ERROR_LOG_CLEANUP_PLAN_STOP_LINE
-                .contains("transfer maintenance cleanup runtime ownership")
+                .contains("does not by itself prove production stop-consuming")
         );
-        assert!(ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("retire Python"));
+        assert!(ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("scheduler ownership transfer"));
+        assert!(ERROR_LOG_CLEANUP_PLAN_STOP_LINE.contains("Python retirement"));
     }
 }
