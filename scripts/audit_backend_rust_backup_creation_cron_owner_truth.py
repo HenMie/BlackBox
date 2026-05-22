@@ -138,18 +138,30 @@ def audit_backup_cron_schedule(content: str) -> dict[str, bool]:
             "pub const BACKUP_CRON_SCHEDULE_STOP_LINE: &str =",
             "pub struct BackupCronSchedulePlan",
             "pub struct BackupCronUserStartPlan",
+            "pub struct BackupCronLeaseGatedDispatchPlan",
             "pub enum BackupCronSchedulePlanError",
             "pub fn build_backup_cron_schedule_plan(",
+            "pub fn build_backup_cron_lease_gated_dispatch_plan(",
             "pub fn backup_cron_schedule_key(target_date: &str) -> String",
+            "fn validate_acquired_lease_matches_schedule_plan(",
             "fn build_backup_cron_user_start_plan(",
         ),
         "backup_cron_schedule_materializes_candidate_start_and_scheduler_lease_inputs": _has_all(
             normalized,
             "use crate::candidate_write::CandidateBackupStartRequest;",
-            "use crate::scheduler_lock::{ SchedulerLeaseBuildError, SchedulerLeaseRequest, build_scheduler_lease_request, };",
+            "SchedulerLease",
+            "SchedulerLeaseBuildError",
+            "SchedulerLeaseDecision",
+            "SchedulerLeaseRequest",
             "lease_request: SchedulerLeaseRequest",
+            "lease_decision: SchedulerLeaseDecision",
+            "dispatch_allowed: bool",
             "starts: Vec<BackupCronUserStartPlan>",
             "build_scheduler_lease_request(",
+            "validate_acquired_lease_matches_schedule_plan(",
+            "SchedulerLeaseDecision::Acquired",
+            "SchedulerLeaseDecision::DuplicateSuppressed",
+            "SchedulerLeaseDecision::ExpiredCanRetry",
             "CandidateBackupStartRequest { user_id, target_date: target_date.to_string(), }",
             "idempotency_key: format!(\"backup_cron:{target_date}:{user_id}\")",
         ),
@@ -157,6 +169,7 @@ def audit_backup_cron_schedule(content: str) -> dict[str, bool]:
             normalized,
             "Phase 2 prep only",
             "Rust-side candidate backup-start requests plus scheduler lease input",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
             "does not query active users",
             "write AsyncJob rows",
             "enqueue backup workers",
@@ -239,7 +252,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
+            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision, and backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -267,6 +280,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase3-prereq-execution-plan.md",
             "exact-match public backup trigger plus candidate_write cron producer delegation can now land on Rust",
             "cron producer branch validates the Rust start response identity before reporting a success result",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
             "Backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
         ),
         "verification_keeps_backup_creation_cron_stop_line": _has_all(
@@ -330,8 +344,10 @@ def build_summary(
             "exact-match public backup trigger plus candidate_write cron producer "
             "delegation can land on Rust, backup_cron_schedule.rs can materialize "
             "Rust-side candidate backup-start requests and scheduler lease input, "
-            "the cron branch validates Rust start response identity before reporting "
-            "success, and backup artifact creation/cleanup/storage ownership, "
+            "the lease-gated dispatch helper only allows candidate dispatch after "
+            "an acquired scheduler lease decision, the cron branch validates Rust "
+            "start response identity before reporting success, and backup artifact "
+            "creation/cleanup/storage ownership, "
             "production scheduler integration, and Python retirement remain out of "
             "scope until a later handoff."
         )

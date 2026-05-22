@@ -173,6 +173,42 @@ def test_backup_cron_schedule_missing_key_symbol_fails_audit():
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 
+def test_backup_cron_schedule_missing_lease_gated_dispatch_helper_fails_audit():
+    module = _load_module()
+    backup_cron_schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=backup_cron_schedule.replace(
+            "pub fn build_backup_cron_lease_gated_dispatch_plan(",
+            "pub fn removed_build_backup_cron_lease_gated_dispatch_plan(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_schedule_missing_dispatch_helper_stop_line_fails_audit():
+    module = _load_module()
+    backup_cron_schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=backup_cron_schedule.replace(
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+            "allows candidate dispatch unconditionally",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
 def test_route_owner_manifest_missing_cron_stop_line_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
@@ -236,6 +272,26 @@ def test_readme_missing_backup_creation_cron_truth_index_fails_audit():
     )
 
     assert summary["stop_line"]["backend_rust_readme_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_verification_missing_dispatch_helper_stop_line_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "only allows candidate dispatch after an acquired scheduler lease\ndecision",
+            "allows candidate dispatch unconditionally",
+        ).replace(
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+            "allows candidate dispatch unconditionally",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 

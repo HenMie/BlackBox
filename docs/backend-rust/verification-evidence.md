@@ -1601,14 +1601,16 @@ grounded: exact-match public backup trigger plus candidate_write cron producer
 delegation can now land on Rust, and the cron producer branch validates the Rust
 start response identity before reporting a success result. The Rust backup cron
 schedule plan is current Phase 2 prep only: it materializes Rust-side candidate
-backup-start requests and scheduler lease input without integrating the
-scheduler, handing off backup artifacts, or retiring Python. Backup artifact
-creation/cleanup/storage owner chain and scheduler wiring remain Python-owned /
-Python-gated rather than drifting into owner-transfer claims.
+backup-start requests and scheduler lease input and the lease-gated dispatch
+helper only allows candidate dispatch after an acquired scheduler lease
+decision, without integrating the scheduler, handing off backup artifacts, or
+retiring Python. Backup artifact creation/cleanup/storage owner chain and
+scheduler wiring remain Python-owned / Python-gated rather than drifting into
+owner-transfer claims.
 
 This verification maps backup creation / cron owner-boundary truth only:
 
-- it does **not** prove backup runtime migration to Rust
+- it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove backup runtime migration to Rust
 - it does **not** prove backup artifact ownership handoff
 - it does **not** prove scheduler owner transfer
 - it does **not** prove Phase 5 decommission

@@ -539,10 +539,12 @@ work:
    candidate_write cron producer delegation can land on Rust, with the cron
    branch now validating the Rust start response identity before reporting
    success, and the Rust backup cron schedule plan is Phase 2 prep only rather
-   than scheduler integration, artifact handoff, or Python retirement; backup
-   artifact creation/cleanup/storage owner chain and scheduler wiring remain
-   Python-owned / Python-gated rather than drifting into backup artifact
-   handoff, scheduler ownership transfer, or Phase 5 decommission claims.
+   than scheduler integration, artifact handoff, or Python retirement; the
+   lease-gated dispatch helper only allows candidate dispatch after an acquired
+   scheduler lease decision, and backup artifact creation/cleanup/storage owner
+   chain and scheduler wiring remain Python-owned / Python-gated rather than
+   drifting into backup artifact handoff, scheduler ownership transfer, or
+   Phase 5 decommission claims.
 28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits
    `backend/app/services/moments.py`,
    `backend/app/services/diary.py`,

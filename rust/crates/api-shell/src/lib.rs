@@ -212,8 +212,9 @@ pub use async_job_restore_start::{
     materialize_restore_start_response, restore_start_contracts,
 };
 pub use backup_cron_schedule::{
-    BACKUP_CRON_SCHEDULE_STOP_LINE, BACKUP_CRON_SCHEDULER_DOMAIN, BackupCronSchedulePlan,
-    BackupCronSchedulePlanError, BackupCronUserStartPlan, backup_cron_schedule_key,
+    BACKUP_CRON_SCHEDULE_STOP_LINE, BACKUP_CRON_SCHEDULER_DOMAIN, BackupCronLeaseGatedDispatchPlan,
+    BackupCronSchedulePlan, BackupCronSchedulePlanError, BackupCronUserStartPlan,
+    backup_cron_schedule_key, build_backup_cron_lease_gated_dispatch_plan,
     build_backup_cron_schedule_plan,
 };
 pub use backup_list::{
