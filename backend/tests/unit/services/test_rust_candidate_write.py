@@ -730,6 +730,42 @@ async def test_media_upload_public_route_candidate_posts_validation_payload():
 
 
 @pytest.mark.asyncio
+async def test_media_upload_public_route_candidate_rejects_malformed_flag():
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "storage_path": "uploads/rust/photo.png",
+            "mime_type": "image/png",
+            "public_route_candidate_valid": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media upload public-route candidate validation response validation failed",
+        ):
+            await validate_candidate_media_upload_public_route_candidate(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                allowed_mime_prefixes=["image/"],
+                file_size=8,
+                checksum="abc123",
+                width=1,
+                height=2,
+                content_bytes=[137, 80, 78, 71, 13, 10, 26, 10],
+            )
+
+
+@pytest.mark.asyncio
 async def test_media_upload_create_posts_upload_payload():
     asset_id = "00000000-0000-0000-0000-000000000077"
     client = _successful_async_client(
@@ -790,6 +826,53 @@ async def test_media_upload_create_posts_upload_payload():
 
 
 @pytest.mark.asyncio
+async def test_media_upload_create_rejects_malformed_bytes_written():
+    asset_id = "00000000-0000-0000-0000-000000000077"
+    client = _successful_async_client(
+        {
+            "asset": {
+                "id": asset_id,
+                "user_id": str(USER_ID),
+                "filename": "photo.png",
+                "storage_path": "uploads/rust/photo.png",
+                "mime_type": "image/png",
+                "file_size": 3,
+                "checksum": "abc123",
+                "width": 1,
+                "height": 2,
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+            "bytes_written": "3",
+            "rollback_on_db_failure": True,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media upload create response validation failed",
+        ):
+            await create_candidate_media_upload(
+                user_id=USER_ID,
+                filename="photo.png",
+                storage_path="uploads/rust/photo.png",
+                mime_type="image/png",
+                allowed_mime_prefixes=["image/"],
+                file_size=3,
+                checksum="abc123",
+                width=1,
+                height=2,
+                content_bytes=[1, 2, 3],
+            )
+
+
+@pytest.mark.asyncio
 async def test_media_upload_delete_posts_upload_delete_payload():
     asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
     client = _successful_async_client(
@@ -828,6 +911,38 @@ async def test_media_upload_delete_posts_upload_delete_payload():
 
 
 @pytest.mark.asyncio
+async def test_media_upload_delete_rejects_malformed_file_deleted():
+    asset_id = uuid.UUID("00000000-0000-0000-0000-000000000077")
+    client = _successful_async_client(
+        {
+            "asset": {
+                "asset_id": str(asset_id),
+                "storage_path": "uploads/rust/photo.png",
+                "asset_deleted": True,
+            },
+            "file_deleted": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="media upload delete response validation failed",
+        ):
+            await delete_candidate_media_upload(
+                user_id=USER_ID,
+                asset_id=asset_id,
+                storage_path="uploads/rust/photo.png",
+            )
+
+
+@pytest.mark.asyncio
 async def test_message_media_owner_gate_posts_owner_gate_payload():
     message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
     media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
@@ -862,6 +977,37 @@ async def test_message_media_owner_gate_posts_owner_gate_payload():
             "media_asset_id": str(media_asset_id),
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_message_media_owner_gate_rejects_malformed_flag():
+    message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+    media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client(
+        {
+            "user_id": str(USER_ID),
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "same_user_owner": "yes",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="message media owner-gate response validation failed",
+        ):
+            await validate_candidate_message_media_owner_gate(
+                user_id=USER_ID,
+                message_id=message_id,
+                media_asset_id=media_asset_id,
+            )
 
 
 @pytest.mark.asyncio
@@ -903,6 +1049,40 @@ async def test_message_media_link_posts_link_payload():
             "display_order": 0,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_message_media_link_rejects_malformed_display_order():
+    link_id = "00000000-0000-0000-0000-000000000088"
+    message_id = uuid.UUID("00000000-0000-0000-0000-000000000123")
+    media_asset_id = uuid.UUID("00000000-0000-0000-0000-000000000456")
+    client = _successful_async_client(
+        {
+            "id": link_id,
+            "message_id": str(message_id),
+            "media_asset_id": str(media_asset_id),
+            "display_order": "0",
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="media-rust.internal:68080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="message media link response validation failed",
+        ):
+            await link_candidate_message_media(
+                user_id=USER_ID,
+                message_id=message_id,
+                media_asset_id=media_asset_id,
+                display_order=0,
+            )
 
 
 def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():
