@@ -122,23 +122,23 @@
       "idempotency_key": "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}",
       "retry_policy": "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted",
       "visibility_timeout": "300000 ms Rust maintenance worker visibility window contract",
-      "dead_letter": "contracted in Rust message plan; production dead-letter storage not yet promoted",
+      "dead_letter": "rust-maintenance-error-log-cleanup-dead-letter queue receives failed envelopes after 3 attempts; live operational promotion still not proven",
       "rollback_target": "Python admin cleanup route and Python TaskIQ worker",
-      "stop_line": "Maintenance cleanup now has Rust trigger/worker candidate path, but Python stop-consuming, scheduler transfer, live retry/dead-letter evidence, broad admin ownership, and Python retirement remain unproven."
+      "stop_line": "Maintenance cleanup now has Rust trigger/worker candidate path with retry/dead-letter queue materialization, but Python stop-consuming, scheduler transfer, live operational proof, broad admin ownership, and Python retirement remain unproven."
     },
     {
       "domain": "reliable_queue_scaffold",
       "queue": "rust-reliable-queue-scaffold",
       "task_name": "rust.reliable_queue.claim_ack_retry_dead_letter",
       "producer_owner": "rust scaffold only; not wired to production workers",
-      "consumer_owner": "rust scaffold only; existing workers still use current Redis list/BRPOP queues",
+      "consumer_owner": "rust scaffold only; maintenance cleanup now has a bounded retry/dead-letter queue candidate, while other workers still use current Redis list/BRPOP queues",
       "status_owner": "n/a scaffold; no production AsyncJob mutation",
       "idempotency_key": "required message field; validated before enqueue shape is accepted",
       "retry_policy": "pure Rust claim/failure disposition supports retry until max_attempts then dead-letter",
-      "visibility_timeout": "pure Rust lease deadline model; not yet wired to Redis production queues",
+      "visibility_timeout": "pure Rust lease deadline model; maintenance cleanup has envelope attempt/dead-letter materialization, but the generic reliable queue is not yet wired to all production queues",
       "dead_letter": "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp",
       "rollback_target": "current BRPOP/ListQueueBroker paths remain production rollback/current path",
-      "stop_line": "Reliable queue scaffold is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing Redis worker dequeue paths, or any production job runtime."
+      "stop_line": "Reliable queue scaffold plus the maintenance retry/dead-letter candidate is Phase 2 prep only and does not replace TaskIQ, scheduler ownership, existing non-maintenance Redis worker dequeue paths, or any broad production job runtime."
     },
     {
       "domain": "scheduler_lock_scaffold",

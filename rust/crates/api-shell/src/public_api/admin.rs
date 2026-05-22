@@ -2327,6 +2327,12 @@ mod tests {
         );
         assert_eq!(payload["kwargs"]["retention_days"], 45);
         assert!(payload["kwargs"]["requested_at_epoch_seconds"].is_i64());
+        assert_eq!(payload["attempts"], 0);
+        assert_eq!(
+            payload["max_attempts"],
+            crate::ERROR_LOG_CLEANUP_MAX_ATTEMPTS
+        );
+        assert!(payload["last_error"].is_null());
         Uuid::parse_str(
             payload["task_id"]
                 .as_str()

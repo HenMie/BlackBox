@@ -378,17 +378,18 @@ pub use conversation_update_preflight::{
     ConversationUpdatePreflightResponse, preflight_conversation_update,
 };
 pub use error_log_cleanup_plan::{
-    ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME, ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
-    ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_QUEUE_NAME,
+    ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
+    ERROR_LOG_CLEANUP_MAX_ATTEMPTS, ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_QUEUE_NAME,
     ERROR_LOG_CLEANUP_RETRY_DELAY_MS, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
     ERROR_LOG_CLEANUP_TASK_NAME, ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS,
-    ErrorLogCleanupExecuteTask, ErrorLogCleanupPlan, ErrorLogCleanupPlanError,
-    ErrorLogCleanupResultPlan, ErrorLogCleanupRuntimeMessagePlan, ErrorLogCleanupTaskEnvelope,
-    ErrorLogCleanupTaskPayloadPlan, build_error_log_cleanup_plan,
+    ErrorLogCleanupExecuteTask, ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlan,
+    ErrorLogCleanupPlanError, ErrorLogCleanupResultPlan, ErrorLogCleanupRuntimeMessagePlan,
+    ErrorLogCleanupTaskEnvelope, ErrorLogCleanupTaskPayloadPlan, build_error_log_cleanup_plan,
     build_error_log_cleanup_runtime_message_plan, build_error_log_cleanup_task_envelope,
     build_error_log_cleanup_task_payload_plan, error_log_cleanup_delete_sql,
-    materialize_error_log_cleanup_result, parse_error_log_cleanup_task_envelope,
-    validate_error_log_cleanup_retention_days,
+    materialize_error_log_cleanup_failure_disposition, materialize_error_log_cleanup_result,
+    parse_error_log_cleanup_task_envelope, parse_error_log_cleanup_task_envelope_full,
+    validate_error_log_cleanup_attempt_budget, validate_error_log_cleanup_retention_days,
 };
 pub use error_report_contracts::{
     ErrorReportConstraintsContract, ErrorReportContracts, ErrorReportCreateContract,

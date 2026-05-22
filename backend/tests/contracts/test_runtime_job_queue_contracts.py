@@ -83,7 +83,8 @@ def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff
     assert maintenance_cleanup["queue"] == "rust-maintenance-error-log-cleanup"
     assert maintenance_cleanup["consumer_owner"] == "Rust maintenance worker candidate path"
     assert "Python stop-consuming" in maintenance_cleanup["stop_line"]
-    assert "live retry/dead-letter evidence" in maintenance_cleanup["stop_line"]
+    assert "retry/dead-letter queue materialization" in maintenance_cleanup["stop_line"]
+    assert "live operational proof" in maintenance_cleanup["stop_line"]
     assert "Python retirement remain unproven" in maintenance_cleanup["stop_line"]
 
 
@@ -98,7 +99,7 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     assert "not wired to production workers" in reliable_queue["producer_owner"]
     assert "current Redis list/BRPOP queues" in reliable_queue["consumer_owner"]
     assert (
-        "not yet wired to Redis production queues"
+        "generic reliable queue is not yet wired to all production queues"
         in reliable_queue["visibility_timeout"]
     )
     assert "Phase 2 prep only" in reliable_queue["stop_line"]

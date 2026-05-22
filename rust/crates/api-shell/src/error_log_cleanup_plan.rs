@@ -7,6 +7,8 @@ pub const ERROR_LOG_CLEANUP_PLAN_STOP_LINE: &str = "Error-log cleanup plan is Ph
 
 pub const ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME: &str = "rust.maintenance.error_log_cleanup.execute";
 pub const ERROR_LOG_CLEANUP_QUEUE_NAME: &str = "rust-maintenance-error-log-cleanup";
+pub const ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME: &str =
+    "rust-maintenance-error-log-cleanup-dead-letter";
 pub const ERROR_LOG_CLEANUP_MAX_ATTEMPTS: u32 = 3;
 pub const ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS: i64 = 300_000;
 pub const ERROR_LOG_CLEANUP_RETRY_DELAY_MS: i64 = 60_000;
@@ -40,6 +42,7 @@ pub struct ErrorLogCleanupExecuteTask {
 pub struct ErrorLogCleanupRuntimeMessagePlan {
     pub domain: &'static str,
     pub queue_name: &'static str,
+    pub dead_letter_queue_name: &'static str,
     pub task_name: &'static str,
     pub idempotency_key: String,
     pub max_attempts: u32,
@@ -54,6 +57,19 @@ pub struct ErrorLogCleanupTaskEnvelope {
     pub task_id: Uuid,
     pub task_name: String,
     pub kwargs: ErrorLogCleanupExecuteTask,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default = "default_error_log_cleanup_max_attempts")]
+    pub max_attempts: u32,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ErrorLogCleanupFailureDisposition {
+    Retry(ErrorLogCleanupTaskEnvelope),
+    DeadLetter(ErrorLogCleanupTaskEnvelope),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +83,11 @@ pub enum ErrorLogCleanupPlanError {
     RetentionDaysOutOfRange,
     InvalidRequestedAt,
     UnexpectedTaskName,
+    InvalidAttemptBudget,
+}
+
+fn default_error_log_cleanup_max_attempts() -> u32 {
+    ERROR_LOG_CLEANUP_MAX_ATTEMPTS
 }
 
 pub fn build_error_log_cleanup_plan(
@@ -116,6 +137,7 @@ pub fn build_error_log_cleanup_runtime_message_plan(
     Ok(ErrorLogCleanupRuntimeMessagePlan {
         domain: ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
         queue_name: ERROR_LOG_CLEANUP_QUEUE_NAME,
+        dead_letter_queue_name: ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
         task_name: ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
         idempotency_key: format!(
             "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}"
@@ -143,6 +165,9 @@ pub fn build_error_log_cleanup_task_envelope(
             requested_at_epoch_seconds,
         )?
         .payload,
+        attempts: 0,
+        max_attempts: ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
+        last_error: None,
     })
 }
 
@@ -154,11 +179,51 @@ pub fn parse_error_log_cleanup_task_envelope(
     if envelope.task_name != ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME {
         return Err(ErrorLogCleanupPlanError::UnexpectedTaskName);
     }
+    validate_error_log_cleanup_attempt_budget(envelope.attempts, envelope.max_attempts)?;
     validate_error_log_cleanup_retention_days(envelope.kwargs.retention_days)?;
     if envelope.kwargs.requested_at_epoch_seconds < 0 {
         return Err(ErrorLogCleanupPlanError::InvalidRequestedAt);
     }
     Ok(envelope.kwargs)
+}
+
+pub fn parse_error_log_cleanup_task_envelope_full(
+    raw_payload: &str,
+) -> Result<ErrorLogCleanupTaskEnvelope, ErrorLogCleanupPlanError> {
+    let envelope: ErrorLogCleanupTaskEnvelope = serde_json::from_str(raw_payload)
+        .map_err(|_| ErrorLogCleanupPlanError::UnexpectedTaskName)?;
+    validate_error_log_cleanup_task_envelope(&envelope)?;
+    Ok(envelope)
+}
+
+pub fn validate_error_log_cleanup_task_envelope(
+    envelope: &ErrorLogCleanupTaskEnvelope,
+) -> Result<(), ErrorLogCleanupPlanError> {
+    if envelope.task_name != ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME {
+        return Err(ErrorLogCleanupPlanError::UnexpectedTaskName);
+    }
+    validate_error_log_cleanup_attempt_budget(envelope.attempts, envelope.max_attempts)?;
+    validate_error_log_cleanup_retention_days(envelope.kwargs.retention_days)?;
+    if envelope.kwargs.requested_at_epoch_seconds < 0 {
+        return Err(ErrorLogCleanupPlanError::InvalidRequestedAt);
+    }
+    Ok(())
+}
+
+pub fn materialize_error_log_cleanup_failure_disposition(
+    mut envelope: ErrorLogCleanupTaskEnvelope,
+    error: impl Into<String>,
+) -> Result<ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError> {
+    validate_error_log_cleanup_task_envelope(&envelope)?;
+    envelope.attempts = envelope.attempts.saturating_add(1);
+    validate_error_log_cleanup_attempt_budget(envelope.attempts, envelope.max_attempts)?;
+    envelope.last_error = Some(error.into().chars().take(500).collect());
+
+    if envelope.attempts >= envelope.max_attempts {
+        Ok(ErrorLogCleanupFailureDisposition::DeadLetter(envelope))
+    } else {
+        Ok(ErrorLogCleanupFailureDisposition::Retry(envelope))
+    }
 }
 
 pub fn materialize_error_log_cleanup_result(deleted_count: u64) -> ErrorLogCleanupResultPlan {
@@ -177,6 +242,16 @@ pub fn validate_error_log_cleanup_retention_days(
     Ok(())
 }
 
+pub fn validate_error_log_cleanup_attempt_budget(
+    attempts: u32,
+    max_attempts: u32,
+) -> Result<(), ErrorLogCleanupPlanError> {
+    if max_attempts == 0 || attempts > max_attempts {
+        return Err(ErrorLogCleanupPlanError::InvalidAttemptBudget);
+    }
+    Ok(())
+}
+
 pub fn error_log_cleanup_delete_sql() -> &'static str {
     "DELETE FROM error_logs WHERE created_at < $1"
 }
@@ -184,14 +259,16 @@ pub fn error_log_cleanup_delete_sql() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME, ERROR_LOG_CLEANUP_MAX_ATTEMPTS,
-        ERROR_LOG_CLEANUP_PLAN_STOP_LINE, ERROR_LOG_CLEANUP_QUEUE_NAME,
-        ERROR_LOG_CLEANUP_RETRY_DELAY_MS, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN,
-        ERROR_LOG_CLEANUP_TASK_NAME, ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS,
-        ErrorLogCleanupPlanError, build_error_log_cleanup_plan,
-        build_error_log_cleanup_runtime_message_plan, build_error_log_cleanup_task_envelope,
-        build_error_log_cleanup_task_payload_plan, error_log_cleanup_delete_sql,
+        ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
+        ERROR_LOG_CLEANUP_MAX_ATTEMPTS, ERROR_LOG_CLEANUP_PLAN_STOP_LINE,
+        ERROR_LOG_CLEANUP_QUEUE_NAME, ERROR_LOG_CLEANUP_RETRY_DELAY_MS,
+        ERROR_LOG_CLEANUP_RUNTIME_DOMAIN, ERROR_LOG_CLEANUP_TASK_NAME,
+        ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupPlanError,
+        build_error_log_cleanup_plan, build_error_log_cleanup_runtime_message_plan,
+        build_error_log_cleanup_task_envelope, build_error_log_cleanup_task_payload_plan,
+        error_log_cleanup_delete_sql, materialize_error_log_cleanup_failure_disposition,
         materialize_error_log_cleanup_result, parse_error_log_cleanup_task_envelope,
+        parse_error_log_cleanup_task_envelope_full, validate_error_log_cleanup_attempt_budget,
         validate_error_log_cleanup_retention_days,
     };
 
@@ -260,6 +337,10 @@ mod tests {
 
         assert_eq!(plan.domain, ERROR_LOG_CLEANUP_RUNTIME_DOMAIN);
         assert_eq!(plan.queue_name, ERROR_LOG_CLEANUP_QUEUE_NAME);
+        assert_eq!(
+            plan.dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
         assert_eq!(plan.task_name, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME);
         assert_eq!(plan.max_attempts, ERROR_LOG_CLEANUP_MAX_ATTEMPTS);
         assert_eq!(
@@ -281,11 +362,16 @@ mod tests {
             .expect("task envelope should build");
         assert_eq!(envelope.task_name, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME);
         assert_eq!(envelope.kwargs.retention_days, 45);
+        assert_eq!(envelope.attempts, 0);
+        assert_eq!(envelope.max_attempts, ERROR_LOG_CLEANUP_MAX_ATTEMPTS);
 
         let raw = serde_json::to_string(&envelope).expect("envelope should serialize");
         let parsed =
             parse_error_log_cleanup_task_envelope(&raw).expect("valid envelope should parse");
         assert_eq!(parsed, envelope.kwargs);
+        let parsed_full = parse_error_log_cleanup_task_envelope_full(&raw)
+            .expect("valid envelope should parse with attempt metadata");
+        assert_eq!(parsed_full, envelope);
 
         let wrong_task = raw.replace(
             ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
@@ -295,6 +381,59 @@ mod tests {
             parse_error_log_cleanup_task_envelope(&wrong_task).unwrap_err(),
             ErrorLogCleanupPlanError::UnexpectedTaskName
         );
+    }
+
+    #[test]
+    fn runtime_task_envelope_validates_attempt_budget() {
+        validate_error_log_cleanup_attempt_budget(0, 1).expect("empty attempt history is valid");
+        validate_error_log_cleanup_attempt_budget(1, 1).expect("final attempt is valid");
+        assert_eq!(
+            validate_error_log_cleanup_attempt_budget(0, 0).unwrap_err(),
+            ErrorLogCleanupPlanError::InvalidAttemptBudget
+        );
+        assert_eq!(
+            validate_error_log_cleanup_attempt_budget(2, 1).unwrap_err(),
+            ErrorLogCleanupPlanError::InvalidAttemptBudget
+        );
+    }
+
+    #[test]
+    fn runtime_task_failure_disposition_retries_then_dead_letters() {
+        let envelope = build_error_log_cleanup_task_envelope(30, 1_700_000_000)
+            .expect("task envelope should build");
+
+        let retry = materialize_error_log_cleanup_failure_disposition(envelope, "transient")
+            .expect("first failure should classify");
+        let retry_envelope = match retry {
+            super::ErrorLogCleanupFailureDisposition::Retry(envelope) => envelope,
+            super::ErrorLogCleanupFailureDisposition::DeadLetter(_) => {
+                panic!("first failure should retry")
+            }
+        };
+        assert_eq!(retry_envelope.attempts, 1);
+        assert_eq!(retry_envelope.last_error.as_deref(), Some("transient"));
+
+        let retry = materialize_error_log_cleanup_failure_disposition(retry_envelope, "again")
+            .expect("second failure should classify");
+        let retry_envelope = match retry {
+            super::ErrorLogCleanupFailureDisposition::Retry(envelope) => envelope,
+            super::ErrorLogCleanupFailureDisposition::DeadLetter(_) => {
+                panic!("second failure should retry")
+            }
+        };
+        assert_eq!(retry_envelope.attempts, 2);
+
+        let dead = materialize_error_log_cleanup_failure_disposition(retry_envelope, "permanent")
+            .expect("third failure should classify");
+        match dead {
+            super::ErrorLogCleanupFailureDisposition::DeadLetter(envelope) => {
+                assert_eq!(envelope.attempts, ERROR_LOG_CLEANUP_MAX_ATTEMPTS);
+                assert_eq!(envelope.last_error.as_deref(), Some("permanent"));
+            }
+            super::ErrorLogCleanupFailureDisposition::Retry(_) => {
+                panic!("third failure should dead-letter")
+            }
+        }
     }
 
     #[test]

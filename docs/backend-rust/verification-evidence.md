@@ -751,13 +751,13 @@ to confirm `runtime_job_queue_contracts.rs`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
 Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract.
-The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path, while stop-consuming and dead-letter promotion proof remain open.
+The reliable queue scaffold remains Phase 2 prep only. The scheduler lock Redis adapter remains Phase 2 prep only. The error-log cleanup now has a Rust trigger/worker candidate path with retry/dead-letter queue materialization, while stop-consuming and live operational promotion proof remain open.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 backup, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains:
 restore trigger still queues Python `restore_user_task`, Python TaskIQ
 scheduler still owns diary/moments/full cron evaluation, Rust vectors-mode
 memory rebuild does not migrate table-fill/all, and maintenance cleanup still
-needs Python stop-consuming plus dead-letter promotion evidence before owner transfer.
+needs Python stop-consuming plus live operational promotion evidence before owner transfer.
 
 This verification maps runtime job queue contract truth only:
 

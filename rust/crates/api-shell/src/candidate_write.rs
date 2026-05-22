@@ -36,10 +36,12 @@ use walkdir::WalkDir;
 use crate::cleanup_plan::{plan_backup_cleanup_candidates, plan_export_cleanup_candidates};
 use crate::config::ApiShellConfig;
 use crate::error_log_cleanup_plan::{
-    ERROR_LOG_CLEANUP_QUEUE_NAME, ErrorLogCleanupExecuteTask, ErrorLogCleanupPlanError,
-    ErrorLogCleanupResultPlan, build_error_log_cleanup_plan, build_error_log_cleanup_task_envelope,
-    error_log_cleanup_delete_sql, materialize_error_log_cleanup_result,
-    parse_error_log_cleanup_task_envelope,
+    ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
+    ErrorLogCleanupExecuteTask, ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError,
+    ErrorLogCleanupResultPlan, ErrorLogCleanupTaskEnvelope, build_error_log_cleanup_plan,
+    build_error_log_cleanup_task_envelope, error_log_cleanup_delete_sql,
+    materialize_error_log_cleanup_failure_disposition, materialize_error_log_cleanup_result,
+    parse_error_log_cleanup_task_envelope_full,
 };
 use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeError, MemoryTableFillApplyRuntimeRequest,
@@ -497,6 +499,7 @@ pub struct CandidateWriteConfig {
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub error_log_cleanup_queue_name: String,
+    pub error_log_cleanup_dead_letter_queue_name: String,
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
@@ -562,6 +565,9 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
         let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
             .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
+        let error_log_cleanup_dead_letter_queue_name =
+            std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
+                .unwrap_or_else(|_| ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
 
         Ok(Self {
             database_url: config.database_url.clone(),
@@ -575,6 +581,7 @@ impl CandidateWriteConfig {
             export_queue_name,
             backup_queue_name,
             error_log_cleanup_queue_name,
+            error_log_cleanup_dead_letter_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
@@ -639,6 +646,9 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
         let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
             .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
+        let error_log_cleanup_dead_letter_queue_name =
+            std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
+                .unwrap_or_else(|_| ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -673,6 +683,7 @@ impl CandidateWriteConfig {
             export_queue_name,
             backup_queue_name,
             error_log_cleanup_queue_name,
+            error_log_cleanup_dead_letter_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
@@ -3115,6 +3126,7 @@ struct RedisMemoryRebuildWorkerQueue {
 struct RedisErrorLogCleanupWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    dead_letter_queue_name: String,
 }
 
 impl RedisMemoryRebuildWorkerQueue {
@@ -3148,24 +3160,52 @@ impl RedisMemoryRebuildWorkerQueue {
 }
 
 impl RedisErrorLogCleanupWorkerQueue {
-    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+    fn new(
+        redis_url: &str,
+        queue_name: impl Into<String>,
+        dead_letter_queue_name: impl Into<String>,
+    ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
             client,
             queue_name: queue_name.into(),
+            dead_letter_queue_name: dead_letter_queue_name.into(),
         })
     }
 
     async fn dequeue_error_log_cleanup(
         &self,
-    ) -> Result<ErrorLogCleanupExecuteTask, CandidateWriteError> {
+    ) -> Result<ErrorLogCleanupTaskEnvelope, CandidateWriteError> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
             .arg(&self.queue_name)
             .arg(0)
             .query_async(&mut conn)
             .await?;
-        parse_error_log_cleanup_task_envelope(&payload).map_err(map_error_log_cleanup_plan_error)
+        parse_error_log_cleanup_task_envelope_full(&payload)
+            .map_err(map_error_log_cleanup_plan_error)
+    }
+
+    async fn handle_error_log_cleanup_failure(
+        &self,
+        envelope: ErrorLogCleanupTaskEnvelope,
+        error: &CandidateWriteError,
+    ) -> Result<(), CandidateWriteError> {
+        let disposition =
+            materialize_error_log_cleanup_failure_disposition(envelope, error.to_string())
+                .map_err(map_error_log_cleanup_plan_error)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        match disposition {
+            ErrorLogCleanupFailureDisposition::Retry(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
+            }
+            ErrorLogCleanupFailureDisposition::DeadLetter(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -4735,6 +4775,9 @@ fn map_error_log_cleanup_plan_error(err: ErrorLogCleanupPlanError) -> CandidateW
         ErrorLogCleanupPlanError::UnexpectedTaskName => {
             CandidateWriteError::InvalidInput("unexpected error-log cleanup task name".to_string())
         }
+        ErrorLogCleanupPlanError::InvalidAttemptBudget => CandidateWriteError::InvalidInput(
+            "invalid error-log cleanup attempt budget".to_string(),
+        ),
     }
 }
 
@@ -4890,11 +4933,16 @@ pub async fn run_maintenance_worker(
     let queue = RedisErrorLogCleanupWorkerQueue::new(
         &config.redis_url,
         config.error_log_cleanup_queue_name.clone(),
+        config.error_log_cleanup_dead_letter_queue_name.clone(),
     )?;
 
     loop {
-        let task = queue.dequeue_error_log_cleanup().await?;
-        let _ = execute_error_log_cleanup_runtime(&pool, &task).await?;
+        let envelope = queue.dequeue_error_log_cleanup().await?;
+        if let Err(err) = execute_error_log_cleanup_runtime(&pool, &envelope.kwargs).await {
+            queue
+                .handle_error_log_cleanup_failure(envelope, &err)
+                .await?;
+        }
     }
 }
 
