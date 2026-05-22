@@ -793,6 +793,27 @@ class TestBackupExportRestoreWorkerGates:
         mock_create.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_backup_worker_skips_when_rust_candidate_write_is_active(self):
+        from app.services import backup as backup_module
+
+        with (
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch("app.services.backup.async_session") as mock_session,
+            patch("app.services.backup.create_backup", new_callable=AsyncMock) as mock_create,
+        ):
+            result = await backup_module.backup_user_task.original_func(
+                str(USER_ID),
+                "2026-04-19",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
+        }
+        mock_session.assert_not_called()
+        mock_create.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_backup_user_task_storage_cleanup_disabled_preserves_success_without_cleaner(
         self, tmp_path
     ):
@@ -883,6 +904,30 @@ class TestBackupExportRestoreWorkerGates:
         assert result == {
             "status": "skipped",
             "reason": "python_export_worker_disabled",
+        }
+        mock_session.assert_not_called()
+        mock_export.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_export_worker_skips_when_rust_candidate_write_is_active(self):
+        from app.services import backup as backup_module
+
+        with (
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch("app.services.backup.async_session") as mock_session,
+            patch(
+                "app.services.backup._export_user_data",
+                new_callable=AsyncMock,
+            ) as mock_export,
+        ):
+            result = await backup_module.export_user_task.original_func(
+                str(USER_ID),
+                str(JOB_ID),
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
         }
         mock_session.assert_not_called()
         mock_export.assert_not_awaited()

@@ -276,6 +276,12 @@ def _apply_restore_job_closeout(
 
 @broker.task
 async def backup_user_task(user_id: str, target_date: str) -> dict:
+    if rust_candidate_write_enabled():
+        return {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
+        }
+
     settings = get_settings()
     if not settings.PYTHON_BACKUP_WORKER_ENABLED:
         return {
@@ -405,6 +411,12 @@ async def restore_user_task(user_id: str, filename: str) -> dict:
 
 @broker.task
 async def export_user_task(user_id: str, job_id: str) -> dict:
+    if rust_candidate_write_enabled():
+        return {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
+        }
+
     settings = get_settings()
     if not settings.PYTHON_EXPORT_WORKER_ENABLED:
         return {
