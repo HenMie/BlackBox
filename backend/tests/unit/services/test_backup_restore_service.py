@@ -714,6 +714,60 @@ async def test_import_user_data_candidate_write_uses_rust_archive_preflight_shap
 
 
 @pytest.mark.asyncio
+async def test_import_user_data_candidate_write_falls_back_when_rust_archive_preflight_invalid(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    storage_root = tmp_path / "storage"
+    tmp_dir = storage_root / "tmp"
+    tmp_dir.mkdir(parents=True)
+    archive_path = tmp_dir / f"import-{USER_ID}-incoming.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        },
+    )
+    user = SimpleNamespace(status="active", username="Old")
+    result = MagicMock()
+    result.scalar_one = MagicMock(return_value=user)
+    mock_db.execute = AsyncMock(return_value=result)
+    preflight = AsyncMock(return_value={"unexpected": "shape"})
+    wipe_and_import = AsyncMock()
+    enqueue = AsyncMock(return_value=RebuildQueueResult(queued_jobs=[], warnings=[]))
+
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.plan_candidate_import_archive_preflight",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+    monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+
+    response = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
+
+    assert response == {
+        "status": "ok",
+        "message": "Import (replace) completed",
+        "queued_rebuild_jobs": [],
+    }
+    preflight.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
+    wipe_and_import.assert_awaited_once()
+    assert wipe_and_import.await_args.kwargs == {}
+    enqueue.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+    )
+    assert user.status == "active"
+    assert user.username == "Recovered"
+    mock_db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
     mock_db,
     monkeypatch,
