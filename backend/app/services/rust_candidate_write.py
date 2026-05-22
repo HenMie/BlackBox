@@ -148,6 +148,12 @@ _EXPORT_START_MATERIALIZE_VALIDATION_ERROR = (
 _RESTORE_START_MATERIALIZE_VALIDATION_ERROR = (
     "Rust restore start materialize response validation failed"
 )
+_BACKUP_LIST_VALIDATION_ERROR = "Rust backup list response validation failed"
+_EXPORT_HISTORY_VALIDATION_ERROR = "Rust export history response validation failed"
+_IMPORT_SUCCESS_VALIDATION_ERROR = "Rust import success response validation failed"
+_BACKUP_ERROR_DETAIL_VALIDATION_ERROR = (
+    "Rust backup error detail response validation failed"
+)
 _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR = (
     "Rust cleanup retention preview response validation failed"
 )
@@ -368,12 +374,14 @@ async def get_candidate_export_history(
     *,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/export-history/lookup",
-        {
-            "user_id": str(user_id),
-        },
-        "Rust export history endpoint returned non-object JSON",
+    return _validate_candidate_export_history_response(
+        await _post_internal_object_response(
+            "/_internal/backup/export-history/lookup",
+            {
+                "user_id": str(user_id),
+            },
+            "Rust export history endpoint returned non-object JSON",
+        )
     )
 
 
@@ -381,12 +389,14 @@ async def get_candidate_backup_list(
     *,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/list/lookup",
-        {
-            "user_id": str(user_id),
-        },
-        "Rust backup list endpoint returned non-object JSON",
+    return _validate_candidate_backup_list_response(
+        await _post_internal_object_response(
+            "/_internal/backup/list/lookup",
+            {
+                "user_id": str(user_id),
+            },
+            "Rust backup list endpoint returned non-object JSON",
+        )
     )
 
 
@@ -404,10 +414,12 @@ async def materialize_candidate_backup_job_status(
 
 
 async def materialize_candidate_backup_job_status_not_found_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/job-status/error/not-found/materialize",
-        {},
-        "Rust backup job-status not-found endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/job-status/error/not-found/materialize",
+            {},
+            "Rust backup job-status not-found endpoint returned non-object JSON",
+        )
     )
 
 
@@ -415,12 +427,14 @@ async def materialize_candidate_export_history_response(
     *,
     exports: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/export-history/materialize",
-        {
-            "exports": exports,
-        },
-        "Rust export history materialize endpoint returned non-object JSON",
+    return _validate_candidate_export_history_response(
+        await _post_internal_object_response(
+            "/_internal/backup/export-history/materialize",
+            {
+                "exports": exports,
+            },
+            "Rust export history materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -428,12 +442,14 @@ async def materialize_candidate_backup_list_response(
     *,
     backups: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/list/materialize",
-        {
-            "backups": backups,
-        },
-        "Rust backup list materialize endpoint returned non-object JSON",
+    return _validate_candidate_backup_list_response(
+        await _post_internal_object_response(
+            "/_internal/backup/list/materialize",
+            {
+                "backups": backups,
+            },
+            "Rust backup list materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -490,14 +506,16 @@ async def materialize_candidate_import_success_response(
     message: str,
     warnings: list[str] | None,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/import-success/materialize",
-        {
-            "job_id": job_id,
-            "message": message,
-            "warnings": warnings,
-        },
-        "Rust import success materialize endpoint returned non-object JSON",
+    return _validate_candidate_import_success_response(
+        await _post_internal_object_response(
+            "/_internal/backup/import-success/materialize",
+            {
+                "job_id": job_id,
+                "message": message,
+                "warnings": warnings,
+            },
+            "Rust import success materialize endpoint returned non-object JSON",
+        )
     )
 
 
@@ -505,44 +523,54 @@ async def materialize_candidate_export_download_not_ready_detail(
     *,
     status: str,
 ) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/export-download/not-ready/materialize",
-        {
-            "status": status,
-        },
-        "Rust export download not-ready endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/export-download/not-ready/materialize",
+            {
+                "status": status,
+            },
+            "Rust export download not-ready endpoint returned non-object JSON",
+        )
     )
 
 
 async def materialize_candidate_export_download_missing_file_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/export-download/missing-file/materialize",
-        {},
-        "Rust export download missing-file endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/export-download/missing-file/materialize",
+            {},
+            "Rust export download missing-file endpoint returned non-object JSON",
+        )
     )
 
 
 async def materialize_candidate_import_invalid_archive_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/import-error/invalid-archive/materialize",
-        {},
-        "Rust import invalid-archive endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/import-error/invalid-archive/materialize",
+            {},
+            "Rust import invalid-archive endpoint returned non-object JSON",
+        )
     )
 
 
 async def materialize_candidate_import_archive_too_large_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/import-error/archive-too-large/materialize",
-        {},
-        "Rust import archive-too-large endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/import-error/archive-too-large/materialize",
+            {},
+            "Rust import archive-too-large endpoint returned non-object JSON",
+        )
     )
 
 
 async def materialize_candidate_restore_backup_not_found_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/backup/restore-error/backup-not-found/materialize",
-        {},
-        "Rust restore backup-not-found endpoint returned non-object JSON",
+    return _validate_candidate_backup_error_detail_response(
+        await _post_internal_object_response(
+            "/_internal/backup/restore-error/backup-not-found/materialize",
+            {},
+            "Rust restore backup-not-found endpoint returned non-object JSON",
+        )
     )
 
 
@@ -2309,6 +2337,127 @@ def _validate_candidate_restore_start_materialize_response(
             status_code=502,
             body={"error": _RESTORE_START_MATERIALIZE_VALIDATION_ERROR},
         )
+    return payload
+
+
+def _backup_validation_error(message: str) -> CandidateWriteClientError:
+    return CandidateWriteClientError(
+        message,
+        status_code=502,
+        body={"error": message},
+    )
+
+
+def _validate_candidate_backup_list_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {"backups"}:
+        raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+
+    backups = payload["backups"]
+    if not isinstance(backups, list):
+        raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+
+    for backup in backups:
+        if not isinstance(backup, dict) or set(backup.keys()) != {
+            "filename",
+            "date",
+            "size_bytes",
+            "size_human",
+        }:
+            raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+        if not isinstance(backup["filename"], str):
+            raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+        if not isinstance(backup["date"], str):
+            raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+        if not isinstance(backup["size_human"], str):
+            raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+        if not _is_strict_int(backup["size_bytes"]) or backup["size_bytes"] < 0:
+            raise _backup_validation_error(_BACKUP_LIST_VALIDATION_ERROR)
+
+    return payload
+
+
+def _validate_candidate_export_history_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {"exports"}:
+        raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+
+    exports = payload["exports"]
+    if not isinstance(exports, list):
+        raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+
+    expected_export_keys = {
+        "job_id",
+        "status",
+        "filename",
+        "size_bytes",
+        "created_at",
+        "updated_at",
+        "error_message",
+        "download_ready",
+    }
+    for export in exports:
+        if not isinstance(export, dict) or set(export.keys()) != expected_export_keys:
+            raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+        for key in ("job_id", "status", "created_at", "updated_at"):
+            if not isinstance(export[key], str):
+                raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+        if export["filename"] is not None and not isinstance(export["filename"], str):
+            raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+        if export["size_bytes"] is not None and (
+            not _is_strict_int(export["size_bytes"]) or export["size_bytes"] < 0
+        ):
+            raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+        if export["error_message"] is not None and not isinstance(
+            export["error_message"], str
+        ):
+            raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+        if not isinstance(export["download_ready"], bool):
+            raise _backup_validation_error(_EXPORT_HISTORY_VALIDATION_ERROR)
+
+    return payload
+
+
+def _validate_candidate_import_success_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "job_id",
+        "status",
+        "message",
+        "warnings",
+    }:
+        raise _backup_validation_error(_IMPORT_SUCCESS_VALIDATION_ERROR)
+
+    for key in ("job_id", "status", "message"):
+        if not isinstance(payload[key], str):
+            raise _backup_validation_error(_IMPORT_SUCCESS_VALIDATION_ERROR)
+
+    warnings = payload["warnings"]
+    if warnings is not None and (
+        not isinstance(warnings, list)
+        or not all(isinstance(item, str) for item in warnings)
+    ):
+        raise _backup_validation_error(_IMPORT_SUCCESS_VALIDATION_ERROR)
+
+    return payload
+
+
+def _validate_candidate_backup_error_detail_response(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {"status_code", "detail"}:
+        raise _backup_validation_error(_BACKUP_ERROR_DETAIL_VALIDATION_ERROR)
+    if (
+        not _is_strict_int(payload["status_code"])
+        or payload["status_code"] < 100
+        or payload["status_code"] > 599
+    ):
+        raise _backup_validation_error(_BACKUP_ERROR_DETAIL_VALIDATION_ERROR)
+    if not isinstance(payload["detail"], str):
+        raise _backup_validation_error(_BACKUP_ERROR_DETAIL_VALIDATION_ERROR)
     return payload
 
 

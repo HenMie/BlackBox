@@ -1139,6 +1139,39 @@ async def test_export_history_calls_backup_specific_upstream_when_present():
 
 
 @pytest.mark.asyncio
+async def test_export_history_rejects_malformed_download_ready():
+    client = _successful_async_client(
+        {
+            "exports": [
+                {
+                    "job_id": str(JOB_ID),
+                    "status": "completed",
+                    "filename": f"{JOB_ID}.tar.gz",
+                    "size_bytes": 1024,
+                    "created_at": "2026-02-09T00:00:00Z",
+                    "updated_at": "2026-02-09T00:00:00Z",
+                    "error_message": None,
+                    "download_ready": "yes",
+                }
+            ]
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="export history response validation failed",
+        ):
+            await get_candidate_export_history(user_id=USER_ID)
+
+
+@pytest.mark.asyncio
 async def test_backup_list_calls_backup_specific_upstream_when_present():
     client = _successful_async_client({"backups": []})
 
@@ -1156,6 +1189,35 @@ async def test_backup_list_calls_backup_specific_upstream_when_present():
         "http://backup-shadow.internal:48080/_internal/backup/list/lookup",
         json={"user_id": str(USER_ID)},
     )
+
+
+@pytest.mark.asyncio
+async def test_backup_list_rejects_malformed_size_bytes():
+    client = _successful_async_client(
+        {
+            "backups": [
+                {
+                    "filename": "2026-02-09.tar.gz",
+                    "date": "2026-02-09",
+                    "size_bytes": "1024",
+                    "size_human": "1.0 KB",
+                }
+            ]
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup list response validation failed",
+        ):
+            await get_candidate_backup_list(user_id=USER_ID)
 
 
 @pytest.mark.asyncio
@@ -1435,7 +1497,14 @@ async def test_restore_start_materialize_rejects_malformed_warnings():
 
 @pytest.mark.asyncio
 async def test_import_success_materialize_calls_backup_specific_upstream_when_present():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "completed"})
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "completed",
+            "message": "Import (replace) completed",
+            "warnings": ["warning"],
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -1462,6 +1531,35 @@ async def test_import_success_materialize_calls_backup_specific_upstream_when_pr
 
 
 @pytest.mark.asyncio
+async def test_import_success_materialize_rejects_malformed_warnings():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "completed",
+            "message": "Import (replace) completed",
+            "warnings": "warning",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="import success response validation failed",
+        ):
+            await materialize_candidate_import_success_response(
+                job_id=str(JOB_ID),
+                message="Import (replace) completed",
+                warnings=["warning"],
+            )
+
+
+@pytest.mark.asyncio
 async def test_export_download_not_ready_materialize_calls_backup_specific_upstream_when_present():
     client = _successful_async_client({"status_code": 400, "detail": "Export not ready, status: pending"})
 
@@ -1479,6 +1577,26 @@ async def test_export_download_not_ready_materialize_calls_backup_specific_upstr
         "http://backup-shadow.internal:48080/_internal/backup/export-download/not-ready/materialize",
         json={"status": "pending"},
     )
+
+
+@pytest.mark.asyncio
+async def test_backup_error_detail_materialize_rejects_malformed_status_code():
+    client = _successful_async_client(
+        {"status_code": "400", "detail": "Export not ready, status: pending"}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="backup error detail response validation failed",
+        ):
+            await materialize_candidate_export_download_not_ready_detail(status="pending")
 
 
 @pytest.mark.asyncio
