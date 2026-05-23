@@ -37,6 +37,7 @@ pub mod character_memory_toggles;
 pub mod character_read_contracts;
 pub mod character_update_preflight;
 pub mod character_write_contracts;
+pub mod cleanup_handoff_evidence;
 pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_branch_switch_preflight;
@@ -307,6 +308,12 @@ pub use character_write_contracts::{
     CharacterWriteContracts, CharacterWriteFieldContract, CharacterWriteOperationContract,
     build_character_create_write_defaults_payload, build_character_update_write_defaults_payload,
     character_write_contracts,
+};
+pub use cleanup_handoff_evidence::{
+    CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactWriteObservation,
+    CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceDecision,
+    CleanupHandoffEvidenceInput, CleanupRollbackDiscoverabilityObservation,
+    evaluate_cleanup_handoff_evidence,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,

@@ -758,6 +758,15 @@ evidence only and requires table-fill runtime parity evidence, finalize/token
 follow-up evidence, Python old-emitter shutdown evidence, queue partition
 observation, no-dual-consumer observation, in-flight rollback policy, and
 rollback-target evidence before any table_fill/all Rust queue adoption.
+The cleanup handoff evidence packet is Phase 3 decision evidence only and the
+candidate-write-only `/_internal/candidate-write/cleanup/handoff/evaluate`
+route requires Rust write/discover proof and old-owner stop-writing proof for
+backup, export, restore, and upload/media/generated-image artifact classes,
+old-cleaner disablement proof, rollback discoverability after a real handoff,
+and external storage sign-off before any cleanup authority transfer. It is not
+a cleanup executor and does not disable Python cleanup, flip route-owner
+manifest storage fields, complete storage/artifact handoff, broaden `/api`, or
+retire Python.
 `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown.
 The contract keeps Rust memory-writeback, vectors-only memory rebuild, export,
 backup, moments/diary worker-contract, and maintenance cleanup worker queues distinct from the still-Python TaskIQ runtime domains, records drain/fail/requeue in-flight rollback policy for every domain, and marks dual-completion windows as forbidden contract state rather than live shutdown proof. `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter observations for the Rust memory-writeback, memory-rebuild, export, backup, moments, diary, maintenance cleanup, and shared Python TaskIQ queue names plus read-only scheduler-lock target observations for backup/moments/diary cron lease keys and Python runtime gate requested-state observations for worker, cron, and emitter gates, with `redis_not_configured` / `redis_error` statuses when live Redis depths or scheduler locks cannot be observed. The export/backup artifact workers now carry candidate
@@ -782,6 +791,7 @@ This verification maps runtime job queue contract truth only:
 - it records worker handoff evidence packet shape; it does **not** prove worker handoff evidence completion, live old-owner shutdown, live queue drain, or no-dual-consumer production observation
 - it records memory rebuild table_fill/all handoff evidence packet shape; it does **not** prove memory rebuild table_fill/all handoff evidence completion, Python old-emitter shutdown, queue partition proof, no-dual-consumer production observation, or table-fill/all runtime migration
 - it records scheduler handoff evidence packet shape; it does **not** prove scheduler handoff evidence completion, live old-emitter shutdown, or no-dual-scheduler production observation
+- it records cleanup handoff evidence packet shape; it does **not** prove cleanup handoff evidence completion, old-cleaner disablement, rollback discoverability after real handoff, external storage sign-off, storage/artifact ownership handoff, or Python retirement
 - it records per-domain in-flight rollback policy and forbidden dual-completion windows; it does **not** prove live drain, failover, requeue, or old-consumer shutdown execution
 - it records runtime queue-depth/dead-letter metric fields and queue names; it does **not** prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, or production reliable-queue runtime integration
 - it records runtime scheduler-lock metric fields and lock-key patterns for backup/moments/diary cron; it does **not** prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, old-emitter shutdown, or scheduler handoff

@@ -19,6 +19,7 @@ from app.services.rust_candidate_write import (
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
+    evaluate_candidate_cleanup_handoff_evidence,
     evaluate_candidate_memory_rebuild_table_fill_handoff_evidence,
     evaluate_candidate_scheduler_handoff_evidence,
     evaluate_candidate_worker_handoff_evidence,
@@ -3588,6 +3589,7 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
         return_value=_settings(
             RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
             MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
         ),
     ):
         memory_payload = await evaluate_candidate_memory_rebuild_table_fill_handoff_evidence(
@@ -3599,11 +3601,15 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
         worker_payload = await evaluate_candidate_worker_handoff_evidence(
             {"domain": "backup_artifact_execute"}
         )
+        cleanup_payload = await evaluate_candidate_cleanup_handoff_evidence(
+            {"domain": "cleanup_authority"}
+        )
 
     assert memory_payload["stop_line"] == "Phase 2 decision evidence only"
     assert scheduler_payload["owner_flip_decision"]["missing_evidence"] == []
     assert worker_payload["stop_line"] == "Phase 2 decision evidence only"
-    assert client.post.await_count == 3
+    assert cleanup_payload["stop_line"] == "Phase 2 decision evidence only"
+    assert client.post.await_count == 4
     assert (
         client.post.await_args_list[0].args[0]
         == "http://memory-switch.internal:38080/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate"
@@ -3625,6 +3631,13 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
     )
     assert client.post.await_args_list[2].kwargs["json"] == {
         "domain": "backup_artifact_execute",
+    }
+    assert (
+        client.post.await_args_list[3].args[0]
+        == "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/handoff/evaluate"
+    )
+    assert client.post.await_args_list[3].kwargs["json"] == {
+        "domain": "cleanup_authority",
     }
 
 

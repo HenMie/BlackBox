@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
-    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
-    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
+    CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
@@ -60,6 +60,7 @@ use crate::{
     CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
     CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
     CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
+    CleanupHandoffEvidenceDecision, CleanupHandoffEvidenceInput,
     ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
     ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
     ConversationCreatePreflightError, ConversationCreatePreflightRequest,
@@ -157,7 +158,7 @@ use crate::{
     character_conversation_contracts, character_http_error_contracts, character_read_contracts,
     character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
     create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
-    delete_media_upload, error_report_contracts,
+    delete_media_upload, error_report_contracts, evaluate_cleanup_handoff_evidence,
     evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_scheduler_handoff_evidence,
     evaluate_worker_handoff_evidence, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
@@ -535,6 +536,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/worker/handoff/evaluate",
             post(candidate_write_worker_handoff_evaluate),
+        )
+        .route(
+            CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
+            post(candidate_write_cleanup_handoff_evaluate),
         )
         .route(
             MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
@@ -1593,6 +1598,20 @@ async fn candidate_write_worker_handoff_evaluate(
         ));
     }
     Ok(Json(evaluate_worker_handoff_evidence(request)))
+}
+
+async fn candidate_write_cleanup_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupHandoffEvidenceInput>,
+) -> Result<Json<CleanupHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup handoff evaluation is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_cleanup_handoff_evidence(request)))
 }
 
 async fn memory_vector_clear_boundary_preflight(
@@ -3318,8 +3337,8 @@ mod tests {
 
     use super::{AppState, build_router, health_payload, parity_contracts_payload};
     use crate::candidate_write::{
-        CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
-        CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
+        CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+        CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
@@ -12817,9 +12836,88 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_evaluates_candidate_write_cleanup_handoff_evidence_with_stop_line() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "domain": "cleanup_authority",
+            "artifact_write_observations": [
+                {
+                    "artifact_class": "backup_artifact",
+                    "rust_write_evidence_ref": "backup Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "backup Rust list evidence",
+                    "old_owner_stop_writing_evidence_ref": ""
+                }
+            ],
+            "old_cleanup_path_disabled_evidence_ref": "",
+            "rollback_discoverability_after_real_handoff": {
+                "python_rollback_list_evidence_ref": "",
+                "python_rollback_read_or_serve_evidence_ref": "",
+                "no_duplicate_deletion_or_orphan_evidence_ref": "",
+                "same_artifacts_checked": false
+            },
+            "external_storage_signoff_verdict": {
+                "approved": false,
+                "approver_ref": "",
+                "evidence_ref": ""
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["cleanup_handoff_evidence_ready"], false);
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str()
+                        == Some("Rust write/discover proof for every artifact class is missing")
+                })
+        );
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str()
+                        == Some("old owner stop-writing proof for every artifact class is missing")
+                })
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 3 decision evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not delete files")
+        );
+    }
+
+    #[tokio::test]
     async fn router_rejects_handoff_evaluator_routes_outside_candidate_write_mode() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
+        let scheduler_body = serde_json::json!({
             "domain": "backup_cron",
             "job_semantics_approval_evidence": "approved job semantics ADR packet",
             "rust_scheduler_runtime_evidence": "rust scheduler role started with cron domain enabled",
@@ -12846,12 +12944,13 @@ mod tests {
             "rollback_target_evidence": "Python scheduler rollback target verified"
         });
         let response = app
+            .clone()
             .oneshot(
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
                     .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
+                    .body(Body::from(scheduler_body.to_string()))
                     .expect("request"),
             )
             .await
@@ -12868,6 +12967,72 @@ mod tests {
                 .as_str()
                 .expect("error string")
                 .contains("scheduler handoff evaluation is only exposed in candidate_write mode")
+        );
+
+        let cleanup_body = serde_json::json!({
+            "domain": "cleanup_authority",
+            "artifact_write_observations": [
+                {
+                    "artifact_class": "backup_artifact",
+                    "rust_write_evidence_ref": "backup Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "backup Rust list evidence",
+                    "old_owner_stop_writing_evidence_ref": "backup Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "export_artifact",
+                    "rust_write_evidence_ref": "export Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "export Rust list evidence",
+                    "old_owner_stop_writing_evidence_ref": "export Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "restore_artifact",
+                    "rust_write_evidence_ref": "restore Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "restore Rust stage-and-swap evidence",
+                    "old_owner_stop_writing_evidence_ref": "restore Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "upload_media_generated_image",
+                    "rust_write_evidence_ref": "media Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "media Rust serve evidence",
+                    "old_owner_stop_writing_evidence_ref": "media Python stop-writing evidence"
+                }
+            ],
+            "old_cleanup_path_disabled_evidence_ref": "Python cleanup disabled evidence",
+            "rollback_discoverability_after_real_handoff": {
+                "python_rollback_list_evidence_ref": "Python rollback list evidence",
+                "python_rollback_read_or_serve_evidence_ref": "Python rollback read/serve evidence",
+                "no_duplicate_deletion_or_orphan_evidence_ref": "no duplicate deletion evidence",
+                "same_artifacts_checked": true
+            },
+            "external_storage_signoff_verdict": {
+                "approved": true,
+                "approver_ref": "storage approver",
+                "evidence_ref": "external sign-off packet"
+            }
+        });
+        let cleanup_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(cleanup_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(cleanup_response.status(), StatusCode::CONFLICT);
+        let cleanup_json: Value = serde_json::from_slice(
+            &to_bytes(cleanup_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            cleanup_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("cleanup handoff evaluation is only exposed in candidate_write mode")
         );
     }
 }

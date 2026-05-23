@@ -51,6 +51,21 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "cleanup_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+        ).read_text(),
+        "api_shell_app_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+        ).read_text(),
+        "api_shell_lib_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+        ).read_text(),
+        "api_shell_candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "rust_candidate_write_py": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -70,6 +85,7 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "backend_rust_readme_ready": True,
         "tmp_drill_helper_ready": True,
         "verification_evidence_ready": True,
+        "cleanup_handoff_evidence_gate_ready": True,
         "cleanup_handoff_missing_primitives_ready": True,
     }
     assert summary["proof_runner_supported"] is False
@@ -115,7 +131,22 @@ def test_verification_evidence_missing_precondition_helper_wording_fails_audit()
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_cleanup_handoff_evidence_gate_missing_nonhandoff_stop_line_fails_audit():
+    module = _load_module()
+    cleanup_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_evidence_rs=cleanup_source.replace(
+            "does not delete files",
+            "may delete files",
+            1,
+        ),
+    )
 
+    assert summary["stop_line"]["cleanup_handoff_evidence_gate_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 def test_storage_adr_missing_cleanup_handoff_prerequisite_fails_audit():
     module = _load_module()

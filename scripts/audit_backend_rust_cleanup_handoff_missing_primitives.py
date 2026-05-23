@@ -27,6 +27,14 @@ PHASE5_BLOCKERS = (
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 TMP_DRILL_HELPER = REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+CLEANUP_HANDOFF_EVIDENCE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+)
+API_SHELL_APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+API_SHELL_LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+API_SHELL_CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+RUST_CANDIDATE_WRITE_PY = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
@@ -285,6 +293,59 @@ def audit_tmp_drill_helper(content: str) -> dict[str, bool]:
     }
 
 
+def audit_cleanup_handoff_evidence_gate(
+    *,
+    cleanup_handoff_evidence_rs: str,
+    api_shell_app_rs: str,
+    api_shell_lib_rs: str,
+    api_shell_candidate_write_rs: str,
+    rust_candidate_write_py: str,
+) -> dict[str, bool]:
+    evaluator = _normalize(cleanup_handoff_evidence_rs)
+    route_sources = _normalize(
+        "\n".join(
+            [
+                api_shell_app_rs,
+                api_shell_lib_rs,
+                api_shell_candidate_write_rs,
+                rust_candidate_write_py,
+            ]
+        )
+    )
+    return {
+        "cleanup_handoff_evidence_gate_requires_all_cleanup_authority_primitives": _has_all(
+            evaluator,
+            "CLEANUP_HANDOFF_EVIDENCE_STOP_LINE",
+            "CleanupHandoffEvidenceInput",
+            "CleanupHandoffEvidenceDecision",
+            "cleanup_handoff_evidence_ready",
+            "backup_artifact",
+            "export_artifact",
+            "restore_artifact",
+            "upload_media_generated_image",
+            "old owner stop-writing proof for every artifact class is missing",
+            "old cleanup path disablement proof is missing",
+            "rollback discoverability after real handoff proof is missing",
+            "external storage sign-off verdict is missing",
+        ),
+        "cleanup_handoff_evidence_gate_keeps_non_handoff_stop_line": _has_all(
+            cleanup_handoff_evidence_rs,
+            "Cleanup handoff evidence is Phase 3 decision evidence only",
+            "it does not delete files, disable Python cleanup, flip route-owner manifest storage fields, complete storage/artifact handoff, broaden /api, or retire Python.",
+        ),
+        "cleanup_handoff_evidence_route_is_candidate_write_only_and_backup_scoped": _has_all(
+            route_sources,
+            "CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE",
+            '"/_internal/candidate-write/cleanup/handoff/evaluate"',
+            "candidate_write_cleanup_handoff_evaluate",
+            "cleanup handoff evaluation is only exposed in candidate_write mode",
+            "RuntimeMode::CandidateWrite",
+            "evaluate_cleanup_handoff_evidence",
+            "evaluate_candidate_cleanup_handoff_evidence",
+            "BACKUP_READ_API_UPSTREAM",
+        ),
+    }
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -421,6 +482,11 @@ def build_summary(
     backend_rust_readme: str,
     tmp_drill_helper: str,
     verification_evidence: str,
+    cleanup_handoff_evidence_rs: str,
+    api_shell_app_rs: str,
+    api_shell_lib_rs: str,
+    api_shell_candidate_write_rs: str,
+    rust_candidate_write_py: str,
 ) -> dict[str, Any]:
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -431,6 +497,13 @@ def build_summary(
     readme = audit_readme(backend_rust_readme)
     tmp_drill = audit_tmp_drill_helper(tmp_drill_helper)
     verification = audit_verification_evidence(verification_evidence)
+    cleanup_evidence_gate = audit_cleanup_handoff_evidence_gate(
+        cleanup_handoff_evidence_rs=cleanup_handoff_evidence_rs,
+        api_shell_app_rs=api_shell_app_rs,
+        api_shell_lib_rs=api_shell_lib_rs,
+        api_shell_candidate_write_rs=api_shell_candidate_write_rs,
+        rust_candidate_write_py=rust_candidate_write_py,
+    )
 
     stop_line = {
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -442,6 +515,7 @@ def build_summary(
         "backend_rust_readme_ready": all(readme.values()),
         "tmp_drill_helper_ready": all(tmp_drill.values()),
         "verification_evidence_ready": all(verification.values()),
+        "cleanup_handoff_evidence_gate_ready": all(cleanup_evidence_gate.values()),
     }
     stop_line["cleanup_handoff_missing_primitives_ready"] = all(stop_line.values())
 
@@ -480,6 +554,11 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "tmp_drill_helper": display_path(TMP_DRILL_HELPER),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "cleanup_handoff_evidence_rs": display_path(CLEANUP_HANDOFF_EVIDENCE_RS),
+            "api_shell_app_rs": display_path(API_SHELL_APP_RS),
+            "api_shell_lib_rs": display_path(API_SHELL_LIB_RS),
+            "api_shell_candidate_write_rs": display_path(API_SHELL_CANDIDATE_WRITE_RS),
+            "rust_candidate_write_py": display_path(RUST_CANDIDATE_WRITE_PY),
             "backup_cleanup_disabled_window_audit": display_path(
                 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
             ),
@@ -494,6 +573,7 @@ def build_summary(
             "backend_rust_readme": readme,
             "tmp_drill_helper": tmp_drill,
             "verification_evidence": verification,
+            "cleanup_handoff_evidence_gate": cleanup_evidence_gate,
         },
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
@@ -525,6 +605,11 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         tmp_drill_helper=_read(TMP_DRILL_HELPER),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        cleanup_handoff_evidence_rs=_read(CLEANUP_HANDOFF_EVIDENCE_RS),
+        api_shell_app_rs=_read(API_SHELL_APP_RS),
+        api_shell_lib_rs=_read(API_SHELL_LIB_RS),
+        api_shell_candidate_write_rs=_read(API_SHELL_CANDIDATE_WRITE_RS),
+        rust_candidate_write_py=_read(RUST_CANDIDATE_WRITE_PY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

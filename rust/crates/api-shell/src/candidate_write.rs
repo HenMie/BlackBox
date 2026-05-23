@@ -73,6 +73,8 @@ pub const CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-preview";
 pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-execute";
+pub const CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/handoff/evaluate";
 const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
 const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
 const MAX_CLEANUP_RETENTION_KEEP: usize = 10_000;

@@ -800,6 +800,17 @@ work:
    serving, Rust artifact workers, and Python rollback/discoverability services
    share one generated tmp storage root; it is still not live shipped-worker
    artifact proof.
+29e. `cleanup_handoff_evidence.rs` and
+   `/_internal/candidate-write/cleanup/handoff/evaluate` now add a Rust-side
+   Phase 3 cleanup handoff evidence evaluator for the `cleanup_authority`
+   domain. It requires Rust write/discover proof and old-owner stop-writing
+   proof for backup, export, restore, and upload/media/generated-image
+   artifact classes, plus old-cleaner disablement, rollback discoverability
+   after a real handoff, and external storage sign-off before it can return
+   `cleanup_handoff_evidence_ready=true`. The evaluator is candidate_write-only
+   decision evidence: it does not delete files, disable Python cleanup, flip
+   route-owner manifest storage fields, complete storage/artifact handoff,
+   broaden `/api`, or retire Python.
 31. `audit_backend_rust_narrow_rollback_truth.py` now audits
    `route-owner-switch-live-exercise-20260328.md`,
    `chat-message-stream-rollback-drill-20260328.md`,

@@ -54,6 +54,7 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/restore-start/materialize",
     "/_internal/candidate-write/cleanup/retention-preview",
     "/_internal/candidate-write/cleanup/retention-execute",
+    "/_internal/candidate-write/cleanup/handoff/evaluate",
     "/_internal/backup/import-success/materialize",
     "/_internal/backup/export-download/not-ready/materialize",
     "/_internal/backup/export-download/missing-file/materialize",
@@ -3424,6 +3425,15 @@ async def evaluate_candidate_worker_handoff_evidence(
 ) -> dict[str, Any]:
     return await _post_candidate_write(
         "/_internal/candidate-write/worker/handoff/evaluate",
+        _candidate_json_safe(payload),
+    )
+
+
+async def evaluate_candidate_cleanup_handoff_evidence(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/cleanup/handoff/evaluate",
         _candidate_json_safe(payload),
     )
 
