@@ -1680,6 +1680,89 @@ This live evidence maps backup creation cron candidate-start proof only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Backup creation cron live duplicate-suppression observation
+
+Run
+`docs/backend-rust/backup-creation-cron-live-duplicate-suppression-20260523.md`
+for the exact live Redis duplicate-probe commands against the current
+`blackbox-rust-drill` Redis container and the still-running Python scheduler
+container status.
+
+This live evidence maps backup cron scheduler uniqueness observation only:
+
+- it proves the live Redis lease rejects a second claim for the same backup
+  cron scheduler key
+- it proves the first lease holder remains current owner while the TTL is
+  active
+- it does **not** prove old-emitter shutdown
+- it does **not** prove no-dual-scheduler production observation
+- it does **not** prove backup cron ownership handoff
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove Python retirement
+
+## Moments/diary cron live duplicate-suppression observation
+
+Run
+`docs/backend-rust/moments-diary-cron-live-duplicate-suppression-20260523.md`
+for the exact live Redis duplicate-probe commands against the current
+`blackbox-rust-drill` Redis container and the still-running Python scheduler
+container status.
+
+This live evidence maps moments/diary scheduler uniqueness observation only:
+
+- it proves the live Redis lease rejects a second claim for the same moments
+  cron scheduler key
+- it proves the live Redis lease rejects a second claim for the same diary
+  cron scheduler key
+- it proves the first lease holder remains current owner while the TTL is
+  active
+- it does **not** prove old-emitter shutdown
+- it does **not** prove no-dual-scheduler production observation
+- it does **not** prove moments cron ownership handoff
+- it does **not** prove diary cron ownership handoff
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove Python retirement
+
+## Python cron live stop-writing evidence
+
+Run `docs/backend-rust/python-cron-stop-writing-live-20260523.md` for the
+exact live `docker exec` probe that ran the actual Python backup, moments, and
+diary cron task entrypoints inside the live `blackbox-rust-drill` API
+container with the cron gates disabled.
+
+This live evidence maps Python cron stop-writing proof only:
+
+- it proves the live Python backup cron task short-circuits with
+  `python_backup_cron_disabled`
+- it proves the live Python moments cron task short-circuits with
+  `python_moments_cron_disabled`
+- it proves the live Python diary cron task short-circuits with
+  `python_diary_cron_disabled`
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove no-dual-scheduler production observation
+- it does **not** prove Python worker shutdown
+- it does **not** prove Python retirement
+
+## Scheduler handoff evaluator live reachability
+
+Run
+`docs/backend-rust/scheduler-handoff-evaluator-live-reachability-20260523.md`
+for the exact live Rust API refresh and internal-service probe that made
+`/_internal/candidate-write/scheduler/handoff/evaluate` reachable in the
+current `blackbox-rust-drill` stack.
+
+This live evidence maps scheduler handoff evaluator reachability only:
+
+- it proves the refreshed live Rust API answers the scheduler handoff evaluator
+  route with HTTP 200
+- it proves the evaluator keeps `scheduler_handoff_evidence_ready=false` when
+  Python old-emitter shutdown proof and no-dual-scheduler evidence are missing
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove old-emitter shutdown
+- it does **not** prove no-dual-scheduler production observation
+- it does **not** prove Python worker shutdown
+- it does **not** prove Python retirement
+
 ## Moments/diary cron owner-boundary truth audit
 
 Run

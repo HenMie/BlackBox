@@ -82,6 +82,10 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   the narrow backup public-read GET-family gateway hybrid, including the
   rollback pointer back to Python
 - `backup-creation-cron-live-candidate-start-20260523.md` — recorded live candidate-start evidence for the Rust backup cron path in the refreshed `blackbox-rust-drill` stack; proves the current candidate_write backup-start path can return pending jobs, but not cron ownership handoff
+- `backup-creation-cron-live-duplicate-suppression-20260523.md` — recorded live duplicate-suppression evidence for the Rust backup-cron scheduler lease in the refreshed `blackbox-rust-drill` stack; proves a second owner claim on the same key is suppressed, but not old-emitter shutdown, no-dual-scheduler handoff, or scheduler ownership transfer
+- `moments-diary-cron-live-duplicate-suppression-20260523.md` — recorded live duplicate-suppression evidence for the Rust moments/diary cron scheduler leases in the refreshed `blackbox-rust-drill` stack; proves a second owner claim on the same key is suppressed for each domain, but not old-emitter shutdown, no-dual-scheduler handoff, or scheduler ownership transfer
+- `python-cron-stop-writing-live-20260523.md` — recorded live stop-writing evidence for Python backup/moments/diary cron gates in the refreshed `blackbox-rust-drill` API container; proves each task short-circuits with its `python_*_cron_disabled` reason when the gate is false, but not scheduler ownership transfer or no-dual-scheduler handoff
+- `scheduler-handoff-evaluator-live-reachability-20260523.md` — recorded live reachability evidence for `/_internal/candidate-write/scheduler/handoff/evaluate` after refreshing the `blackbox-rust-drill` Rust API image/container; proves the evaluator is callable and still blocks on missing old-emitter shutdown plus no-dual-scheduler evidence, but not scheduler ownership transfer
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 - `deploy-unit-restart-drill-20260331.md` — repo-backed live Gate B.5 drill
   proving each current runtime unit can be restarted with a
