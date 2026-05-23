@@ -2781,10 +2781,43 @@ def _validate_candidate_cleanup_retention_skipped_candidate(
     return payload
 
 
+def _validate_candidate_cleanup_retention_execute_cleanup_safety(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    expected_keys = {
+        "duplicate_deletion_observed",
+        "visibility_orphan_observed",
+        "removed_candidate_paths_unique",
+        "orphan_metadata_check_status",
+        "observation",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    if (
+        not isinstance(payload["duplicate_deletion_observed"], bool)
+        or not isinstance(payload["visibility_orphan_observed"], bool)
+        or not isinstance(payload["removed_candidate_paths_unique"], bool)
+        or not isinstance(payload["orphan_metadata_check_status"], str)
+        or not isinstance(payload["observation"], str)
+        or not payload["orphan_metadata_check_status"]
+        or "does not prove" not in payload["observation"]
+    ):
+        raise CandidateWriteClientError(
+            "Rust cleanup retention execute response validation failed",
+            status_code=502,
+            body={"error": "Rust cleanup retention execute response validation failed"},
+        )
+    return payload
+
+
 def _validate_candidate_cleanup_retention_execute_cleanup(
     payload: dict[str, object],
 ) -> dict[str, object]:
-    if set(payload.keys()) != {"removed_count", "skipped_count", "skipped"}:
+    if set(payload.keys()) != {"removed_count", "skipped_count", "skipped", "safety"}:
         raise CandidateWriteClientError(
             "Rust cleanup retention execute response validation failed",
             status_code=502,
@@ -2793,12 +2826,14 @@ def _validate_candidate_cleanup_retention_execute_cleanup(
     removed_count = payload["removed_count"]
     skipped_count = payload["skipped_count"]
     skipped = payload["skipped"]
+    safety = payload["safety"]
     if (
         not _is_strict_int(removed_count)
         or removed_count < 0
         or not _is_strict_int(skipped_count)
         or skipped_count < 0
         or not isinstance(skipped, list)
+        or not isinstance(safety, dict)
     ):
         raise CandidateWriteClientError(
             "Rust cleanup retention execute response validation failed",
@@ -2813,6 +2848,7 @@ def _validate_candidate_cleanup_retention_execute_cleanup(
                 body={"error": "Rust cleanup retention execute response validation failed"},
             )
         _validate_candidate_cleanup_retention_skipped_candidate(item)
+    _validate_candidate_cleanup_retention_execute_cleanup_safety(safety)
     return payload
 
 

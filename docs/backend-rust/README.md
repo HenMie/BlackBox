@@ -454,8 +454,10 @@ work:
    candidate collection now mirrors Python backup/export `*.tar.gz` archive
    selection, restore staging scratch dirs, and generated-image upload
    candidates, and Rust candidate backup/export/restore-stage/generated-image
-   retention execution is candidate_write-gated prep, but no cleanup-handoff
-   runner is recorded yet. The Rust cleanup handoff evaluator now requires
+   retention execution is candidate_write-gated prep with per-cleanup executable
+   safety observations whose observation says it does not prove DB metadata
+   orphan absence, but no cleanup-handoff runner is recorded yet. The Rust
+   cleanup handoff evaluator now requires
    per-artifact old-cleanup disablement plus no-duplicate-deletion/orphan
    evidence; aggregate cleanup-disablement prose alone cannot pass the gate. The
    optional Rust cleanup-owner candidate scaffold remains preparation-only
@@ -1929,9 +1931,13 @@ work:
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
 - Rust cleanup retention execute prep now reports exact retained, removed, and
-  skipped artifact candidate lists plus skip reasons for scoped backup/export, restore-stage, and generated-image cleanup evidence, and now rejects malformed candidate or skipped-entry
-  shapes before downstream evidence can be trusted. This is still
-  candidate_write-gated Phase 3 prep only: it does **not** disable Python
+  skipped artifact candidate lists plus skip reasons for scoped backup/export,
+  restore-stage, and generated-image cleanup evidence. Its cleanup summary now
+  also carries per-cleanup executable safety observations for duplicate removed
+  paths and explicit orphan-metadata non-claim status, and the Python client
+  rejects malformed, missing, or overclaiming safety shapes before downstream
+  evidence can be trusted. This is still candidate_write-gated Phase 3 prep
+  only: it does **not** prove DB metadata orphan absence, disable Python
   cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer
   storage/artifact ownership, broaden `/api`, or retire Python.
 - The cleanup-handoff feasibility truth audit is **not** cleanup-handoff /

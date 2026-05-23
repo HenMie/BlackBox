@@ -1372,9 +1372,13 @@ with default `False` remain precondition helpers, not completed old-cleaner
 disablement proof. The Rust cleanup retention execute
 prep response now returns retained, removed, and skipped candidate lists plus
 skip reasons for backup/export, restore-stage, and generated-image candidates,
-and rejects malformed candidate or skipped-entry shapes, so
-future no-duplicate-deletion and rollback-discoverability checks can audit
-exact artifact identities instead of relying on counts alone.
+and its cleanup summary now carries per-cleanup executable safety observations
+for duplicate removed paths plus explicit orphan-metadata non-claim status. The
+Python client rejects malformed candidate/skipped-entry shapes and missing or
+overclaiming safety observations, so future no-duplicate-deletion and
+rollback-discoverability checks can audit exact artifact identities instead of
+relying on counts alone. This still does **not** prove DB metadata orphan
+absence.
 
 This verification maps cleanup-authority truth only:
 
@@ -1459,8 +1463,10 @@ cleaned artifacts without calling the old cleaner. Rust cleanup candidate
 collection now mirrors Python backup/export `*.tar.gz` archive selection,
 restore staging scratch dirs, and generated-image upload candidates, and Rust
 candidate backup/export/restore-stage/generated-image retention execution is
-candidate_write-gated prep, but still no cleanup-handoff runner. The optional
-Rust cleanup-owner candidate scaffold remains preparation-only context rather
+candidate_write-gated prep with per-cleanup executable safety observations whose observation says it does not prove DB metadata
+orphan absence, but still no
+cleanup-handoff runner. The optional Rust cleanup-owner candidate scaffold
+remains preparation-only context rather
 than live docker inspect evidence, and the optional resolved compose storage
 visibility remains scaffold-only compose shape rather than live docker inspect
 evidence.

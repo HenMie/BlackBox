@@ -145,6 +145,34 @@ def _settings(**overrides):
     return SimpleNamespace(**defaults)
 
 
+def _cleanup_safety_payload(**overrides: object) -> dict[str, object]:
+    payload = {
+        "duplicate_deletion_observed": False,
+        "visibility_orphan_observed": False,
+        "removed_candidate_paths_unique": True,
+        "orphan_metadata_check_status": "not_applicable_filesystem_archive_retention",
+        "observation": (
+            "candidate_write cleanup summary only records executable filesystem-side safety "
+            "observations; it does not prove DB metadata orphan absence, old-cleaner "
+            "disablement, cleanup handoff, storage ownership transfer, broad /api cutover, "
+            "or Python retirement"
+        ),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _cleanup_summary_payload(**overrides: object) -> dict[str, object]:
+    payload = {
+        "removed_count": 1,
+        "skipped_count": 0,
+        "skipped": [],
+        "safety": _cleanup_safety_payload(),
+    }
+    payload.update(overrides)
+    return payload
+
+
 def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
     response = MagicMock()
     response.is_success = True
@@ -4078,7 +4106,7 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
             ],
             "skipped_candidates": [],
             "skipped_candidate_reasons": [],
-            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "cleanup": _cleanup_summary_payload(),
             "executed": True,
             "stop_line": "candidate_write-gated: does not disable Python cleanup",
         }
@@ -4102,6 +4130,9 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
 
     assert payload["executed"] is True
     assert payload["cleanup"]["removed_count"] == 1
+    assert payload["cleanup"]["safety"]["duplicate_deletion_observed"] is False
+    assert payload["cleanup"]["safety"]["visibility_orphan_observed"] is False
+    assert "does not prove" in payload["cleanup"]["safety"]["observation"]
     assert payload["removed_candidates"][0]["filename"] == "old.tar.gz"
     assert payload["retained_candidates"][0]["filename"] == "newer.tar.gz"
     client.post.assert_awaited_once_with(
@@ -4131,7 +4162,7 @@ async def test_cleanup_retention_execute_accepts_restore_and_generated_image_art
             ],
             "skipped_candidates": [],
             "skipped_candidate_reasons": [],
-            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "cleanup": _cleanup_summary_payload(),
             "executed": True,
             "stop_line": "candidate_write-gated: does not disable Python cleanup",
         }
@@ -4180,7 +4211,7 @@ async def test_cleanup_retention_execute_accepts_restore_and_generated_image_art
             ],
             "skipped_candidates": [],
             "skipped_candidate_reasons": [],
-            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "cleanup": _cleanup_summary_payload(),
             "executed": True,
             "stop_line": "candidate_write-gated: does not disable Python cleanup",
         }
@@ -4203,11 +4234,111 @@ async def test_cleanup_retention_execute_accepts_restore_and_generated_image_art
 
     assert generated_payload["artifact_class"] == "upload_media_generated_image"
     assert generated_payload["keep"] == 100
+    assert generated_payload["cleanup"]["safety"]["removed_candidate_paths_unique"] is True
     assert generated_payload["removed_candidates"][0]["filename"] == "11111111_generated_old.png"
     generated_client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
         json={"user_id": str(USER_ID), "artifact_class": "upload_media_generated_image"},
     )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_execute_rejects_missing_cleanup_safety_observation():
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "keep": 2,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 0,
+            "retained_count": 2,
+            "retained_candidates": [
+                {"filename": "newer.tar.gz", "path": "/app/storage/backups/user/newer.tar.gz"}
+            ],
+            "removed_candidates": [
+                {"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}
+            ],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [],
+            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="cleanup retention execute response validation failed",
+        ):
+            await execute_candidate_cleanup_retention(
+                user_id=USER_ID,
+                artifact_class="backup",
+                keep=2,
+            )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_execute_rejects_overclaiming_cleanup_safety_observation():
+    cleanup = _cleanup_summary_payload(
+        safety=_cleanup_safety_payload(
+            observation="candidate_write cleanup summary proves cleanup handoff complete"
+        )
+    )
+    client = _successful_async_client(
+        {
+            "artifact_class": "backup",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/backups/user",
+            "keep": 2,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 0,
+            "retained_count": 2,
+            "retained_candidates": [
+                {"filename": "newer.tar.gz", "path": "/app/storage/backups/user/newer.tar.gz"}
+            ],
+            "removed_candidates": [
+                {"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}
+            ],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [],
+            "cleanup": cleanup,
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="cleanup retention execute response validation failed",
+        ):
+            await execute_candidate_cleanup_retention(
+                user_id=USER_ID,
+                artifact_class="backup",
+                keep=2,
+            )
 
 
 @pytest.mark.asyncio
@@ -4226,7 +4357,7 @@ async def test_cleanup_retention_execute_rejects_malformed_candidate_lists():
             "removed_candidates": [{"filename": "old.tar.gz", "path": "/app/storage/backups/user/old.tar.gz"}],
             "skipped_candidates": [],
             "skipped_candidate_reasons": [{"candidate": {"filename": "bad.tar.gz"}, "reason": "missing_path"}],
-            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "cleanup": _cleanup_summary_payload(),
             "executed": True,
             "stop_line": "candidate_write-gated: does not disable Python cleanup",
         }

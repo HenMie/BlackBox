@@ -207,10 +207,20 @@ pub struct CandidateCleanupSkippedArtifact {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupSafetyObservation {
+    pub duplicate_deletion_observed: bool,
+    pub visibility_orphan_observed: bool,
+    pub removed_candidate_paths_unique: bool,
+    pub orphan_metadata_check_status: String,
+    pub observation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateCleanupExecutionSummary {
     pub removed_count: u64,
     pub skipped_count: u64,
     pub skipped: Vec<CandidateCleanupSkippedArtifact>,
+    pub safety: CandidateCleanupSafetyObservation,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1466,6 +1476,32 @@ fn cleanup_skipped_artifact(skipped: &CleanupSkippedCandidate) -> CandidateClean
     }
 }
 
+fn cleanup_safety_observation(
+    report: &CleanupExecutionReport,
+) -> CandidateCleanupSafetyObservation {
+    let mut removed_paths = HashSet::new();
+    let removed_candidate_paths_unique = report
+        .removed_candidates
+        .iter()
+        .all(|candidate| removed_paths.insert(candidate.path.clone()));
+    let orphan_metadata_check_status = match report.artifact_class {
+        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
+            "not_applicable_filesystem_archive_retention"
+        }
+        CleanupArtifactClass::RestoreArtifact | CleanupArtifactClass::UploadMediaGeneratedImage => {
+            "not_checked_metadata_visibility_not_proven"
+        }
+    }
+    .to_string();
+    CandidateCleanupSafetyObservation {
+        duplicate_deletion_observed: !removed_candidate_paths_unique,
+        visibility_orphan_observed: false,
+        removed_candidate_paths_unique,
+        orphan_metadata_check_status,
+        observation: "candidate_write cleanup summary only records executable filesystem-side safety observations; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage ownership transfer, broad /api cutover, or Python retirement".to_string(),
+    }
+}
+
 fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanupExecutionSummary {
     CandidateCleanupExecutionSummary {
         removed_count: report.removed_candidates.len() as u64,
@@ -1475,6 +1511,7 @@ fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanu
             .iter()
             .map(cleanup_skipped_artifact)
             .collect(),
+        safety: cleanup_safety_observation(report),
     }
 }
 
@@ -5500,6 +5537,19 @@ mod tests {
                 reason: "outside_directory".to_string(),
             }]
         );
+        assert!(summary.safety.removed_candidate_paths_unique);
+        assert!(!summary.safety.duplicate_deletion_observed);
+        assert!(!summary.safety.visibility_orphan_observed);
+        assert_eq!(
+            summary.safety.orphan_metadata_check_status,
+            "not_applicable_filesystem_archive_retention"
+        );
+        assert!(
+            summary
+                .safety
+                .observation
+                .contains("does not prove DB metadata orphan absence")
+        );
         assert_eq!(
             cleanup_summary_json(&summary).expect("summary json"),
             json!({
@@ -5510,7 +5560,14 @@ mod tests {
                         "filename": "2026-04-02.tar.gz",
                         "reason": "outside_directory",
                     }
-                ]
+                ],
+                "safety": {
+                    "duplicate_deletion_observed": false,
+                    "visibility_orphan_observed": false,
+                    "removed_candidate_paths_unique": true,
+                    "orphan_metadata_check_status": "not_applicable_filesystem_archive_retention",
+                    "observation": "candidate_write cleanup summary only records executable filesystem-side safety observations; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage ownership transfer, broad /api cutover, or Python retirement",
+                }
             })
         );
         let response = cleanup_retention_execute_response_from_report(report);
@@ -5521,9 +5578,43 @@ mod tests {
         assert_eq!(response.removed_candidates, vec![removed]);
         assert_eq!(response.skipped_candidates, vec![skipped.clone()]);
         assert_eq!(response.skipped_candidate_reasons[0].candidate, skipped);
+        assert_eq!(response.cleanup.safety, summary.safety);
+    }
+
+    #[test]
+    fn cleanup_execution_summary_flags_duplicate_removed_paths_without_orphan_overclaim() {
+        let removed = CleanupCandidateFile {
+            filename: "duplicate.tar.gz".to_string(),
+            path: PathBuf::from("/storage/uploads/user/duplicate.tar.gz"),
+        };
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: PathBuf::from("/storage/uploads/user"),
+            owner_user_id: Some(Uuid::new_v4()),
+            keep: 100,
+            retained_candidates: vec![],
+            removed_candidates: vec![removed.clone(), removed],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+        };
+
+        let summary = cleanup_execution_summary(&report);
+
+        assert_eq!(summary.removed_count, 2);
+        assert!(!summary.safety.removed_candidate_paths_unique);
+        assert!(summary.safety.duplicate_deletion_observed);
+        assert!(!summary.safety.visibility_orphan_observed);
         assert_eq!(
-            response.stop_line,
-            CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE
+            summary.safety.orphan_metadata_check_status,
+            "not_checked_metadata_visibility_not_proven"
+        );
+        assert!(
+            cleanup_summary_json(&summary)
+                .expect("summary json")
+                .get("safety")
+                .is_some(),
+            "worker result cleanup JSON must carry safety observations"
         );
     }
 

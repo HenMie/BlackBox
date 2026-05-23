@@ -211,6 +211,40 @@ def test_rust_candidate_writer_cleanup_summary_missing_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_rust_candidate_writer_cleanup_safety_observation_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "pub struct CandidateCleanupSafetyObservation",
+            "pub struct CandidateCleanupObservationRemoved",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_writer_cleanup_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_rust_candidate_writer_cleanup_safety_nonclaim_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "does not prove DB metadata orphan absence",
+            "proves DB metadata orphan absence",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_writer_cleanup_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_python_cleanup_alias_missing_fails_audit():
     module = _load_module()
     backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
@@ -444,8 +478,8 @@ def test_readme_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate scaffold\n   remains preparation-only context rather than live docker inspect evidence",
-            "optional Rust cleanup-owner candidate scaffold exists",
+            "The\n   optional Rust cleanup-owner candidate scaffold remains preparation-only\n   context rather than live docker inspect evidence, the optional resolved compose",
+            "The optional Rust cleanup-owner candidate scaffold exists, the optional resolved compose",
             1,
         ),
     )
@@ -476,8 +510,8 @@ def test_verification_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional\nRust cleanup-owner candidate scaffold remains preparation-only context rather\nthan live docker inspect evidence",
-            "optional Rust cleanup-owner candidate scaffold exists",
+            "The optional Rust cleanup-owner candidate scaffold\nremains preparation-only context rather\nthan live docker inspect evidence, and the optional resolved compose storage",
+            "The optional Rust cleanup-owner candidate scaffold exists, and the optional resolved compose storage",
             1,
         ),
     )
