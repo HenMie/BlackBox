@@ -412,6 +412,38 @@ def test_rust_restore_start_basename_guard_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_python_restore_upload_stage_visibility_guard_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "def _candidate_upload_stage_files_are_visible(",
+            "def _candidate_upload_stage_files_are_unchecked(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_python_restore_upload_stage_visibility_fallback_missing_fails_audit():
+    module = _load_module()
+    backup_restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=backup_restore.replace(
+            "Rust restore upload-stage response matched Python restore upload plan but staged files were not visible under the Python uploads directory",
+            "Rust restore upload-stage visibility unchecked",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_rust_restore_archive_safety_reader_missing_fails_audit():
     module = _load_module()
     rust_restore_archive = (

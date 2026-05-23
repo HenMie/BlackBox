@@ -591,6 +591,35 @@ def _candidate_import_upload_stage_matches_python_plan(
     return False
 
 
+def _candidate_upload_stage_files_are_visible(
+    *,
+    user_id: uuid.UUID,
+    upload_file_entries: list[str],
+) -> bool:
+    if not upload_file_entries:
+        return True
+
+    uploads_dir = _uploads_dir(user_id)
+    try:
+        uploads_root = uploads_dir.resolve(strict=False)
+    except OSError:
+        return False
+
+    for entry in upload_file_entries:
+        normalized = entry.replace("\\", "/")
+        if not normalized.startswith("uploads/"):
+            return False
+        rel_path = normalized[len("uploads/") :].lstrip("/")
+        if not rel_path:
+            return False
+        candidate_path = (uploads_root / rel_path).resolve(strict=False)
+        if not candidate_path.is_relative_to(uploads_root):
+            return False
+        if not candidate_path.is_file():
+            return False
+    return True
+
+
 async def _candidate_restore_upload_stage_or_false(
     *,
     user_id: uuid.UUID,
@@ -610,13 +639,24 @@ async def _candidate_restore_upload_stage_or_false(
             user_id=user_id,
             filename=filename,
         )
-        return _candidate_restore_upload_stage_matches_python_plan(
+        if not _candidate_restore_upload_stage_matches_python_plan(
             stage_result,
             user_id=user_id,
             filename=filename,
             upload_file_entries=upload_file_entries,
             uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
-        )
+        ):
+            return False
+        if not _candidate_upload_stage_files_are_visible(
+            user_id=user_id,
+            upload_file_entries=upload_file_entries,
+        ):
+            logger.warning(
+                "Rust restore upload-stage response matched Python restore upload plan but staged files were not visible under the Python uploads directory; "
+                "falling back to Python upload extraction"
+            )
+            return False
+        return True
     except CandidateWriteClientError as exc:
         logger.warning(
             "Rust restore upload-stage failed; falling back to Python upload extraction: %s",
@@ -644,13 +684,24 @@ async def _candidate_import_upload_stage_or_false(
             user_id=user_id,
             filename=filename,
         )
-        return _candidate_import_upload_stage_matches_python_plan(
+        if not _candidate_import_upload_stage_matches_python_plan(
             stage_result,
             user_id=user_id,
             filename=filename,
             upload_file_entries=upload_file_entries,
             uploads_dir_existed_before_stage=uploads_dir_existed_before_stage,
-        )
+        ):
+            return False
+        if not _candidate_upload_stage_files_are_visible(
+            user_id=user_id,
+            upload_file_entries=upload_file_entries,
+        ):
+            logger.warning(
+                "Rust import upload-stage response matched Python import upload plan but staged files were not visible under the Python uploads directory; "
+                "falling back to Python upload extraction"
+            )
+            return False
+        return True
     except CandidateWriteClientError as exc:
         logger.warning(
             "Rust import upload-stage failed; falling back to Python upload extraction: %s",

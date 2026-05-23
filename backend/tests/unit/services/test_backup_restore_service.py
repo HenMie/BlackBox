@@ -535,9 +535,14 @@ async def test_candidate_restore_upload_stage_falls_back_when_rust_stage_drifts_
 @pytest.mark.asyncio
 async def test_candidate_import_upload_stage_uses_rust_payload_when_response_matches_python_plan(
     monkeypatch,
+    tmp_path,
 ):
     filename = "import-user-incoming.tar.gz"
     upload_entries = ["uploads/rust-truth/photo.png"]
+    storage_root = tmp_path / "storage"
+    staged_file = storage_root / "uploads" / str(USER_ID) / "rust-truth" / "photo.png"
+    staged_file.parent.mkdir(parents=True)
+    staged_file.write_bytes(b"rust-staged")
     upload_stage = AsyncMock(
         return_value={
             "user_id": str(USER_ID),
@@ -551,9 +556,89 @@ async def test_candidate_import_upload_stage_uses_rust_payload_when_response_mat
         "app.services.backup_restore.stage_candidate_import_upload_files",
         upload_stage,
     )
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
     monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
 
     staged = await _candidate_import_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=upload_entries,
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is True
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+
+
+@pytest.mark.asyncio
+async def test_candidate_restore_upload_stage_falls_back_when_staged_files_are_not_visible(
+    monkeypatch,
+    tmp_path,
+    caplog,
+):
+    filename = "2026-04-18.tar.gz"
+    upload_entries = ["uploads/rust-truth/photo.png"]
+    storage_root = tmp_path / "storage"
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": filename,
+            "staged_files": upload_entries,
+            "replaced_existing_uploads": False,
+        }
+    )
+
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_restore_upload_files",
+        upload_stage,
+    )
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    staged = await _candidate_restore_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=upload_entries,
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is False
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    assert (
+        "Rust restore upload-stage response matched Python restore upload plan "
+        "but staged files were not visible under the Python uploads directory"
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_candidate_restore_upload_stage_uses_rust_payload_when_staged_files_are_visible(
+    monkeypatch,
+    tmp_path,
+):
+    filename = "2026-04-18.tar.gz"
+    upload_entries = ["uploads/rust-truth/photo.png"]
+    storage_root = tmp_path / "storage"
+    staged_file = storage_root / "uploads" / str(USER_ID) / "rust-truth" / "photo.png"
+    staged_file.parent.mkdir(parents=True)
+    staged_file.write_bytes(b"rust-staged")
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": filename,
+            "staged_files": upload_entries,
+            "replaced_existing_uploads": False,
+        }
+    )
+
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_restore_upload_files",
+        upload_stage,
+    )
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+
+    staged = await _candidate_restore_upload_stage_or_false(
         user_id=USER_ID,
         filename=filename,
         upload_file_entries=upload_entries,
@@ -612,14 +697,20 @@ async def test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_uplo
         },
     )
     upload_entries = ["uploads/rust-truth/photo.png"]
-    upload_stage = AsyncMock(
-        return_value={
+    storage_root = tmp_path / "storage"
+    staged_file = storage_root / "uploads" / str(USER_ID) / "rust-truth" / "photo.png"
+
+    async def stage_import_upload_files(*, user_id, filename):
+        staged_file.parent.mkdir(parents=True)
+        staged_file.write_bytes(b"rust-staged")
+        return {
             "user_id": str(USER_ID),
             "filename": archive_path.name,
             "staged_files": upload_entries,
             "replaced_existing_uploads": False,
         }
-    )
+
+    upload_stage = AsyncMock(side_effect=stage_import_upload_files)
     delete_user_data = AsyncMock()
     load_default_profile_id = AsyncMock(return_value=None)
     import_table_data = AsyncMock()
@@ -636,6 +727,7 @@ async def test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_uplo
         "app.services.backup_restore.stage_candidate_import_upload_files",
         upload_stage,
     )
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
     monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
 
     await _wipe_and_import(
