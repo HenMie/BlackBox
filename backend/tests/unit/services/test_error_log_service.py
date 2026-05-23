@@ -43,6 +43,26 @@ class TestCleanupErrorLogsTask:
         mock_cleanup.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_python_cleanup_worker_skips_when_rust_candidate_write_is_active(self):
+        with (
+            patch("app.services.error_log.rust_candidate_write_enabled", return_value=True),
+            patch("app.services.error_log.async_session") as mock_session,
+            patch(
+                "app.services.error_log.cleanup_old_error_logs",
+                new_callable=AsyncMock,
+            ) as mock_cleanup,
+        ):
+            result = await cleanup_error_logs_task(retention_days=45)
+
+        assert result == {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
+            "deleted_count": 0,
+        }
+        mock_session.assert_not_called()
+        mock_cleanup.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_python_cleanup_worker_enabled_keeps_existing_delete_path(self):
         session = AsyncMock()
         async_session_factory = MagicMock(return_value=_AsyncSessionContext(session))

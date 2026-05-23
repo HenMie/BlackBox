@@ -1407,7 +1407,8 @@ work:
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
    Python admin cleanup route now delegates to the Rust cleanup trigger only in
-   candidate_write mode while the default Python TaskIQ cleanup emitter fallback
+   candidate_write mode, candidate_write mode skips the Python cleanup worker
+   delete path before opening a database session, while the default Python TaskIQ cleanup emitter fallback
    remains available, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future
    stop-writing control surface for the Python admin error-log cleanup emitter,
    `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
@@ -1448,7 +1449,7 @@ work:
    **not** moments/diary Python worker shutdown proof, **not** moments/diary
    LLM generation or AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership,
    **not** error-log cleanup handoff evidence completion, **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
-   **not** error-log cleanup Python worker shutdown proof,
+   **not** error-log cleanup Python worker shutdown proof even though candidate_write mode now skips the old Python cleanup worker delete path,
    **not** error-log cleanup emitter shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,
    **not** broad public `/api` cutover, and **not** Python retirement.

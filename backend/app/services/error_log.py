@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import async_session
 from app.models.error_log import ErrorLog
+from app.services.rust_candidate_write import rust_candidate_write_enabled
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -145,6 +146,13 @@ async def cleanup_old_error_logs(
 
 @broker.task
 async def cleanup_error_logs_task(retention_days: int = 30):
+    if rust_candidate_write_enabled():
+        return {
+            "status": "skipped",
+            "reason": "rust_candidate_write_enabled",
+            "deleted_count": 0,
+        }
+
     settings = get_settings()
     if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:
         return {

@@ -386,6 +386,8 @@ def audit_services(
                     "async def report_error(",
                     "async def cleanup_old_error_logs(",
                     "@broker.task async def cleanup_error_logs_task(",
+                    "if rust_candidate_write_enabled():",
+                    '"reason": "rust_candidate_write_enabled"',
                     "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
                     "python_error_log_cleanup_worker_disabled",
                 ),
@@ -401,6 +403,8 @@ def audit_services(
         "cleanup_task_runtime_nuance_stays_python_and_separate": _has_all(
             _normalize(error_log_service),
             "@broker.task async def cleanup_error_logs_task(",
+            "if rust_candidate_write_enabled():",
+            '"reason": "rust_candidate_write_enabled"',
             "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
             "python_error_log_cleanup_worker_disabled",
             "async with async_session() as db:",
@@ -449,9 +453,10 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + cleanup trigger + task-default assignment exceptions + write/cleanup residual",
             "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger → Rust)",
             "Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH; Rust enqueues cleanup trigger without cleanup DB mutation; Python for residual admin writes and cleanup worker/runtime",
-            "Rust for error-log cleanup trigger enqueue; Python where admin maintenance worker/runtime tasks execute",
+            "Rust for error-log cleanup trigger enqueue; candidate_write mode skips the Python cleanup worker delete path",
+            "Python remains rollback/current TaskIQ worker surface until handoff evidence closes",
             "POST/OPTIONS /api/v1/admin/error-logs/cleanup",
-            "admin user create/update/delete, admin model-preset writes/validation, error-log cleanup worker/runtime, and admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects",
+            "admin user create/update/delete, admin model-preset writes/validation, error-log cleanup runtime handoff evidence, Python cleanup worker rollback surface, and admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects",
             "Rollback: remove the admin GET/OPTIONS, system-settings PATCH, error-log DELETE, cleanup POST trigger, and task-default PATCH exceptions or point them back to Python",
         ),
     }
@@ -469,7 +474,10 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "Rust now has gateway-routed `/api/v1/admin` GET/OPTIONS read exceptions",
             "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
             "PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` is a narrow Rust assignment exception",
-            "`cleanup_error_logs_task`, and this job-emitter/runtime boundary was not moved",
+            "cleanup nuance remains below handoff",
+            "candidate_write mode skips the Python cleanup worker delete path",
+            "cleanup_error_logs_task` still exists as",
+            "job-runtime handoff evidence was not",
             "no broad Rust admin write/runtime cutover",
             "no Rust admin cleanup runtime migration",
             "no admin/auth boundary merge",
@@ -501,6 +509,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "The admin owner-boundary truth audit is **not** broad Rust admin write/runtime cutover",
             "**not** Rust admin cleanup runtime migration",
+            "candidate_write mode skips the Python cleanup worker delete path",
             "**not** error-log cleanup emitter shutdown proof",
             "**not** admin/auth boundary merge",
             "**not** broader remaining-domain migration claim",
@@ -534,6 +543,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             section,
             "does **not** prove broad Rust admin write/runtime cutover",
             "does **not** prove Rust admin cleanup runtime migration",
+            "candidate_write mode skips the Python cleanup worker delete path",
             "does **not** prove error-log cleanup emitter shutdown",
             "does **not** prove admin/auth boundary merge",
             "does **not** prove broader remaining-domain migration claim",
@@ -618,8 +628,8 @@ def build_summary(
             "admin routers, authz/audit/secret-management/settings services, current "
             "admin API regression tests, the route-owner manifest, the Phase 3 "
             "stop-line, the README index, and the verification map. The repo routes admin GET/OPTIONS reads plus the narrow system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH through Rust with Python fallback, "
-            "while residual DB writes, validation, cleanup worker/runtime execution, broad audit-write side effects, "
-            "and rollback ownership remain on Python."
+            "while residual DB writes, validation, cleanup runtime handoff evidence, broad audit-write side effects, "
+            "and rollback ownership remain on Python; candidate_write mode skips the old Python cleanup worker delete path."
         )
     else:
         conclusion = (

@@ -2364,10 +2364,12 @@ Latest closeout update:
     audit logs, and error logs, while non-allowed-method fallback to `DEFAULT_API_UPSTREAM`
     keeps residual admin writes/runtime ownership Python-owned
   - explicit evidence that PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` is a narrow Rust assignment exception
-  - explicit evidence that the cleanup nuance also remains Python-owned:
-    `/api/v1/admin/error-logs/cleanup` only enqueues the Python
-    `cleanup_error_logs_task`, and this job-emitter/runtime boundary was not
-    moved
+  - explicit evidence that the cleanup nuance remains below handoff:
+    `/api/v1/admin/error-logs/cleanup` can enqueue through the Rust cleanup
+    trigger in candidate_write mode, and candidate_write mode skips the Python
+    cleanup worker delete path, but `cleanup_error_logs_task` still exists as
+    the Python rollback worker and this job-runtime handoff evidence was not
+    completed
   - a small bounded cleanup removing two pre-existing unused imports in
     `backend/app/routers/admin.py` and
     `backend/app/routers/admin_model_task_defaults.py`, with post-cleanup

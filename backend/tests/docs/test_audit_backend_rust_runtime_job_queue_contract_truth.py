@@ -468,6 +468,22 @@ def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_error_log_service_missing_candidate_write_worker_skip_fails_audit():
+    module = _load_module()
+    error_log = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
+    summary = _summary(
+        module,
+        error_log_service=error_log.replace(
+            "if rust_candidate_write_enabled():",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_admin_cleanup_router_missing_candidate_write_delegation_fails_audit():
     module = _load_module()
     admin_router = (REPO_ROOT / "backend/app/routers/admin.py").read_text()

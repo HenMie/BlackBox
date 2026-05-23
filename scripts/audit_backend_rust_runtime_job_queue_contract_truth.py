@@ -1226,6 +1226,13 @@ def audit_python_taskiq_truth(
             '"retention_days"',
             "Rust error-log cleanup trigger response validation failed",
         ),
+        "error_log_cleanup_candidate_write_skips_python_worker_delete_path": _has_all(
+            error_log,
+            "if rust_candidate_write_enabled():",
+            '"reason": "rust_candidate_write_enabled"',
+            "async with async_session() as db:",
+            "deleted_count = await cleanup_old_error_logs",
+        ),
         "remaining_python_worker_domains_are_explicit": _has_all(
             backup,
             "async def backup_user_task",
@@ -1250,6 +1257,8 @@ def audit_python_taskiq_truth(
             error_log,
             "@broker.task",
             "async def cleanup_error_logs_task",
+            "if rust_candidate_write_enabled():",
+            '"reason": "rust_candidate_write_enabled"',
             "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
             "python_error_log_cleanup_worker_disabled",
         )
@@ -1490,6 +1499,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
             "candidate_write admin cleanup trigger delegates to Rust public cleanup route",
+            "candidate_write mode now skips Python cleanup worker deletion",
             "Python TaskIQ cleanup emitter fallback remains available",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
