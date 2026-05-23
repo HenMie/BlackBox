@@ -19,6 +19,7 @@ from app.services.rust_candidate_write import (
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
+    trigger_candidate_error_log_cleanup,
     evaluate_candidate_cleanup_handoff_evidence,
     evaluate_candidate_memory_rebuild_table_fill_handoff_evidence,
     evaluate_candidate_scheduler_handoff_evidence,
@@ -126,6 +127,9 @@ BACKUP_CONTROL_PLANE_PATHS = (
     "/_internal/backup/export-history/materialize",
     "/_internal/backup/job-status/materialize",
     "/_internal/backup/job-status/error/not-found/materialize",
+)
+ADMIN_CANDIDATE_WRITE_PATHS = (
+    "/api/v1/admin/error-logs/cleanup",
 )
 
 
@@ -268,6 +272,61 @@ def test_media_storage_path_materializer_uses_generic_candidate_base_url():
             "/_internal/message-media/link",
         ):
             assert _candidate_write_base_url_for_path(path) == "http://media-rust.internal:68080"
+
+
+def test_admin_cleanup_candidate_write_route_uses_generic_candidate_base_url():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="admin-rust.internal:78080"),
+    ):
+        for path in ADMIN_CANDIDATE_WRITE_PATHS:
+            assert _candidate_write_base_url_for_path(path) == "http://admin-rust.internal:78080"
+
+
+@pytest.mark.asyncio
+async def test_error_log_cleanup_trigger_posts_payload_and_authorization_header():
+    client = _successful_async_client(
+        {"status": "cleanup_scheduled", "retention_days": 45}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="admin-rust.internal:78080"),
+    ):
+        payload = await trigger_candidate_error_log_cleanup(
+            retention_days=45,
+            authorization="Bearer admin-token",
+        )
+
+    assert payload == {"status": "cleanup_scheduled", "retention_days": 45}
+    client.post.assert_awaited_once_with(
+        "http://admin-rust.internal:78080/api/v1/admin/error-logs/cleanup",
+        json={"retention_days": 45},
+        headers={"Authorization": "Bearer admin-token"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_error_log_cleanup_trigger_rejects_mismatched_retention_days():
+    client = _successful_async_client(
+        {"status": "cleanup_scheduled", "retention_days": 44}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="admin-rust.internal:78080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="error-log cleanup trigger response validation failed",
+        ):
+            await trigger_candidate_error_log_cleanup(retention_days=45)
 
 
 @pytest.mark.asyncio

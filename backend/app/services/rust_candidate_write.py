@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Mapping
 
 import httpx
 
@@ -76,6 +76,9 @@ _MEDIA_CONTROL_PLANE_PATHS = {
     "/_internal/media/upload/delete",
     "/_internal/message-media/owner-gate",
     "/_internal/message-media/link",
+}
+_ADMIN_CANDIDATE_WRITE_PATHS = {
+    "/api/v1/admin/error-logs/cleanup",
 }
 
 
@@ -162,6 +165,9 @@ _BACKUP_ERROR_DETAIL_VALIDATION_ERROR = (
 _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR = (
     "Rust cleanup retention preview response validation failed"
 )
+_ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR = (
+    "Rust error-log cleanup trigger response validation failed"
+)
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -201,6 +207,8 @@ def _candidate_write_base_url_for_path(path: str) -> str:
         raw = settings.BACKUP_READ_API_UPSTREAM
     elif path in _MEDIA_CONTROL_PLANE_PATHS:
         raw = settings.RUST_CANDIDATE_WRITE_BASE_URL
+    elif path in _ADMIN_CANDIDATE_WRITE_PATHS:
+        raw = settings.RUST_CANDIDATE_WRITE_BASE_URL
 
     normalized = _normalize_candidate_write_base_url(raw)
     if normalized:
@@ -212,17 +220,26 @@ def _candidate_write_url(path: str) -> str:
     return f"{_candidate_write_base_url_for_path(path)}{path}"
 
 
-async def _request_api_shell(method: str, path: str, payload: Any | None = None) -> Any:
+async def _request_api_shell(
+    method: str,
+    path: str,
+    payload: Any | None = None,
+    *,
+    headers: Mapping[str, str] | None = None,
+) -> Any:
     url = _candidate_write_url(path)
+    request_kwargs: dict[str, Any] = {}
+    if headers:
+        request_kwargs["headers"] = dict(headers)
     try:
         async with httpx.AsyncClient(
             timeout=_REQUEST_TIMEOUT_SECONDS,
             follow_redirects=False,
         ) as client:
             if method == "GET":
-                response = await client.get(url)
+                response = await client.get(url, **request_kwargs)
             else:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, **request_kwargs)
     except httpx.TimeoutException as exc:
         raise CandidateWriteClientError(
             f"Rust candidate-write endpoint {path} timed out",
@@ -251,8 +268,13 @@ async def _request_api_shell(method: str, path: str, payload: Any | None = None)
     )
 
 
-async def _post_api_shell(path: str, payload: Any) -> Any:
-    return await _request_api_shell("POST", path, payload)
+async def _post_api_shell(
+    path: str,
+    payload: Any,
+    *,
+    headers: Mapping[str, str] | None = None,
+) -> Any:
+    return await _request_api_shell("POST", path, payload, headers=headers)
 
 
 async def _get_api_shell(path: str) -> Any:
@@ -2182,6 +2204,55 @@ async def create_candidate_restore_start(
                 "filename": filename,
             },
         )
+    )
+
+
+def _validate_candidate_error_log_cleanup_trigger_response(
+    payload: dict[str, object],
+    *,
+    expected_retention_days: int,
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != {
+        "status",
+        "retention_days",
+    }:
+        raise CandidateWriteClientError(
+            _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR},
+        )
+    if payload["status"] != "cleanup_scheduled":
+        raise CandidateWriteClientError(
+            _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR},
+        )
+    retention_days = payload["retention_days"]
+    if (
+        not _is_strict_int(retention_days)
+        or retention_days != expected_retention_days
+    ):
+        raise CandidateWriteClientError(
+            _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR,
+            status_code=502,
+            body={"error": _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR},
+        )
+    return payload
+
+
+async def trigger_candidate_error_log_cleanup(
+    *,
+    retention_days: int,
+    authorization: str | None = None,
+) -> dict[str, Any]:
+    headers = {"Authorization": authorization} if authorization else None
+    return _validate_candidate_error_log_cleanup_trigger_response(
+        await _post_api_shell(
+            "/api/v1/admin/error-logs/cleanup",
+            {"retention_days": retention_days},
+            headers=headers,
+        ),
+        expected_retention_days=retention_days,
     )
 
 

@@ -52,6 +52,7 @@ TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+ADMIN_ROUTER = REPO_ROOT / "backend/app/routers/admin.py"
 MEMORY_ROUTER = REPO_ROOT / "backend/app/routers/memory.py"
 MOMENTS_ROUTER = REPO_ROOT / "backend/app/routers/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
@@ -59,6 +60,7 @@ MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
 BACKUP_RESTORE_SERVICE = REPO_ROOT / "backend/app/services/backup_restore.py"
 ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
+RUST_CANDIDATE_WRITE_PY = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 RAG_WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -1124,6 +1126,7 @@ def audit_python_taskiq_truth(
     scheduler: str,
     backup: str,
     backup_router: str,
+    admin_router: str,
     memory_router: str,
     moments_router: str,
     diary: str,
@@ -1131,6 +1134,7 @@ def audit_python_taskiq_truth(
     memory_rebuild: str,
     backup_restore: str,
     error_log: str,
+    rust_candidate_write_py: str,
     rag_writeback: str,
 ) -> dict[str, bool]:
     return {
@@ -1202,6 +1206,25 @@ def audit_python_taskiq_truth(
             moments,
             '@broker.task(schedule=[{"cron": "* * * * *"}])',
             "async def moment_cron_task",
+        ),
+        "admin_error_log_cleanup_candidate_write_delegates_to_rust_with_python_fallback": _has_all(
+            admin_router,
+            "if rust_candidate_write_enabled():",
+            "trigger_candidate_error_log_cleanup",
+            'request.headers.get("authorization")',
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
+            "cleanup_error_logs_task.kiq",
+            "Python error-log cleanup emitter disabled",
+        )
+        and _has_all(
+            rust_candidate_write_py,
+            "trigger_candidate_error_log_cleanup",
+            '"/api/v1/admin/error-logs/cleanup"',
+            '_ADMIN_CANDIDATE_WRITE_PATHS',
+            '"Authorization": authorization',
+            '"status"',
+            '"retention_days"',
+            "Rust error-log cleanup trigger response validation failed",
         ),
         "remaining_python_worker_domains_are_explicit": _has_all(
             backup,
@@ -1366,6 +1389,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "`PYTHON_MOMENTS_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "restore trigger still queues Python `restore_user_task`",
+            "Python admin cleanup route now delegates to the Rust cleanup trigger only in candidate_write mode",
+            "default Python TaskIQ cleanup emitter fallback remains available",
             "`PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future stop-writing control surface",
             "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces",
             "Python TaskIQ scheduler still owns diary/moments/full cron evaluation",
@@ -1429,6 +1454,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/taskiq_scheduler.py",
             "backend/app/routers/memory.py",
             "backend/app/routers/backup.py",
+            "backend/app/routers/admin.py",
+            "backend/app/services/rust_candidate_write.py",
             "backend/app/routers/moments.py",
             "backend/app/services/backup_restore.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
@@ -1462,6 +1489,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "PYTHON_MOMENTS_EMITTER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED",
             "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED",
+            "candidate_write admin cleanup trigger delegates to Rust public cleanup route",
+            "Python TaskIQ cleanup emitter fallback remains available",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
             "3-attempt retry/dead-letter envelope materialization",
@@ -1530,6 +1559,7 @@ def build_summary(
     taskiq_scheduler: str,
     backup_service: str,
     backup_router: str,
+    admin_router: str,
     memory_router: str,
     moments_router: str,
     diary_service: str,
@@ -1537,6 +1567,7 @@ def build_summary(
     memory_rebuild_service: str,
     backup_restore_service: str,
     error_log_service: str,
+    rust_candidate_write_py: str,
     rag_writeback_service: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -1588,6 +1619,7 @@ def build_summary(
         taskiq_scheduler,
         backup_service,
         backup_router,
+        admin_router,
         memory_router,
         moments_router,
         diary_service,
@@ -1595,6 +1627,7 @@ def build_summary(
         memory_rebuild_service,
         backup_restore_service,
         error_log_service,
+        rust_candidate_write_py,
         rag_writeback_service,
     )
     env_examples_audit = audit_env_examples(env_example, env_dev_example)
@@ -1657,12 +1690,14 @@ def build_summary(
             "runtime_job_queue_fixture": display_path(RUNTIME_JOB_QUEUE_FIXTURE),
             "backend_config": display_path(BACKEND_CONFIG),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "rust_candidate_write_py": display_path(RUST_CANDIDATE_WRITE_PY),
             "app_rs": display_path(APP_RS),
             "main_rs": display_path(MAIN_RS),
             "taskiq_broker": display_path(TASKIQ_BROKER),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_router": display_path(BACKUP_ROUTER),
+            "admin_router": display_path(ADMIN_ROUTER),
             "memory_router": display_path(MEMORY_ROUTER),
             "moments_router": display_path(MOMENTS_ROUTER),
             "backup_restore_service": display_path(BACKUP_RESTORE_SERVICE),
@@ -1748,6 +1783,7 @@ def main() -> int:
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
         backup_service=_read(BACKUP_SERVICE),
         backup_router=_read(BACKUP_ROUTER),
+        admin_router=_read(ADMIN_ROUTER),
         memory_router=_read(MEMORY_ROUTER),
         moments_router=_read(MOMENTS_ROUTER),
         diary_service=_read(DIARY_SERVICE),
@@ -1755,6 +1791,7 @@ def main() -> int:
         memory_rebuild_service=_read(MEMORY_REBUILD_SERVICE),
         backup_restore_service=_read(BACKUP_RESTORE_SERVICE),
         error_log_service=_read(ERROR_LOG_SERVICE),
+        rust_candidate_write_py=_read(RUST_CANDIDATE_WRITE_PY),
         rag_writeback_service=_read(RAG_WRITEBACK_SERVICE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

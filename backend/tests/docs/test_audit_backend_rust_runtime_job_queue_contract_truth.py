@@ -78,6 +78,7 @@ def _summary(module, **overrides):
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "admin_router": (REPO_ROOT / "backend/app/routers/admin.py").read_text(),
         "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
         "moments_router": (REPO_ROOT / "backend/app/routers/moments.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
@@ -90,6 +91,9 @@ def _summary(module, **overrides):
         ).read_text(),
         "error_log_service": (
             REPO_ROOT / "backend/app/services/error_log.py"
+        ).read_text(),
+        "rust_candidate_write_py": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
         "rag_writeback_service": (
             REPO_ROOT / "backend/app/services/rag/writeback.py"
@@ -455,6 +459,22 @@ def test_error_log_service_missing_cleanup_worker_gate_fails_audit():
         module,
         error_log_service=error_log.replace(
             "if not settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_admin_cleanup_router_missing_candidate_write_delegation_fails_audit():
+    module = _load_module()
+    admin_router = (REPO_ROOT / "backend/app/routers/admin.py").read_text()
+    summary = _summary(
+        module,
+        admin_router=admin_router.replace(
+            "if rust_candidate_write_enabled():",
             "if False:",
             1,
         ),

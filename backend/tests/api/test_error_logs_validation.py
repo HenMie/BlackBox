@@ -101,6 +101,73 @@ async def test_admin_error_log_cleanup_enabled_python_emitter_keeps_existing_kiq
 
 
 @pytest.mark.asyncio
+async def test_admin_error_log_cleanup_candidate_write_delegates_to_rust_and_skips_kiq(
+    admin_client,
+):
+    with (
+        patch("app.routers.admin.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.admin.trigger_candidate_error_log_cleanup",
+            new_callable=AsyncMock,
+            return_value={"status": "cleanup_scheduled", "retention_days": 45},
+        ) as mock_rust_cleanup,
+        patch(
+            "app.services.error_log.cleanup_error_logs_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/error-logs/cleanup",
+            headers={"Authorization": "Bearer admin-token"},
+            json={"retention_days": 45},
+        )
+
+    assert resp.status_code == 202
+    assert resp.json() == {"status": "cleanup_scheduled", "retention_days": 45}
+    mock_rust_cleanup.assert_awaited_once_with(
+        retention_days=45,
+        authorization="Bearer admin-token",
+    )
+    mock_kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_error_log_cleanup_candidate_write_error_maps_gateway_detail(
+    admin_client,
+):
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
+    with (
+        patch("app.routers.admin.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.admin.trigger_candidate_error_log_cleanup",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "rust cleanup rejected",
+                status_code=502,
+                body={
+                    "error": (
+                        "Rust error-log cleanup trigger response validation failed"
+                    )
+                },
+            ),
+        ),
+        patch(
+            "app.services.error_log.cleanup_error_logs_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/error-logs/cleanup",
+            json={"retention_days": 45},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust error-log cleanup trigger response validation failed"
+    mock_kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_error_reports_rejects_invalid_level(client, mock_db):
     """POST /error-reports should return 422 when level is not allowed."""
     resp = await client.post(

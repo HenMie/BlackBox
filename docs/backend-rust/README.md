@@ -1406,7 +1406,9 @@ work:
    stop-writing control surface for the moment comment AI-reply enqueue path,
    `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now provides a default-on future
    stop-consuming control surface for the Python cleanup worker,
-   `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future
+   Python admin cleanup route now delegates to the Rust cleanup trigger only in
+   candidate_write mode while the default Python TaskIQ cleanup emitter fallback
+   remains available, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now provides a default-on future
    stop-writing control surface for the Python admin error-log cleanup emitter,
    `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
    for Python moments publish/AI-reply and diary generation workers,

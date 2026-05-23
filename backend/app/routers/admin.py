@@ -25,6 +25,11 @@ from app.schemas.error_log import (
 )
 from app.services import admin as admin_service
 from app.services import error_log as error_log_service
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    rust_candidate_write_enabled,
+    trigger_candidate_error_log_cleanup,
+)
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -192,8 +197,27 @@ async def delete_error_logs(
     return {"deleted": count}
 
 
+def _raise_admin_candidate_write_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    ) from err
+
+
 @router.post("/error-logs/cleanup", status_code=202)
-async def cleanup_error_logs(body: ErrorLogCleanupRequest):
+async def cleanup_error_logs(body: ErrorLogCleanupRequest, request: Request):
+    if rust_candidate_write_enabled():
+        try:
+            return await trigger_candidate_error_log_cleanup(
+                retention_days=body.retention_days,
+                authorization=request.headers.get("authorization"),
+            )
+        except CandidateWriteClientError as err:
+            _raise_admin_candidate_write_error(err)
+
     if not get_settings().PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
