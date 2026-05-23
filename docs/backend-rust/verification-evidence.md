@@ -1659,6 +1659,27 @@ This verification maps backup creation / cron owner-boundary truth only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Backup creation cron live candidate-start evidence
+
+Run `docs/backend-rust/backup-creation-cron-live-candidate-start-20260523.md`
+for the exact live `docker compose exec` refresh command and cleanup sequence
+that rebuilt `blackbox-api` from the current workspace, switched the live
+client env to `candidate_write`, created a temporary user in the local dev DB,
+and confirmed `create_candidate_backup_start(...)` returned a pending job
+response before the temp job and temp user were removed.
+
+This live evidence maps backup creation cron candidate-start proof only:
+
+- it proves the live Rust candidate-write backup-start path can return a pending job response
+- it proves the refreshed `blackbox-rust-drill` stack can expose the current `create_candidate_backup_start` implementation
+- it does **not** prove backup cron ownership handoff
+- it does **not** prove scheduler ownership transfer
+- it does **not** prove backup artifact ownership handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
+
 ## Moments/diary cron owner-boundary truth audit
 
 Run

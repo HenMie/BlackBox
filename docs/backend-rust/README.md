@@ -81,6 +81,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `public-backup-read-gateway-verification.md` — operator/manual checklist for
   the narrow backup public-read GET-family gateway hybrid, including the
   rollback pointer back to Python
+- `backup-creation-cron-live-candidate-start-20260523.md` — recorded live candidate-start evidence for the Rust backup cron path in the refreshed `blackbox-rust-drill` stack; proves the current candidate_write backup-start path can return pending jobs, but not cron ownership handoff
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 - `deploy-unit-restart-drill-20260331.md` — repo-backed live Gate B.5 drill
   proving each current runtime unit can be restarted with a
