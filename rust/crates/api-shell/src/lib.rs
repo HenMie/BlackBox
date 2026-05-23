@@ -313,8 +313,8 @@ pub use character_write_contracts::{
 pub use cleanup_handoff_evidence::{
     CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactWriteObservation,
     CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceDecision,
-    CleanupHandoffEvidenceInput, CleanupRollbackDiscoverabilityObservation,
-    evaluate_cleanup_handoff_evidence,
+    CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
+    CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,

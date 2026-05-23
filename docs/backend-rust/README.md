@@ -455,9 +455,11 @@ work:
    selection, restore staging scratch dirs, and generated-image upload
    candidates, and Rust candidate backup/export/restore-stage/generated-image
    retention execution is candidate_write-gated prep, but no cleanup-handoff
-   runner is recorded yet. The optional Rust cleanup-owner candidate scaffold
-   remains preparation-only context rather than live docker inspect evidence,
-   the optional resolved compose
+   runner is recorded yet. The Rust cleanup handoff evaluator now requires
+   per-artifact old-cleanup disablement plus no-duplicate-deletion/orphan
+   evidence; aggregate cleanup-disablement prose alone cannot pass the gate. The
+   optional Rust cleanup-owner candidate scaffold remains preparation-only
+   context rather than live docker inspect evidence, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live
    docker inspect evidence, and therefore there is still no truthful live
    cleanup-handoff proof runner.

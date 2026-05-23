@@ -121,13 +121,35 @@ def test_verification_evidence_missing_precondition_helper_wording_fails_audit()
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper",
-            "cleanup flag exists in repo",
+            (
+                "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` remains default `False`; enabling the Rust\n"
+                "cleanup-owner switch in `candidate_write` can only support future owner-switch\n"
+                "evidence and does not prove old-cleaner disablement or cleanup-handoff\n"
+                "completion."
+            ),
+            "cleanup owner switch exists in repo.",
             1,
         ),
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_handoff_evidence_gate_missing_old_cleanup_matrix_fails_audit():
+    module = _load_module()
+    cleanup_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_evidence_rs=cleanup_source.replace(
+            "old_cleanup_path_disabled_observations",
+            "old_cleanup_path_disabled_summary",
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_handoff_evidence_gate_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
@@ -147,6 +169,7 @@ def test_cleanup_handoff_evidence_gate_missing_nonhandoff_stop_line_fails_audit(
 
     assert summary["stop_line"]["cleanup_handoff_evidence_gate_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
 
 def test_storage_adr_missing_cleanup_handoff_prerequisite_fails_audit():
     module = _load_module()

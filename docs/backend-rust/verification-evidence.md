@@ -1494,8 +1494,17 @@ to confirm `storage-migration-adr-template.md`,
 still keep the current `blackbox-rust-drill` tmp stack scoped as operational
 context only rather than a truthful cleanup-handoff proof runner, even after
 the repo-side helper gained an optional Rust cleanup-owner candidate mount
-scaffold. Today this audit must still report `proof_runner_supported = false`
-plus the exact five missing primitives:
+scaffold. The current cleanup flags are still precondition helpers only:
+`PYTHON_STORAGE_CLEANUP_ENABLED` remains default `True`, and
+`RUST_STORAGE_CLEANUP_OWNER_ENABLED` remains default `False`; enabling the Rust
+cleanup-owner switch in `candidate_write` can only support future owner-switch
+evidence and does not prove old-cleaner disablement or cleanup-handoff
+completion. The Rust cleanup handoff evaluator now requires a per-artifact
+`old_cleanup_path_disabled_observations` matrix with both old-cleaner-disabled
+evidence and no-duplicate-deletion/orphan evidence for every cleanup artifact
+class; a legacy aggregate cleanup-disablement reference alone remains
+insufficient. Today this audit must still report `proof_runner_supported =
+false` plus the exact five missing primitives:
 
 - new owner writes every artifact class
 - old owner stops creating new artifacts

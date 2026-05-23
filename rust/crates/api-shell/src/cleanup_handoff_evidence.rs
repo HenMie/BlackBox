@@ -20,6 +20,13 @@ pub struct CleanupArtifactWriteObservation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupOldCleanupDisablementObservation {
+    pub artifact_class: String,
+    pub old_cleanup_disabled_evidence_ref: String,
+    pub no_duplicate_deletion_or_orphan_evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupRollbackDiscoverabilityObservation {
     pub python_rollback_list_evidence_ref: String,
     pub python_rollback_read_or_serve_evidence_ref: String,
@@ -38,6 +45,9 @@ pub struct CleanupExternalStorageSignoffVerdict {
 pub struct CleanupHandoffEvidenceInput {
     pub domain: String,
     pub artifact_write_observations: Vec<CleanupArtifactWriteObservation>,
+    #[serde(default)]
+    pub old_cleanup_path_disabled_observations: Vec<CleanupOldCleanupDisablementObservation>,
+    #[serde(default)]
     pub old_cleanup_path_disabled_evidence_ref: String,
     pub rollback_discoverability_after_real_handoff: CleanupRollbackDiscoverabilityObservation,
     pub external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict,
@@ -67,7 +77,8 @@ pub fn evaluate_cleanup_handoff_evidence(
     if !artifact_stop_writing_observations_complete(&input.artifact_write_observations) {
         missing_evidence.push("old owner stop-writing proof for every artifact class is missing");
     }
-    if !has_evidence(&input.old_cleanup_path_disabled_evidence_ref) {
+    if !old_cleanup_disablement_observations_complete(&input.old_cleanup_path_disabled_observations)
+    {
         missing_evidence.push("old cleanup path disablement proof is missing");
     }
     if !rollback_discoverability_observed(&input.rollback_discoverability_after_real_handoff) {
@@ -119,6 +130,23 @@ fn artifact_stop_writing_observations_complete(
         .all(|artifact_class| complete_classes.contains(artifact_class))
 }
 
+fn old_cleanup_disablement_observations_complete(
+    observations: &[CleanupOldCleanupDisablementObservation],
+) -> bool {
+    let mut complete_classes = BTreeSet::new();
+    for observation in observations {
+        if is_required_artifact_class(&observation.artifact_class)
+            && has_evidence(&observation.old_cleanup_disabled_evidence_ref)
+            && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
+        {
+            complete_classes.insert(observation.artifact_class.as_str());
+        }
+    }
+    REQUIRED_ARTIFACT_CLASSES
+        .iter()
+        .all(|artifact_class| complete_classes.contains(artifact_class))
+}
+
 fn rollback_discoverability_observed(
     observation: &CleanupRollbackDiscoverabilityObservation,
 ) -> bool {
@@ -145,7 +173,8 @@ mod tests {
     use super::{
         CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactWriteObservation,
         CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceInput,
-        CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        CleanupOldCleanupDisablementObservation, CleanupRollbackDiscoverabilityObservation,
+        evaluate_cleanup_handoff_evidence,
     };
 
     fn artifact_observation(artifact_class: &str) -> CleanupArtifactWriteObservation {
@@ -161,20 +190,41 @@ mod tests {
         }
     }
 
+    fn old_cleanup_disablement_observation(
+        artifact_class: &str,
+    ) -> CleanupOldCleanupDisablementObservation {
+        CleanupOldCleanupDisablementObservation {
+            artifact_class: artifact_class.to_string(),
+            old_cleanup_disabled_evidence_ref: format!(
+                "{artifact_class} old Python cleanup path disabled"
+            ),
+            no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                "{artifact_class} no duplicate deletion or orphaned metadata"
+            ),
+        }
+    }
+
+    fn required_artifact_classes() -> [&'static str; 4] {
+        [
+            "backup_artifact",
+            "export_artifact",
+            "restore_artifact",
+            "upload_media_generated_image",
+        ]
+    }
+
     fn ready_input() -> CleanupHandoffEvidenceInput {
         CleanupHandoffEvidenceInput {
             domain: "cleanup_authority".to_string(),
-            artifact_write_observations: [
-                "backup_artifact",
-                "export_artifact",
-                "restore_artifact",
-                "upload_media_generated_image",
-            ]
-            .into_iter()
-            .map(artifact_observation)
-            .collect(),
-            old_cleanup_path_disabled_evidence_ref:
-                "old Python cleanup disabled after Rust cleanup authority switch".to_string(),
+            artifact_write_observations: required_artifact_classes()
+                .into_iter()
+                .map(artifact_observation)
+                .collect(),
+            old_cleanup_path_disabled_observations: required_artifact_classes()
+                .into_iter()
+                .map(old_cleanup_disablement_observation)
+                .collect(),
+            old_cleanup_path_disabled_evidence_ref: String::new(),
             rollback_discoverability_after_real_handoff:
                 CleanupRollbackDiscoverabilityObservation {
                     python_rollback_list_evidence_ref: "Python rollback listed same Rust artifacts"
@@ -222,7 +272,9 @@ mod tests {
     #[test]
     fn cleanup_handoff_evidence_blocks_missing_cleanup_rollback_and_signoff() {
         let mut input = ready_input();
-        input.old_cleanup_path_disabled_evidence_ref.clear();
+        input.old_cleanup_path_disabled_observations[0]
+            .old_cleanup_disabled_evidence_ref
+            .clear();
         input
             .rollback_discoverability_after_real_handoff
             .same_artifacts_checked = false;
@@ -245,6 +297,23 @@ mod tests {
             decision
                 .missing_evidence
                 .contains(&"external storage sign-off verdict is missing")
+        );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_aggregate_cleanup_disablement_without_matrix() {
+        let mut input = ready_input();
+        input.old_cleanup_path_disabled_evidence_ref =
+            "legacy aggregate old-cleaner disablement evidence".to_string();
+        input.old_cleanup_path_disabled_observations.clear();
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
         );
     }
 
