@@ -4685,6 +4685,8 @@ fn cleanup_retention_keep(
     let keep = requested_keep.unwrap_or(match artifact_class {
         CleanupArtifactClass::Backup => DEFAULT_BACKUP_CLEANUP_KEEP,
         CleanupArtifactClass::Export => DEFAULT_EXPORT_CLEANUP_KEEP,
+        CleanupArtifactClass::RestoreArtifact => 1,
+        CleanupArtifactClass::UploadMediaGeneratedImage => 100,
     });
     if keep > MAX_CLEANUP_RETENTION_KEEP {
         return Err(CandidateWriteError::InvalidInput(format!(

@@ -3863,6 +3863,103 @@ async def test_cleanup_retention_preview_posts_payload_to_backup_upstream():
 
 
 @pytest.mark.asyncio
+async def test_cleanup_retention_preview_accepts_restore_and_generated_image_artifact_classes():
+    client = _successful_async_client(
+        {
+            "artifact_class": "restore_artifact",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/uploads",
+            "directory_exists": True,
+            "keep": 1,
+            "retained_count": 1,
+            "removal_count": 1,
+            "ignored_non_archive_count": 0,
+            "retained_candidates": [],
+            "removal_candidates": [
+                {
+                    "filename": f".restore-stage-{USER_ID}-2026-04-01.tar.gz",
+                    "path": f"/app/storage/uploads/.restore-stage-{USER_ID}-2026-04-01.tar.gz",
+                }
+            ],
+            "preview_only": True,
+            "stop_line": "preview-only: restore staging and generated-image cleanup candidates",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        payload = await preview_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="restore_artifact",
+            keep=1,
+        )
+
+    assert payload["artifact_class"] == "restore_artifact"
+    assert payload["owner_user_id"] == str(USER_ID)
+    assert payload["removal_candidates"][0]["filename"].startswith(".restore-stage-")
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-preview",
+        json={"user_id": str(USER_ID), "artifact_class": "restore_artifact", "keep": 1},
+    )
+
+    generated_client = _successful_async_client(
+        {
+            "artifact_class": "upload_media_generated_image",
+            "owner_user_id": str(USER_ID),
+            "directory": f"/app/storage/uploads/{USER_ID}",
+            "directory_exists": True,
+            "keep": 100,
+            "retained_count": 100,
+            "removal_count": 1,
+            "ignored_non_archive_count": 2,
+            "retained_candidates": [],
+            "removal_candidates": [
+                {
+                    "filename": "11111111_generated_old.png",
+                    "path": f"/app/storage/uploads/{USER_ID}/2026/05/11111111_generated_old.png",
+                }
+            ],
+            "preview_only": True,
+            "stop_line": "preview-only: restore staging and generated-image cleanup candidates",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=generated_client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        generated_payload = await preview_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="upload_media_generated_image",
+        )
+
+    assert generated_payload["artifact_class"] == "upload_media_generated_image"
+    assert generated_payload["keep"] == 100
+    assert (
+        generated_payload["removal_candidates"][0]["filename"]
+        == "11111111_generated_old.png"
+    )
+    generated_client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-preview",
+        json={"user_id": str(USER_ID), "artifact_class": "upload_media_generated_image"},
+    )
+
+
+@pytest.mark.asyncio
 async def test_cleanup_retention_preview_rejects_malformed_preview_only_flag():
     client = _successful_async_client(
         {
@@ -3951,6 +4048,106 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
         json={"user_id": str(USER_ID), "artifact_class": "backup", "keep": 2},
+    )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retention_execute_accepts_restore_and_generated_image_artifact_classes():
+    client = _successful_async_client(
+        {
+            "artifact_class": "restore_artifact",
+            "owner_user_id": str(USER_ID),
+            "directory": "/app/storage/uploads",
+            "keep": 1,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 0,
+            "retained_count": 1,
+            "retained_candidates": [],
+            "removed_candidates": [
+                {
+                    "filename": f".restore-stage-{USER_ID}-2026-04-01.tar.gz",
+                    "path": f"/app/storage/uploads/.restore-stage-{USER_ID}-2026-04-01.tar.gz",
+                }
+            ],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [],
+            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        payload = await execute_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="restore_artifact",
+            keep=1,
+        )
+
+    assert payload["artifact_class"] == "restore_artifact"
+    assert payload["removed_count"] == 1
+    assert payload["cleanup"]["removed_count"] == 1
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
+        json={"user_id": str(USER_ID), "artifact_class": "restore_artifact", "keep": 1},
+    )
+
+    generated_client = _successful_async_client(
+        {
+            "artifact_class": "upload_media_generated_image",
+            "owner_user_id": str(USER_ID),
+            "directory": f"/app/storage/uploads/{USER_ID}",
+            "keep": 100,
+            "removed_count": 1,
+            "skipped_count": 0,
+            "ignored_non_archive_count": 1,
+            "retained_count": 100,
+            "retained_candidates": [],
+            "removed_candidates": [
+                {
+                    "filename": "11111111_generated_old.png",
+                    "path": f"/app/storage/uploads/{USER_ID}/2026/05/11111111_generated_old.png",
+                }
+            ],
+            "skipped_candidates": [],
+            "skipped_candidate_reasons": [],
+            "cleanup": {"removed_count": 1, "skipped_count": 0, "skipped": []},
+            "executed": True,
+            "stop_line": "candidate_write-gated: does not disable Python cleanup",
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=generated_client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
+        ),
+    ):
+        generated_payload = await execute_candidate_cleanup_retention(
+            user_id=USER_ID,
+            artifact_class="upload_media_generated_image",
+        )
+
+    assert generated_payload["artifact_class"] == "upload_media_generated_image"
+    assert generated_payload["keep"] == 100
+    assert generated_payload["removed_candidates"][0]["filename"] == "11111111_generated_old.png"
+    generated_client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",
+        json={"user_id": str(USER_ID), "artifact_class": "upload_media_generated_image"},
     )
 
 

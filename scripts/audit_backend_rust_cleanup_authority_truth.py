@@ -185,6 +185,8 @@ def audit_python_cleanup_sources(
             "removed_candidates: report.removed_candidates",
             "skipped_candidates: report.skipped_candidates",
             "skipped_candidate_reasons: report.skipped_candidate_reasons",
+            "CleanupArtifactClass::RestoreArtifact => 1",
+            "CleanupArtifactClass::UploadMediaGeneratedImage => 100",
             "does not disable Python cleanup",
             "complete cleanup handoff",
             "retire Python",

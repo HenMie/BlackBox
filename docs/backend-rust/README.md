@@ -448,9 +448,7 @@ work:
    exists with default `True`, and unit tests lock the disabled path so
    `backup_user_task`, `backup_cron_task`, and `export_user_task` still succeed
    with zero cleaned artifacts without calling the old cleaner, while Rust
-   cleanup candidate collection now mirrors Python `*.tar.gz` archive selection
-   and Rust candidate backup/export
-   workers have an executable retention cleanup primitive, but no standalone
+   cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive selection, restore staging scratch dirs, and generated-image upload candidates, and Rust candidate backup/export/restore-stage/generated-image retention execution is candidate_write-gated prep, but no standalone
    cleanup owner switch or cleanup-handoff runner is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
    preparation-only context rather than live docker inspect evidence or
    owner-switch proof, the optional resolved compose
@@ -1919,8 +1917,7 @@ work:
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
 - Rust cleanup retention execute prep now reports exact retained, removed, and
-  skipped artifact candidate lists plus skip reasons for scoped backup/export
-  cleanup evidence, and now rejects malformed candidate or skipped-entry
+  skipped artifact candidate lists plus skip reasons for scoped backup/export, restore-stage, and generated-image cleanup evidence, and now rejects malformed candidate or skipped-entry
   shapes before downstream evidence can be trusted. This is still
   candidate_write-gated Phase 3 prep only: it does **not** disable Python
   cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer

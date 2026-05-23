@@ -185,6 +185,8 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             json.dumps(cleanup, sort_keys=True),
             "retention preview route",
             "candidate-write-gated retention-execute route for scoped backup/export deletion",
+            "restore staging",
+            "generated-image retention candidates",
             "new_owner_writes_every_artifact_class",
             "old_owner_stops_creating_new_artifacts",
             "old_cleanup_path_disabled",

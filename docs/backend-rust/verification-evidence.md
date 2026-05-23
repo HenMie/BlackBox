@@ -1151,7 +1151,8 @@ to confirm `storage_artifact_handoff_contracts.rs`,
 storage/artifact handoff truth as blocker-burn-down prep only. The matrix keeps
 export/backup narrow acceptance progress below handoff, while restore,
 upload/media/generated-image, and cleanup authority remain Python-owned beyond
-prep helpers.
+prep helpers; the cleanup row now records restore-stage and generated-image
+retention candidate coverage as prep evidence only.
 
 This verification maps storage/artifact handoff matrix truth only:
 
@@ -1368,7 +1369,8 @@ Python-only stop line while the default-enabled
 `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper,
 not completed old-cleaner disablement proof. The Rust cleanup retention execute
 prep response now returns retained, removed, and skipped candidate lists plus
-skip reasons, and rejects malformed candidate or skipped-entry shapes, so
+skip reasons for backup/export, restore-stage, and generated-image candidates,
+and rejects malformed candidate or skipped-entry shapes, so
 future no-duplicate-deletion and rollback-discoverability checks can audit
 exact artifact identities instead of relying on counts alone.
 
@@ -1450,9 +1452,9 @@ Today the repo records an operator-controlled
 lock the disabled path so `backup_user_task`, `backup_cron_task`, and
 `export_user_task` still succeed with zero cleaned artifacts without calling the
 old cleaner, while Rust cleanup candidate collection now mirrors Python
-`*.tar.gz` archive selection and
-Rust candidate backup/export workers have an executable retention cleanup
-primitive, but still no standalone cleanup owner switch or cleanup-handoff
+backup/export `*.tar.gz` archive selection, restore staging scratch dirs, and
+generated-image upload candidates, and Rust candidate backup/export/restore-stage/generated-image
+retention execution is candidate_write-gated prep, but still no standalone cleanup owner switch or cleanup-handoff
 runner. The optional Rust cleanup-owner candidate
 scaffold remains preparation-only context rather than live docker inspect
 evidence or owner-switch proof, and the optional resolved compose storage

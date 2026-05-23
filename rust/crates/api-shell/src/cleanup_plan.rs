@@ -6,13 +6,15 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz retention candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz, restore staging, and generated-image cleanup candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CleanupArtifactClass {
     Backup,
     Export,
+    RestoreArtifact,
+    UploadMediaGeneratedImage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +110,7 @@ impl std::fmt::Display for CleanupPlanError {
 impl std::error::Error for CleanupPlanError {}
 
 #[derive(Debug, Clone)]
-struct ArchiveCandidate {
+struct CleanupCandidateWithModifiedTime {
     file: CleanupCandidateFile,
     modified_at: Option<SystemTime>,
 }
@@ -130,14 +132,18 @@ pub fn cleanup_artifact_scope(
         return Err(CleanupPlanError::InvalidUserId);
     }
     let storage_root = normalize_cleanup_storage_root(storage_root)?;
-    let class_dir = match artifact_class {
-        CleanupArtifactClass::Backup => "backups",
-        CleanupArtifactClass::Export => "exports",
+    let directory = match artifact_class {
+        CleanupArtifactClass::Backup => storage_root.join("backups").join(user_id.to_string()),
+        CleanupArtifactClass::Export => storage_root.join("exports").join(user_id.to_string()),
+        CleanupArtifactClass::RestoreArtifact => storage_root.join("uploads"),
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            storage_root.join("uploads").join(user_id.to_string())
+        }
     };
     Ok(CleanupArtifactScope {
         artifact_class,
         owner_user_id: user_id,
-        directory: storage_root.join(class_dir).join(user_id.to_string()),
+        directory,
     })
 }
 
@@ -259,6 +265,16 @@ pub fn plan_cleanup_candidates_for_scope(
             keep,
             Some(scope.owner_user_id),
         ),
+        CleanupArtifactClass::RestoreArtifact => {
+            plan_restore_cleanup_candidates_with_owner(&scope.directory, keep, scope.owner_user_id)
+        }
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            plan_generated_image_cleanup_candidates_with_owner(
+                &scope.directory,
+                keep,
+                Some(scope.owner_user_id),
+            )
+        }
     }
 }
 
@@ -298,9 +314,11 @@ fn remove_cleanup_candidate_file_with_reason(
 
 fn remove_cleanup_candidate_file_from_directory(
     directory: &Path,
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Option<Uuid>,
     candidate: &CleanupCandidateFile,
 ) -> io::Result<Option<CleanupSkipReason>> {
-    if !is_tar_gz_archive_candidate(&candidate.filename) {
+    if !cleanup_candidate_name_allowed(artifact_class, owner_user_id, &candidate.filename) {
         return Ok(Some(CleanupSkipReason::InvalidArchiveName));
     }
     if candidate.path.file_name().and_then(|name| name.to_str())
@@ -317,10 +335,15 @@ fn remove_cleanup_candidate_file_from_directory(
     let Ok(canonical_parent) = parent.canonicalize() else {
         return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
-    if canonical_parent != canonical_directory {
+    if !cleanup_candidate_parent_allowed(artifact_class, &canonical_directory, &canonical_parent) {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
-    remove_cleanup_candidate_file_with_reason(candidate)
+    match artifact_class {
+        CleanupArtifactClass::RestoreArtifact => {
+            remove_cleanup_candidate_directory_with_reason(candidate)
+        }
+        _ => remove_cleanup_candidate_file_with_reason(candidate),
+    }
 }
 
 pub fn execute_cleanup_candidate_plan(
@@ -330,7 +353,12 @@ pub fn execute_cleanup_candidate_plan(
     let mut skipped_candidates = vec![];
     let mut skipped_candidate_reasons = vec![];
     for candidate in plan.removal_candidates {
-        match remove_cleanup_candidate_file_from_directory(&plan.directory, &candidate)? {
+        match remove_cleanup_candidate_file_from_directory(
+            &plan.directory,
+            plan.artifact_class,
+            plan.owner_user_id,
+            &candidate,
+        )? {
             None => removed_candidates.push(candidate),
             Some(reason) => {
                 skipped_candidate_reasons.push(CleanupSkippedCandidate {
@@ -354,7 +382,9 @@ pub fn execute_cleanup_candidate_plan(
     })
 }
 
-fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, usize)> {
+fn collect_archive_candidates(
+    dir: &Path,
+) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
     if !dir.exists() {
         return Ok((vec![], 0));
     }
@@ -379,7 +409,7 @@ fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, 
             continue;
         }
         let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
-        candidates.push(ArchiveCandidate {
+        candidates.push(CleanupCandidateWithModifiedTime {
             file: CleanupCandidateFile { filename, path },
             modified_at,
         });
@@ -387,8 +417,237 @@ fn collect_archive_candidates(dir: &Path) -> io::Result<(Vec<ArchiveCandidate>, 
     Ok((candidates, ignored_non_archive_count))
 }
 
+fn plan_restore_cleanup_candidates_with_owner(
+    uploads_root: &Path,
+    keep: usize,
+    owner_user_id: Uuid,
+) -> io::Result<CleanupCandidatePlan> {
+    let (mut candidates, ignored_non_archive_count) =
+        collect_restore_stage_candidates(uploads_root, owner_user_id)?;
+    candidates.sort_by(|left, right| {
+        right
+            .modified_at
+            .cmp(&left.modified_at)
+            .then_with(|| left.file.filename.cmp(&right.file.filename))
+    });
+    cleanup_plan_from_sorted_candidates(
+        CleanupArtifactClass::RestoreArtifact,
+        uploads_root,
+        Some(owner_user_id),
+        keep,
+        candidates,
+        ignored_non_archive_count,
+    )
+}
+
+fn plan_generated_image_cleanup_candidates_with_owner(
+    uploads_dir: &Path,
+    keep: usize,
+    owner_user_id: Option<Uuid>,
+) -> io::Result<CleanupCandidatePlan> {
+    let (mut candidates, ignored_non_archive_count) =
+        collect_generated_image_candidates(uploads_dir)?;
+    candidates.sort_by(|left, right| {
+        right
+            .modified_at
+            .cmp(&left.modified_at)
+            .then_with(|| left.file.filename.cmp(&right.file.filename))
+    });
+    cleanup_plan_from_sorted_candidates(
+        CleanupArtifactClass::UploadMediaGeneratedImage,
+        uploads_dir,
+        owner_user_id,
+        keep,
+        candidates,
+        ignored_non_archive_count,
+    )
+}
+
+fn cleanup_plan_from_sorted_candidates(
+    artifact_class: CleanupArtifactClass,
+    directory: &Path,
+    owner_user_id: Option<Uuid>,
+    keep: usize,
+    candidates: Vec<CleanupCandidateWithModifiedTime>,
+    ignored_non_archive_count: usize,
+) -> io::Result<CleanupCandidatePlan> {
+    let retained_candidates = candidates
+        .iter()
+        .take(keep)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+    let removal_candidates = candidates
+        .iter()
+        .skip(keep)
+        .map(|candidate| candidate.file.clone())
+        .collect::<Vec<_>>();
+
+    Ok(CleanupCandidatePlan {
+        artifact_class,
+        directory: directory.to_path_buf(),
+        directory_exists: directory.exists(),
+        owner_user_id,
+        keep,
+        retained_candidates,
+        removal_candidates,
+        ignored_non_archive_count,
+    })
+}
+
+fn collect_restore_stage_candidates(
+    dir: &Path,
+    user_id: Uuid,
+) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
+    if !dir.exists() {
+        return Ok((vec![], 0));
+    }
+
+    let mut candidates = vec![];
+    let mut ignored_non_archive_count = 0_usize;
+    let stage_prefix = format!(".restore-stage-{user_id}-");
+    let backup_prefix = format!(".restore-backup-{user_id}-");
+    for entry in fs::read_dir(dir)? {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let path = entry.path();
+        let filename = entry.file_name().to_string_lossy().to_string();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir()
+            || !(filename.starts_with(&stage_prefix) || filename.starts_with(&backup_prefix))
+        {
+            ignored_non_archive_count += 1;
+            continue;
+        }
+        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
+        candidates.push(CleanupCandidateWithModifiedTime {
+            file: CleanupCandidateFile { filename, path },
+            modified_at,
+        });
+    }
+    Ok((candidates, ignored_non_archive_count))
+}
+
+fn collect_generated_image_candidates(
+    dir: &Path,
+) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
+    let mut candidates = vec![];
+    let mut ignored_non_archive_count = 0_usize;
+    collect_generated_image_candidates_recursive(
+        dir,
+        &mut candidates,
+        &mut ignored_non_archive_count,
+    )?;
+    Ok((candidates, ignored_non_archive_count))
+}
+
+fn collect_generated_image_candidates_recursive(
+    dir: &Path,
+    candidates: &mut Vec<CleanupCandidateWithModifiedTime>,
+    ignored_non_archive_count: &mut usize,
+) -> io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let path = entry.path();
+        let filename = entry.file_name().to_string_lossy().to_string();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            collect_generated_image_candidates_recursive(
+                &path,
+                candidates,
+                ignored_non_archive_count,
+            )?;
+            continue;
+        }
+        if !file_type.is_file() {
+            *ignored_non_archive_count += 1;
+            continue;
+        }
+        if !is_generated_image_candidate(&filename) {
+            *ignored_non_archive_count += 1;
+            continue;
+        }
+        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
+        candidates.push(CleanupCandidateWithModifiedTime {
+            file: CleanupCandidateFile { filename, path },
+            modified_at,
+        });
+    }
+    Ok(())
+}
+
+fn remove_cleanup_candidate_directory_with_reason(
+    candidate: &CleanupCandidateFile,
+) -> io::Result<Option<CleanupSkipReason>> {
+    let Ok(metadata) = fs::symlink_metadata(&candidate.path) else {
+        return Ok(Some(CleanupSkipReason::Missing));
+    };
+    if !metadata.file_type().is_dir() {
+        return Ok(Some(CleanupSkipReason::NonRegularFile));
+    }
+    fs::remove_dir_all(&candidate.path)?;
+    Ok(None)
+}
+
+fn cleanup_candidate_name_allowed(
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Option<Uuid>,
+    filename: &str,
+) -> bool {
+    match artifact_class {
+        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
+            is_tar_gz_archive_candidate(filename)
+        }
+        CleanupArtifactClass::RestoreArtifact => {
+            is_restore_stage_candidate(filename, owner_user_id)
+        }
+        CleanupArtifactClass::UploadMediaGeneratedImage => is_generated_image_candidate(filename),
+    }
+}
+
+fn cleanup_candidate_parent_allowed(
+    artifact_class: CleanupArtifactClass,
+    canonical_directory: &Path,
+    canonical_parent: &Path,
+) -> bool {
+    match artifact_class {
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            canonical_parent.starts_with(canonical_directory)
+        }
+        _ => canonical_parent == canonical_directory,
+    }
+}
+
 fn is_tar_gz_archive_candidate(filename: &str) -> bool {
     filename.ends_with(".tar.gz")
+}
+
+fn is_restore_stage_candidate(filename: &str, owner_user_id: Option<Uuid>) -> bool {
+    let Some(owner_user_id) = owner_user_id else {
+        return false;
+    };
+    let stage_prefix = format!(".restore-stage-{owner_user_id}-");
+    let backup_prefix = format!(".restore-backup-{owner_user_id}-");
+    (filename.starts_with(&stage_prefix) || filename.starts_with(&backup_prefix))
+        && filename.ends_with(".tar.gz")
+}
+
+fn is_generated_image_candidate(filename: &str) -> bool {
+    let lower = filename.to_ascii_lowercase();
+    (lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".webp"))
+        && lower.contains("_generated_")
 }
 
 #[cfg(test)]
@@ -615,6 +874,313 @@ mod tests {
             );
         }
         assert!(scope.directory.join("ignore.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn cleanup_artifact_directory_scopes_restore_and_generated_image_classes() {
+        let storage_root = PathBuf::from("/app/backend/storage");
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+
+        assert_eq!(
+            cleanup_artifact_directory(
+                &storage_root,
+                CleanupArtifactClass::RestoreArtifact,
+                user_id
+            )
+            .expect("restore cleanup directory"),
+            PathBuf::from("/app/backend/storage/uploads")
+        );
+        assert_eq!(
+            cleanup_artifact_directory(
+                &storage_root,
+                CleanupArtifactClass::UploadMediaGeneratedImage,
+                user_id
+            )
+            .expect("generated image cleanup directory"),
+            PathBuf::from("/app/backend/storage/uploads/00000000-0000-0000-0000-000000000123")
+        );
+    }
+
+    #[test]
+    fn restore_cleanup_plan_targets_only_user_scoped_stage_directories_without_deleting() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-restore-cleanup-plan-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore cleanup scope");
+        std::fs::create_dir_all(&scope.directory).expect("uploads root should exist");
+
+        let stale_stage = scope
+            .directory
+            .join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz"));
+        let fresh_backup = scope
+            .directory
+            .join(format!(".restore-backup-{user_id}-2026-04-02.tar.gz"));
+        let other_stage = scope
+            .directory
+            .join(format!(".restore-stage-{other_user_id}-2026-04-01.tar.gz"));
+        for dir in [&stale_stage, &fresh_backup, &other_stage] {
+            std::fs::create_dir_all(dir).expect("stage dir should exist");
+            std::fs::write(dir.join("image.png"), b"image").expect("stage file should exist");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::write(
+            scope.directory.join(".restore-stage-not-a-user.tar.gz"),
+            b"file",
+        )
+        .expect("file should be ignored");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 1).expect("plan should succeed");
+
+        assert_eq!(plan.artifact_class, CleanupArtifactClass::RestoreArtifact);
+        assert_eq!(plan.owner_user_id, Some(user_id));
+        assert_eq!(plan.directory, scope.directory);
+        assert_eq!(plan.retained_candidates.len(), 1);
+        assert_eq!(plan.removal_candidates.len(), 1);
+        assert_eq!(
+            names(&plan.removal_candidates),
+            vec![
+                stale_stage
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string()
+            ]
+        );
+        assert_eq!(plan.ignored_non_archive_count, 2);
+        assert!(
+            stale_stage.exists(),
+            "planner must not delete restore stage dir"
+        );
+        assert!(
+            fresh_backup.exists(),
+            "planner must not delete retained restore backup dir"
+        );
+        assert!(
+            other_stage.exists(),
+            "other user's restore dir must not be touched"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn generated_image_cleanup_plan_recurses_user_uploads_without_touching_plain_uploads() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-cleanup-plan-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated image cleanup scope");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let other_month_dir = storage_root
+            .join("uploads")
+            .join(other_user_id.to_string())
+            .join("2026")
+            .join("04");
+        std::fs::create_dir_all(&other_month_dir).expect("other month dir should exist");
+
+        for filename in ["00000001_generated_old.png", "00000002_generated_new.webp"] {
+            std::fs::write(month_dir.join(filename), b"image").expect("image should exist");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::write(month_dir.join("00000003_photo.png"), b"plain upload")
+            .expect("plain upload should exist");
+        std::fs::write(
+            other_month_dir.join("00000001_generated_other.png"),
+            b"other",
+        )
+        .expect("other generated image should exist");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 1).expect("plan should succeed");
+
+        assert_eq!(
+            plan.artifact_class,
+            CleanupArtifactClass::UploadMediaGeneratedImage
+        );
+        assert_eq!(plan.owner_user_id, Some(user_id));
+        assert_eq!(plan.retained_candidates.len(), 1);
+        assert_eq!(plan.removal_candidates.len(), 1);
+        assert_eq!(
+            names(&plan.removal_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert!(month_dir.join("00000001_generated_old.png").exists());
+        assert!(month_dir.join("00000003_photo.png").exists());
+        assert!(
+            other_month_dir
+                .join("00000001_generated_other.png")
+                .exists()
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_removes_restore_directories_and_generated_images_with_revalidation()
+     {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-new-classes-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let restore_scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore scope");
+        std::fs::create_dir_all(&restore_scope.directory).expect("uploads root should exist");
+        let stale_restore = restore_scope
+            .directory
+            .join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz"));
+        std::fs::create_dir_all(&stale_restore).expect("restore dir should exist");
+        std::fs::write(stale_restore.join("photo.png"), b"photo").expect("photo should exist");
+        let forged_restore_file = restore_scope
+            .directory
+            .join(format!(".restore-stage-{user_id}-2026-04-02.tar.gz"));
+        std::fs::write(&forged_restore_file, b"not a dir").expect("file should exist");
+        let other_user_restore = restore_scope.directory.join(format!(
+            ".restore-stage-{}-2026-04-03.tar.gz",
+            Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap()
+        ));
+        std::fs::create_dir_all(&other_user_restore).expect("other restore dir should exist");
+
+        let restore_report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::RestoreArtifact,
+            directory: restore_scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![
+                CleanupCandidateFile {
+                    filename: stale_restore
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    path: stale_restore.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: forged_restore_file
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    path: forged_restore_file.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: other_user_restore
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    path: other_user_restore.clone(),
+                },
+            ],
+            ignored_non_archive_count: 0,
+        })
+        .expect("restore cleanup execution should report skips");
+
+        assert_eq!(
+            names(&restore_report.removed_candidates),
+            vec![
+                stale_restore
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string()
+            ]
+        );
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec![
+                forged_restore_file
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string(),
+                other_user_restore
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string(),
+            ]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::NonRegularFile
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[1].reason,
+            CleanupSkipReason::InvalidArchiveName
+        );
+        assert!(!stale_restore.exists());
+        assert!(forged_restore_file.exists());
+        assert!(other_user_restore.exists());
+
+        let generated_scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated scope");
+        let month_dir = generated_scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        let plain = month_dir.join("00000002_photo.png");
+        std::fs::write(&generated, b"image").expect("generated image should exist");
+        std::fs::write(&plain, b"plain").expect("plain image should exist");
+
+        let generated_report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: generated_scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![
+                CleanupCandidateFile {
+                    filename: generated.file_name().unwrap().to_string_lossy().to_string(),
+                    path: generated.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: plain.file_name().unwrap().to_string_lossy().to_string(),
+                    path: plain.clone(),
+                },
+            ],
+            ignored_non_archive_count: 0,
+        })
+        .expect("generated image cleanup execution should report skips");
+
+        assert_eq!(
+            names(&generated_report.removed_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            names(&generated_report.skipped_candidates),
+            vec!["00000002_photo.png"]
+        );
+        assert_eq!(
+            generated_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::InvalidArchiveName
+        );
+        assert!(!generated.exists());
+        assert!(plain.exists());
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }

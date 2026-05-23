@@ -145,14 +145,30 @@ def test_rust_cleanup_planner_missing_skip_reason_report_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_rust_cleanup_planner_missing_restore_generated_image_coverage_fails_audit():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(
+        module,
+        rust_cleanup_planner=planner.replace(
+            "fn collect_restore_stage_candidates",
+            "fn collect_removed_restore_stage_candidates",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_rust_cleanup_tar_gz_glob_parity_missing_fails_audit():
     module = _load_module()
     planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
     summary = _summary(
         module,
         rust_cleanup_planner=planner.replace(
-            'filename.ends_with(".tar.gz")',
-            'filename.ends_with(".gz")',
+            'fn is_tar_gz_archive_candidate(filename: &str) -> bool {\n    filename.ends_with(".tar.gz")\n}',
+            'fn is_tar_gz_archive_candidate(filename: &str) -> bool {\n    filename.ends_with(".gz")\n}',
             1,
         ),
     )

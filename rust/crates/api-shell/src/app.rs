@@ -3766,6 +3766,8 @@ mod tests {
             let keep = request.keep.unwrap_or(match request.artifact_class {
                 crate::cleanup_plan::CleanupArtifactClass::Backup => 7,
                 crate::cleanup_plan::CleanupArtifactClass::Export => 10,
+                crate::cleanup_plan::CleanupArtifactClass::RestoreArtifact => 1,
+                crate::cleanup_plan::CleanupArtifactClass::UploadMediaGeneratedImage => 100,
             });
             let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
             Ok(crate::cleanup_plan::preview_cleanup_candidate_plan(plan))
@@ -3785,6 +3787,8 @@ mod tests {
             let keep = request.keep.unwrap_or(match request.artifact_class {
                 crate::cleanup_plan::CleanupArtifactClass::Backup => 7,
                 crate::cleanup_plan::CleanupArtifactClass::Export => 10,
+                crate::cleanup_plan::CleanupArtifactClass::RestoreArtifact => 1,
+                crate::cleanup_plan::CleanupArtifactClass::UploadMediaGeneratedImage => 100,
             });
             let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
             let report = crate::cleanup_plan::execute_cleanup_candidate_plan(plan)?;
@@ -9926,6 +9930,151 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_previews_restore_and_generated_image_cleanup_retention_candidates() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-new-classes-{}",
+            Uuid::new_v4()
+        ));
+        let uploads_root = storage_root.join("uploads");
+        fs::create_dir_all(&uploads_root).expect("uploads root should exist");
+        let stale_stage = uploads_root.join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz"));
+        let fresh_backup =
+            uploads_root.join(format!(".restore-backup-{user_id}-2026-04-02.tar.gz"));
+        let other_stage =
+            uploads_root.join(format!(".restore-stage-{other_user_id}-2026-04-01.tar.gz"));
+        for dir in [&stale_stage, &fresh_backup, &other_stage] {
+            fs::create_dir_all(dir).expect("restore scratch dir should exist");
+            fs::write(dir.join("sentinel.txt"), b"sentinel").expect("sentinel should write");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let generated_dir = uploads_root
+            .join(user_id.to_string())
+            .join("2026")
+            .join("05");
+        let other_generated_dir = uploads_root
+            .join(other_user_id.to_string())
+            .join("2026")
+            .join("05");
+        fs::create_dir_all(&generated_dir).expect("generated dir should exist");
+        fs::create_dir_all(&other_generated_dir).expect("other generated dir should exist");
+        fs::write(generated_dir.join("11111111_generated_old.png"), b"old")
+            .expect("old generated image should write");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(generated_dir.join("22222222_generated_new.webp"), b"new")
+            .expect("new generated image should write");
+        fs::write(generated_dir.join("33333333_plain.png"), b"plain")
+            .expect("plain image should write");
+        fs::write(
+            other_generated_dir.join("44444444_generated_other.png"),
+            b"other",
+        )
+        .expect("other generated image should write");
+
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+
+        let restore_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "user_id": user_id,
+                            "artifact_class": "restore_artifact",
+                            "keep": 1,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(restore_response.status(), StatusCode::OK);
+        let restore_json: Value = serde_json::from_slice(
+            &to_bytes(restore_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(restore_json["artifact_class"], "restore_artifact");
+        assert_eq!(restore_json["owner_user_id"], user_id.to_string());
+        assert_eq!(restore_json["removal_count"], 1);
+        assert_eq!(
+            restore_json["removal_candidates"][0]["filename"],
+            stale_stage
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("filename")
+        );
+        assert!(
+            restore_json["stop_line"]
+                .as_str()
+                .expect("stop line should be string")
+                .contains("restore staging")
+        );
+
+        let generated_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "user_id": user_id,
+                            "artifact_class": "upload_media_generated_image",
+                            "keep": 1,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(generated_response.status(), StatusCode::OK);
+        let generated_json: Value = serde_json::from_slice(
+            &to_bytes(generated_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            generated_json["artifact_class"],
+            "upload_media_generated_image"
+        );
+        assert_eq!(generated_json["owner_user_id"], user_id.to_string());
+        assert_eq!(generated_json["removal_count"], 1);
+        assert_eq!(
+            generated_json["removal_candidates"][0]["filename"],
+            "11111111_generated_old.png"
+        );
+        assert!(stale_stage.exists(), "preview must not delete restore dirs");
+        assert!(
+            generated_dir.join("11111111_generated_old.png").exists(),
+            "preview must not delete generated images"
+        );
+        assert!(
+            other_stage.exists()
+                && other_generated_dir
+                    .join("44444444_generated_other.png")
+                    .exists(),
+            "preview must not include or delete another user's candidates"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
     async fn router_rejects_cleanup_retention_preview_nil_user() {
         let app = build_router({
             let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
@@ -10064,6 +10213,134 @@ mod tests {
         assert!(backups_dir.join("2026-04-04.tar.gz").exists());
         assert!(backups_dir.join("ignore.txt").exists());
         assert!(other_backups_dir.join("2026-04-01.tar.gz").exists());
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_executes_restore_and_generated_image_cleanup_retention_candidates_with_gate() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-new-classes-execute-{}",
+            Uuid::new_v4()
+        ));
+        let uploads_root = storage_root.join("uploads");
+        fs::create_dir_all(&uploads_root).expect("uploads root should exist");
+        let stale_stage = uploads_root.join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz"));
+        let fresh_backup =
+            uploads_root.join(format!(".restore-backup-{user_id}-2026-04-02.tar.gz"));
+        let other_stage =
+            uploads_root.join(format!(".restore-stage-{other_user_id}-2026-04-01.tar.gz"));
+        for dir in [&stale_stage, &fresh_backup, &other_stage] {
+            fs::create_dir_all(dir).expect("restore scratch dir should exist");
+            fs::write(dir.join("sentinel.txt"), b"sentinel").expect("sentinel should write");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let generated_dir = uploads_root
+            .join(user_id.to_string())
+            .join("2026")
+            .join("05");
+        let other_generated_dir = uploads_root
+            .join(other_user_id.to_string())
+            .join("2026")
+            .join("05");
+        fs::create_dir_all(&generated_dir).expect("generated dir should exist");
+        fs::create_dir_all(&other_generated_dir).expect("other generated dir should exist");
+        fs::write(generated_dir.join("11111111_generated_old.png"), b"old")
+            .expect("old generated image should write");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(generated_dir.join("22222222_generated_new.webp"), b"new")
+            .expect("new generated image should write");
+        fs::write(generated_dir.join("33333333_plain.png"), b"plain")
+            .expect("plain image should write");
+        fs::write(
+            other_generated_dir.join("44444444_generated_other.png"),
+            b"other",
+        )
+        .expect("other generated image should write");
+
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+
+        let restore_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "user_id": user_id,
+                            "artifact_class": "restore_artifact",
+                            "keep": 1,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(restore_response.status(), StatusCode::OK);
+        let restore_json: Value = serde_json::from_slice(
+            &to_bytes(restore_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(restore_json["artifact_class"], "restore_artifact");
+        assert_eq!(restore_json["removed_count"], 1);
+        assert_eq!(restore_json["skipped_count"], 0);
+        assert!(!stale_stage.exists());
+        assert!(fresh_backup.exists());
+        assert!(other_stage.exists());
+
+        let generated_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "user_id": user_id,
+                            "artifact_class": "upload_media_generated_image",
+                            "keep": 1,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(generated_response.status(), StatusCode::OK);
+        let generated_json: Value = serde_json::from_slice(
+            &to_bytes(generated_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            generated_json["artifact_class"],
+            "upload_media_generated_image"
+        );
+        assert_eq!(generated_json["removed_count"], 1);
+        assert_eq!(generated_json["skipped_count"], 0);
+        assert!(!generated_dir.join("11111111_generated_old.png").exists());
+        assert!(generated_dir.join("22222222_generated_new.webp").exists());
+        assert!(generated_dir.join("33333333_plain.png").exists());
+        assert!(
+            other_generated_dir
+                .join("44444444_generated_other.png")
+                .exists()
+        );
 
         let _ = fs::remove_dir_all(storage_root);
     }
