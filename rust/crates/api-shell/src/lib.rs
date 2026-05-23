@@ -52,6 +52,7 @@ pub mod conversation_message_regenerate_preflight;
 pub mod conversation_message_send_preflight;
 pub mod conversation_read_contracts;
 pub mod conversation_update_preflight;
+pub mod error_log_cleanup_handoff_evidence;
 pub mod error_log_cleanup_plan;
 pub mod error_report_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
@@ -395,6 +396,11 @@ pub use conversation_update_preflight::{
     CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL, CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE,
     ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
     ConversationUpdatePreflightResponse, preflight_conversation_update,
+};
+pub use error_log_cleanup_handoff_evidence::{
+    ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, ErrorLogCleanupHandoffEvidenceDecision,
+    ErrorLogCleanupHandoffEvidenceInput, ErrorLogCleanupNoDualConsumerObservation,
+    ErrorLogCleanupQueueDrainObservation, evaluate_error_log_cleanup_handoff_evidence,
 };
 pub use error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,

@@ -72,7 +72,8 @@ use crate::{
     ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
     ConversationMessageSendPreflightError, ConversationMessageSendPreflightRequest,
     ConversationReadContracts, ConversationUpdatePreflightError,
-    ConversationUpdatePreflightRequest, ErrorReportContracts, ExportDownloadMissingFileContracts,
+    ConversationUpdatePreflightRequest, ErrorLogCleanupHandoffEvidenceDecision,
+    ErrorLogCleanupHandoffEvidenceInput, ErrorReportContracts, ExportDownloadMissingFileContracts,
     ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
     ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
@@ -159,6 +160,7 @@ use crate::{
     character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
     create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
     delete_media_upload, error_report_contracts, evaluate_cleanup_handoff_evidence,
+    evaluate_error_log_cleanup_handoff_evidence,
     evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_scheduler_handoff_evidence,
     evaluate_worker_handoff_evidence, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
@@ -536,6 +538,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/worker/handoff/evaluate",
             post(candidate_write_worker_handoff_evaluate),
+        )
+        .route(
+            "/_internal/candidate-write/error-log-cleanup/handoff/evaluate",
+            post(candidate_write_error_log_cleanup_handoff_evaluate),
         )
         .route(
             CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
@@ -1598,6 +1604,21 @@ async fn candidate_write_worker_handoff_evaluate(
         ));
     }
     Ok(Json(evaluate_worker_handoff_evidence(request)))
+}
+
+async fn candidate_write_error_log_cleanup_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<ErrorLogCleanupHandoffEvidenceInput>,
+) -> Result<Json<ErrorLogCleanupHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "error-log cleanup handoff evaluation is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_error_log_cleanup_handoff_evidence(request)))
 }
 
 async fn candidate_write_cleanup_handoff_evaluate(
@@ -13109,6 +13130,100 @@ mod tests {
                 .as_str()
                 .expect("stop line")
                 .contains("does not stop Python workers")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_evaluates_candidate_write_error_log_cleanup_handoff_evidence_with_stop_line() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "domain": "maintenance_error_log_cleanup",
+            "rust_admin_trigger_evidence": "",
+            "rust_worker_runtime_evidence": "",
+            "visibility_timeout_or_queue_lease_evidence": "",
+            "retry_dead_letter_policy_evidence": "",
+            "python_old_emitter_shutdown_evidence": "",
+            "python_old_consumer_shutdown_evidence": "",
+            "queue_drain_observation": {
+                "rust_ready_queue_name": "",
+                "rust_ready_queue_depth": 1,
+                "rust_processing_queue_name": "",
+                "rust_processing_queue_depth": 1,
+                "rust_dead_letter_queue_name": "",
+                "rust_dead_letter_queue_depth_observed": false,
+                "python_taskiq_queue_name": "",
+                "python_cleanup_task_depth": 1,
+                "python_cleanup_task_filter_evidence": ""
+            },
+            "no_dual_consumer_observation": {
+                "rust_maintenance_worker_identity": "",
+                "python_taskiq_worker_identity": "",
+                "python_worker_stopped": false,
+                "rust_worker_single_owner": false,
+                "same_retention_envelope_checked": false,
+                "evidence_ref": ""
+            },
+            "status_closeout_parity_evidence": "",
+            "in_flight_rollback_policy_evidence": "",
+            "rollback_target_evidence": ""
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/error-log-cleanup/handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error_log_cleanup_handoff_evidence_ready"], false);
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("Rust admin cleanup trigger evidence is missing")
+                })
+        );
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("Python old-emitter shutdown proof is missing")
+                })
+        );
+        assert!(
+            json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("Python old-consumer shutdown proof is missing")
+                })
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 2 decision evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not disable Python gates")
         );
     }
 

@@ -49,6 +49,10 @@ def _summary(module, **overrides):
         "error_log_cleanup_plan_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
         ).read_text(),
+        "error_log_cleanup_handoff_evidence_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+        ).read_text(),
         "worker_owner_flip_guard_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
         ).read_text(),
@@ -112,6 +116,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "scheduler_lock_scaffold_source_ready": True,
         "scheduler_lock_redis_adapter_source_ready": True,
         "error_log_cleanup_plan_source_ready": True,
+        "error_log_cleanup_handoff_evidence_ready": True,
         "worker_owner_flip_guard_ready": True,
         "worker_handoff_evidence_ready": True,
         "memory_rebuild_table_fill_handoff_evidence_ready": True,
@@ -788,6 +793,44 @@ def test_worker_handoff_evidence_missing_no_dual_consumer_gate_fails_audit():
     assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
+
+
+def test_error_log_cleanup_handoff_evidence_missing_emitter_shutdown_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_handoff_evidence_rs=evidence.replace(
+            "python_old_emitter_shutdown_evidence: String",
+            "python_old_emitter_shutdown_removed: String",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_error_log_cleanup_handoff_evidence_missing_same_envelope_check_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_handoff_evidence_rs=evidence.replace(
+            "&& observation.same_retention_envelope_checked",
+            "&& true /* removed same envelope check */",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 def test_moments_diary_worker_contract_missing_task_name_fails_audit():
     module = _load_module()

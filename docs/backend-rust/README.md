@@ -1351,7 +1351,7 @@ work:
    **not** Python retirement.
 39b. `runtime_job_queue_contracts.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
-   `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`,
+   `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`, `error_log_cleanup_handoff_evidence.rs`,
    `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
    `memory_rebuild_table_fill_handoff_evidence.rs`,
    `scheduler_handoff_evidence.rs`, `moments_diary_worker_contracts.rs`,
@@ -1445,7 +1445,7 @@ work:
    **not** moment comment AI-reply emitter shutdown proof,
    **not** moments/diary Python worker shutdown proof, **not** moments/diary
    LLM generation or AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership,
-   **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
+   **not** error-log cleanup handoff evidence completion, **not** production export/backup/error-log cleanup stop-consuming/live operational promotion,
    **not** error-log cleanup Python worker shutdown proof,
    **not** error-log cleanup emitter shutdown proof,
    **not** live Redis duplicate-suppression proof under production cron,

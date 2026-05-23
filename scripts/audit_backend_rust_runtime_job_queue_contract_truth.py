@@ -38,6 +38,9 @@ MOMENTS_DIARY_WORKER_CONTRACTS_RS = (
 ERROR_LOG_CLEANUP_PLAN_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_plan.rs"
 )
+ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+)
 RUNTIME_JOB_QUEUE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
 )
@@ -872,6 +875,90 @@ def audit_error_log_cleanup_plan_source(source: str) -> dict[str, bool]:
     }
 
 
+def audit_error_log_cleanup_handoff_evidence_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "error_log_cleanup_handoff_declares_domain_packet_and_decision": _has_all(
+            normalized,
+            "pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str =",
+            "pub struct ErrorLogCleanupQueueDrainObservation",
+            "pub struct ErrorLogCleanupNoDualConsumerObservation",
+            "pub struct ErrorLogCleanupHandoffEvidenceInput",
+            "pub struct ErrorLogCleanupHandoffEvidenceDecision",
+            "pub fn evaluate_error_log_cleanup_handoff_evidence(",
+            "error_log_cleanup_handoff_evidence_ready: bool",
+            "ERROR_LOG_CLEANUP_RUNTIME_DOMAIN",
+            "evaluate_worker_owner_flip_guard(guard_input)",
+        ),
+        "error_log_cleanup_handoff_requires_admin_emitter_and_worker_evidence": _has_all(
+            normalized,
+            "rust_admin_trigger_evidence: String",
+            "rust_worker_runtime_evidence: String",
+            "visibility_timeout_or_queue_lease_evidence: String",
+            "retry_dead_letter_policy_evidence: String",
+            "python_old_emitter_shutdown_evidence: String",
+            "python_old_consumer_shutdown_evidence: String",
+            "status_closeout_parity_evidence: String",
+            "in_flight_rollback_policy_evidence: String",
+            "rollback_target_evidence: String",
+            "Rust admin cleanup trigger evidence is missing",
+            "Python old-emitter shutdown proof is missing",
+            "Python old-consumer shutdown proof is missing",
+        ),
+        "error_log_cleanup_handoff_requires_queue_drain_and_no_dual_consumer": _has_all(
+            normalized,
+            "rust_ready_queue_depth: u64",
+            "rust_processing_queue_depth: u64",
+            "rust_dead_letter_queue_depth_observed: bool",
+            "python_taskiq_queue_name: String",
+            "python_cleanup_task_depth: u64",
+            "python_cleanup_task_filter_evidence: String",
+            "observation.rust_ready_queue_depth == 0",
+            "observation.rust_processing_queue_depth == 0",
+            "observation.python_cleanup_task_depth == 0",
+            "rust_maintenance_worker_identity: String",
+            "python_taskiq_worker_identity: String",
+            "python_worker_stopped: bool",
+            "rust_worker_single_owner: bool",
+            "same_retention_envelope_checked: bool",
+            "&& observation.python_worker_stopped && observation.rust_worker_single_owner",
+            "&& observation.same_retention_envelope_checked",
+        ),
+        "error_log_cleanup_handoff_maps_to_worker_owner_flip_guard": _has_all(
+            normalized,
+            "rust_worker_runtime_ready: has_evidence(&input.rust_worker_runtime_evidence)",
+            "reliable_queue_or_visibility_timeout_ready: has_evidence(",
+            "retry_dead_letter_policy_ready: has_evidence(&input.retry_dead_letter_policy_evidence)",
+            "python_old_consumer_shutdown_proven: has_evidence(",
+            "queue_drain_observed: queue_drain_observed(&input.queue_drain_observation)",
+            "no_dual_consumer_observed: no_dual_consumer_observed(",
+            "status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence)",
+            "in_flight_rollback_policy_recorded: has_evidence(",
+            "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+        ),
+        "error_log_cleanup_handoff_stop_line_keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "Phase 2 decision evidence only",
+            "Rust admin trigger evidence",
+            "Rust maintenance worker runtime evidence",
+            "Python admin old-emitter shutdown evidence",
+            "Python TaskIQ old-consumer shutdown evidence",
+            "queue-drain observation",
+            "no-dual-consumer observation",
+            "Python rollback-target evidence",
+            "does not disable Python gates",
+            "stop Python workers",
+            "drain queues by itself",
+            "switch broad admin ownership",
+            "wire reliable queues to production workers",
+            "execute cleanup",
+            "transfer scheduler ownership",
+            "broaden /api",
+            "retire Python",
+        ),
+    }
+
+
 def audit_candidate_write_queue_source(source: str) -> dict[str, bool]:
     return {
         "task_names_and_default_queues_match_contract": _has_all(
@@ -959,12 +1046,15 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
             "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
             "/_internal/candidate-write/scheduler/handoff/evaluate",
             "/_internal/candidate-write/worker/handoff/evaluate",
+            "/_internal/candidate-write/error-log-cleanup/handoff/evaluate",
             "candidate_write_memory_rebuild_table_fill_handoff_evaluate",
             "candidate_write_scheduler_handoff_evaluate",
             "candidate_write_worker_handoff_evaluate",
+            "candidate_write_error_log_cleanup_handoff_evaluate",
             "memory rebuild table_fill/all handoff evaluation is only exposed in candidate_write mode",
             "scheduler handoff evaluation is only exposed in candidate_write mode",
             "worker handoff evaluation is only exposed in candidate_write mode",
+            "error-log cleanup handoff evaluation is only exposed in candidate_write mode",
         ),
         "rust_main_exposes_current_worker_roles_only": _has_all(
             main_rs,
@@ -1425,6 +1515,7 @@ def build_summary(
     scheduler_lock_rs: str,
     scheduler_lock_redis_rs: str,
     error_log_cleanup_plan_rs: str,
+    error_log_cleanup_handoff_evidence_rs: str,
     worker_owner_flip_guard_rs: str,
     worker_handoff_evidence_rs: str,
     memory_rebuild_table_fill_handoff_evidence_rs: str,
@@ -1466,6 +1557,11 @@ def build_summary(
     )
     error_log_cleanup_plan_audit = audit_error_log_cleanup_plan_source(
         error_log_cleanup_plan_rs
+    )
+    error_log_cleanup_handoff_evidence_audit = (
+        audit_error_log_cleanup_handoff_evidence_source(
+            error_log_cleanup_handoff_evidence_rs
+        )
     )
     worker_owner_flip_guard_audit = audit_worker_owner_flip_guard_source(
         worker_owner_flip_guard_rs
@@ -1514,6 +1610,9 @@ def build_summary(
         "scheduler_lock_scaffold_source_ready": _ready(scheduler_lock_audit),
         "scheduler_lock_redis_adapter_source_ready": _ready(scheduler_lock_redis_audit),
         "error_log_cleanup_plan_source_ready": _ready(error_log_cleanup_plan_audit),
+        "error_log_cleanup_handoff_evidence_ready": _ready(
+            error_log_cleanup_handoff_evidence_audit
+        ),
         "worker_owner_flip_guard_ready": _ready(worker_owner_flip_guard_audit),
         "worker_handoff_evidence_ready": _ready(worker_handoff_evidence_audit),
         "memory_rebuild_table_fill_handoff_evidence_ready": _ready(
@@ -1543,6 +1642,9 @@ def build_summary(
             "scheduler_lock_rs": display_path(SCHEDULER_LOCK_RS),
             "scheduler_lock_redis_rs": display_path(SCHEDULER_LOCK_REDIS_RS),
             "error_log_cleanup_plan_rs": display_path(ERROR_LOG_CLEANUP_PLAN_RS),
+            "error_log_cleanup_handoff_evidence_rs": display_path(
+                ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_RS
+            ),
             "worker_owner_flip_guard_rs": display_path(WORKER_OWNER_FLIP_GUARD_RS),
             "worker_handoff_evidence_rs": display_path(WORKER_HANDOFF_EVIDENCE_RS),
             "memory_rebuild_table_fill_handoff_evidence_rs": display_path(
@@ -1576,6 +1678,7 @@ def build_summary(
             "scheduler_lock_scaffold_source": scheduler_lock_audit,
             "scheduler_lock_redis_adapter_source": scheduler_lock_redis_audit,
             "error_log_cleanup_plan_source": error_log_cleanup_plan_audit,
+            "error_log_cleanup_handoff_evidence": error_log_cleanup_handoff_evidence_audit,
             "worker_owner_flip_guard": worker_owner_flip_guard_audit,
             "worker_handoff_evidence": worker_handoff_evidence_audit,
             "memory_rebuild_table_fill_handoff_evidence": memory_rebuild_table_fill_handoff_evidence_audit,
@@ -1626,6 +1729,9 @@ def main() -> int:
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
         scheduler_lock_redis_rs=_read(SCHEDULER_LOCK_REDIS_RS),
         error_log_cleanup_plan_rs=_read(ERROR_LOG_CLEANUP_PLAN_RS),
+        error_log_cleanup_handoff_evidence_rs=_read(
+            ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_RS
+        ),
         worker_owner_flip_guard_rs=_read(WORKER_OWNER_FLIP_GUARD_RS),
         worker_handoff_evidence_rs=_read(WORKER_HANDOFF_EVIDENCE_RS),
         memory_rebuild_table_fill_handoff_evidence_rs=_read(
