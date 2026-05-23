@@ -103,6 +103,7 @@ def test_settings_defaults_python_storage_cleanup_enabled_true():
     settings = Settings(_env_file=None)
 
     assert settings.PYTHON_STORAGE_CLEANUP_ENABLED is True
+    assert settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED is False
 
 
 def test_settings_defaults_python_cron_emitters_enabled_true():

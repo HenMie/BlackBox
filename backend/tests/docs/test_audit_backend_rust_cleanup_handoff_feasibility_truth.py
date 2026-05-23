@@ -444,7 +444,7 @@ def test_readme_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate scaffold remains\n   preparation-only context rather than live docker inspect evidence or\n   owner-switch proof",
+            "optional Rust cleanup-owner candidate scaffold\n   remains preparation-only context rather than live docker inspect evidence",
             "optional Rust cleanup-owner candidate scaffold exists",
             1,
         ),
@@ -476,7 +476,7 @@ def test_verification_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional Rust cleanup-owner candidate\nscaffold remains preparation-only context rather than live docker inspect\nevidence or owner-switch proof",
+            "optional\nRust cleanup-owner candidate scaffold remains preparation-only context rather\nthan live docker inspect evidence",
             "optional Rust cleanup-owner candidate scaffold exists",
             1,
         ),

@@ -42,6 +42,7 @@ from app.services.backup import (
     python_storage_cleanup_enabled,
     public_job_error_message,
     public_job_result,
+    rust_storage_cleanup_owner_enabled,
 )
 from app.services.backup_restore import (
     RebuildQueueResult,
@@ -658,9 +659,22 @@ class TestCleanupOldExports:
 
 
 class TestPythonCleanupDisablementScaffold:
+    def _settings(
+        self,
+        *,
+        python_cleanup_enabled: bool = True,
+        rust_cleanup_owner_enabled: bool = False,
+        rust_runtime_mode: str = "shadow",
+    ):
+        return SimpleNamespace(
+            PYTHON_STORAGE_CLEANUP_ENABLED=python_cleanup_enabled,
+            RUST_STORAGE_CLEANUP_OWNER_ENABLED=rust_cleanup_owner_enabled,
+            RUST_RUNTIME_MODE=rust_runtime_mode,
+        )
+
     def test_python_storage_cleanup_enabled_defaults_true(self):
         with patch("app.services.backup.get_settings") as mock_get_settings:
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(python_cleanup_enabled=True)
 
             assert python_storage_cleanup_enabled() is True
 
@@ -669,16 +683,44 @@ class TestPythonCleanupDisablementScaffold:
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(
+                python_cleanup_enabled=True,
+                rust_cleanup_owner_enabled=False,
+                rust_runtime_mode="candidate_write",
+            )
 
             assert python_storage_cleanup_enabled() is True
+
+    def test_rust_storage_cleanup_owner_defaults_false(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings()
+
+            assert rust_storage_cleanup_owner_enabled() is False
+
+    def test_rust_storage_cleanup_owner_requires_candidate_write_mode(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings(
+                rust_cleanup_owner_enabled=True,
+                rust_runtime_mode="shadow",
+            )
+
+            assert rust_storage_cleanup_owner_enabled() is False
+
+    def test_rust_storage_cleanup_owner_enabled_in_candidate_write_mode(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings(
+                rust_cleanup_owner_enabled=True,
+                rust_runtime_mode="candidate_write",
+            )
+
+            assert rust_storage_cleanup_owner_enabled() is True
 
     def test_cleanup_old_backups_if_enabled_skips_when_disabled(self):
         with (
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_backups") as mock_cleanup,
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=False)
+            mock_get_settings.return_value = self._settings(python_cleanup_enabled=False)
 
             assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 0
             mock_cleanup.assert_not_called()
@@ -688,18 +730,35 @@ class TestPythonCleanupDisablementScaffold:
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_backups", return_value=3) as mock_cleanup,
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(python_cleanup_enabled=True)
 
             assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 3
             mock_cleanup.assert_called_once_with(USER_ID, keep=5)
 
-    def test_cleanup_old_backups_if_enabled_skips_when_rust_candidate_write_is_active(self):
+    def test_cleanup_old_backups_if_enabled_calls_python_cleanup_when_candidate_write_owner_switch_is_off(self):
         with (
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_backups", return_value=3) as mock_cleanup,
-            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(
+                python_cleanup_enabled=True,
+                rust_cleanup_owner_enabled=False,
+                rust_runtime_mode="candidate_write",
+            )
+
+            assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 3
+            mock_cleanup.assert_called_once_with(USER_ID, keep=5)
+
+    def test_cleanup_old_backups_if_enabled_skips_when_rust_storage_cleanup_owner_is_enabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_backups", return_value=3) as mock_cleanup,
+        ):
+            mock_get_settings.return_value = self._settings(
+                python_cleanup_enabled=True,
+                rust_cleanup_owner_enabled=True,
+                rust_runtime_mode="candidate_write",
+            )
 
             assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 0
             mock_cleanup.assert_not_called()
@@ -709,7 +768,7 @@ class TestPythonCleanupDisablementScaffold:
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_exports") as mock_cleanup,
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=False)
+            mock_get_settings.return_value = self._settings(python_cleanup_enabled=False)
 
             assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 0
             mock_cleanup.assert_not_called()
@@ -719,18 +778,35 @@ class TestPythonCleanupDisablementScaffold:
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_exports", return_value=2) as mock_cleanup,
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(python_cleanup_enabled=True)
 
             assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 2
             mock_cleanup.assert_called_once_with(USER_ID, keep=9)
 
-    def test_cleanup_old_exports_if_enabled_skips_when_rust_candidate_write_is_active(self):
+    def test_cleanup_old_exports_if_enabled_calls_python_cleanup_when_candidate_write_owner_switch_is_off(self):
         with (
             patch("app.services.backup.get_settings") as mock_get_settings,
             patch("app.services.backup.cleanup_old_exports", return_value=2) as mock_cleanup,
-            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
         ):
-            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+            mock_get_settings.return_value = self._settings(
+                python_cleanup_enabled=True,
+                rust_cleanup_owner_enabled=False,
+                rust_runtime_mode="candidate_write",
+            )
+
+            assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 2
+            mock_cleanup.assert_called_once_with(USER_ID, keep=9)
+
+    def test_cleanup_old_exports_if_enabled_skips_when_rust_storage_cleanup_owner_is_enabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_exports", return_value=2) as mock_cleanup,
+        ):
+            mock_get_settings.return_value = self._settings(
+                python_cleanup_enabled=True,
+                rust_cleanup_owner_enabled=True,
+                rust_runtime_mode="candidate_write",
+            )
 
             assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 0
             mock_cleanup.assert_not_called()
@@ -1829,6 +1905,10 @@ class TestImportUserData:
         self,
         monkeypatch,
     ):
+        storage_root = Path("tmp") / f"backup-import-stage-{uuid.uuid4().hex}"
+        staged_file = storage_root / "uploads" / str(USER_ID) / "images" / "photo.png"
+        staged_file.parent.mkdir(parents=True, exist_ok=True)
+        staged_file.write_bytes(b"rust-staged")
         upload_stage = AsyncMock(
             return_value={
                 "user_id": str(USER_ID),
@@ -1848,15 +1928,18 @@ class TestImportUserData:
         )
         monkeypatch.setattr(
             "app.services.backup_restore.settings.STORAGE_PATH",
-            str(Path("tmp") / f"backup-import-stage-{uuid.uuid4().hex}"),
+            str(storage_root),
         )
 
-        staged = await _candidate_import_upload_stage_or_false(
-            user_id=USER_ID,
-            filename=f"import-{USER_ID}-incoming.tar.gz",
-            upload_file_entries=["uploads/images/photo.png"],
-            uploads_dir_existed_before_stage=True,
-        )
+        try:
+            staged = await _candidate_import_upload_stage_or_false(
+                user_id=USER_ID,
+                filename=f"import-{USER_ID}-incoming.tar.gz",
+                upload_file_entries=["uploads/images/photo.png"],
+                uploads_dir_existed_before_stage=True,
+            )
+        finally:
+            shutil.rmtree(storage_root, ignore_errors=True)
 
         assert staged is True
         upload_stage.assert_awaited_once_with(

@@ -126,6 +126,7 @@ def audit_python_cleanup_sources(
         "python_runtime_routes_cleanup_through_default_enabled_scaffold": _has_all(
             normalized_settings,
             "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED: bool = False",
         )
         and _has_all(
             normalized_service,
@@ -133,6 +134,11 @@ def audit_python_cleanup_sources(
             "cleanup_old_exports = _backup_catalog.cleanup_old_exports",
             "def python_storage_cleanup_enabled() -> bool:",
             "return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED",
+            "def rust_storage_cleanup_owner_enabled() -> bool:",
+            "settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED",
+            "settings.RUST_RUNTIME_MODE == \"candidate_write\"",
+            "Skipping Python backup cleanup for user %s because Rust storage cleanup owner is enabled",
+            "Skipping Python export cleanup for user %s because Rust storage cleanup owner is enabled",
             "def cleanup_old_backups_if_enabled(",
             "return cleanup_old_backups(user_id, keep=keep)",
             "def cleanup_old_exports_if_enabled(",
@@ -146,6 +152,11 @@ def audit_python_cleanup_sources(
             "test_backup_user_task_storage_cleanup_disabled_preserves_success_without_cleaner",
             "test_legacy_cron_path_storage_cleanup_disabled_skips_old_cleaner",
             "test_export_user_task_storage_cleanup_disabled_preserves_success_without_cleaner",
+            "test_rust_storage_cleanup_owner_enabled_in_candidate_write_mode",
+            "test_cleanup_old_backups_if_enabled_calls_python_cleanup_when_candidate_write_owner_switch_is_off",
+            "test_cleanup_old_backups_if_enabled_skips_when_rust_storage_cleanup_owner_is_enabled",
+            "test_cleanup_old_exports_if_enabled_calls_python_cleanup_when_candidate_write_owner_switch_is_off",
+            "test_cleanup_old_exports_if_enabled_skips_when_rust_storage_cleanup_owner_is_enabled",
             "mock_cleanup.assert_not_called()",
         ),
         "python_cleanup_helpers_are_live_delete_paths": _has_all(
@@ -331,7 +342,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`route-owner-approval-packet-20260328.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now exists with default `True`",
+            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold still",
+            "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` now",
+            "standalone cleanup owner switch",
         ),
         "keeps_cleanup_truth_nonclaims_explicit": _has_all(
             normalized,
@@ -358,7 +371,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
-            "default-enabled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold",
+            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
+            "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` cleanup owner switch with default `False`",
         ),
         "keeps_cleanup_truth_stop_line": _has_all(
             section,

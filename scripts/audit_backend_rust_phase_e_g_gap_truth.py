@@ -140,9 +140,10 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | "
             "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
-            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
+            "production metadata-list exception with candidate_write internal helpers | hybrid "
+            "(Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and "
+            "list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | "
             "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
             "storage/artifact ownership remains Python until storage ADR approval",
@@ -156,8 +157,9 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
         ) and _has_all(
             feasibility,
-            "the Python old-cleaner scaffold remains default-enabled",
-            "no standalone cleanup owner switch or cleanup-handoff runner is recorded",
+            "Python old-cleaner stop-writing now has a standalone default-off Rust cleanup owner",
+            "only suppresses Python backup/export cleanup in candidate_write mode",
+            "still lacks a live cleanup-handoff runner",
         ) and _has_all(
             _normalize(storage_artifact_blocker_audit),
             "The Phase E Batch B restore/upload prep truth audit now freezes restore as",
@@ -236,9 +238,10 @@ def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: 
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | "
             "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
-            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
+            "production metadata-list exception with candidate_write internal helpers | hybrid "
+            "(Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and "
+            "list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | "
             "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
         ),

@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     PYTHON_DIARY_WORKER_ENABLED: bool = True
     PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True
     PYTHON_STORAGE_CLEANUP_ENABLED: bool = True
+    RUST_STORAGE_CLEANUP_OWNER_ENABLED: bool = False
 
     @field_validator("ENCRYPTION_KEY")
     @classmethod

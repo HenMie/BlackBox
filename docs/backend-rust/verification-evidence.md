@@ -1366,9 +1366,10 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `phase5-decommission-blockers-20260329.md`,
 `control-plane-rollback-runbook.md`, and
 `rollback-drill-dry-run-template.md` still keep cleanup authority grounded as a
-Python-only stop line while the default-enabled
-`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper,
-not completed old-cleaner disablement proof. The Rust cleanup retention execute
+Python-only stop line while the `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with
+default `True` and `RUST_STORAGE_CLEANUP_OWNER_ENABLED` cleanup owner switch
+with default `False` remain precondition helpers, not completed old-cleaner
+disablement proof. The Rust cleanup retention execute
 prep response now returns retained, removed, and skipped candidate lists plus
 skip reasons for backup/export, restore-stage, and generated-image candidates,
 and rejects malformed candidate or skipped-entry shapes, so
@@ -1449,16 +1450,18 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `README.md`, and `verification-evidence.md` still keep cleanup handoff grounded
 as a blocked future step rather than an executable current handoff path.
 Today the repo records an operator-controlled
-`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, and unit tests
-lock the disabled path so `backup_user_task`, `backup_cron_task`, and
-`export_user_task` still succeed with zero cleaned artifacts without calling the
-old cleaner, while Rust cleanup candidate collection now mirrors Python
-backup/export `*.tar.gz` archive selection, restore staging scratch dirs, and
-generated-image upload candidates, and Rust candidate backup/export/restore-stage/generated-image
-retention execution is candidate_write-gated prep, but still no standalone cleanup owner switch or cleanup-handoff
-runner. The optional Rust cleanup-owner candidate
-scaffold remains preparation-only context rather than live docker inspect
-evidence or owner-switch proof, and the optional resolved compose storage
+`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True` plus a standalone
+`RUST_STORAGE_CLEANUP_OWNER_ENABLED` cleanup owner switch with default `False`;
+unit tests lock that Python cleanup only stops when that Rust-owner switch is
+enabled in `candidate_write` mode, and that the disabled path still lets
+`backup_user_task`, `backup_cron_task`, and `export_user_task` succeed with zero
+cleaned artifacts without calling the old cleaner. Rust cleanup candidate
+collection now mirrors Python backup/export `*.tar.gz` archive selection,
+restore staging scratch dirs, and generated-image upload candidates, and Rust
+candidate backup/export/restore-stage/generated-image retention execution is
+candidate_write-gated prep, but still no cleanup-handoff runner. The optional
+Rust cleanup-owner candidate scaffold remains preparation-only context rather
+than live docker inspect evidence, and the optional resolved compose storage
 visibility remains scaffold-only compose shape rather than live docker inspect
 evidence.
 `backup.py` now routes Python cleanup through `cleanup_old_backups_if_enabled`

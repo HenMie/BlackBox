@@ -444,14 +444,20 @@ work:
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the repo explicitly records
-   that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
-   exists with default `True`, and unit tests lock the disabled path so
-   `backup_user_task`, `backup_cron_task`, and `export_user_task` still succeed
-   with zero cleaned artifacts without calling the old cleaner, while Rust
-   cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive selection, restore staging scratch dirs, and generated-image upload candidates, and Rust candidate backup/export/restore-stage/generated-image retention execution is candidate_write-gated prep, but no standalone
-   cleanup owner switch or cleanup-handoff runner is recorded yet. The optional Rust cleanup-owner candidate scaffold remains
-   preparation-only context rather than live docker inspect evidence or
-   owner-switch proof, the optional resolved compose
+   that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold still
+   exists with default `True`, and `RUST_STORAGE_CLEANUP_OWNER_ENABLED` now
+   exists with default `False` as a standalone cleanup owner switch; unit tests
+   lock that Python cleanup only stops when that Rust-owner switch is enabled in
+   `candidate_write` mode, and that the disabled path still lets
+   `backup_user_task`, `backup_cron_task`, and `export_user_task` succeed with
+   zero cleaned artifacts without calling the old cleaner, while Rust cleanup
+   candidate collection now mirrors Python backup/export `*.tar.gz` archive
+   selection, restore staging scratch dirs, and generated-image upload
+   candidates, and Rust candidate backup/export/restore-stage/generated-image
+   retention execution is candidate_write-gated prep, but no cleanup-handoff
+   runner is recorded yet. The optional Rust cleanup-owner candidate scaffold
+   remains preparation-only context rather than live docker inspect evidence,
+   the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live
    docker inspect evidence, and therefore there is still no truthful live
    cleanup-handoff proof runner.

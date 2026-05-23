@@ -365,9 +365,12 @@ remaining stop-line into a vague “approval pending” summary.
 - Rust cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive
   selection and also covers restore staging scratch dirs plus generated-image
   upload candidates. Rust candidate backup/export/restore-stage/generated-image
-  retention execution remains candidate_write-gated prep. No standalone cleanup owner switch or cleanup-handoff
-  runner is recorded yet.
-  `backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with
+  retention execution remains candidate_write-gated prep. `backend/app/config.py` now exposes
+  `RUST_STORAGE_CLEANUP_OWNER_ENABLED` with default `False` as a standalone cleanup owner
+  switch; `backend/app/services/backup.py` only skips the old Python backup/export cleaner
+  when that switch is enabled in `candidate_write` mode. No cleanup-handoff runner is
+  recorded yet.
+  `backend/app/config.py` still exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with
   default `True`, and `backend/app/services/backup.py` routes cleanup through
   `cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`
   before delegating to Python `backup_catalog.py`; unit tests lock the disabled

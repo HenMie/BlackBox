@@ -100,6 +100,7 @@ __all__ = [
     "public_job_result",
     "restore_from_backup",
     "restore_user_task",
+    "rust_storage_cleanup_owner_enabled",
 ]
 
 
@@ -107,13 +108,21 @@ def python_storage_cleanup_enabled() -> bool:
     return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED
 
 
+def rust_storage_cleanup_owner_enabled() -> bool:
+    settings = get_settings()
+    return (
+        settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED
+        and settings.RUST_RUNTIME_MODE == "candidate_write"
+    )
+
+
 def cleanup_old_backups_if_enabled(
     user_id: uuid.UUID,
     keep: int = BACKUP_RETENTION_DAYS,
 ) -> int:
-    if rust_candidate_write_enabled():
+    if rust_storage_cleanup_owner_enabled():
         logger.info(
-            "Skipping Python backup cleanup for user %s because Rust candidate write owns backup/export cleanup",
+            "Skipping Python backup cleanup for user %s because Rust storage cleanup owner is enabled",
             user_id,
         )
         return 0
@@ -130,9 +139,9 @@ def cleanup_old_exports_if_enabled(
     user_id: uuid.UUID,
     keep: int = EXPORT_RETENTION_COUNT,
 ) -> int:
-    if rust_candidate_write_enabled():
+    if rust_storage_cleanup_owner_enabled():
         logger.info(
-            "Skipping Python export cleanup for user %s because Rust candidate write owns backup/export cleanup",
+            "Skipping Python export cleanup for user %s because Rust storage cleanup owner is enabled",
             user_id,
         )
         return 0
