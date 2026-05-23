@@ -215,7 +215,7 @@ def audit_admin_error_log_surfaces(
             "pub async fn read_error_logs(",
             "pub async fn delete_error_logs(",
             "pub async fn cleanup_error_logs(",
-            "CLEANUP_ERROR_LOGS_TASK_NAME",
+            "ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME",
             "error_log_cleanup_public_handler_prep_matches_taskiq_payload_shape",
             "cleanup worker/runtime",
             "residual admin writes",

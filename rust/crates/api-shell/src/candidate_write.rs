@@ -78,7 +78,7 @@ pub const CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE: &str =
 const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
 const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
 const MAX_CLEANUP_RETENTION_KEEP: usize = 10_000;
-pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE: &str = "Rust cleanup retention execute is candidate_write-gated Phase 3 prep only: it deletes only scoped backup/export retention candidates after cleanup_plan path revalidation, and does not disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE: &str = "Rust cleanup retention execute is candidate_write-gated Phase 3 prep only: it deletes only scoped backup/export/restore-stage/generated-image retention candidates after cleanup_plan path revalidation, and does not disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
     filename.trim() == filename
