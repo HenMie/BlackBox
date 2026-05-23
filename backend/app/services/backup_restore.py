@@ -487,6 +487,31 @@ def _candidate_restore_archive_preflight_matches_python_plan(
     return False
 
 
+def _candidate_import_archive_preflight_matches_python_plan(
+    preflight: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    backup_data: dict,
+    upload_file_entries: list[str],
+    uploads_dir_exists: bool,
+) -> bool:
+    expected = _expected_restore_archive_preflight_payload(
+        user_id=user_id,
+        filename=filename,
+        backup_data=backup_data,
+        upload_file_entries=upload_file_entries,
+        uploads_dir_exists=uploads_dir_exists,
+    )
+    if preflight == expected:
+        return True
+    logger.warning(
+        "Rust import archive preflight drifted from Python import plan; "
+        "falling back to Python import archive handling"
+    )
+    return False
+
+
 def _validate_restore_upload_stage_payload(
     payload: object,
     *,
@@ -538,6 +563,29 @@ def _candidate_restore_upload_stage_matches_python_plan(
         return True
     logger.warning(
         "Rust restore upload-stage response drifted from Python restore upload plan; "
+        "falling back to Python upload extraction"
+    )
+    return False
+
+
+def _candidate_import_upload_stage_matches_python_plan(
+    payload: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    filename: str,
+    upload_file_entries: list[str],
+    uploads_dir_existed_before_stage: bool,
+) -> bool:
+    expected = {
+        "user_id": str(user_id),
+        "filename": filename,
+        "staged_files": upload_file_entries,
+        "replaced_existing_uploads": bool(upload_file_entries) and uploads_dir_existed_before_stage,
+    }
+    if payload == expected:
+        return True
+    logger.warning(
+        "Rust import upload-stage response drifted from Python import upload plan; "
         "falling back to Python upload extraction"
     )
     return False
@@ -596,7 +644,7 @@ async def _candidate_import_upload_stage_or_false(
             user_id=user_id,
             filename=filename,
         )
-        return _candidate_restore_upload_stage_matches_python_plan(
+        return _candidate_import_upload_stage_matches_python_plan(
             stage_result,
             user_id=user_id,
             filename=filename,
@@ -651,7 +699,7 @@ async def _candidate_import_archive_preflight_matches_python_plan_or_none(
     )
     if preflight is None:
         return None
-    if _candidate_restore_archive_preflight_matches_python_plan(
+    if _candidate_import_archive_preflight_matches_python_plan(
         preflight,
         user_id=user_id,
         filename=filename,

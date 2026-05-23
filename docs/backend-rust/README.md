@@ -728,6 +728,13 @@ work:
    `socket.gaierror: [Errno -2] Name or service not known`. That fresher
    same-stack operational context is still not cleanup-handoff, not
    storage/artifact handoff, and not Phase 5 proof.
+29f. A newer live remount refresh now lives under
+   `docs/backend-rust/cleanup-authority-live-field-evidence-20260523.md`:
+   the live `blackbox-rust-drill` Rust api and worker services were recreated
+   from the current compose shape, now all mount `/app/backend/storage`, and
+   now report healthy runtime state. That remains operational context only,
+   not cleanup-handoff, not rollback-discoverability proof, and not storage
+   ownership transfer.
    That same refresh also records the current Python storage-visible services
    `blackbox-rust-drill-blackbox-api-1`,
    `blackbox-rust-drill-blackbox-worker-1`, and

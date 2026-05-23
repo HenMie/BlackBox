@@ -11,7 +11,9 @@ import pytest
 
 from app.services.backup_restore import (
     RebuildQueueResult,
+    _candidate_import_upload_stage_or_false,
     _candidate_restore_upload_stage_or_false,
+    _wipe_and_import,
     enqueue_vector_rebuilds,
     import_user_data,
     restore_from_backup,
@@ -531,6 +533,125 @@ async def test_candidate_restore_upload_stage_falls_back_when_rust_stage_drifts_
 
 
 @pytest.mark.asyncio
+async def test_candidate_import_upload_stage_uses_rust_payload_when_response_matches_python_plan(
+    monkeypatch,
+):
+    filename = "import-user-incoming.tar.gz"
+    upload_entries = ["uploads/rust-truth/photo.png"]
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": filename,
+            "staged_files": upload_entries,
+            "replaced_existing_uploads": False,
+        }
+    )
+
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_import_upload_files",
+        upload_stage,
+    )
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+
+    staged = await _candidate_import_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=upload_entries,
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is True
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+
+
+@pytest.mark.asyncio
+async def test_candidate_import_upload_stage_falls_back_when_rust_stage_drifts_from_python_plan(
+    monkeypatch,
+    caplog,
+):
+    filename = "import-user-incoming.tar.gz"
+    upload_entries = ["uploads/rust-truth/photo.png"]
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": filename,
+            "staged_files": [],
+            "replaced_existing_uploads": False,
+        }
+    )
+
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_import_upload_files",
+        upload_stage,
+    )
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    staged = await _candidate_import_upload_stage_or_false(
+        user_id=USER_ID,
+        filename=filename,
+        upload_file_entries=upload_entries,
+        uploads_dir_existed_before_stage=False,
+    )
+
+    assert staged is False
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=filename)
+    assert "Rust import upload-stage response drifted from Python import upload plan" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_upload_entries_exist(
+    monkeypatch,
+    tmp_path,
+):
+    archive_path = tmp_path / "import-user-incoming.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "user": {"username": "Recovered"},
+        },
+    )
+    upload_entries = ["uploads/rust-truth/photo.png"]
+    upload_stage = AsyncMock(
+        return_value={
+            "user_id": str(USER_ID),
+            "filename": archive_path.name,
+            "staged_files": upload_entries,
+            "replaced_existing_uploads": False,
+        }
+    )
+    delete_user_data = AsyncMock()
+    load_default_profile_id = AsyncMock(return_value=None)
+    import_table_data = AsyncMock()
+    extract_upload_files = MagicMock()
+
+    monkeypatch.setattr("app.services.backup_restore._delete_user_data", delete_user_data)
+    monkeypatch.setattr(
+        "app.services.backup_restore._load_default_profile_id",
+        load_default_profile_id,
+    )
+    monkeypatch.setattr("app.services.backup_restore._import_table_data", import_table_data)
+    monkeypatch.setattr("app.services.backup_restore._extract_upload_files", extract_upload_files)
+    monkeypatch.setattr(
+        "app.services.backup_restore.stage_candidate_import_upload_files",
+        upload_stage,
+    )
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+
+    await _wipe_and_import(
+        MagicMock(),
+        USER_ID,
+        {"user": {"username": "Recovered"}},
+        lambda: tarfile.open(archive_path, "r:gz"),
+        candidate_import_filename=archive_path.name,
+        candidate_import_upload_file_entries=upload_entries,
+    )
+
+    upload_stage.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
+    extract_upload_files.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_restore_from_backup_candidate_write_warns_when_rust_preflight_drifts_from_python_plan(
     mock_db,
     monkeypatch,
@@ -585,6 +706,64 @@ async def test_restore_from_backup_candidate_write_warns_when_rust_preflight_dri
     assert wipe_and_import.await_args.kwargs == {}
     assert user.status == "active"
     assert "Rust restore archive preflight drifted from Python restore import plan" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_import_user_data_candidate_write_warns_when_rust_archive_preflight_drifts_from_python_plan(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+    caplog,
+):
+    storage_root = tmp_path / "storage"
+    tmp_dir = storage_root / "tmp"
+    tmp_dir.mkdir(parents=True)
+    archive_path = tmp_dir / f"import-{USER_ID}-incoming.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        },
+    )
+    user = SimpleNamespace(status="active", username="Old")
+    result = MagicMock()
+    result.scalar_one = MagicMock(return_value=user)
+    mock_db.execute = AsyncMock(return_value=result)
+    drifted_payload = _restore_archive_preflight_payload(filename=archive_path.name)
+    drifted_payload["upload_stage_would_replace_existing"] = True
+    preflight = AsyncMock(return_value=drifted_payload)
+    wipe_and_import = AsyncMock()
+    enqueue = AsyncMock(return_value=RebuildQueueResult(queued_jobs=[], warnings=[]))
+
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
+    monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.backup_restore.plan_candidate_import_archive_preflight",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+    monkeypatch.setattr("app.services.backup_restore.enqueue_vector_rebuilds", enqueue)
+    caplog.set_level(logging.WARNING, logger="app.services.backup_restore")
+
+    response = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
+
+    assert response == {
+        "status": "ok",
+        "message": "Import (replace) completed",
+        "queued_rebuild_jobs": [],
+    }
+    preflight.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
+    wipe_and_import.assert_awaited_once()
+    assert wipe_and_import.await_args.kwargs == {}
+    enqueue.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+    )
+    assert user.status == "active"
+    assert user.username == "Recovered"
+    assert "Rust import archive preflight drifted from Python import plan" in caplog.text
 
 
 @pytest.mark.asyncio

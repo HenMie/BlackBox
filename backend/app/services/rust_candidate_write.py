@@ -39,6 +39,7 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-table-fill-embedding",
     "/_internal/candidate-write/memory-table-fill-batch-plan",
     "/_internal/candidate-write/memory-table-fill-finalize-plan",
+    "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
 }
 _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
@@ -3397,6 +3398,33 @@ async def plan_candidate_memory_table_fill_finalize(
             "auto_fill_error": auto_fill_error,
             "progress_message_id": str(progress_message_id) if progress_message_id else None,
         },
+    )
+
+
+async def evaluate_candidate_memory_rebuild_table_fill_handoff_evidence(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
+        _candidate_json_safe(payload),
+    )
+
+
+async def evaluate_candidate_scheduler_handoff_evidence(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/scheduler/handoff/evaluate",
+        _candidate_json_safe(payload),
+    )
+
+
+async def evaluate_candidate_worker_handoff_evidence(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/worker/handoff/evaluate",
+        _candidate_json_safe(payload),
     )
 
 

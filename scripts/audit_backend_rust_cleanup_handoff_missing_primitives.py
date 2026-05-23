@@ -335,7 +335,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "old_cleanup_path_disabled",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Cleanup-authority live field evidence still records current Python worker-backed cleanup execution, while the default-enabled PYTHON_STORAGE_CLEANUP_ENABLED scaffold remains only a precondition helper rather than disablement proof.",
+            "current_repo_truth": "Backup cleanup-disabled-window evidence now exists and proves the accepted backup artifact survives PYTHON_STORAGE_CLEANUP_ENABLED=false without duplicate deletion, but the wider cleanup authority handoff still lacks global restore/upload/media rollback discoverability and external sign-off.",
         },
         {
             "id": "rollback_discoverability_after_real_handoff",
@@ -358,7 +358,7 @@ def build_ready_now_next_steps() -> list[str]:
         "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, and optional resolved compose storage visibility only as preparation context; do not confuse that generated override shape or scaffold-only compose shape with live docker inspect evidence, shipped-worker artifact proof, Python stop-writing proof, or owner-switch proof.",
         "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
-        "Record live old-cleaner disablement proof for the target class, not just the default-enabled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold.",
+        "Treat the backup cleanup-disabled-window proof as per-artifact evidence only; the remaining work is broader cleanup authority, rollback discoverability across restore/upload/media, and external sign-off.",
         "Record a real post-handoff rollback/discoverability drill proving Python can list, validate, and serve surviving artifacts without duplicate deletion or orphaned visibility metadata, then capture the external storage sign-off verdict.",
     ]
 

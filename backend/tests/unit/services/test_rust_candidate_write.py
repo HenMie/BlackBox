@@ -19,6 +19,9 @@ from app.services.rust_candidate_write import (
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
+    evaluate_candidate_memory_rebuild_table_fill_handoff_evidence,
+    evaluate_candidate_scheduler_handoff_evidence,
+    evaluate_candidate_worker_handoff_evidence,
     execute_candidate_cleanup_retention,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
@@ -212,6 +215,12 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
         )
         assert (
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-table-fill-batch-plan")
+            == "http://memory-switch.internal:38080"
+        )
+        assert (
+            _candidate_write_base_url_for_path(
+                "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate"
+            )
             == "http://memory-switch.internal:38080"
         )
         assert (
@@ -3560,6 +3569,63 @@ async def test_memory_table_fill_finalize_plan_posts_progress_shape_payload():
             "progress_message_id": str(progress_message_id),
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
+    client = _successful_async_client(
+        {
+            "stop_line": "Phase 2 decision evidence only",
+            "owner_flip_decision": {"missing_evidence": []},
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(
+            RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
+            MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080",
+        ),
+    ):
+        memory_payload = await evaluate_candidate_memory_rebuild_table_fill_handoff_evidence(
+            {"mode": "table_fill", "user_id": USER_ID}
+        )
+        scheduler_payload = await evaluate_candidate_scheduler_handoff_evidence(
+            {"domain": "backup_cron"}
+        )
+        worker_payload = await evaluate_candidate_worker_handoff_evidence(
+            {"domain": "backup_artifact_execute"}
+        )
+
+    assert memory_payload["stop_line"] == "Phase 2 decision evidence only"
+    assert scheduler_payload["owner_flip_decision"]["missing_evidence"] == []
+    assert worker_payload["stop_line"] == "Phase 2 decision evidence only"
+    assert client.post.await_count == 3
+    assert (
+        client.post.await_args_list[0].args[0]
+        == "http://memory-switch.internal:38080/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate"
+    )
+    assert client.post.await_args_list[0].kwargs["json"] == {
+        "mode": "table_fill",
+        "user_id": str(USER_ID),
+    }
+    assert (
+        client.post.await_args_list[1].args[0]
+        == "http://rust-control-plane.internal:58080/_internal/candidate-write/scheduler/handoff/evaluate"
+    )
+    assert client.post.await_args_list[1].kwargs["json"] == {
+        "domain": "backup_cron",
+    }
+    assert (
+        client.post.await_args_list[2].args[0]
+        == "http://rust-control-plane.internal:58080/_internal/candidate-write/worker/handoff/evaluate"
+    )
+    assert client.post.await_args_list[2].kwargs["json"] == {
+        "domain": "backup_artifact_execute",
+    }
 
 
 @pytest.mark.asyncio

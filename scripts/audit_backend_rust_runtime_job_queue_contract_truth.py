@@ -954,6 +954,18 @@ def audit_rust_parity_surface(app_rs: str, main_rs: str) -> dict[str, bool]:
             "restore_trigger_to_python_taskiq",
             "python_scheduler_cron_domains",
         ),
+        "candidate_write_handoff_evaluator_routes_are_exposed": _has_all(
+            app_rs,
+            "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
+            "/_internal/candidate-write/scheduler/handoff/evaluate",
+            "/_internal/candidate-write/worker/handoff/evaluate",
+            "candidate_write_memory_rebuild_table_fill_handoff_evaluate",
+            "candidate_write_scheduler_handoff_evaluate",
+            "candidate_write_worker_handoff_evaluate",
+            "memory rebuild table_fill/all handoff evaluation is only exposed in candidate_write mode",
+            "scheduler handoff evaluation is only exposed in candidate_write mode",
+            "worker handoff evaluation is only exposed in candidate_write mode",
+        ),
         "rust_main_exposes_current_worker_roles_only": _has_all(
             main_rs,
             'Some("memory-writeback-worker")',

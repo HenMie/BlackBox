@@ -26,6 +26,8 @@ FROM rust:1.90-slim AS rust-builder
 WORKDIR /app/rust
 COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates ./crates
+RUN mkdir -p /app/backend/app/services
+COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json
 RUN cargo build --release -p blackbox-api-shell
 
 # ───── Stage 5: Shared runtime base ─────

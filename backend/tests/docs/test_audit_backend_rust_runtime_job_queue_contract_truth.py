@@ -347,6 +347,22 @@ def test_runtime_metrics_missing_python_runtime_gate_metrics_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_handoff_evaluator_missing_worker_gate_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "worker handoff evaluation is only exposed in candidate_write mode",
+            "worker handoff evaluation is exposed in candidate_write mode",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()

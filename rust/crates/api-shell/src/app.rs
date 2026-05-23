@@ -100,8 +100,9 @@ use crate::{
     MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
     MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildRuntimeStartGateDecision,
     MemoryRebuildRuntimeStartGateRequest, MemoryRebuildStartOrchestrationRequest,
-    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
+    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest,
+    MemoryRebuildTableFillHandoffEvidenceDecision, MemoryRebuildTableFillHandoffEvidenceInput,
+    MemoryRecallFieldState, MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
     MemoryTableFillApplyRuntimeResponse, MemoryTableFillAutoConfigPreflightError,
     MemoryTableFillAutoConfigUpsertPreflightRequest,
     MemoryTableFillAutoConfigUpsertPreflightResponse, MemoryTableFillBatchPlan,
@@ -141,21 +142,24 @@ use crate::{
     RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeJobQueueMetric,
     RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload,
     RuntimeProductionConfigSummary, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
-    RuntimeStatePayload, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_create_write_defaults_payload, build_character_memory_toggle_patch,
-    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
-    build_character_update_write_defaults_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, calendar_contracts, character_conversation_contracts,
-    character_http_error_contracts, character_read_contracts, character_write_contracts,
-    conversation_http_error_contracts, conversation_read_contracts, create_media_asset,
-    create_media_upload, delete_media_asset, delete_media_file, delete_media_upload,
-    error_report_contracts, export_download_missing_file_contracts,
+    RuntimeStatePayload, SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, StickerContracts,
+    StorageArtifactHandoffContracts, UserProfileContracts, WorkerHandoffEvidenceDecision,
+    WorkerHandoffEvidenceInput, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_create_write_defaults_payload,
+    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
+    build_character_update_memory_recall_payload, build_character_update_write_defaults_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
+    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
+    character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
+    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
+    delete_media_upload, error_report_contracts,
+    evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_scheduler_handoff_evidence,
+    evaluate_worker_handoff_evidence, export_download_missing_file_contracts,
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
@@ -519,6 +523,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-table-fill-finalize-plan",
             post(candidate_write_memory_table_fill_finalize_plan),
+        )
+        .route(
+            "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
+            post(candidate_write_memory_rebuild_table_fill_handoff_evaluate),
+        )
+        .route(
+            "/_internal/candidate-write/scheduler/handoff/evaluate",
+            post(candidate_write_scheduler_handoff_evaluate),
+        )
+        .route(
+            "/_internal/candidate-write/worker/handoff/evaluate",
+            post(candidate_write_worker_handoff_evaluate),
         )
         .route(
             MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
@@ -1532,6 +1548,51 @@ async fn candidate_write_memory_table_fill_finalize_plan(
     let mut plan = table_fill_finalize_plan(&request);
     plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics for Python finalize follow-up, but it does not run auto_fill_if_due, enqueue table_fill/all rebuild jobs, replace Python memory_writeback_finalize_task, migrate table_fill/all runtime ownership, or retire Python.".to_string();
     Ok(Json(plan))
+}
+
+async fn candidate_write_memory_rebuild_table_fill_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildTableFillHandoffEvidenceInput>,
+) -> Result<Json<MemoryRebuildTableFillHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "memory rebuild table_fill/all handoff evaluation is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_memory_rebuild_table_fill_handoff_evidence(
+        request,
+    )))
+}
+
+async fn candidate_write_scheduler_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<SchedulerHandoffEvidenceInput>,
+) -> Result<Json<SchedulerHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "scheduler handoff evaluation is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_scheduler_handoff_evidence(request)))
+}
+
+async fn candidate_write_worker_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<WorkerHandoffEvidenceInput>,
+) -> Result<Json<WorkerHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "worker handoff evaluation is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_worker_handoff_evidence(request)))
 }
 
 async fn memory_vector_clear_boundary_preflight(
@@ -12516,6 +12577,297 @@ mod tests {
                 .as_str()
                 .expect("stop line")
                 .contains("does not run auto_fill_if_due")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_evaluates_candidate_write_handoff_evidence_packets_with_stop_lines() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+
+        let memory_table_fill_body = serde_json::json!({
+            "mode": "table_fill",
+            "rust_table_fill_runtime_evidence": "",
+            "rust_finalize_followup_evidence": "",
+            "python_old_emitter_shutdown_evidence": "",
+            "queue_partition_observation": {
+                "mode": "table_fill",
+                "rust_queue_name": "",
+                "rust_ready_queue_depth": 1,
+                "rust_processing_queue_name": "",
+                "rust_processing_queue_depth": 1,
+                "old_owner_queue_name": "",
+                "old_owner_domain_depth": 1,
+                "same_async_job_checked": false,
+                "evidence_ref": ""
+            },
+            "no_dual_consumer_observation": {
+                "rust_consumer_identity": "",
+                "python_consumer_identity": "",
+                "python_consumer_stopped": false,
+                "rust_consumer_single_owner": false,
+                "same_async_job_checked": false,
+                "evidence_ref": ""
+            },
+            "in_flight_rollback_policy_evidence": "",
+            "rollback_target_evidence": ""
+        });
+        let memory_table_fill_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(memory_table_fill_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(memory_table_fill_response.status(), StatusCode::OK);
+        let memory_table_fill_json: Value = serde_json::from_slice(
+            &to_bytes(memory_table_fill_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            memory_table_fill_json["table_fill_handoff_evidence_ready"],
+            false
+        );
+        assert!(
+            memory_table_fill_json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| value.as_str() == Some("Rust table-fill runtime parity is not proven"))
+        );
+        assert!(
+            memory_table_fill_json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("Python old-emitter shutdown proof is missing")
+                })
+        );
+        assert!(
+            memory_table_fill_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 2 decision evidence only")
+        );
+        assert!(
+            memory_table_fill_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not enqueue table_fill/all Rust jobs")
+        );
+
+        let scheduler_body = serde_json::json!({
+            "domain": "backup_cron",
+            "job_semantics_approval_evidence": "",
+            "rust_scheduler_runtime_evidence": "",
+            "live_scheduler_uniqueness_observation": {
+                "lock_key": "",
+                "schedule_key": "",
+                "run_at_epoch_ms": -1,
+                "rust_scheduler_owner_id": "",
+                "duplicate_suppressed": false,
+                "observed_single_owner": false,
+                "evidence_ref": ""
+            },
+            "python_old_emitter_shutdown_evidence": "",
+            "no_dual_scheduler_observation": {
+                "rust_scheduler_identity": "",
+                "python_scheduler_identity": "",
+                "python_emitter_stopped": false,
+                "rust_scheduler_single_owner": false,
+                "same_schedule_key_checked": false,
+                "evidence_ref": ""
+            },
+            "rollback_behavior_evidence": "",
+            "in_flight_duplicate_policy_evidence": "",
+            "rollback_target_evidence": ""
+        });
+        let scheduler_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(scheduler_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(scheduler_response.status(), StatusCode::OK);
+        let scheduler_json: Value = serde_json::from_slice(
+            &to_bytes(scheduler_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(scheduler_json["scheduler_handoff_evidence_ready"], false);
+        assert!(
+            scheduler_json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| value.as_str() == Some("job semantics ADR approval is missing"))
+        );
+        assert!(
+            scheduler_json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| value.as_str() == Some("Python old-emitter shutdown proof is missing"))
+        );
+        assert!(
+            scheduler_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 2 decision evidence only")
+        );
+        assert!(
+            scheduler_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not acquire production cron locks")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_evaluates_candidate_write_worker_handoff_evidence_with_stop_line() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "domain": "backup_artifact_execute",
+            "rust_worker_runtime_evidence": "",
+            "reliable_queue_or_visibility_timeout_evidence": "",
+            "retry_dead_letter_policy_evidence": "",
+            "python_old_consumer_shutdown_evidence": "",
+            "queue_drain_observation": {
+                "rust_ready_queue_name": "",
+                "rust_ready_queue_depth": 1,
+                "rust_processing_queue_name": "",
+                "rust_processing_queue_depth": 1,
+                "rust_dead_letter_queue_name": "",
+                "rust_dead_letter_queue_depth_observed": false,
+                "old_owner_queue_name": "",
+                "old_owner_domain_depth": 1,
+                "old_owner_domain_filter_evidence": ""
+            },
+            "no_dual_consumer_observation": {
+                "rust_consumer_identity": "",
+                "python_consumer_identity": "",
+                "python_consumer_stopped": false,
+                "rust_consumer_single_owner": false,
+                "evidence_ref": ""
+            },
+            "status_closeout_parity_evidence": "",
+            "in_flight_rollback_policy_evidence": "",
+            "rollback_target_evidence": ""
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/worker/handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["worker_handoff_evidence_ready"], false);
+        assert!(
+            json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| value.as_str() == Some("Rust worker runtime readiness is not proven"))
+        );
+        assert!(
+            json["owner_flip_decision"]["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("Python old-consumer shutdown proof is missing")
+                })
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 2 decision evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not stop Python workers")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_handoff_evaluator_routes_outside_candidate_write_mode() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "domain": "backup_cron",
+            "job_semantics_approval_evidence": "approved job semantics ADR packet",
+            "rust_scheduler_runtime_evidence": "rust scheduler role started with cron domain enabled",
+            "live_scheduler_uniqueness_observation": {
+                "lock_key": "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583",
+                "schedule_key": "daily:2026-05-22",
+                "run_at_epoch_ms": 1779382583,
+                "rust_scheduler_owner_id": "blackbox-rust-scheduler-1",
+                "duplicate_suppressed": true,
+                "observed_single_owner": true,
+                "evidence_ref": "Redis SET PX NX + duplicate probe artifact"
+            },
+            "python_old_emitter_shutdown_evidence": "Python cron emitter disabled and container restarted",
+            "no_dual_scheduler_observation": {
+                "rust_scheduler_identity": "blackbox-rust-scheduler-1",
+                "python_scheduler_identity": "blackbox-taskiq-scheduler",
+                "python_emitter_stopped": true,
+                "rust_scheduler_single_owner": true,
+                "same_schedule_key_checked": true,
+                "evidence_ref": "compose/ps plus schedule_key emission log comparison"
+            },
+            "rollback_behavior_evidence": "rollback reenables Python scheduler and removes Rust cron lane",
+            "in_flight_duplicate_policy_evidence": "suppress duplicate in-flight schedule_key before rollback",
+            "rollback_target_evidence": "Python scheduler rollback target verified"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("scheduler handoff evaluation is only exposed in candidate_write mode")
         );
     }
 }

@@ -98,6 +98,8 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
         in normalized_storage
     )
     assert "cleanup-authority-live-field-evidence-20260407.md" in storage_adr
+    assert "cleanup-authority-live-field-evidence-20260523.md" in storage_adr
+    assert "re-created the live `blackbox-rust-drill` Rust api and worker services" in normalized_storage
     assert "records a live worker-container probe proving that `cleanup_old_backups` and `cleanup_old_exports` still execute from Python `app.services.backup_catalog` against mounted storage" in normalized_storage
     assert (
         "That recorded probe is specific to the current `blackbox-rust-drill` "
@@ -156,3 +158,9 @@ def test_execution_plan_keeps_phase3_ready_gate_explicit():
     assert "auth compatibility gate remains accepted" in execution_plan
     assert "rollback drill plan exists" in execution_plan
     assert "truth-source corpus parity evidence remains green" in execution_plan
+
+
+def test_runtime_adr_readme_indexes_new_cleanup_live_remount_refresh():
+    readme = _read(README_PATH)
+
+    assert "cleanup-authority-live-field-evidence-20260523.md" in readme

@@ -110,6 +110,9 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert "FROM runtime-base AS rust-memory-rebuild-worker-runtime" in content
     assert "FROM runtime-base AS rust-export-worker-runtime" in content
     assert "FROM runtime-base AS rust-backup-worker-runtime" in content
+    assert "COPY rust/crates ./crates" in content
+    assert "COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json" in content
+    assert "RUN cargo build --release -p blackbox-api-shell" in content
     assert 'LABEL io.blackbox.runtime-unit="api"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-writeback-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-rebuild-worker"' in content

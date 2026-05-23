@@ -380,6 +380,15 @@ rather than reusing the current same-stack Python cleanup probe.
 It remains same-stack operational context only; it does **not** prove
 cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
 
+A later live remount refresh is now also recorded under
+`docs/backend-rust/cleanup-authority-live-field-evidence-20260523.md`. That
+2026-05-23 run re-created the live `blackbox-rust-drill` Rust api and worker
+services from the current compose shape, verified the Rust runtime shared
+`/app/backend/storage`, and kept the result framed as operational context
+only. It still does **not** prove cleanup-handoff completion, old-cleaner
+disablement, rollback discoverability after a real handoff, or external
+sign-off.
+
 When that drill is executed, ground it against:
 
 - `scripts/audit_backend_rust_cleanup_authority_truth.py`
