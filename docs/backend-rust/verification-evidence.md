@@ -1120,6 +1120,35 @@ This verification defines the acceptance shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Restore execution effects packet proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_execution_effects_packet_truth.py --artifacts-dir .omx/artifacts/restore-execution-effects-packet-truth-audit`
+
+Result:
+
+- PASS: `restore_execution_effects_packet_truth_ready=true`.
+- PASS: `rust_restore_execution_effects_packet_shape_ready=true`.
+- REQUIRED LIVE PACKET FIELDS: `user_id`, `job_id`, `filename`, `status`,
+  `staged_upload_files`, `replaced_existing_uploads`, `queued_rebuild_jobs`,
+  `warnings`, `error`, `closeout_result`, and `closeout_error_message`.
+- BLOCKED: `rust_restore_execution_effects_packet_ready=false`.
+- BLOCKED: `official_restore_worker_image_proof_ready=false`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+This verification defines the restore execution effects packet shape only:
+
+- it does **not** prove live Rust restore execution
+- it does **not** prove rollback after Rust restore effects
+- it does **not** prove uploads extraction owner transfer
+- it does **not** prove restore runtime handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run
