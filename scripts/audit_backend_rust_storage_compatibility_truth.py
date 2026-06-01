@@ -23,6 +23,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_COMPATIBILITY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/storage-compatibility-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -54,6 +57,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -216,11 +228,9 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | Python | production | Python | Python | "
             "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
-            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway:",
+            "/api/v1/media/{media_id}` file-serving, `/api/v1/media/upload`, `DELETE /api/v1/media/{media_id}`, and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into upload/delete/file-serving, generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -298,6 +308,76 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def storage_compatibility_current_summary_gates(
+    compatibility_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not compatibility_summary:
+        return {
+            "storage_compatibility_current_ready": False,
+            "mixed_artifact_drill_current_ready": False,
+            "python_rollback_visibility_current_ready": False,
+            "python_cleanup_boundary_current_ready": False,
+            "storage_compatibility_dependency_chain_ready": False,
+            "storage_compatibility_nonclaims_preserved": False,
+        }
+
+    drill_ready = _evidence_ref_ready(compatibility_summary.get("mixed_artifact_drill"))
+    rollback_ready = _evidence_ref_ready(
+        compatibility_summary.get("python_rollback_visibility")
+    )
+    cleanup_boundary = compatibility_summary.get("python_cleanup_boundary")
+    cleanup_ready = (
+        _evidence_ref_ready(cleanup_boundary)
+        and isinstance(cleanup_boundary, dict)
+        and cleanup_boundary.get("cleanup_owner") == "Python"
+    )
+
+    stop_line = compatibility_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("storage_mixed_drill_ready") is True
+        and stop_line.get("storage_migration_adr_ready") is True
+        and stop_line.get("route_owner_approval_packet_ready") is True
+        and stop_line.get("storage_compatibility_truth_ready") is True
+    )
+
+    non_claims = " ".join(compatibility_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove cleanup-handoff proof." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        drill_ready
+        and rollback_ready
+        and cleanup_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "storage_compatibility_current_ready": current_ready,
+        "mixed_artifact_drill_current_ready": drill_ready,
+        "python_rollback_visibility_current_ready": rollback_ready,
+        "python_cleanup_boundary_current_ready": cleanup_ready,
+        "storage_compatibility_dependency_chain_ready": dependency_ready,
+        "storage_compatibility_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_mixed_drill: str,
@@ -307,6 +387,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_compatibility_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     drill = audit_storage_mixed_drill(storage_mixed_drill)
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
@@ -315,6 +396,9 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    storage_compatibility_current = storage_compatibility_current_summary_gates(
+        storage_compatibility_summary
+    )
     stop_line = {
         "storage_mixed_drill_ready": all(drill.values()),
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -356,6 +440,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_compatibility_current_summary": display_path(
+                STORAGE_COMPATIBILITY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "storage_mixed_drill": drill,
@@ -365,7 +452,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "storage_compatibility_current": storage_compatibility_current,
         },
+        "storage_compatibility_current": storage_compatibility_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -390,6 +479,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_compatibility_summary=_read_json_if_exists(
+            STORAGE_COMPATIBILITY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
