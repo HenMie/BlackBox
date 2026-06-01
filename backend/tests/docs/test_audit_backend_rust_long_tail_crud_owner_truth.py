@@ -92,6 +92,128 @@ def test_repo_long_tail_crud_owner_truth_audit_is_ready():
         "long-tail crud owner-boundary truth is explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["long_tail_crud_current"] == {
+        "long_tail_crud_current_ready": False,
+        "python_long_tail_router_boundary_ready": False,
+        "exact_error_report_exception_ready": False,
+        "cleanup_task_boundary_ready": False,
+        "long_tail_crud_dependency_chain_ready": False,
+        "long_tail_crud_nonclaims_preserved": False,
+    }
+
+
+def _long_tail_summary(
+    *,
+    python_long_tail_router_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "python_long_tail_router_boundary": python_long_tail_router_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "long-tail-crud/python-router-boundary.json",
+        },
+        "exact_error_report_exception": {
+            "ready": True,
+            "evidence_ref": "long-tail-crud/exact-error-report-exception.json",
+        },
+        "cleanup_task_boundary": {
+            "ready": True,
+            "evidence_ref": "long-tail-crud/cleanup-task-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "long_tail_crud_owner_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_api_default_unchanged": True,
+        },
+        "non_claims": non_claims
+        or [
+            (
+                "It does not prove Rust long-tail CRUD route cutover beyond exact "
+                "error-report create."
+            ),
+            "It does not prove Rust long-tail CRUD runtime migration.",
+            "It does not prove public/admin boundary merge.",
+            "It does not prove broader remaining-domain migration claim.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_long_tail_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, long_tail_summary=_long_tail_summary())
+
+    assert summary["long_tail_crud_current"] == {
+        "long_tail_crud_current_ready": True,
+        "python_long_tail_router_boundary_ready": True,
+        "exact_error_report_exception_ready": True,
+        "cleanup_task_boundary_ready": True,
+        "long_tail_crud_dependency_chain_ready": True,
+        "long_tail_crud_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
+
+
+def test_long_tail_summary_rejects_missing_router_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        long_tail_summary=_long_tail_summary(
+            python_long_tail_router_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["long_tail_crud_current"][
+        "python_long_tail_router_boundary_ready"
+    ] is False
+    assert summary["long_tail_crud_current"]["long_tail_crud_current_ready"] is False
+    assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
+
+
+def test_long_tail_summary_rejects_missing_route_matrix_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        long_tail_summary=_long_tail_summary(
+            stop_line={
+                "long_tail_crud_owner_truth_ready": True,
+                "public_route_family_matrix_truth_ready": False,
+                "route_owner_manifest_schema_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_api_default_unchanged": True,
+            },
+        ),
+    )
+
+    assert summary["long_tail_crud_current"][
+        "long_tail_crud_dependency_chain_ready"
+    ] is False
+    assert summary["long_tail_crud_current"]["long_tail_crud_current_ready"] is False
+    assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
+
+
+def test_long_tail_summary_rejects_runtime_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        long_tail_summary=_long_tail_summary(
+            non_claims=[
+                "Long-tail CRUD evidence proves Rust long-tail CRUD runtime migration."
+            ],
+        ),
+    )
+
+    assert summary["long_tail_crud_current"][
+        "long_tail_crud_nonclaims_preserved"
+    ] is False
+    assert summary["long_tail_crud_current"]["long_tail_crud_current_ready"] is False
+    assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
 
 
 def test_main_app_missing_router_mount_fails_audit():

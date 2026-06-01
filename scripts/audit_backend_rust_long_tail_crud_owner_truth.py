@@ -29,6 +29,9 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+LONG_TAIL_CRUD_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/long-tail-crud-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -60,6 +63,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -355,6 +367,79 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def long_tail_crud_current_summary_gates(
+    long_tail_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not long_tail_summary:
+        return {
+            "long_tail_crud_current_ready": False,
+            "python_long_tail_router_boundary_ready": False,
+            "exact_error_report_exception_ready": False,
+            "cleanup_task_boundary_ready": False,
+            "long_tail_crud_dependency_chain_ready": False,
+            "long_tail_crud_nonclaims_preserved": False,
+        }
+
+    router_boundary_ready = _evidence_ref_ready(
+        long_tail_summary.get("python_long_tail_router_boundary")
+    )
+    error_report_exception_ready = _evidence_ref_ready(
+        long_tail_summary.get("exact_error_report_exception")
+    )
+    cleanup_task_boundary_ready = _evidence_ref_ready(
+        long_tail_summary.get("cleanup_task_boundary")
+    )
+
+    stop_line = long_tail_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("long_tail_crud_owner_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+    )
+
+    non_claims = " ".join(long_tail_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove Rust long-tail CRUD route cutover beyond exact error-report create."
+        in non_claims
+        and "It does not prove Rust long-tail CRUD runtime migration." in non_claims
+        and "It does not prove public/admin boundary merge." in non_claims
+        and "It does not prove broader remaining-domain migration claim."
+        in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        router_boundary_ready
+        and error_report_exception_ready
+        and cleanup_task_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "long_tail_crud_current_ready": current_ready,
+        "python_long_tail_router_boundary_ready": router_boundary_ready,
+        "exact_error_report_exception_ready": error_report_exception_ready,
+        "cleanup_task_boundary_ready": cleanup_task_boundary_ready,
+        "long_tail_crud_dependency_chain_ready": dependency_ready,
+        "long_tail_crud_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     main_app: str,
@@ -378,6 +463,7 @@ def build_summary(
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    long_tail_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     main_checks = audit_main_app(main_app)
     router_checks = audit_routers(
@@ -404,6 +490,7 @@ def build_summary(
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    long_tail_current = long_tail_crud_current_summary_gates(long_tail_summary)
 
     stop_line = {
         "main_app_ready": all(main_checks.values()),
@@ -460,6 +547,9 @@ def build_summary(
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "long_tail_crud_current_summary": display_path(
+                LONG_TAIL_CRUD_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "main_app": main_checks,
@@ -469,7 +559,9 @@ def build_summary(
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
             "verification_evidence": verification_checks,
+            "long_tail_crud_current": long_tail_current,
         },
+        "long_tail_crud_current": long_tail_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -508,6 +600,7 @@ def main() -> int:
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        long_tail_summary=_read_json_if_exists(LONG_TAIL_CRUD_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
