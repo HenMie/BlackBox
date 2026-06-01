@@ -53,6 +53,144 @@ def test_repo_prompt_model_provider_internal_truth_audit_is_ready():
     assert "prompt/model/provider internal-helper truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["prompt_model_provider_internal_current"] == {
+        "prompt_model_provider_internal_current_ready": False,
+        "internal_helper_boundary_ready": False,
+        "storage_blocker_decomposition_ready": False,
+        "pending_signoff_boundary_ready": False,
+        "prompt_model_provider_dependency_chain_ready": False,
+        "prompt_model_provider_nonclaims_preserved": False,
+    }
+
+
+def _prompt_model_provider_internal_summary(
+    *,
+    internal_helper_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "internal_helper_boundary": internal_helper_boundary
+        or {
+            "ready": True,
+            "evidence_ref": (
+                "prompt-model-provider-internal/internal-helper-boundary.json"
+            ),
+        },
+        "storage_blocker_decomposition": {
+            "ready": True,
+            "evidence_ref": (
+                "prompt-model-provider-internal/storage-blocker-decomposition.json"
+            ),
+        },
+        "pending_signoff_boundary": {
+            "ready": True,
+            "evidence_ref": (
+                "prompt-model-provider-internal/pending-signoff-boundary.json"
+            ),
+        },
+        "stop_line": stop_line
+        or {
+            "prompt_model_provider_internal_truth_ready": True,
+            "provider_model_prompt_contract_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_storage_signoff_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            (
+                "It does not prove public provider credential CRUD/official-validation "
+                "exception into provider/model/prompt/settings full cutover."
+            ),
+            "It does not prove admin/settings route ownership transfer.",
+            "It does not prove route-owner / storage sign-off row closure.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_prompt_model_provider_internal_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        prompt_model_provider_summary=_prompt_model_provider_internal_summary(),
+    )
+
+    assert summary["prompt_model_provider_internal_current"] == {
+        "prompt_model_provider_internal_current_ready": True,
+        "internal_helper_boundary_ready": True,
+        "storage_blocker_decomposition_ready": True,
+        "pending_signoff_boundary_ready": True,
+        "prompt_model_provider_dependency_chain_ready": True,
+        "prompt_model_provider_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is True
+
+
+def test_prompt_model_provider_internal_summary_rejects_missing_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        prompt_model_provider_summary=_prompt_model_provider_internal_summary(
+            internal_helper_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["prompt_model_provider_internal_current"][
+        "internal_helper_boundary_ready"
+    ] is False
+    assert summary["prompt_model_provider_internal_current"][
+        "prompt_model_provider_internal_current_ready"
+    ] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is True
+
+
+def test_prompt_model_provider_internal_summary_rejects_missing_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        prompt_model_provider_summary=_prompt_model_provider_internal_summary(
+            stop_line={
+                "prompt_model_provider_internal_truth_ready": True,
+                "provider_model_prompt_contract_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": False,
+                "route_owner_storage_signoff_pending": True,
+            },
+        ),
+    )
+
+    assert summary["prompt_model_provider_internal_current"][
+        "prompt_model_provider_dependency_chain_ready"
+    ] is False
+    assert summary["prompt_model_provider_internal_current"][
+        "prompt_model_provider_internal_current_ready"
+    ] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is True
+
+
+def test_prompt_model_provider_internal_summary_rejects_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        prompt_model_provider_summary=_prompt_model_provider_internal_summary(
+            non_claims=[
+                (
+                    "Prompt/model/provider internal evidence proves broad public "
+                    "/api cutover and storage/artifact ownership handoff."
+                )
+            ],
+        ),
+    )
+
+    assert summary["prompt_model_provider_internal_current"][
+        "prompt_model_provider_nonclaims_preserved"
+    ] is False
+    assert summary["prompt_model_provider_internal_current"][
+        "prompt_model_provider_internal_current_ready"
+    ] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is True
 
 
 def test_route_owner_manifest_missing_python_owned_provider_row_fails_audit():

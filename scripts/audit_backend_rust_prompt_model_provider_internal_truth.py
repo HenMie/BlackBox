@@ -14,6 +14,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PROMPT_MODEL_PROVIDER_INTERNAL_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/prompt-model-provider-internal-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -45,6 +48,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -229,17 +241,95 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def prompt_model_provider_internal_current_summary_gates(
+    prompt_model_provider_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not prompt_model_provider_summary:
+        return {
+            "prompt_model_provider_internal_current_ready": False,
+            "internal_helper_boundary_ready": False,
+            "storage_blocker_decomposition_ready": False,
+            "pending_signoff_boundary_ready": False,
+            "prompt_model_provider_dependency_chain_ready": False,
+            "prompt_model_provider_nonclaims_preserved": False,
+        }
+
+    internal_helper_ready = _evidence_ref_ready(
+        prompt_model_provider_summary.get("internal_helper_boundary")
+    )
+    storage_decomposition_ready = _evidence_ref_ready(
+        prompt_model_provider_summary.get("storage_blocker_decomposition")
+    )
+    pending_signoff_ready = _evidence_ref_ready(
+        prompt_model_provider_summary.get("pending_signoff_boundary")
+    )
+
+    stop_line = prompt_model_provider_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("prompt_model_provider_internal_truth_ready") is True
+        and stop_line.get("provider_model_prompt_contract_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_storage_signoff_pending") is True
+    )
+
+    non_claims = " ".join(prompt_model_provider_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover."
+        in non_claims
+        and "It does not prove admin/settings route ownership transfer." in non_claims
+        and "It does not prove route-owner / storage sign-off row closure."
+        in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        internal_helper_ready
+        and storage_decomposition_ready
+        and pending_signoff_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "prompt_model_provider_internal_current_ready": current_ready,
+        "internal_helper_boundary_ready": internal_helper_ready,
+        "storage_blocker_decomposition_ready": storage_decomposition_ready,
+        "pending_signoff_boundary_ready": pending_signoff_ready,
+        "prompt_model_provider_dependency_chain_ready": dependency_ready,
+        "prompt_model_provider_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_manifest: str,
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    prompt_model_provider_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     manifest = audit_route_owner_manifest(route_owner_manifest)
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    prompt_model_provider_current = (
+        prompt_model_provider_internal_current_summary_gates(
+            prompt_model_provider_summary
+        )
+    )
 
     stop_line = {
         "route_owner_manifest_ready": all(manifest.values()),
@@ -279,11 +369,15 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "prompt_model_provider_internal_current_summary": display_path(
+                PROMPT_MODEL_PROVIDER_INTERNAL_CURRENT_SUMMARY
+            ),
         },
         "route_owner_manifest": manifest,
         "phase5_blockers": phase5,
         "readme": readme,
         "verification_evidence": verification,
+        "prompt_model_provider_internal_current": prompt_model_provider_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -309,6 +403,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        prompt_model_provider_summary=_read_json_if_exists(
+            PROMPT_MODEL_PROVIDER_INTERNAL_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
