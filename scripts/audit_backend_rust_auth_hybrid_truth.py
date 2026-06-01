@@ -30,6 +30,9 @@ AUTH_GUARDRAILS_TEST_SPEC = Path(
 )
 BACKEND_RUST_README = Path("docs/backend-rust/README.md")
 VERIFICATION_EVIDENCE = Path("docs/backend-rust/verification-evidence.md")
+AUTH_HYBRID_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/auth-hybrid-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -73,6 +76,15 @@ def resolve_repo_overlay(path: Path) -> Path:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(content: str) -> str:
@@ -319,6 +331,72 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def auth_hybrid_current_summary_gates(
+    auth_hybrid_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not auth_hybrid_summary:
+        return {
+            "auth_hybrid_current_ready": False,
+            "auth_gateway_boundary_ready": False,
+            "auth_python_rollback_ready": False,
+            "auth_review_packet_ready": False,
+            "auth_hybrid_dependency_chain_ready": False,
+            "auth_hybrid_nonclaims_preserved": False,
+        }
+
+    gateway_ready = _evidence_ref_ready(
+        auth_hybrid_summary.get("auth_gateway_boundary")
+    )
+    rollback_ready = _evidence_ref_ready(
+        auth_hybrid_summary.get("auth_python_rollback_target")
+    )
+    review_ready = _evidence_ref_ready(auth_hybrid_summary.get("auth_review_packet"))
+
+    stop_line = auth_hybrid_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("auth_hybrid_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("auth_python_rollback_target_ready") is True
+    )
+
+    non_claims = " ".join(auth_hybrid_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove auth retirement." in non_claims
+        and "It does not prove live approver sign-off." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        gateway_ready
+        and rollback_ready
+        and review_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "auth_hybrid_current_ready": current_ready,
+        "auth_gateway_boundary_ready": gateway_ready,
+        "auth_python_rollback_ready": rollback_ready,
+        "auth_review_packet_ready": review_ready,
+        "auth_hybrid_dependency_chain_ready": dependency_ready,
+        "auth_hybrid_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     nginx_conf: str,
@@ -333,6 +411,7 @@ def build_summary(
     auth_guardrails_test_spec: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    auth_hybrid_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     gateway = audit_gateway(nginx_conf)
     entrypoint_audit = audit_entrypoint(entrypoint)
@@ -348,6 +427,7 @@ def build_summary(
     )
     readme = audit_readme(backend_rust_readme)
     verification_map = audit_verification_evidence(verification_evidence)
+    auth_hybrid_current = auth_hybrid_current_summary_gates(auth_hybrid_summary)
 
     stop_line = {
         "gateway_auth_boundary_present": all(gateway.values()),
@@ -401,6 +481,7 @@ def build_summary(
             "auth_guardrails_test_spec": display_path(repo_path(AUTH_GUARDRAILS_TEST_SPEC)),
             "backend_rust_readme": display_path(repo_path(BACKEND_RUST_README)),
             "verification_evidence": display_path(repo_path(VERIFICATION_EVIDENCE)),
+            "auth_hybrid_current_summary": display_path(AUTH_HYBRID_CURRENT_SUMMARY),
         },
         "checks": {
             "gateway": gateway,
@@ -412,7 +493,9 @@ def build_summary(
             "auth_plans": auth_plans,
             "backend_rust_readme": readme,
             "verification_evidence": verification_map,
+            "auth_hybrid_current": auth_hybrid_current,
         },
+        "auth_hybrid_current": auth_hybrid_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -446,6 +529,7 @@ def main() -> int:
         auth_guardrails_test_spec=_read(resolve_repo_overlay(AUTH_GUARDRAILS_TEST_SPEC)),
         backend_rust_readme=_read(repo_path(BACKEND_RUST_README)),
         verification_evidence=_read(repo_path(VERIFICATION_EVIDENCE)),
+        auth_hybrid_summary=_read_json_if_exists(AUTH_HYBRID_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

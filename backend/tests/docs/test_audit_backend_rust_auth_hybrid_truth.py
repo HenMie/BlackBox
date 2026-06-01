@@ -96,6 +96,119 @@ def test_repo_auth_hybrid_truth_audit_is_ready():
     assert "not broad public `/api` cutover, auth retirement, live approver sign-off, phase 5 decommission, or python retirement" in summary[
         "conclusion"
     ].lower()
+    assert summary["auth_hybrid_current"] == {
+        "auth_hybrid_current_ready": False,
+        "auth_gateway_boundary_ready": False,
+        "auth_python_rollback_ready": False,
+        "auth_review_packet_ready": False,
+        "auth_hybrid_dependency_chain_ready": False,
+        "auth_hybrid_nonclaims_preserved": False,
+    }
+
+
+def _auth_hybrid_summary(
+    *,
+    gateway_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "auth_gateway_boundary": gateway_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "auth-hybrid/gateway-boundary.json",
+        },
+        "auth_python_rollback_target": {
+            "ready": True,
+            "evidence_ref": "auth-hybrid/python-rollback-target.json",
+        },
+        "auth_review_packet": {
+            "ready": True,
+            "evidence_ref": "auth-hybrid/review-packet.json",
+        },
+        "stop_line": stop_line
+        or {
+            "auth_hybrid_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "auth_python_rollback_target_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove auth retirement.",
+            "It does not prove live approver sign-off.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_auth_hybrid_summary_can_satisfy_hybrid_boundary_only():
+    module = _load_module()
+    summary = _summary(module, auth_hybrid_summary=_auth_hybrid_summary())
+
+    assert summary["auth_hybrid_current"] == {
+        "auth_hybrid_current_ready": True,
+        "auth_gateway_boundary_ready": True,
+        "auth_python_rollback_ready": True,
+        "auth_review_packet_ready": True,
+        "auth_hybrid_dependency_chain_ready": True,
+        "auth_hybrid_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is True
+    assert "broader public `/api/` stays on `DEFAULT_API_UPSTREAM`" in summary[
+        "conclusion"
+    ]
+
+
+def test_auth_hybrid_summary_rejects_missing_gateway_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_hybrid_summary=_auth_hybrid_summary(
+            gateway_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["auth_hybrid_current"]["auth_gateway_boundary_ready"] is False
+    assert summary["auth_hybrid_current"]["auth_hybrid_current_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is True
+
+
+def test_auth_hybrid_summary_rejects_missing_default_api_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_hybrid_summary=_auth_hybrid_summary(
+            stop_line={
+                "auth_hybrid_truth_ready": True,
+                "broad_api_default_unchanged": False,
+                "auth_python_rollback_target_ready": True,
+            },
+        ),
+    )
+
+    assert summary["auth_hybrid_current"][
+        "auth_hybrid_dependency_chain_ready"
+    ] is False
+    assert summary["auth_hybrid_current"]["auth_hybrid_current_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is True
+
+
+def test_auth_hybrid_summary_rejects_auth_retirement_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_hybrid_summary=_auth_hybrid_summary(
+            non_claims=["Auth hybrid evidence proves auth retirement."],
+        ),
+    )
+
+    assert summary["auth_hybrid_current"][
+        "auth_hybrid_nonclaims_preserved"
+    ] is False
+    assert summary["auth_hybrid_current"]["auth_hybrid_current_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is True
 
 
 def test_manifest_drift_to_old_auth_location_fails_truth_audit():
