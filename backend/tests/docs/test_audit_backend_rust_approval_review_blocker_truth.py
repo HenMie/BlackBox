@@ -68,6 +68,125 @@ def test_repo_approval_review_blocker_truth_audit_is_ready():
     assert "approval/review blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["approval_review_closure_current"] == {
+        "approval_review_closure_current_ready": False,
+        "approved_closure_signoff_ready": False,
+        "approval_review_dependency_chain_ready": False,
+        "approval_review_nonclaims_preserved": False,
+    }
+
+
+def _approval_review_closure_summary(
+    *,
+    approval_review_closure_signoff: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "approval_review_closure_signoff": approval_review_closure_signoff
+        or {
+            "ready": True,
+            "approver": "external-approval-reviewer",
+            "verdict": "approved",
+            "evidence_ref": "approval-review/closure.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase_a_signoff_current_ready": True,
+            "route_owner_approval_current_ready": True,
+            "storage_approval_current_ready": True,
+            "shadow_review_current_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove live shadow enablement.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+            "It does not prove all Phase 5 blockers are closed.",
+        ],
+    }
+
+
+def test_approval_review_closure_summary_can_satisfy_closure_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_summary=_approval_review_closure_summary(),
+    )
+
+    assert summary["approval_review_closure_current"] == {
+        "approval_review_closure_current_ready": True,
+        "approved_closure_signoff_ready": True,
+        "approval_review_dependency_chain_ready": True,
+        "approval_review_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
+
+
+def test_approval_review_closure_summary_rejects_missing_approver():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_summary=_approval_review_closure_summary(
+            approval_review_closure_signoff={
+                "ready": True,
+                "approver": "",
+                "verdict": "approved",
+                "evidence_ref": "approval-review/closure.json",
+            },
+        ),
+    )
+
+    assert summary["approval_review_closure_current"][
+        "approved_closure_signoff_ready"
+    ] is False
+    assert summary["approval_review_closure_current"][
+        "approval_review_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
+
+
+def test_approval_review_closure_summary_rejects_missing_route_owner_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_summary=_approval_review_closure_summary(
+            stop_line={
+                "phase_a_signoff_current_ready": True,
+                "route_owner_approval_current_ready": False,
+                "storage_approval_current_ready": True,
+                "shadow_review_current_ready": True,
+            },
+        ),
+    )
+
+    assert summary["approval_review_closure_current"][
+        "approval_review_dependency_chain_ready"
+    ] is False
+    assert summary["approval_review_closure_current"][
+        "approval_review_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
+
+
+def test_approval_review_closure_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_summary=_approval_review_closure_summary(
+            non_claims=["Approval review closure proves Python retirement."],
+        ),
+    )
+
+    assert summary["approval_review_closure_current"][
+        "approval_review_nonclaims_preserved"
+    ] is False
+    assert summary["approval_review_closure_current"][
+        "approval_review_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_top_level_approval_review_audit_reference_fails_audit():
