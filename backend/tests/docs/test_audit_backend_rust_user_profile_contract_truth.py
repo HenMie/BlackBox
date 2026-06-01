@@ -56,6 +56,122 @@ def test_user_profile_contract_truth_audit_is_ready_and_nonclaim():
     }
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "existing narrow hybrid /api/v1/user-profiles" in summary["conclusion"]
+    assert summary["user_profile_current"] == {
+        "user_profile_current_ready": False,
+        "crud_default_exception_ready": False,
+        "route_family_boundary_current_ready": False,
+        "approval_boundary_current_ready": False,
+        "user_profile_dependency_chain_ready": False,
+        "user_profile_nonclaims_preserved": False,
+    }
+
+
+def _user_profile_summary(
+    *,
+    crud_default_exception: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "crud_default_exception": crud_default_exception
+        or {
+            "ready": True,
+            "evidence_ref": "user-profile/crud-default-exception.json",
+        },
+        "route_family_boundary": {
+            "ready": True,
+            "evidence_ref": "user-profile/route-family-boundary.json",
+        },
+        "approval_boundary": {
+            "ready": True,
+            "evidence_ref": "user-profile/pending-approval-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "user_profile_contract_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "route_owner_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            (
+                "It does not prove calendar/stickers/character CRUD beyond "
+                "memory toggles/prompt/model route-family cutover."
+            ),
+            "It does not prove conversations/chat ownership transfer.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_user_profile_summary_can_satisfy_current_exception_only():
+    module = _load_module()
+    summary = _summary(module, user_profile_summary=_user_profile_summary())
+
+    assert summary["user_profile_current"] == {
+        "user_profile_current_ready": True,
+        "crud_default_exception_ready": True,
+        "route_family_boundary_current_ready": True,
+        "approval_boundary_current_ready": True,
+        "user_profile_dependency_chain_ready": True,
+        "user_profile_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["user_profile_contract_truth_ready"] is True
+    assert "storage/artifact handoff" in summary["conclusion"]
+
+
+def test_user_profile_summary_rejects_missing_crud_exception_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        user_profile_summary=_user_profile_summary(
+            crud_default_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["user_profile_current"]["crud_default_exception_ready"] is False
+    assert summary["user_profile_current"]["user_profile_current_ready"] is False
+    assert summary["stop_line"]["user_profile_contract_truth_ready"] is True
+
+
+def test_user_profile_summary_rejects_missing_approval_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        user_profile_summary=_user_profile_summary(
+            stop_line={
+                "user_profile_contract_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "route_owner_shadow_review_pending": False,
+            },
+        ),
+    )
+
+    assert summary["user_profile_current"][
+        "user_profile_dependency_chain_ready"
+    ] is False
+    assert summary["user_profile_current"]["user_profile_current_ready"] is False
+    assert summary["stop_line"]["user_profile_contract_truth_ready"] is True
+
+
+def test_user_profile_summary_rejects_conversation_ownership_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        user_profile_summary=_user_profile_summary(
+            non_claims=[
+                "User-profile CRUD exception proves conversations/chat ownership transfer."
+            ],
+        ),
+    )
+
+    assert summary["user_profile_current"][
+        "user_profile_nonclaims_preserved"
+    ] is False
+    assert summary["user_profile_current"]["user_profile_current_ready"] is False
+    assert summary["stop_line"]["user_profile_contract_truth_ready"] is True
 
 
 def test_user_profile_contract_truth_rejects_missing_delete_guard():

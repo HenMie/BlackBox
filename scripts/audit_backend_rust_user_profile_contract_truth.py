@@ -22,6 +22,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+USER_PROFILE_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/user-profile-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -57,6 +60,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -273,6 +285,75 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def user_profile_current_summary_gates(
+    user_profile_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not user_profile_summary:
+        return {
+            "user_profile_current_ready": False,
+            "crud_default_exception_ready": False,
+            "route_family_boundary_current_ready": False,
+            "approval_boundary_current_ready": False,
+            "user_profile_dependency_chain_ready": False,
+            "user_profile_nonclaims_preserved": False,
+        }
+
+    crud_default_ready = _evidence_ref_ready(
+        user_profile_summary.get("crud_default_exception")
+    )
+    route_boundary_ready = _evidence_ref_ready(
+        user_profile_summary.get("route_family_boundary")
+    )
+    approval_boundary_ready = _evidence_ref_ready(
+        user_profile_summary.get("approval_boundary")
+    )
+
+    stop_line = user_profile_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("user_profile_contract_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("route_owner_shadow_review_pending") is True
+    )
+
+    non_claims = " ".join(user_profile_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover."
+        in non_claims
+        and "It does not prove conversations/chat ownership transfer." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        crud_default_ready
+        and route_boundary_ready
+        and approval_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "user_profile_current_ready": current_ready,
+        "crud_default_exception_ready": crud_default_ready,
+        "route_family_boundary_current_ready": route_boundary_ready,
+        "approval_boundary_current_ready": approval_boundary_ready,
+        "user_profile_dependency_chain_ready": dependency_ready,
+        "user_profile_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     router: str,
@@ -287,6 +368,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    user_profile_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_checks = audit_python_user_profile_truth(router=router, schema=schema, service=service)
     rust_checks = audit_rust_user_profile_contracts(
@@ -304,6 +386,7 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    user_profile_current = user_profile_current_summary_gates(user_profile_summary)
     stop_line = {
         "python_user_profile_truth_ready": all(python_checks.values()),
         "rust_user_profile_contract_ready": all(rust_checks.values()),
@@ -325,13 +408,16 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "user_profile_current_summary": display_path(USER_PROFILE_CURRENT_SUMMARY),
         },
         "checks": {
             "python_user_profile_truth": python_checks,
             "rust_user_profile_contracts": rust_checks,
             "route_family_boundary": boundary_checks,
             "docs_index": docs_checks,
+            "user_profile_current": user_profile_current,
         },
+        "user_profile_current": user_profile_current,
         "stop_line": stop_line,
         "non_claims": [
             "not calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
@@ -369,6 +455,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        user_profile_summary=_read_json_if_exists(USER_PROFILE_CURRENT_SUMMARY),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "summary.json").write_text(
