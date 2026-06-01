@@ -214,6 +214,115 @@ work:
 3. job semantics + storage migration ADRs are now expanded from templates into
    approval-ready drafts grounded in current Python runtime/storage evidence.
 3a. `db-migration-ownership-adr-20260517.md` and `audit_backend_rust_db_migration_ownership_truth.py` now make Phase 1 DB/migration ownership explicit: Alembic/Python model remains schema truth, Rust SQLx direct queries require drift checks, and rollback-compatible migration policy is required before any Rust schema-owner claim.
+3b. `audit_backend_rust_restore_no_dual_consumer_truth.py` now indexes the
+   restore trigger job-emitter guard: `RUST_RESTORE_EXECUTOR_ENABLED` stays
+   default-off, `PYTHON_RESTORE_WORKER_ENABLED` stays default-on, the Python
+   old-consumer path remains explicit, and the old-consumer shutdown guard has
+   unit-level guard evidence only. Any future restore handoff must still prove
+   live old-consumer shutdown proof, no-dual-consumer queue drain, rollback, and
+   storage/artifact evidence before owner transfer. The restore no-dual-consumer truth audit is **not** restore runtime ownership handoff,
+   **not** restore/import status closeout handoff, **not** storage/artifact
+   ownership handoff, **not** Python retirement, and **not** live owner
+   transfer.
+3c. `audit_backend_rust_restore_handoff_evidence_truth.py` now makes the
+   restore handoff evidence proof-gate explicit through
+   `restore_handoff_evidence.rs`, `worker_handoff_evidence.rs`, and
+   `worker_owner_flip_guard.rs` for the `restore_executor` domain. It records
+   runnable restore worker unit evidence through `blackbox-rust-restore-worker`,
+   the `rust-restore-worker-runtime` Docker target, entrypoint role mapping, and
+   `run_restore_worker`, but this is not live old-consumer shutdown proof,
+   queue-drain proof, or owner transfer. It records
+   that future restore owner transfer still requires live old-consumer shutdown
+   proof, queue drain/no-dual-consumer observation, restore status closeout
+   parity, in-flight rollback policy, rollback-target evidence, stage-and-swap
+   parity, import/restore closeout handoff, uploads extraction owner transfer,
+   rollback after Rust restore effects, external storage sign-off, and
+   route-owner manifest storage flip evidence. Current gates keep restore
+   runtime handoff false, storage/artifact handoff false, and Python retirement
+   false. The handoff proof-gate also now indexes
+   `restore_stage_swap_parity_truth_ready` with
+   `stage_and_swap_parity_plan_ready=true` while preserving
+   `stage_and_swap_parity_ready=false`; this links the stage/swap proof packet
+   into the larger restore handoff decision without claiming live owner
+   transfer.
+3d. `run_backend_rust_restore_handoff_runtime_probe.py` now records live
+   Docker/Redis observation for the selected compose project before any restore
+   owner-transfer claim. The latest local `blackbox-rust-drill` entrypoint-probe
+   run used a locally wrapped Rust API image labelled
+   `io.blackbox.runtime-unit=rust-restore-worker`, `RUST_RUNTIME_MODE=candidate_write`,
+   `RUST_RESTORE_EXECUTOR_ENABLED=true`, and `PYTHON_RESTORE_WORKER_ENABLED=false`;
+   it observed `restore_worker_container_ready=true`,
+   `python_old_restore_consumer_shutdown_proof_ready=true`,
+   `queue_drain_no_dual_consumer_observation_ready=true`, and
+   `restore_executor_live_handoff_ready=true` for that selected drill stack. This
+   is still a live probe only: it is not restore/import execution, not
+   status-closeout parity, not rollback-after-Rust-effects evidence, not
+   storage/artifact ownership handoff, not broad public `/api` cutover, not a
+   published official restore-worker image proof, and not Python retirement.
+3d-a. `audit_backend_rust_restore_worker_repo_target_probe_truth.py` now records
+   the sharper repo-target proof boundary for restore worker runtime promotion.
+   The repo shape is present: `Dockerfile` declares `rust-restore-worker-runtime`,
+   `docker-compose.yml` builds `blackbox-rust-restore-worker` from
+   `${BLACKBOX_RUST_RESTORE_WORKER_BUILD_TARGET:-rust-restore-worker-runtime}`,
+   and the entrypoint maps `BLACKBOX_RUNTIME_ROLE=rust-restore-worker` to
+   `BLACKBOX_RUST_ROLE=restore-worker`. The latest repo-native image proof
+   attempt ran
+   `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
+   and then prepared the drill override with
+   `blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`,
+   but the build/live drill stopped before image proof because Docker could not
+   resolve `rust:1.90-slim` metadata from `registry-1.docker.io` and returned
+   `i/o timeout`. Current repo truth is therefore
+   `repo_target_build_ready=false` and
+   `official_restore_worker_image_proof_ready=false`; this blocker record is
+   not restore runtime handoff, not storage/artifact handoff, not broad public
+   `/api` cutover, and not Python retirement.
+3e. `audit_backend_rust_restore_closeout_plan_parity_truth.py` now makes the
+   restore closeout plan parity proof-gate explicit. It ties Rust
+   `restore_closeout_plan.rs`, the internal candidate-write closeout-plan route,
+   Python `_validate_candidate_restore_closeout_plan`, Python
+   `_apply_restore_job_closeout`, and the focused Rust/Python tests into one
+   evidence packet. This proves only
+   `restore_status_closeout_parity_plan_ready=true`: Rust can preview the
+   completed/failed AsyncJob closeout shape plus restoring-to-active user status
+   reset, the Rust restore runtime completion path now uses that same
+   `restore_closeout_plan.rs` planner before updating AsyncJob/user status, and
+   Python validates identity/status/result/error shape before using that
+   candidate plan or falling back to Python closeout. It deliberately keeps
+   `restore_status_closeout_parity_ready=false`; this is not live
+   restore/import status closeout handoff, not restore runtime ownership
+   handoff, not storage/artifact ownership handoff, not broad public `/api`
+   cutover, and not Python retirement.
+3f. `audit_backend_rust_restore_rollback_policy_truth.py` now makes the restore
+   rollback policy proof-gate explicit. It ties the
+   `restore_trigger_to_python_taskiq` and `restore_artifact_execute` runtime
+   contracts, `worker_owner_flip_guard.rs`, `restore_handoff_evidence.rs`, and
+   the restore trigger gateway rollback runbook into one evidence packet. This
+   proves only `restore_in_flight_rollback_policy_plan_ready=true`: current
+   contracts keep Python as rollback target, require drain/dead-letter behavior
+   before Rust restore executor adoption, and preserve route-specific gateway
+   rollback without broad `/api` cutover. It deliberately keeps
+   `restore_in_flight_rollback_policy_ready=false` and
+   `rollback_after_rust_restore_effects_ready=false`; this is not live
+   rollback-after-Rust-effects evidence, not restore runtime ownership handoff,
+   not storage/artifact ownership handoff, and not Python retirement.
+3g. `audit_backend_rust_restore_stage_swap_parity_truth.py` now makes the
+   restore stage-and-swap parity proof-gate explicit. It ties Rust
+   `stage_restore_upload_files`, the internal candidate-write
+   `restore/upload-stage` and `restore/import-upload-stage` adapters, Python
+   `_candidate_restore_upload_stage_or_false`, Python
+   `_candidate_import_upload_stage_or_false`, and the focused Rust/Python tests
+   into one evidence packet. This proves only
+   `stage_and_swap_parity_plan_ready=true`: Rust validates archive readability,
+   `data.json`, and upload entry safety before touching scratch/uploads dirs,
+   stages under request-scoped scratch dirs, swaps through backup dirs, echoes
+   `user_id`/`filename`, and Python revalidates response shape, identity,
+   staged file set, replacement flag, and staged-file visibility before
+   skipping fallback upload extraction. It deliberately keeps
+   `stage_and_swap_parity_ready=false` and
+   `uploads_extraction_owner_transfer_ready=false`; this is not live uploads
+   extraction owner transfer, not restore runtime ownership handoff, not
+   storage/artifact ownership handoff, and not Python retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.
@@ -370,7 +479,7 @@ work:
    cleanup-authority live field evidence, both cleanup-authority audits, the
    same-stack degraded-at-probe truth plus the later repaired live
    boot/repair context, the fresh healthy-at-probe refresh, the current
-   Python-vs-Rust storage visibility split, and the still-pending
+   shared-storage visibility evidence, and the still-pending
    cleaner-handoff gating — so summary layers cannot silently drift into
    approved-state narration.
 21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
@@ -381,7 +490,7 @@ work:
    `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,
    including the same-stack repaired cleanup live boot/repair operational
    context plus the fresh healthy-at-probe refresh and the current
-   Python-vs-Rust storage visibility split that still sit beneath the
+   shared-storage visibility evidence that still sit beneath the
    storage/artifact blocker chain as operational context only rather than
    handoff proof, so Phase 5 blocker summaries cannot collapse back into vague
    pending prose.
@@ -743,20 +852,24 @@ work:
    storage/artifact handoff, and not Phase 5 proof.
 29f. A newer live remount refresh now lives under
    `docs/backend-rust/cleanup-authority-live-field-evidence-20260523.md`:
-   the live `blackbox-rust-drill` Rust api and worker services were recreated
-   from the current compose shape, now all mount `/app/backend/storage`, and
-   now report healthy runtime state. That remains operational context only,
-   not cleanup-handoff, not rollback-discoverability proof, and not storage
-   ownership transfer.
-   That same refresh also records the current Python storage-visible services
+   the live `blackbox-rust-drill` Python storage-visible services, candidate
+   Rust cleanup-owner services, Rust public artifact-serving service, and Rust
+   export/backup artifact workers were recreated or verified from the generated
+   drill override, now all mount `/app/backend/storage` from
+   `/tmp/blackbox-rust-drill/storage`, and now report healthy runtime state.
+   That remains operational context / mount evidence only, not cleanup-handoff,
+   not artifact-write proof, not Python stop-writing proof, not rollback
+   discoverability after a real handoff, and not storage ownership transfer.
+   That same refresh records the current Python storage-visible services
    `blackbox-rust-drill-blackbox-api-1`,
    `blackbox-rust-drill-blackbox-worker-1`, and
-   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting
-   `/app/backend/storage`, while the current Rust services
+   `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services
    `blackbox-rust-drill-blackbox-rust-api-1`,
    `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
-   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
-   `/app/backend/storage` bind mount in `docker inspect`.
+   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1`,
+   `blackbox-rust-drill-blackbox-rust-export-worker-1`, and
+   `blackbox-rust-drill-blackbox-rust-backup-worker-1` all sharing the same
+   `/app/backend/storage` bind mount source in `docker inspect`.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -772,10 +885,13 @@ work:
    `audit_backend_rust_cleanup_handoff_missing_primitives.py` so the
    storage/artifact blocker stays decomposed into executable Python-owned stop
    lines, including the optional Rust cleanup-owner candidate mount scaffold
-   remains preparation-only context and the optional resolved compose storage
+   remains preparation-only context, the optional resolved compose storage
    visibility remains scaffold-only compose shape rather than live docker
-   inspect evidence or owner-switch proof, instead of collapsing back into
-   prose-only owner-transfer or decommission narration.
+   inspect evidence or owner-switch proof, and the optional live docker inspect
+   storage visibility remains mount evidence only rather than artifact-write
+   proof, Python stop-writing proof, rollback proof, or owner-switch proof,
+   instead of collapsing back into prose-only owner-transfer or decommission
+   narration.
    That same blocker chain also keeps the current same-stack Python cleanup
    probe framed as present-state operational context only, not rollback
    discoverability after a real handoff or a rollback-capable control plane;
@@ -787,23 +903,30 @@ work:
    start command for repo-local recovery setup attempts, an optional
    `--include-rust-cleanup-owner-candidate-mounts` scaffold for a candidate
    Rust cleanup owner mount shape only, optional
-   `--include-rust-artifact-worker-mounts` scaffold so the Rust export/backup
+   `--include-rust-artifact-worker-mounts` scaffold so the Rust export/backup/restore
    artifact workers share the tmp storage root with Rust public artifact
    serving and Python rollback/discoverability services during a future
-   isolated Rust export/backup artifact drill, and optional
+   isolated Rust export/backup/restore artifact drill, optional
+   `--enable-rust-restore-executor` / `--disable-python-restore-worker`
+   env toggles for a restore handoff runtime probe, and optional
    `--emit-resolved-compose-storage-visibility` output for resolved docker
-   compose storage-mount visibility as scaffold-only compose shape. Those
-   options are not a live owner switch, not live docker inspect evidence, not
-   same-stack postgres/bootstrap recovery, not same-stack API recovery, not
-   cleanup-handoff proof, not live shipped-worker artifact proof, not
-   storage/artifact handoff, not Phase 5 decommission, and not Python
-   retirement.
+   compose storage-mount visibility as scaffold-only compose shape, plus
+   optional `--emit-live-docker-inspect-storage-visibility` output for live
+   docker inspect storage visibility as mount evidence only. Those options are
+   not a live owner switch, not artifact-write proof, not Python stop-writing
+   proof, not rollback proof, not same-stack postgres/bootstrap recovery, not
+   same-stack API recovery, not cleanup-handoff proof, not live shipped-worker
+   artifact proof, not storage/artifact handoff, not Phase 5 decommission, and
+   not Python retirement.
+   The resolved compose visibility output by itself is not live docker inspect
+   evidence.
    `audit_backend_rust_cleanup_handoff_missing_primitives.py` keeps the
    cleanup-handoff proof runner blocked while the optional Rust cleanup-owner
    candidate mount scaffold, optional Rust artifact-worker storage scaffold,
-   and optional resolved compose storage visibility remain preparation-only
-   context and scaffold-only compose shape rather than live owner-switch or
-   docker inspect proof.
+   optional resolved compose storage visibility, and optional live docker
+   inspect storage visibility remain preparation-only context / mount evidence
+   rather than live owner-switch, artifact-write, Python stop-writing, or
+   rollback proof.
    For artifact drills specifically, the scaffold means Rust public artifact
    serving, Rust artifact workers, and Python rollback/discoverability services
    share one generated tmp storage root; it is still not live shipped-worker
@@ -815,10 +938,32 @@ work:
    proof for backup, export, restore, and upload/media/generated-image
    artifact classes, plus old-cleaner disablement, rollback discoverability
    after a real handoff, and external storage sign-off before it can return
-   `cleanup_handoff_evidence_ready=true`. The evaluator is candidate_write-only
+   `cleanup_handoff_evidence_ready=true`. It also emits a per-artifact
+   `artifact_class_evidence` readiness matrix so backup/export/restore/upload
+   progress can be audited without collapsing partial evidence into a global
+   cleanup-handoff claim. The Python candidate_write client now validates that
+   matrix plus the non-claim stop-line before accepting the evaluator response,
+   so a future proof runner cannot silently accept a missing matrix or an
+   owner-transfer-shaped response. The evaluator is candidate_write-only
    decision evidence: it does not delete files, disable Python cleanup, flip
    route-owner manifest storage fields, complete storage/artifact handoff,
    broaden `/api`, or retire Python.
+29g. `audit_backend_rust_cleanup_handoff_backup_packet_truth.py` now builds a
+   backup/export cleanup handoff evidence packet from the existing Phase E
+   backup stop-writing, same-artifact Python rollback, disabled-cleanup window,
+   export stop-writing, and export same-artifact Python rollback artifacts. It
+   can populate the complete `artifact_class_evidence` row for
+   `backup_artifact` plus `export_artifact` write/rollback/stop-writing
+   evidence. Its export cleanup-disabled live precheck records that the
+   cleanup-owner switch skips synthetic backup/export cleanup, but the accepted
+   Rust-only export artifact is absent from the checked live stacks. A fresh
+   cleanup-owner export cleanup-disabled candidate runner now creates a newly
+   generated Rust export artifact, runs the same-artifact cleanup-owner skip
+   probe, and proves it remains listable/downloadable; it is still not the
+   published stop-writing acceptance artifact. Therefore the packet is explicitly not global
+   cleanup-handoff readiness, not export cleanup-path disablement, not
+   storage/artifact owner transfer, not external storage sign-off, not Phase E
+   completion, and not Python retirement.
 31. `audit_backend_rust_narrow_rollback_truth.py` now audits
    `route-owner-switch-live-exercise-20260328.md`,
    `chat-message-stream-rollback-drill-20260328.md`,
@@ -1282,6 +1427,9 @@ work:
    in this family are now the internal
    `backup_restore_vector_rebuild_followup` helper plus the candidate_write
    restore-start job-emitter prep helper plus its route-level non-basename archive filename guard before service lookup plus the internal `/_internal/candidate-write/restore/archive-preflight` adapter with `user_id`/`filename` identity echo validation plus Python `restore_from_backup(...)` non-mutating Rust-preflight-vs-Python archive/import/upload plan parity guard plus the internal `/_internal/candidate-write/restore/upload-stage` adapter with `user_id`/`filename` identity echo validation plus scoped import `/_internal/candidate-write/restore/import-archive-preflight` / `/_internal/candidate-write/restore/import-upload-stage` adapters plus the internal `/_internal/candidate-write/restore/closeout-plan` adapter with `user_id`/`job_id` identity echo validation plus the public restore trigger exact-match ingress/job-emitter helper plus its route-level invalid filename guard before backup-list lookup plus restore_archive readability/import/profile/normalization/preflight/stage prep (including Python import-row normalization for legacy sticker tags, AICharacter profile-field clears, default conversation profile backfill, and restorable user metadata fields) plus restore_closeout_plan completed/failed closeout shape plus user-status reset prep with `user_id`/`job_id` identity echo validation.
+   The Phase E Batch B restore/upload prep truth audit now freezes restore as
+   prep-only: not restore runtime ownership handoff, not restore/import status
+   closeout handoff, and not upload/media runtime or storage ownership handoff.
    The Phase E Batch B restore/upload prep truth audit is **not**
    restore runtime ownership handoff, **not** restore/import status closeout
    handoff, **not** upload/media runtime or storage ownership handoff, **not**
@@ -1424,8 +1572,11 @@ work:
    stop-writing control surface for the Python admin error-log cleanup emitter,
    `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` now provide default-on future stop-consuming control surfaces
    for Python moments publish/AI-reply and diary generation workers,
-   restore trigger still queues Python `restore_user_task`, Python TaskIQ
-   scheduler still owns diary/moments/full cron evaluation, in-flight job
+   restore trigger still defaults to Python `restore_user_task` unless
+   `RUST_RESTORE_EXECUTOR_ENABLED` is explicitly enabled, in which case the
+   flag-gated Rust restore-worker candidate path emits `rust.restore.execute`
+   into `rust-restore-artifact`; Python TaskIQ scheduler still owns
+   diary/moments/full cron evaluation, in-flight job
    handling remains drain/fail/requeue policy evidence only, dual-completion
    windows remain forbidden by contract rather than live shutdown proof, and
    `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter
@@ -1655,11 +1806,17 @@ work:
    G006 storage/artifact split-gate truth executable across export, backup,
    restore, media/generated-image, and cleanup authority before any handoff
    claim. It records that export and backup have only narrow stop-writing plus
-   same-artifact rollback progress below handoff; restore and media remain
-   blocked below Python-owned runtime/storage stop-lines; cleanup authority and
-   external storage sign-off remain missing. This is **not** storage/artifact
-   ownership handoff, **not** route-owner manifest storage flip, **not** broad
-   public `/api` cutover, and **not** Python retirement.
+   same-artifact rollback progress below handoff; restore has a
+   no-dual-consumer guard and old-consumer shutdown guard but remains blocked below Python-owned
+   runtime/storage stop-lines through
+   `audit_backend_rust_restore_no_dual_consumer_truth.py`; the
+   `audit_backend_rust_restore_handoff_evidence_truth.py` restore handoff
+   evidence proof-gate is packet-only and keeps live restore handoff false;
+   media remains blocked below
+   Python-owned runtime/storage stop-lines; cleanup authority and external
+   storage sign-off remain missing. This is **not** storage/artifact ownership
+   handoff, **not** route-owner manifest storage flip, **not** broad public
+   `/api` cutover, and **not** Python retirement.
 39f. `audit_backend_rust_observability_security_gate_truth.py` now makes the
    G007 observability/security gate truth executable across request-id
    propagation and unhandled-error persistence, admin audit/error-log sidecars,

@@ -25,7 +25,7 @@ use pgvector::Vector;
 use redis::AsyncCommands;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map as JsonMap, Value, json};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use tar::{Builder as TarBuilder, Header as TarHeader};
@@ -65,6 +65,10 @@ use crate::memory_table_fill_response_parser::{
     parse_memory_table_fill_apply_request,
 };
 use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
+use crate::restore_archive::{
+    plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
+};
+use crate::restore_closeout_plan::plan_restore_runtime_closeout_for_task;
 use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
@@ -192,6 +196,37 @@ pub struct CandidateRestoreStartResponse {
     pub job_id: String,
     pub status: String,
     pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateRestoreExecuteRequest {
+    pub user_id: Uuid,
+    pub job_id: Uuid,
+    pub filename: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateRestoreExecuteResponse {
+    pub job_id: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued_rebuild_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CandidateRestoreRuntimeImportOutcome {
+    pub job_id: Uuid,
+    pub status: String,
+    pub message: Option<String>,
+    pub rebuild_character_ids: Vec<Uuid>,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -577,6 +612,7 @@ pub struct CandidateWriteConfig {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub restore_queue_name: String,
     pub moments_queue_name: String,
     pub moments_dead_letter_queue_name: String,
     pub diary_queue_name: String,
@@ -586,6 +622,8 @@ pub struct CandidateWriteConfig {
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
+    pub storage_cleanup_owner_enabled: bool,
+    pub rust_restore_executor_enabled: bool,
     pub auth_secret_key: String,
     pub auth_access_ttl_minutes: i64,
     pub auth_refresh_ttl_days: i64,
@@ -602,9 +640,11 @@ const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
+const RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute";
+const DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact";
 const ARTIFACT_WORKER_MAX_ATTEMPTS: u32 = 3;
 const ARTIFACT_WORKER_DEAD_LETTER_SUFFIX: &str = "-dead-letter";
-const RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
+const PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 const RESTORE_START_MESSAGE: &str =
@@ -648,6 +688,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_RESTORE_QUEUE_NAME.to_string());
         let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
             .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
         let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
@@ -673,6 +715,7 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            restore_queue_name,
             moments_queue_name,
             moments_dead_letter_queue_name,
             diary_queue_name,
@@ -682,6 +725,8 @@ impl CandidateWriteConfig {
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
+            storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
+            rust_restore_executor_enabled: config.rust_restore_executor_enabled,
             auth_secret_key: config.auth.secret_key.clone(),
             auth_access_ttl_minutes: config.auth.access_ttl_minutes,
             auth_refresh_ttl_days: config.auth.refresh_ttl_days,
@@ -741,6 +786,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
+        let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_RESTORE_QUEUE_NAME.to_string());
         let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
             .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
         let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
@@ -755,6 +802,22 @@ impl CandidateWriteConfig {
             std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
                 .unwrap_or_else(|_| ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
+            .map(|raw| {
+                matches!(
+                    raw.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+            .unwrap_or(false);
+        let storage_cleanup_owner_enabled = std::env::var("RUST_STORAGE_CLEANUP_OWNER_ENABLED")
+            .map(|raw| {
+                matches!(
+                    raw.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+            .unwrap_or(false);
+        let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED")
             .map(|raw| {
                 matches!(
                     raw.trim().to_ascii_lowercase().as_str(),
@@ -787,6 +850,7 @@ impl CandidateWriteConfig {
             memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
+            restore_queue_name,
             moments_queue_name,
             moments_dead_letter_queue_name,
             diary_queue_name,
@@ -796,6 +860,8 @@ impl CandidateWriteConfig {
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
+            storage_cleanup_owner_enabled,
+            rust_restore_executor_enabled,
             auth_secret_key,
             auth_access_ttl_minutes,
             auth_refresh_ttl_days,
@@ -837,6 +903,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "memory-rebuild-worker"
                     | "export-worker"
                     | "backup-worker"
+                    | "restore-worker"
                     | "maintenance-worker"
             )
         )
@@ -922,11 +989,24 @@ fn build_backup_execute_payload(request: &CandidateBackupExecuteRequest) -> serd
     )
 }
 
-fn build_restore_execute_payload(request: &CandidateRestoreStartRequest) -> serde_json::Value {
+fn build_python_restore_execute_payload(
+    request: &CandidateRestoreStartRequest,
+) -> serde_json::Value {
     build_queue_payload(
+        PYTHON_RESTORE_EXECUTE_TASK_NAME,
+        json!({
+            "user_id": request.user_id.to_string(),
+            "filename": request.filename,
+        }),
+    )
+}
+
+fn build_restore_execute_payload(request: &CandidateRestoreExecuteRequest) -> serde_json::Value {
+    build_artifact_worker_queue_payload(
         RESTORE_EXECUTE_TASK_NAME,
         json!({
             "user_id": request.user_id.to_string(),
+            "job_id": request.job_id.to_string(),
             "filename": request.filename,
         }),
     )
@@ -1409,6 +1489,24 @@ pub trait CandidateWriteRepository: Send + Sync {
         Err(CandidateWriteError::InvalidInput(
             "restore runtime start is not configured".to_string(),
         ))
+    }
+
+    async fn execute_restore_runtime_import(
+        &self,
+        _request: &CandidateRestoreExecuteRequest,
+        _storage_path: &str,
+    ) -> Result<CandidateRestoreRuntimeImportOutcome, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "restore runtime execution is not configured".to_string(),
+        ))
+    }
+
+    async fn mark_restore_runtime_completed(
+        &self,
+        _job_id: Uuid,
+        _result: &CandidateRestoreExecuteResponse,
+    ) -> Result<(), CandidateWriteError> {
+        Ok(())
     }
 
     async fn mark_restore_runtime_failed(
@@ -2222,6 +2320,326 @@ fn build_export_table_query(table_name: &str) -> String {
     }
 }
 
+fn restore_import_table_names() -> &'static [&'static str] {
+    &[
+        "user_profiles",
+        "prompt_templates",
+        "prompt_schemes",
+        "table_schemes",
+        "table_fill_schemes",
+        "ai_characters",
+        "conversations",
+        "media_assets",
+        "sticker_packs",
+        "ai_moments",
+        "auto_fill_configs",
+        "calendar_festival_preferences",
+        "messages",
+        "message_media",
+        "stickers",
+        "prompt_blocks",
+        "table_fill_scheme_blocks",
+        "ai_moment_media",
+        "ai_moment_interactions",
+        "memory_world_anchor",
+        "memory_mental_state",
+        "memory_characters",
+        "memory_tasks",
+        "memory_chat_summaries",
+        "memory_events",
+        "memory_visibility_config",
+        "memory_audit_log",
+        "ai_diary_entries",
+        "token_usage_ledger",
+        "token_usage_daily",
+        "user_provider_credentials",
+        "user_model_profiles",
+        "external_data_sources",
+    ]
+}
+
+fn restore_delete_user_id_table_names(keep_user_profiles: bool) -> Vec<&'static str> {
+    let mut tables = vec![
+        "auto_fill_configs",
+        "calendar_festival_preferences",
+        "ai_moments",
+        "ai_diary_entries",
+        "memory_audit_log",
+        "memory_visibility_config",
+        "memory_events",
+        "memory_chat_summaries",
+        "memory_tasks",
+        "memory_characters",
+        "memory_mental_state",
+        "memory_world_anchor",
+        "token_usage_ledger",
+        "token_usage_daily",
+        "sticker_packs",
+        "media_assets",
+        "conversations",
+        "prompt_schemes",
+        "prompt_templates",
+        "table_fill_schemes",
+        "table_schemes",
+        "user_provider_credentials",
+        "user_model_profiles",
+        "external_data_sources",
+        "ai_characters",
+    ];
+    if !keep_user_profiles {
+        tables.push("user_profiles");
+    }
+    tables
+}
+
+fn quote_sql_identifier(identifier: &str) -> Result<String, CandidateWriteError> {
+    if identifier.is_empty()
+        || !identifier
+            .bytes()
+            .all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+    {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "unsafe SQL identifier: {identifier}"
+        )));
+    }
+    Ok(format!("\"{identifier}\""))
+}
+
+fn json_value_is_restore_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => {
+            value.as_i64().is_some_and(|number| number != 0)
+                || value.as_u64().is_some_and(|number| number != 0)
+                || value.as_f64().is_some_and(|number| number != 0.0)
+        }
+        Value::String(value) => !value.is_empty(),
+        Value::Array(value) => !value.is_empty(),
+        Value::Object(value) => !value.is_empty(),
+    }
+}
+
+fn normalize_restore_sticker_row(row: &mut JsonMap<String, Value>) {
+    if row.contains_key("label") && !row.contains_key("tags") {
+        let parts = ["label", "trigger_keywords", "emotion_tags"]
+            .iter()
+            .filter_map(|field| row.get(*field).and_then(Value::as_str))
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>();
+        row.insert("tags".to_string(), Value::String(parts.join(", ")));
+    }
+    for field in ["label", "trigger_keywords", "emotion_tags"] {
+        row.remove(field);
+    }
+}
+
+fn normalize_restore_import_rows(
+    table_name: &str,
+    rows: &mut [Value],
+    default_profile_id: Option<Uuid>,
+) -> Result<(), CandidateWriteError> {
+    for row in rows {
+        let row = row.as_object_mut().ok_or_else(|| {
+            CandidateWriteError::InvalidInput(format!(
+                "restore table {table_name} rows must be JSON objects"
+            ))
+        })?;
+        match table_name {
+            "stickers" => normalize_restore_sticker_row(row),
+            "ai_characters" => {
+                row.remove("user_profile_id");
+                row.remove("diary_profile_id");
+            }
+            "conversations" => {
+                if let Some(default_profile_id) = default_profile_id {
+                    let needs_default = row
+                        .get("user_profile_id")
+                        .map(|value| !json_value_is_restore_truthy(value))
+                        .unwrap_or(true);
+                    if needs_default {
+                        row.insert(
+                            "user_profile_id".to_string(),
+                            Value::String(default_profile_id.to_string()),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn restore_rows_for_table(
+    data_json: &JsonMap<String, Value>,
+    table_name: &str,
+    default_profile_id: Option<Uuid>,
+) -> Result<Vec<Value>, CandidateWriteError> {
+    let Some(value) = data_json.get(table_name) else {
+        return Ok(vec![]);
+    };
+    let Some(rows) = value.as_array() else {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "restore table {table_name} must be a JSON array"
+        )));
+    };
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut rows = rows.clone();
+    normalize_restore_import_rows(table_name, &mut rows, default_profile_id)?;
+    Ok(rows)
+}
+
+fn build_restore_delete_user_id_table_query(
+    table_name: &str,
+) -> Result<String, CandidateWriteError> {
+    Ok(format!(
+        "DELETE FROM {} WHERE user_id = $1",
+        quote_sql_identifier(table_name)?
+    ))
+}
+
+fn build_restore_insert_table_query(table_name: &str) -> Result<String, CandidateWriteError> {
+    let quoted_table = quote_sql_identifier(table_name)?;
+    Ok(format!(
+        "INSERT INTO {quoted_table} SELECT * FROM jsonb_populate_recordset(NULL::{quoted_table}, $1::jsonb)"
+    ))
+}
+
+fn restore_archive_inspection_error(
+    err: crate::restore_archive::RestoreArchiveInspectionError,
+) -> CandidateWriteError {
+    CandidateWriteError::InvalidInput(err.to_string())
+}
+
+fn restore_user_metadata_field(data_json: &JsonMap<String, Value>, field: &str) -> Option<String> {
+    data_json
+        .get("user")
+        .and_then(Value::as_object)
+        .and_then(|user| user.get(field))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+async fn load_restore_default_profile_id(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+) -> Result<Option<Uuid>, CandidateWriteError> {
+    let row = sqlx::query(
+        "SELECT id
+         FROM user_profiles
+         WHERE user_id = $1
+           AND is_default = TRUE
+         ORDER BY created_at
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    if let Some(row) = row {
+        return Ok(Some(row.get("id")));
+    }
+
+    let row = sqlx::query(
+        "SELECT id
+         FROM user_profiles
+         WHERE user_id = $1
+         ORDER BY created_at
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    Ok(row.map(|row| row.get("id")))
+}
+
+async fn delete_restore_owned_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    keep_user_profiles: bool,
+) -> Result<(), CandidateWriteError> {
+    for query in [
+        "DELETE FROM chat_memory_vectors WHERE user_id = $1",
+        "DELETE FROM ai_moment_media WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
+        "DELETE FROM ai_moment_interactions WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
+        "DELETE FROM message_media WHERE message_id IN (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1)",
+        "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)",
+        "DELETE FROM prompt_blocks WHERE template_id IN (SELECT id FROM prompt_templates WHERE user_id = $1)",
+        "DELETE FROM table_fill_scheme_blocks WHERE scheme_id IN (SELECT id FROM table_fill_schemes WHERE user_id = $1)",
+        "DELETE FROM stickers WHERE pack_id IN (SELECT id FROM sticker_packs WHERE user_id = $1)",
+    ] {
+        sqlx::query(query)
+            .bind(user_id)
+            .execute(tx.as_mut())
+            .await?;
+    }
+
+    for table_name in restore_delete_user_id_table_names(keep_user_profiles) {
+        let query = build_restore_delete_user_id_table_query(table_name)?;
+        sqlx::query(&query)
+            .bind(user_id)
+            .execute(tx.as_mut())
+            .await?;
+    }
+    Ok(())
+}
+
+async fn import_restore_table_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    table_name: &str,
+    rows: Vec<Value>,
+) -> Result<(), CandidateWriteError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let query = build_restore_insert_table_query(table_name)?;
+    sqlx::query(&query)
+        .bind(Value::Array(rows))
+        .execute(tx.as_mut())
+        .await?;
+    Ok(())
+}
+
+async fn apply_restore_user_metadata(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    data_json: &JsonMap<String, Value>,
+) -> Result<(), CandidateWriteError> {
+    let username = restore_user_metadata_field(data_json, "username");
+    let timezone = restore_user_metadata_field(data_json, "timezone");
+    if username.is_none() && timezone.is_none() {
+        return Ok(());
+    }
+
+    sqlx::query(
+        "UPDATE users
+         SET username = COALESCE($2, username),
+             timezone = COALESCE($3, timezone),
+             updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .bind(username)
+    .bind(timezone)
+    .execute(tx.as_mut())
+    .await?;
+    Ok(())
+}
+
+fn restore_runtime_error_text(err: &CandidateWriteError) -> String {
+    let raw = match err {
+        CandidateWriteError::NotFound(detail) | CandidateWriteError::InvalidInput(detail) => {
+            detail.clone()
+        }
+        _ => err.to_string(),
+    };
+    raw.chars().take(500).collect()
+}
+
 #[async_trait]
 impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     async fn insert_assistant_message(
@@ -2875,6 +3293,220 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         })
     }
 
+    async fn execute_restore_runtime_import(
+        &self,
+        request: &CandidateRestoreExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateRestoreRuntimeImportOutcome, CandidateWriteError> {
+        validate_restore_archive_filename(&request.filename)?;
+        let updated = sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'running',
+                 attempts = attempts + 1,
+                 updated_at = NOW()
+             WHERE id = $1
+               AND user_id = $2
+               AND job_type = 'restore'",
+        )
+        .bind(request.job_id)
+        .bind(request.user_id)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Restore job not found".to_string(),
+            ));
+        }
+
+        let storage_root = PathBuf::from(storage_path);
+        let backups_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, request.user_id)
+                .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let archive_path = backups_scope.directory.join(&request.filename);
+
+        let result = async {
+            if !archive_path.exists() {
+                return Err(CandidateWriteError::NotFound(
+                    "Backup not found".to_string(),
+                ));
+            }
+
+            let import_plan = plan_restore_import_from_archive(&archive_path)
+                .map_err(restore_archive_inspection_error)?;
+            let payload = read_restore_archive_payload(&archive_path)
+                .map_err(restore_archive_inspection_error)?;
+            let data_json = payload.data_json.as_object().ok_or_else(|| {
+                CandidateWriteError::InvalidInput(
+                    "restore archive data.json must be a JSON object".to_string(),
+                )
+            })?;
+
+            let mut tx = self.pool.begin().await?;
+            let user_row = sqlx::query(
+                "UPDATE users
+                 SET status = 'restoring',
+                     updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING id",
+            )
+            .bind(request.user_id)
+            .fetch_optional(tx.as_mut())
+            .await?;
+            if user_row.is_none() {
+                return Err(CandidateWriteError::NotFound("User not found".to_string()));
+            }
+
+            delete_restore_owned_rows(
+                &mut tx,
+                request.user_id,
+                import_plan.keep_existing_user_profiles,
+            )
+            .await?;
+
+            let mut default_profile_id =
+                load_restore_default_profile_id(&mut tx, request.user_id).await?;
+            for table_name in restore_import_table_names() {
+                let rows = restore_rows_for_table(data_json, table_name, default_profile_id)?;
+                import_restore_table_rows(&mut tx, table_name, rows).await?;
+                if *table_name == "user_profiles" {
+                    default_profile_id =
+                        load_restore_default_profile_id(&mut tx, request.user_id).await?;
+                }
+            }
+
+            apply_restore_user_metadata(&mut tx, request.user_id, data_json).await?;
+
+            let uploads_root = storage_root.join("uploads");
+            let uploads_dir = uploads_root.join(request.user_id.to_string());
+            let stage_dir = uploads_root.join(format!(
+                ".restore-stage-{}-{}",
+                request.user_id, request.filename
+            ));
+            let backup_dir = uploads_root.join(format!(
+                ".restore-backup-{}-{}",
+                request.user_id, request.filename
+            ));
+            stage_restore_upload_files(&archive_path, uploads_dir, stage_dir, backup_dir)
+                .map_err(restore_archive_inspection_error)?;
+
+            sqlx::query(
+                "UPDATE users
+                 SET status = 'active',
+                     updated_at = NOW()
+                 WHERE id = $1",
+            )
+            .bind(request.user_id)
+            .execute(tx.as_mut())
+            .await?;
+            tx.commit().await?;
+
+            Ok::<Vec<Uuid>, CandidateWriteError>(import_plan.rebuild_character_ids)
+        }
+        .await;
+
+        match result {
+            Ok(rebuild_character_ids) => Ok(CandidateRestoreRuntimeImportOutcome {
+                job_id: request.job_id,
+                status: "ok".to_string(),
+                message: Some("Restore completed successfully".to_string()),
+                rebuild_character_ids,
+                warnings: vec![],
+                error: None,
+            }),
+            Err(err) => {
+                let message = restore_runtime_error_text(&err);
+                let _ = sqlx::query(
+                    "UPDATE users
+                     SET status = 'active',
+                         updated_at = NOW()
+                     WHERE id = $1",
+                )
+                .bind(request.user_id)
+                .execute(&self.pool)
+                .await;
+                Ok(CandidateRestoreRuntimeImportOutcome {
+                    job_id: request.job_id,
+                    status: "error".to_string(),
+                    message: None,
+                    rebuild_character_ids: vec![],
+                    warnings: vec![],
+                    error: Some(message),
+                })
+            }
+        }
+    }
+
+    async fn mark_restore_runtime_completed(
+        &self,
+        job_id: Uuid,
+        result: &CandidateRestoreExecuteResponse,
+    ) -> Result<(), CandidateWriteError> {
+        let result_json = serde_json::to_value(result)?;
+        let job_row = sqlx::query(
+            "SELECT user_id
+             FROM async_jobs
+             WHERE id = $1
+               AND job_type = 'restore'",
+        )
+        .bind(job_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(job_row) = job_row else {
+            return Err(CandidateWriteError::NotFound(
+                "Restore job not found".to_string(),
+            ));
+        };
+        let user_id: Uuid = job_row.try_get("user_id")?;
+        let closeout_plan = plan_restore_runtime_closeout_for_task(
+            user_id.to_string(),
+            job_id.to_string(),
+            result_json,
+        );
+        let user_status_after_closeout = closeout_plan.user_status_after_closeout;
+        let job_closeout = closeout_plan.job_closeout;
+
+        sqlx::query(
+            "UPDATE users
+             SET status = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(user_status_after_closeout)
+        .execute(&self.pool)
+        .await?;
+
+        if job_closeout.job_status == "completed" {
+            sqlx::query(
+                "UPDATE async_jobs
+                 SET status = 'completed',
+                     result = $2::jsonb,
+                     error_message = NULL,
+                     updated_at = NOW()
+                 WHERE id = $1",
+            )
+            .bind(job_id)
+            .bind(job_closeout.job_result.unwrap_or(Value::Null))
+            .execute(&self.pool)
+            .await?;
+            return Ok(());
+        }
+
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'failed',
+                 result = NULL,
+                 error_message = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(job_closeout.error_message.unwrap_or_default())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn mark_restore_runtime_failed(
         &self,
         job_id: Uuid,
@@ -3185,6 +3817,7 @@ pub trait CandidateWriteQueue: Send + Sync {
     async fn enqueue_restore_runtime(
         &self,
         request: &CandidateRestoreStartRequest,
+        job_id: Uuid,
     ) -> Result<(), CandidateWriteError>;
 }
 
@@ -3195,6 +3828,8 @@ pub struct RedisCandidateWriteQueue {
     memory_rebuild_queue_name: String,
     export_queue_name: String,
     backup_queue_name: String,
+    restore_queue_name: String,
+    rust_restore_executor_enabled: bool,
 }
 
 impl RedisCandidateWriteQueue {
@@ -3205,6 +3840,8 @@ impl RedisCandidateWriteQueue {
         memory_rebuild_queue_name: impl Into<String>,
         export_queue_name: impl Into<String>,
         backup_queue_name: impl Into<String>,
+        restore_queue_name: impl Into<String>,
+        rust_restore_executor_enabled: bool,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
@@ -3214,6 +3851,8 @@ impl RedisCandidateWriteQueue {
             memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
             export_queue_name: export_queue_name.into(),
             backup_queue_name: backup_queue_name.into(),
+            restore_queue_name: restore_queue_name.into(),
+            rust_restore_executor_enabled,
         })
     }
 }
@@ -3294,11 +3933,25 @@ impl CandidateWriteQueue for RedisCandidateWriteQueue {
     async fn enqueue_restore_runtime(
         &self,
         request: &CandidateRestoreStartRequest,
+        job_id: Uuid,
     ) -> Result<(), CandidateWriteError> {
-        let payload = build_restore_execute_payload(request);
+        let payload = if self.rust_restore_executor_enabled {
+            build_restore_execute_payload(&CandidateRestoreExecuteRequest {
+                user_id: request.user_id,
+                job_id,
+                filename: request.filename.clone(),
+            })
+        } else {
+            build_python_restore_execute_payload(request)
+        };
         let encoded = serde_json::to_string(&payload)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let _: i64 = conn.lpush(&self.task_queue_name, encoded).await?;
+        let queue_name = if self.rust_restore_executor_enabled {
+            &self.restore_queue_name
+        } else {
+            &self.task_queue_name
+        };
+        let _: i64 = conn.lpush(queue_name, encoded).await?;
         Ok(())
     }
 }
@@ -3376,6 +4029,12 @@ struct RedisExportWorkerQueue {
 }
 
 struct RedisBackupWorkerQueue {
+    client: redis::Client,
+    queue_name: String,
+    dead_letter_queue_name: String,
+}
+
+struct RedisRestoreWorkerQueue {
     client: redis::Client,
     queue_name: String,
     dead_letter_queue_name: String,
@@ -3565,6 +4224,59 @@ impl RedisBackupWorkerQueue {
     async fn handle_backup_failure(
         &self,
         envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest>,
+        error: &CandidateWriteError,
+    ) -> Result<(), CandidateWriteError> {
+        let disposition =
+            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        match disposition {
+            ArtifactWorkerFailureDisposition::Retry(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
+            }
+            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
+                let payload = serde_json::to_string(&envelope)?;
+                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl RedisRestoreWorkerQueue {
+    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+        let client = redis::Client::open(redis_url)?;
+        let queue_name = queue_name.into();
+        Ok(Self {
+            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
+            client,
+            queue_name,
+        })
+    }
+
+    async fn dequeue_restore(
+        &self,
+    ) -> Result<QueuedTaskEnvelope<CandidateRestoreExecuteRequest>, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+            .arg(&self.queue_name)
+            .arg(0)
+            .query_async(&mut conn)
+            .await?;
+        let envelope: QueuedTaskEnvelope<CandidateRestoreExecuteRequest> =
+            serde_json::from_str(&payload)?;
+        if envelope.task_name != RESTORE_EXECUTE_TASK_NAME {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected restore task name: {}",
+                envelope.task_name
+            )));
+        }
+        Ok(envelope)
+    }
+
+    async fn handle_restore_failure(
+        &self,
+        envelope: QueuedTaskEnvelope<CandidateRestoreExecuteRequest>,
         error: &CandidateWriteError,
     ) -> Result<(), CandidateWriteError> {
         let disposition =
@@ -4589,7 +5301,7 @@ where
         let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
             CandidateWriteError::InvalidInput("restore runtime returned invalid job id".to_string())
         })?;
-        if let Err(err) = self.queue.enqueue_restore_runtime(request).await {
+        if let Err(err) = self.queue.enqueue_restore_runtime(request, job_id).await {
             let message = format!("Failed to enqueue: {err}");
             let _ = self
                 .repo
@@ -4597,6 +5309,49 @@ where
                 .await;
             return Err(err);
         }
+        Ok(response)
+    }
+
+    pub async fn execute_restore_runtime(
+        &self,
+        request: &CandidateRestoreExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateRestoreExecuteResponse, CandidateWriteError> {
+        validate_restore_archive_filename(&request.filename)?;
+        self.gate
+            .forbid_production_write("restore artifact worker")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+
+        let outcome = self
+            .repo
+            .execute_restore_runtime_import(request, storage_path)
+            .await?;
+        let mut queued_rebuild_jobs = Vec::new();
+        let mut warnings = outcome.warnings;
+        if outcome.status == "ok" && outcome.error.is_none() {
+            let rebuild_response = self
+                .enqueue_backup_restore_vector_rebuilds(
+                    &CandidateBackupRestoreVectorRebuildEnqueueRequest {
+                        user_id: request.user_id,
+                        character_ids: outcome.rebuild_character_ids,
+                    },
+                )
+                .await?;
+            queued_rebuild_jobs = rebuild_response.queued_jobs;
+            warnings.extend(rebuild_response.warnings);
+        }
+
+        let response = CandidateRestoreExecuteResponse {
+            job_id: outcome.job_id.to_string(),
+            status: outcome.status,
+            message: outcome.message,
+            queued_rebuild_jobs,
+            warnings,
+            error: outcome.error,
+        };
+        self.repo
+            .mark_restore_runtime_completed(request.job_id, &response)
+            .await?;
         Ok(response)
     }
 
@@ -4921,6 +5676,14 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         self.execute_export_runtime(request, storage_path).await
     }
 
+    pub async fn execute_restore_runtime_live(
+        &self,
+        request: &CandidateRestoreExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateRestoreExecuteResponse, CandidateWriteError> {
+        self.execute_restore_runtime(request, storage_path).await
+    }
+
     async fn execute_memory_rebuild_vectors(
         &self,
         task: &MemoryRebuildExecuteTask,
@@ -5226,6 +5989,8 @@ pub fn build_live_candidate_write_service(
         config.memory_rebuild_queue_name.clone(),
         config.export_queue_name.clone(),
         config.backup_queue_name.clone(),
+        config.restore_queue_name.clone(),
+        config.rust_restore_executor_enabled,
     )?;
     let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(
         Arc::new(SqlxEmbeddingRuntimeResolver::new(pool.clone())),
@@ -5328,6 +6093,21 @@ pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     }
 }
 
+pub async fn run_restore_worker(config: &CandidateWriteConfig) -> Result<(), CandidateWriteError> {
+    let service = build_live_candidate_write_service(config)?;
+    let queue = RedisRestoreWorkerQueue::new(&config.redis_url, config.restore_queue_name.clone())?;
+
+    loop {
+        let envelope = queue.dequeue_restore().await?;
+        if let Err(err) = service
+            .execute_restore_runtime_live(&envelope.kwargs, &config.storage_path)
+            .await
+        {
+            queue.handle_restore_failure(envelope, &err).await?;
+        }
+    }
+}
+
 pub async fn run_maintenance_worker(
     config: &CandidateWriteConfig,
 ) -> Result<(), CandidateWriteError> {
@@ -5413,6 +6193,7 @@ mod tests {
                 jwt_refresh_ttl_days: Some("10"),
                 bcrypt_cost: Some("14"),
                 encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                storage_cleanup_owner_enabled: Some("true"),
                 openai_compat_litellm_enabled: Some("true"),
                 ..crate::config::ApiShellConfigParts::default()
             })
@@ -5436,6 +6217,7 @@ mod tests {
         assert_eq!(config.auth_refresh_ttl_days, 10);
         assert_eq!(config.bcrypt_cost, 14);
         assert!(config.openai_compat_litellm_enabled);
+        assert!(config.storage_cleanup_owner_enabled);
         assert_eq!(config.moments_queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
         assert_eq!(
             config.moments_dead_letter_queue_name,
@@ -5941,6 +6723,42 @@ mod tests {
             })
         }
 
+        async fn execute_restore_runtime_import(
+            &self,
+            request: &CandidateRestoreExecuteRequest,
+            storage_path: &str,
+        ) -> Result<CandidateRestoreRuntimeImportOutcome, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "restore_execute:{}:{}:{}",
+                request.job_id, request.filename, storage_path
+            ));
+            Ok(CandidateRestoreRuntimeImportOutcome {
+                job_id: request.job_id,
+                status: "ok".to_string(),
+                message: Some("Restore completed successfully".to_string()),
+                rebuild_character_ids: vec![
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000501").unwrap(),
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000502").unwrap(),
+                ],
+                warnings: vec![],
+                error: None,
+            })
+        }
+
+        async fn mark_restore_runtime_completed(
+            &self,
+            job_id: Uuid,
+            result: &CandidateRestoreExecuteResponse,
+        ) -> Result<(), CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "restore_completed:{}:{}:{}",
+                job_id,
+                result.status,
+                result.queued_rebuild_jobs.len()
+            ));
+            Ok(())
+        }
+
         async fn mark_restore_runtime_failed(
             &self,
             job_id: Uuid,
@@ -6007,7 +6825,7 @@ mod tests {
         memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         export_entries: Arc<Mutex<Vec<CandidateExportExecuteRequest>>>,
         backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
-        restore_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
+        restore_entries: Arc<Mutex<Vec<(Uuid, Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
@@ -6066,11 +6884,13 @@ mod tests {
         async fn enqueue_restore_runtime(
             &self,
             request: &CandidateRestoreStartRequest,
+            job_id: Uuid,
         ) -> Result<(), CandidateWriteError> {
-            self.restore_entries
-                .lock()
-                .unwrap()
-                .push((request.user_id, request.filename.clone()));
+            self.restore_entries.lock().unwrap().push((
+                request.user_id,
+                job_id,
+                request.filename.clone(),
+            ));
             Ok(())
         }
     }
@@ -6297,8 +7117,9 @@ mod tests {
             async fn enqueue_restore_runtime(
                 &self,
                 request: &CandidateRestoreStartRequest,
+                job_id: Uuid,
             ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_restore_runtime(request).await
+                self.inner.enqueue_restore_runtime(request, job_id).await
             }
         }
 
@@ -6516,8 +7337,9 @@ mod tests {
             async fn enqueue_restore_runtime(
                 &self,
                 request: &CandidateRestoreStartRequest,
+                job_id: Uuid,
             ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_restore_runtime(request).await
+                self.inner.enqueue_restore_runtime(request, job_id).await
             }
         }
 
@@ -6575,7 +7397,8 @@ mod tests {
         assert_eq!(response.status, "pending");
         assert_eq!(response.message, RESTORE_START_MESSAGE);
         let queued = queue.restore_entries.lock().unwrap();
-        assert_eq!(queued.as_slice(), &[(user_id, filename)]);
+        let job_id = Uuid::parse_str(&response.job_id).expect("response job id should be uuid");
+        assert_eq!(queued.as_slice(), &[(user_id, job_id, filename)]);
     }
 
     #[tokio::test]
@@ -6662,6 +7485,7 @@ mod tests {
             async fn enqueue_restore_runtime(
                 &self,
                 _request: &CandidateRestoreStartRequest,
+                _job_id: Uuid,
             ) -> Result<(), CandidateWriteError> {
                 Err(CandidateWriteError::MissingConfig(
                     "restore queue unavailable",
@@ -6702,6 +7526,60 @@ mod tests {
                     "Failed to enqueue: candidate write configuration missing: restore queue unavailable",
                 )
         }));
+    }
+
+    #[tokio::test]
+    async fn execute_restore_runtime_enqueues_vector_rebuilds_and_marks_completion() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service =
+            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
+        let request = CandidateRestoreExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+            filename: "2026-04-15.tar.gz".to_string(),
+        };
+
+        let response = service
+            .execute_restore_runtime(&request, "/tmp/blackbox-restore-storage")
+            .await
+            .expect("restore execute should succeed");
+
+        assert_eq!(response.job_id, request.job_id.to_string());
+        assert_eq!(response.status, "ok");
+        assert_eq!(
+            response.message.as_deref(),
+            Some("Restore completed successfully")
+        );
+        assert_eq!(response.queued_rebuild_jobs.len(), 2);
+        assert_eq!(response.warnings.len(), 0);
+        assert!(response.error.is_none());
+
+        let queued = queue.memory_rebuild_entries.lock().unwrap().clone();
+        assert_eq!(
+            queued,
+            vec![
+                (
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
+                    "vectors".to_string()
+                ),
+                (
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
+                    "vectors".to_string()
+                ),
+            ]
+        );
+
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records.iter().any(|entry| entry.starts_with(&format!(
+            "restore_execute:{}:{}:/tmp/blackbox-restore-storage",
+            request.job_id, request.filename
+        ))));
+        assert!(
+            records
+                .iter()
+                .any(|entry| entry == &format!("restore_completed:{}:ok:2", request.job_id))
+        );
     }
 
     #[tokio::test]
@@ -6884,9 +7762,10 @@ mod tests {
     }
 
     #[test]
-    fn restore_execute_payload_targets_python_restore_task() {
-        let request = CandidateRestoreStartRequest {
+    fn restore_execute_payload_targets_rust_restore_task() {
+        let request = CandidateRestoreExecuteRequest {
             user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
             filename: "2026-04-15.tar.gz".to_string(),
         };
 
@@ -6894,8 +7773,10 @@ mod tests {
 
         assert_eq!(payload["task_name"], RESTORE_EXECUTE_TASK_NAME);
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
+        assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
         assert_eq!(payload["kwargs"]["filename"], request.filename);
-        assert!(payload.get("attempts").is_none());
+        assert_eq!(payload["attempts"], 0);
+        assert_eq!(payload["max_attempts"], ARTIFACT_WORKER_MAX_ATTEMPTS);
     }
 
     #[test]
@@ -7002,6 +7883,50 @@ mod tests {
                 "export table list should not include stale table {stale}"
             );
         }
+    }
+
+    #[test]
+    fn restore_table_names_use_current_python_schema_table_names() {
+        let table_names = restore_import_table_names();
+
+        for expected in [
+            "memory_audit_log",
+            "memory_visibility_config",
+            "user_profiles",
+            "token_usage_daily",
+        ] {
+            assert!(
+                table_names.contains(&expected),
+                "restore import table list should include current schema table {expected}"
+            );
+        }
+        for stale in ["memory_audit_logs", "festival_preferences"] {
+            assert!(
+                !table_names.contains(&stale),
+                "restore import table list should not include stale table {stale}"
+            );
+        }
+    }
+
+    #[test]
+    fn restore_delete_user_id_table_names_respect_profile_retention_flag() {
+        let with_profiles = restore_delete_user_id_table_names(true);
+        assert!(with_profiles.contains(&"ai_characters"));
+        assert!(!with_profiles.contains(&"user_profiles"));
+
+        let without_profiles = restore_delete_user_id_table_names(false);
+        assert!(without_profiles.contains(&"user_profiles"));
+    }
+
+    #[test]
+    fn restore_insert_query_uses_safe_quoted_identifier() {
+        let query =
+            build_restore_insert_table_query("memory_audit_log").expect("query should be built");
+        assert_eq!(
+            query,
+            "INSERT INTO \"memory_audit_log\" SELECT * FROM jsonb_populate_recordset(NULL::\"memory_audit_log\", $1::jsonb)"
+        );
+        assert!(build_restore_insert_table_query("memory_audit_logs; DROP TABLE users").is_err());
     }
 
     #[test]

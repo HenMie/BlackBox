@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DOCKERFILE = REPO_ROOT / "Dockerfile"
+DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-restore-worker-repo-target-probe-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _snippet(src: str, start: str, end: str) -> str:
+    s = src.find(start)
+    if s == -1:
+        return ""
+    e = src.find(end, s + len(start))
+    return src[s : e if e != -1 else None]
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_repo_target_runtime_shape(
+    *, dockerfile: str, docker_compose: str, docker_entrypoint: str
+) -> dict[str, bool]:
+    dockerfile_norm = _normalize(dockerfile)
+    restore_service = _normalize(
+        _snippet(
+            docker_compose,
+            "  blackbox-rust-restore-worker:",
+            "  blackbox-rust-maintenance-worker:",
+        )
+    )
+    entrypoint = _normalize(docker_entrypoint)
+    return {
+        "dockerfile_declares_restore_worker_runtime_target": _has_all(
+            dockerfile_norm,
+            "FROM runtime-base AS rust-restore-worker-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-restore-worker"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker",
+        ),
+        "compose_uses_restore_worker_build_target_and_image_knob": _has_all(
+            restore_service,
+            "blackbox-rust-restore-worker:",
+            "target: ${BLACKBOX_RUST_RESTORE_WORKER_BUILD_TARGET:-rust-restore-worker-runtime}",
+            "image: ${BLACKBOX_RUST_RESTORE_WORKER_IMAGE:-chouann/blackbox-rust-restore-worker:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-restore-worker",
+            "RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}",
+            "BLACKBOX_RUST_ROLE=restore-worker",
+        ),
+        "entrypoint_maps_runtime_role_to_restore_worker_binary_role": _has_all(
+            entrypoint,
+            "run_rust_restore_worker()",
+            'export BLACKBOX_RUST_ROLE="restore-worker"',
+            'export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"',
+            'export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"',
+            "rust-restore-worker)",
+            "run_rust_restore_worker",
+        ),
+    }
+
+
+def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    evidence_section = _normalize(
+        _section(verification_evidence, "## Restore worker repo-target build probe")
+    )
+    expected_build_command = (
+        "docker build --target rust-restore-worker-runtime -t "
+        "local/blackbox-rust-restore-worker:repo-target-probe ."
+    )
+    expected_drill_command = (
+        "blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe"
+    )
+    return {
+        "readme_records_repo_target_build_probe_blocker_without_handoff_claim": _has_all(
+            readme_section,
+            "`audit_backend_rust_restore_worker_repo_target_probe_truth.py`",
+            expected_build_command,
+            expected_drill_command,
+            "`rust:1.90-slim`",
+            "`registry-1.docker.io`",
+            "`i/o timeout`",
+            "`repo_target_build_ready=false`",
+            "`official_restore_worker_image_proof_ready=false`",
+            "not restore runtime handoff",
+            "not storage/artifact handoff",
+            "not Python retirement",
+        ),
+        "verification_records_repo_target_commands_failure_and_nonclaims": _has_all(
+            evidence_section,
+            expected_build_command,
+            expected_drill_command,
+            "failed to resolve source metadata for docker.io/library/rust:1.90-slim",
+            "registry-1.docker.io",
+            "i/o timeout",
+            "repo_target_runtime_shape_ready",
+            "repo_target_build_probe_recorded",
+            "repo_target_build_ready",
+            "official_restore_worker_image_proof_ready",
+            "restore_runtime_handoff_ready",
+            "storage_artifact_handoff_ready",
+            "python_retirement_ready",
+            "does **not** prove the repo Dockerfile restore-worker image target",
+            "does **not** prove restore runtime handoff",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    dockerfile: str,
+    docker_compose: str,
+    docker_entrypoint: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    runtime_shape = audit_repo_target_runtime_shape(
+        dockerfile=dockerfile,
+        docker_compose=docker_compose,
+        docker_entrypoint=docker_entrypoint,
+    )
+    docs = audit_docs(backend_rust_readme, verification_evidence)
+
+    repo_target_runtime_shape_ready = all(runtime_shape.values())
+    repo_target_build_probe_recorded = all(docs.values())
+    stop_line = {
+        "repo_target_runtime_shape_ready": repo_target_runtime_shape_ready,
+        "repo_target_build_probe_recorded": repo_target_build_probe_recorded,
+        "restore_worker_repo_target_probe_truth_ready": (
+            repo_target_runtime_shape_ready and repo_target_build_probe_recorded
+        ),
+        "repo_target_build_ready": False,
+        "repo_target_live_handoff_ready": False,
+        "official_restore_worker_image_proof_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "python_retirement_ready": False,
+    }
+
+    if stop_line["restore_worker_repo_target_probe_truth_ready"]:
+        conclusion = (
+            "Restore worker repo-target probe truth is explicit: the repo declares "
+            "a rust-restore-worker-runtime Docker target and compose/entrypoint "
+            "runtime shape, but the latest repo-target build/live drill is blocked "
+            "before image proof by Docker Hub rust:1.90-slim metadata timeout. "
+            "This records the official repo-target image proof as false rather than "
+            "widening the local wrapper-image live probe into restore runtime handoff."
+        )
+    else:
+        failing = [
+            name
+            for name, ok in {
+                "repo_target_runtime_shape_ready": repo_target_runtime_shape_ready,
+                "repo_target_build_probe_recorded": repo_target_build_probe_recorded,
+            }.items()
+            if not ok
+        ]
+        conclusion = (
+            "Restore worker repo-target probe truth still drifts across required "
+            "repo artifacts: " + ", ".join(failing) + "."
+        )
+
+    return {
+        "files": {
+            "dockerfile": display_path(DOCKERFILE),
+            "docker_compose": display_path(DOCKER_COMPOSE),
+            "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "repo_target_runtime_shape": runtime_shape,
+            "docs": docs,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit repo-native restore-worker Docker target proof status without "
+            "claiming live restore runtime or storage/artifact handoff."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        dockerfile=_read(DOCKERFILE),
+        docker_compose=_read(DOCKER_COMPOSE),
+        docker_entrypoint=_read(DOCKER_ENTRYPOINT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+
+    print(f"[restore-worker-repo-target-probe-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
