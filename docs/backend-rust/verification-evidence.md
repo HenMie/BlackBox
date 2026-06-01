@@ -997,6 +997,9 @@ Result:
   exact restore trigger back to Python, keeps `DEFAULT_API_UPSTREAM` unchanged,
   and keeps import, restore worker/runtime closeout, archive/import execution,
   upload extraction, and storage/artifact ownership framed as Python-owned.
+- PASS: `restore_after_effects_input_evidence_ready=true`; the restore execute
+  response and closeout path preserve staged upload effect inputs for a future
+  rollback-after-Rust-effects drill.
 - PASS: `restore_in_flight_rollback_policy_plan_ready=true` while
   `restore_in_flight_rollback_policy_ready=false`,
   `rollback_after_rust_restore_effects_ready=false`,

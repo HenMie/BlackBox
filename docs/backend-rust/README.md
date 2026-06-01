@@ -301,7 +301,10 @@ work:
    proves only `restore_in_flight_rollback_policy_plan_ready=true`: current
    contracts keep Python as rollback target, require drain/dead-letter behavior
    before Rust restore executor adoption, and preserve route-specific gateway
-   rollback without broad `/api` cutover. It deliberately keeps
+   rollback without broad `/api` cutover. It also records
+   `restore_after_effects_input_evidence_ready=true`: the restore execute
+   response and closeout path now preserve upload-stage effect inputs for a
+   future rollback-after-Rust-effects drill. It deliberately keeps
    `restore_in_flight_rollback_policy_ready=false` and
    `rollback_after_rust_restore_effects_ready=false`; this is not live
    rollback-after-Rust-effects evidence, not restore runtime ownership handoff,
