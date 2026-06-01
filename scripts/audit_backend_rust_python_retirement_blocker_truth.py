@@ -31,6 +31,9 @@ PHASE5_COMPLETION_READINESS_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PYTHON_RETIREMENT_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/python-retirement-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -62,6 +65,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -298,6 +310,86 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+EXPECTED_RETIREMENT_DOMAINS = (
+    "rust_only_production_profile_ready",
+    "no_python_production_runtime_refs",
+    "python_fastapi_not_production_ingress",
+    "python_taskiq_not_production_runtime",
+    "post_retirement_rollback_ready",
+    "migration_strategy_ready",
+)
+
+
+def _retirement_domain_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def python_retirement_summary_gates(
+    python_retirement_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not python_retirement_summary:
+        return {
+            "python_retirement_current_ready": False,
+            "all_retirement_domains_ready": False,
+            "retirement_dependency_chain_ready": False,
+            "production_path_grep_ready": False,
+            "python_retirement_nonclaims_preserved": False,
+        }
+
+    domains = python_retirement_summary.get("retirement_domains")
+    if not isinstance(domains, dict):
+        domains = python_retirement_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = {}
+
+    all_domains_ready = all(
+        _retirement_domain_ready(domains.get(domain))
+        for domain in EXPECTED_RETIREMENT_DOMAINS
+    )
+    production_path_grep = python_retirement_summary.get("production_path_grep")
+    production_path_grep_ready = _retirement_domain_ready(production_path_grep)
+
+    stop_line = python_retirement_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase5_completion_ready") is True
+        and stop_line.get("broad_public_api_cutover_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("approval_review_closure_ready") is True
+        and stop_line.get("python_retirement_ready") is True
+        and stop_line.get("post_retirement_rollback_ready") is True
+        and stop_line.get("rust_only_production_verification_ready") is True
+    )
+
+    non_claims = " ".join(python_retirement_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not authorize deleting historical Python docs or tests."
+        in non_claims
+        and "It does not authorize removing offline migration history." in non_claims
+    )
+    current_ready = (
+        all_domains_ready
+        and production_path_grep_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "python_retirement_current_ready": current_ready,
+        "all_retirement_domains_ready": all_domains_ready,
+        "retirement_dependency_chain_ready": dependency_ready,
+        "production_path_grep_ready": production_path_grep_ready,
+        "python_retirement_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -309,6 +401,7 @@ def build_summary(
     phase5_completion_readiness_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    python_retirement_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     broad_public = audit_broad_public_api_blocker(broad_public_api_blocker_audit)
@@ -319,6 +412,9 @@ def build_summary(
     completion = audit_phase5_completion_readiness(phase5_completion_readiness_audit)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    python_retirement_current = python_retirement_summary_gates(
+        python_retirement_summary
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -365,6 +461,9 @@ def build_summary(
             "phase5_completion_readiness_audit": display_path(PHASE5_COMPLETION_READINESS_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "python_retirement_current_summary": display_path(
+                PYTHON_RETIREMENT_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -376,7 +475,9 @@ def build_summary(
             "phase5_completion_readiness_audit": completion,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "python_retirement_current": python_retirement_current,
         },
+        "python_retirement_current": python_retirement_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -407,6 +508,9 @@ def main() -> int:
         phase5_completion_readiness_audit=_read(PHASE5_COMPLETION_READINESS_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        python_retirement_summary=_read_json_if_exists(
+            PYTHON_RETIREMENT_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

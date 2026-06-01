@@ -72,9 +72,109 @@ def test_repo_python_retirement_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "python_retirement_blocker_truth_ready": True,
     }
+    assert summary["python_retirement_current"] == {
+        "python_retirement_current_ready": False,
+        "all_retirement_domains_ready": False,
+        "retirement_dependency_chain_ready": False,
+        "production_path_grep_ready": False,
+        "python_retirement_nonclaims_preserved": False,
+    }
     assert "python-retirement blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+
+
+def _python_retirement_summary(module, *, domain_overrides=None, non_claims=None):
+    domains = {
+        domain: {
+            "ready": True,
+            "evidence_ref": f"python-retirement/{idx}.json",
+        }
+        for idx, domain in enumerate(module.EXPECTED_RETIREMENT_DOMAINS)
+    }
+    if domain_overrides:
+        for domain, override in domain_overrides.items():
+            domains[domain].update(override)
+    return {
+        "retirement_domains": domains,
+        "production_path_grep": {
+            "ready": True,
+            "evidence_ref": "python-retirement/production-path-grep.json",
+        },
+        "stop_line": {
+            "phase5_completion_ready": True,
+            "broad_public_api_cutover_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "storage_artifact_handoff_ready": True,
+            "approval_review_closure_ready": True,
+            "python_retirement_ready": True,
+            "post_retirement_rollback_ready": True,
+            "rust_only_production_verification_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not authorize deleting historical Python docs or tests.",
+            "It does not authorize removing offline migration history.",
+        ],
+    }
+
+
+def test_python_retirement_summary_can_satisfy_current_retirement_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        python_retirement_summary=_python_retirement_summary(module),
+    )
+
+    assert summary["python_retirement_current"] == {
+        "python_retirement_current_ready": True,
+        "all_retirement_domains_ready": True,
+        "retirement_dependency_chain_ready": True,
+        "production_path_grep_ready": True,
+        "python_retirement_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is True
+    assert "completed retirement claims" in summary["conclusion"]
+
+
+def test_python_retirement_summary_rejects_missing_runtime_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        python_retirement_summary=_python_retirement_summary(
+            module,
+            domain_overrides={
+                "python_taskiq_not_production_runtime": {"evidence_ref": ""},
+            },
+        ),
+    )
+
+    assert summary["python_retirement_current"][
+        "all_retirement_domains_ready"
+    ] is False
+    assert summary["python_retirement_current"][
+        "python_retirement_current_ready"
+    ] is False
+    assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is True
+
+
+def test_python_retirement_summary_rejects_nonclaim_overreach():
+    module = _load_module()
+    summary = _summary(
+        module,
+        python_retirement_summary=_python_retirement_summary(
+            module,
+            non_claims=["Python retirement deletes all historical Python tests."],
+        ),
+    )
+
+    assert summary["python_retirement_current"][
+        "python_retirement_nonclaims_preserved"
+    ] is False
+    assert summary["python_retirement_current"][
+        "python_retirement_current_ready"
+    ] is False
+    assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_python_retirement_top_level_statement_fails_audit():
