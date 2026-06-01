@@ -404,6 +404,20 @@ work:
    external approver sign-off, not rollback-after-effects evidence, not
    restore runtime handoff, not storage/artifact handoff, and not Python
    retirement.
+3m. `audit_backend_rust_restore_manifest_storage_flip_truth.py` now makes the
+   route-owner manifest restore storage flip proof shape explicit. It verifies
+   that the current route-owner manifest still keeps exact restore trigger
+   storage/artifact ownership, restore/import writes, and backup/export/restore
+   storage handoff as Python-owned until the restore after-effects,
+   external-signoff, and manifest-flip gates close. It also defines the future
+   manifest update fields: route family, all owner dimensions, rollback target,
+   accepted evidence refs, approval ref, audit command, and stop line. This
+   proves only `route_owner_manifest_restore_storage_flip_shape_ready=true`;
+   it deliberately keeps `route_owner_manifest_restore_storage_flip_ready=false`,
+   `storage_artifact_handoff_ready=false`, and
+   `broad_public_api_cutover_ready=false`. This is not route-owner manifest
+   storage flip, not storage/artifact handoff, not broad `/api` cutover, and
+   not Python retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.

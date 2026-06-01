@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+STORAGE_ARTIFACT_HANDOFF_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+)
+RESTORE_HANDOFF_EVIDENCE_RS = REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+RESTORE_EXTERNAL_STORAGE_SIGNOFF_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_external_storage_signoff_truth.py"
+)
+RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+)
+BROAD_API_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_broad_api_readiness_gate_truth.py"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-restore-manifest-storage-flip-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _storage_contract_by_domain(fixture_json: str, domain: str) -> dict[str, Any]:
+    for row in json.loads(fixture_json)["contracts"]:
+        if row["domain"] == domain:
+            return row
+    raise AssertionError(f"missing storage handoff domain: {domain}")
+
+
+def audit_route_owner_manifest(route_owner_manifest: str) -> dict[str, bool]:
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "manifest_keeps_restore_trigger_storage_owner_python_until_flip": _has_all(
+            manifest,
+            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
+            "Python runtime/closeout owner: `backend/app/services/backup.py::restore_user_task`, `backend/app/services/backup_restore.py`, `backend/app/main.py:67`",
+            "without widening into broad `/api` cutover, restore execution handoff, import/status closeout handoff, or storage/artifact owner handoff",
+        ),
+        "manifest_keeps_restore_import_write_family_fully_python_owned": _has_all(
+            manifest,
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
+            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
+            "even though the exact restore trigger can now land on Rust",
+        ),
+        "manifest_excluded_section_blocks_backup_export_restore_storage_owner_flip": _has_all(
+            manifest,
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+            "does not authorize storage/artifact ownership handoff",
+            "pending approval means no owner movement",
+        ),
+    }
+
+
+def audit_restore_contract_and_handoff(
+    *, storage_artifact_handoff_fixture: str, restore_handoff_evidence_rs: str
+) -> dict[str, bool]:
+    restore = _storage_contract_by_domain(storage_artifact_handoff_fixture, "restore_artifact")
+    restore_json = json.dumps(restore, sort_keys=True)
+    handoff = _normalize(restore_handoff_evidence_rs)
+    return {
+        "restore_storage_contract_requires_manifest_flip_and_stays_not_ready": (
+            restore.get("handoff_ready") is False
+            and restore.get("narrow_acceptance_closed") is False
+            and "route_owner_manifest_storage_flip" in restore.get("required_missing_gates", [])
+            and "external_storage_signoff_verdict" in restore.get("required_missing_gates", [])
+            and _has_all(
+                restore_json,
+                "route_owner_manifest_storage_flip",
+                "storage/artifact rollback remain Python-owned",
+            )
+        ),
+        "restore_handoff_evaluator_requires_manifest_flip_evidence_before_ready": _has_all(
+            handoff,
+            "pub route_owner_manifest_storage_flip_evidence: String",
+            "route-owner manifest storage flip evidence is missing",
+            "route-owner manifest storage flip evidence before any restore runtime or storage/artifact owner transfer",
+            "route-owner manifest storage flip approval",
+            "flip route-owner manifest fields",
+        ),
+    }
+
+
+def audit_dependency_and_acceptance(
+    *, external_storage_signoff_audit: str, acceptance_audit: str, broad_api_readiness_audit: str
+) -> dict[str, bool]:
+    signoff = _normalize(external_storage_signoff_audit)
+    acceptance = _normalize(acceptance_audit)
+    broad = _normalize(broad_api_readiness_audit)
+    return {
+        "external_signoff_shape_keeps_manifest_flip_false_until_signoff": _has_all(
+            signoff,
+            "route_owner_manifest_restore_storage_flip_ready",
+            '"route_owner_manifest_restore_storage_flip_ready": False',
+            '"external_storage_signoff_for_restore_transfer_ready": False',
+            '"storage_artifact_handoff_ready": False',
+            "route_owner_manifest_restore_storage_flip_ref",
+        ),
+        "after_effects_acceptance_requires_restore_manifest_storage_flip_item": _has_all(
+            acceptance,
+            '"id": "route_owner_manifest_restore_storage_flip"',
+            "route-owner manifest must flip restore storage/artifact owner from Python to Rust only after the evidence above is accepted",
+            '"storage_artifact_handoff_ready": False',
+            '"python_retirement_ready": False',
+        ),
+        "broad_api_readiness_keeps_storage_handoff_and_cutover_false": _has_all(
+            broad,
+            "storage_artifact_handoff_ready",
+            "broad_api_cutover_ready",
+            "python_retirement_ready",
+            '"broad_api_cutover_ready": False',
+            '"python_retirement_ready": False',
+        ),
+    }
+
+
+def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    evidence_section = _normalize(
+        _section(
+            verification_evidence,
+            "## Restore route-owner manifest storage flip proof shape",
+        )
+    )
+    command = (
+        "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py "
+        "--artifacts-dir .omx/artifacts/restore-manifest-storage-flip-truth-audit"
+    )
+    return {
+        "readme_indexes_restore_manifest_flip_shape_nonclaim": _has_all(
+            readme_section,
+            "audit_backend_rust_restore_manifest_storage_flip_truth.py",
+            "route-owner manifest restore storage flip proof shape",
+            "route_owner_manifest_restore_storage_flip_shape_ready=true",
+            "route_owner_manifest_restore_storage_flip_ready=false",
+            "storage_artifact_handoff_ready=false",
+            "not route-owner manifest storage flip",
+            "not storage/artifact handoff",
+        ),
+        "verification_indexes_restore_manifest_flip_command_and_false_live_gates": _has_all(
+            evidence_section,
+            command,
+            "restore_manifest_storage_flip_truth_ready=true",
+            "route_owner_manifest_restore_storage_flip_shape_ready=true",
+            "route_owner_manifest_restore_storage_flip_ready=false",
+            "external_storage_signoff_for_restore_transfer_ready=false",
+            "rollback_after_rust_restore_effects_ready=false",
+            "restore_runtime_handoff_ready=false",
+            "storage_artifact_handoff_ready=false",
+            "broad_public_api_cutover_ready=false",
+            "python_retirement_ready=false",
+            "does **not** prove route-owner manifest storage flip",
+            "does **not** prove storage/artifact ownership handoff",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    route_owner_manifest: str,
+    storage_artifact_handoff_fixture: str,
+    restore_handoff_evidence_rs: str,
+    external_storage_signoff_audit: str,
+    acceptance_audit: str,
+    broad_api_readiness_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    manifest = audit_route_owner_manifest(route_owner_manifest)
+    contract_and_handoff = audit_restore_contract_and_handoff(
+        storage_artifact_handoff_fixture=storage_artifact_handoff_fixture,
+        restore_handoff_evidence_rs=restore_handoff_evidence_rs,
+    )
+    dependencies = audit_dependency_and_acceptance(
+        external_storage_signoff_audit=external_storage_signoff_audit,
+        acceptance_audit=acceptance_audit,
+        broad_api_readiness_audit=broad_api_readiness_audit,
+    )
+    docs = audit_docs(backend_rust_readme, verification_evidence)
+
+    stop_line = {
+        "route_owner_manifest_restore_storage_owner_current_truth_ready": all(manifest.values()),
+        "restore_contract_and_handoff_manifest_flip_gate_ready": all(
+            contract_and_handoff.values()
+        ),
+        "manifest_flip_dependency_chain_ready": all(dependencies.values()),
+        "docs_index_ready": all(docs.values()),
+    }
+    stop_line["restore_manifest_storage_flip_truth_ready"] = all(stop_line.values())
+
+    return {
+        "files": {
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "storage_artifact_handoff_fixture": display_path(STORAGE_ARTIFACT_HANDOFF_FIXTURE),
+            "restore_handoff_evidence_rs": display_path(RESTORE_HANDOFF_EVIDENCE_RS),
+            "restore_external_storage_signoff_audit": display_path(
+                RESTORE_EXTERNAL_STORAGE_SIGNOFF_AUDIT
+            ),
+            "restore_after_effects_acceptance_audit": display_path(
+                RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
+            ),
+            "broad_api_readiness_audit": display_path(BROAD_API_READINESS_AUDIT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "route_owner_manifest": manifest,
+            "contract_and_handoff": contract_and_handoff,
+            "dependencies": dependencies,
+            "docs": docs,
+        },
+        "stop_line": stop_line,
+        "restore_manifest_storage_flip_gates": {
+            "restore_manifest_storage_flip_truth_ready": stop_line[
+                "restore_manifest_storage_flip_truth_ready"
+            ],
+            "route_owner_manifest_restore_storage_flip_shape_ready": stop_line[
+                "restore_manifest_storage_flip_truth_ready"
+            ],
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "broad_public_api_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "required_manifest_flip_fields": [
+            "route_family",
+            "traffic_owner",
+            "db_write_owner",
+            "job_emitter_owner",
+            "scheduler_owner",
+            "storage_artifact_owner",
+            "rollback_target",
+            "accepted_evidence_refs",
+            "approval_ref",
+            "audit_command",
+            "stop_line",
+        ],
+        "non_claims": [
+            "This audit defines the restore route-owner manifest storage flip proof shape only.",
+            "It does not prove route-owner manifest storage flip.",
+            "It does not prove external storage sign-off.",
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+        "conclusion": (
+            "Restore route-owner manifest storage flip proof shape is explicit: the "
+            "current manifest keeps restore trigger storage and restore/import writes "
+            "Python-owned, while future flip evidence must update the route family, "
+            "owner dimensions, rollback target, accepted evidence refs, approval ref, "
+            "audit command, and stop-line after rollback/sign-off gates close. Current "
+            "repo truth keeps manifest flip, storage/artifact handoff, broad /api cutover, "
+            "and Python retirement false."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit restore route-owner manifest storage flip proof shape without "
+            "claiming the manifest flip or storage/artifact handoff."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path)
+    args = parser.parse_args()
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        storage_artifact_handoff_fixture=_read(STORAGE_ARTIFACT_HANDOFF_FIXTURE),
+        restore_handoff_evidence_rs=_read(RESTORE_HANDOFF_EVIDENCE_RS),
+        external_storage_signoff_audit=_read(RESTORE_EXTERNAL_STORAGE_SIGNOFF_AUDIT),
+        acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        broad_api_readiness_audit=_read(BROAD_API_READINESS_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    print(f"[restore-manifest-storage-flip-truth] wrote {display_path(summary_path)}")
+    print(
+        json.dumps(
+            summary["restore_manifest_storage_flip_gates"],
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0 if summary["stop_line"]["restore_manifest_storage_flip_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

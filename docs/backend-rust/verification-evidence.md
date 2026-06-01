@@ -1251,6 +1251,39 @@ only:
 - it does **not** prove route-owner manifest storage flip
 - it does **not** prove Python retirement
 
+## Restore route-owner manifest storage flip proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py --artifacts-dir .omx/artifacts/restore-manifest-storage-flip-truth-audit`
+
+Result:
+
+- PASS: `restore_manifest_storage_flip_truth_ready=true`.
+- PASS: `route_owner_manifest_restore_storage_flip_shape_ready=true`.
+- REQUIRED MANIFEST FLIP FIELDS: `route_family`, `traffic_owner`,
+  `db_write_owner`, `job_emitter_owner`, `scheduler_owner`,
+  `storage_artifact_owner`, `rollback_target`, `accepted_evidence_refs`,
+  `approval_ref`, `audit_command`, and `stop_line`.
+- BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.
+- BLOCKED: `external_storage_signoff_for_restore_transfer_ready=false`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and
+  `python_retirement_ready=false`.
+
+This verification defines the restore route-owner manifest storage flip proof
+shape only:
+
+- it does **not** prove route-owner manifest storage flip
+- it does **not** prove external storage sign-off
+- it does **not** prove rollback after Rust restore effects
+- it does **not** prove restore runtime handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run
