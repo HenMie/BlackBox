@@ -22,6 +22,29 @@ def _load_module():
     return module
 
 
+def _summary(module, **overrides):
+    payload = {
+        "route_owner_approval_packet": (
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        "shadow_packet": (
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        "job_semantics_adr": (
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        "storage_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
 def test_repo_phase_a_signoff_scaffolds_audit_is_ready():
     module = _load_module()
 
@@ -56,6 +79,130 @@ def test_repo_phase_a_signoff_scaffolds_audit_is_ready():
     assert "phase a sign-off scaffolds are now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase_a_signoff_current"] == {
+        "phase_a_signoff_current_ready": False,
+        "route_owner_signoff_ready": False,
+        "job_semantics_signoff_ready": False,
+        "storage_migration_signoff_ready": False,
+        "shadow_review_signoff_ready": False,
+        "phase_a_signoff_dependency_chain_ready": False,
+        "phase_a_signoff_nonclaims_preserved": False,
+    }
+
+
+def _phase_a_signoff_summary(
+    *,
+    route_owner_signoff: dict | None = None,
+    job_semantics_signoff: dict | None = None,
+    storage_migration_signoff: dict | None = None,
+    shadow_review_signoff: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    signoff = {
+        "ready": True,
+        "approver": "external-reviewer",
+        "verdict": "approved",
+        "evidence_ref": "phase-a/signoff.json",
+    }
+    return {
+        "route_owner_signoff": route_owner_signoff or dict(signoff),
+        "job_semantics_signoff": job_semantics_signoff or dict(signoff),
+        "storage_migration_signoff": storage_migration_signoff or dict(signoff),
+        "shadow_review_signoff": shadow_review_signoff or dict(signoff),
+        "stop_line": stop_line
+        or {
+            "phase_a_scaffolds_ready": True,
+            "route_owner_packet_ready": True,
+            "shadow_packet_ready": True,
+            "job_semantics_adr_ready": True,
+            "storage_migration_adr_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove live shadow enablement.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_phase_a_signoff_summary_can_satisfy_signoff_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_a_signoff_summary=_phase_a_signoff_summary(),
+    )
+
+    assert summary["phase_a_signoff_current"] == {
+        "phase_a_signoff_current_ready": True,
+        "route_owner_signoff_ready": True,
+        "job_semantics_signoff_ready": True,
+        "storage_migration_signoff_ready": True,
+        "shadow_review_signoff_ready": True,
+        "phase_a_signoff_dependency_chain_ready": True,
+        "phase_a_signoff_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is True
+
+
+def test_phase_a_signoff_summary_rejects_missing_job_approver():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_a_signoff_summary=_phase_a_signoff_summary(
+            job_semantics_signoff={
+                "ready": True,
+                "approver": "",
+                "verdict": "approved",
+                "evidence_ref": "phase-a/job-signoff.json",
+            },
+        ),
+    )
+
+    assert summary["phase_a_signoff_current"]["job_semantics_signoff_ready"] is False
+    assert summary["phase_a_signoff_current"]["phase_a_signoff_current_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is True
+
+
+def test_phase_a_signoff_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_a_signoff_summary=_phase_a_signoff_summary(
+            stop_line={
+                "phase_a_scaffolds_ready": True,
+                "route_owner_packet_ready": True,
+                "shadow_packet_ready": True,
+                "job_semantics_adr_ready": True,
+                "storage_migration_adr_ready": False,
+            },
+        ),
+    )
+
+    assert summary["phase_a_signoff_current"][
+        "phase_a_signoff_dependency_chain_ready"
+    ] is False
+    assert summary["phase_a_signoff_current"]["phase_a_signoff_current_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is True
+
+
+def test_phase_a_signoff_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_a_signoff_summary=_phase_a_signoff_summary(
+            non_claims=["Phase A signoff proves Python retirement."],
+        ),
+    )
+
+    assert summary["phase_a_signoff_current"][
+        "phase_a_signoff_nonclaims_preserved"
+    ] is False
+    assert summary["phase_a_signoff_current"]["phase_a_signoff_current_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is True
 
 
 def test_shadow_packet_missing_review_metadata_row_fails_audit():

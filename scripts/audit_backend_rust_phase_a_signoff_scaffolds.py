@@ -20,6 +20,9 @@ STORAGE_MIGRATION_ADR = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE_A_SIGNOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-a-signoff-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -51,6 +54,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -334,6 +346,86 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_a_signoff_current_summary_gates(
+    phase_a_signoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not phase_a_signoff_summary:
+        return {
+            "phase_a_signoff_current_ready": False,
+            "route_owner_signoff_ready": False,
+            "job_semantics_signoff_ready": False,
+            "storage_migration_signoff_ready": False,
+            "shadow_review_signoff_ready": False,
+            "phase_a_signoff_dependency_chain_ready": False,
+            "phase_a_signoff_nonclaims_preserved": False,
+        }
+
+    route_owner_ready = _approval_ref_ready(
+        phase_a_signoff_summary.get("route_owner_signoff")
+    )
+    job_ready = _approval_ref_ready(
+        phase_a_signoff_summary.get("job_semantics_signoff")
+    )
+    storage_ready = _approval_ref_ready(
+        phase_a_signoff_summary.get("storage_migration_signoff")
+    )
+    shadow_ready = _approval_ref_ready(
+        phase_a_signoff_summary.get("shadow_review_signoff")
+    )
+
+    stop_line = phase_a_signoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_a_scaffolds_ready") is True
+        and stop_line.get("route_owner_packet_ready") is True
+        and stop_line.get("shadow_packet_ready") is True
+        and stop_line.get("job_semantics_adr_ready") is True
+        and stop_line.get("storage_migration_adr_ready") is True
+    )
+
+    non_claims = " ".join(phase_a_signoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove live shadow enablement." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        route_owner_ready
+        and job_ready
+        and storage_ready
+        and shadow_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_a_signoff_current_ready": current_ready,
+        "route_owner_signoff_ready": route_owner_ready,
+        "job_semantics_signoff_ready": job_ready,
+        "storage_migration_signoff_ready": storage_ready,
+        "shadow_review_signoff_ready": shadow_ready,
+        "phase_a_signoff_dependency_chain_ready": dependency_ready,
+        "phase_a_signoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_approval_packet: str,
@@ -342,6 +434,7 @@ def build_summary(
     storage_migration_adr: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    phase_a_signoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     route_owner = audit_route_owner_packet(route_owner_approval_packet)
     shadow = audit_shadow_packet(shadow_packet)
@@ -349,6 +442,9 @@ def build_summary(
     storage = audit_storage_adr(storage_migration_adr)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase_a_signoff_current = phase_a_signoff_current_summary_gates(
+        phase_a_signoff_summary
+    )
 
     stop_line = {
         "route_owner_packet_ready": all(route_owner.values()),
@@ -387,6 +483,9 @@ def build_summary(
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "phase_a_signoff_current_summary": display_path(
+                PHASE_A_SIGNOFF_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "route_owner_approval_packet": route_owner,
@@ -395,7 +494,9 @@ def build_summary(
             "storage_migration_adr": storage,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "phase_a_signoff_current": phase_a_signoff_current,
         },
+        "phase_a_signoff_current": phase_a_signoff_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -423,6 +524,7 @@ def main() -> int:
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase_a_signoff_summary=_read_json_if_exists(PHASE_A_SIGNOFF_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
