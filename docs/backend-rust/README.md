@@ -344,9 +344,11 @@ work:
    `external_storage_signoff_for_restore_transfer`, and
    `route_owner_manifest_restore_storage_flip`; current repo truth keeps
    `rollback_after_rust_restore_effects_ready=false` and
-   `uploads_extraction_owner_transfer_ready=false`. This proof shape is not
-   restore runtime handoff, not storage/artifact ownership handoff, not broad
-   `/api` cutover, and not Python retirement.
+   `uploads_extraction_owner_transfer_ready=false`. The matching
+   proof-shape audit scripts/tests are indexed, but their live evidence gates
+   remain missing. This proof shape is not restore runtime handoff, not
+   storage/artifact ownership handoff, not broad `/api` cutover, and not
+   Python retirement.
 3i. `audit_backend_rust_restore_execution_effects_packet_truth.py` now makes
    the restore execution effects packet proof shape explicit before the live
    drill exists. It verifies that the restore worker envelope carries

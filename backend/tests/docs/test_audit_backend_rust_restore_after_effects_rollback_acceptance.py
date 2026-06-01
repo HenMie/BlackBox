@@ -60,11 +60,13 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
         "restore_handoff_evaluator_requires_after_effects_acceptance": True,
         "restore_prerequisite_proof_surfaces_ready": True,
         "restore_after_effects_required_proof_shape_ready": True,
+        "restore_after_effects_proof_shape_audit_coverage_ready": True,
         "docs_index_ready": True,
         "restore_after_effects_rollback_acceptance_shape_ready": True,
     }
     assert summary["restore_after_effects_gates"] == {
         "restore_after_effects_rollback_acceptance_shape_ready": True,
+        "proof_shape_audit_coverage_ready": True,
         "rollback_after_rust_restore_effects_ready": False,
         "uploads_extraction_owner_transfer_ready": False,
         "restore_runtime_handoff_ready": False,
@@ -79,6 +81,25 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
         ("external_storage_signoff_for_restore_transfer", "missing"),
         ("route_owner_manifest_restore_storage_flip", "missing"),
     ]
+    assert {
+        row["id"]: row["proof_shape_audit_indexed"]
+        for row in summary["checks"]["proof_shape_audit_coverage"]
+    } == {
+        "official_restore_worker_image_proof": True,
+        "rust_restore_execution_effects_packet": True,
+        "same_effects_python_rollback_visibility": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": True,
+        "external_storage_signoff_for_restore_transfer": True,
+        "route_owner_manifest_restore_storage_flip": True,
+    }
+    assert all(
+        row["live_evidence_ready"] is False
+        for row in summary["checks"]["proof_shape_audit_coverage"]
+    )
+    assert any(
+        "indexes the required proof-shape audits/tests" in claim
+        for claim in summary["non_claims"]
+    )
     assert any(
         "does not prove rollback after Rust restore effects" in claim
         for claim in summary["non_claims"]
@@ -172,6 +193,8 @@ def test_required_proof_shape_statuses_must_stay_missing_until_live_evidence():
     proof_shape = module.required_proof_shape()
 
     assert all(item["status"] == "missing" for item in proof_shape)
+    assert all(item["status_kind"] == "live_evidence" for item in proof_shape)
+    assert all(item["proof_shape_audit_status"] == "indexed" for item in proof_shape)
     assert {item["id"] for item in proof_shape} == {
         "official_restore_worker_image_proof",
         "rust_restore_execution_effects_packet",
@@ -180,3 +203,26 @@ def test_required_proof_shape_statuses_must_stay_missing_until_live_evidence():
         "external_storage_signoff_for_restore_transfer",
         "route_owner_manifest_restore_storage_flip",
     }
+
+
+def test_proof_shape_audit_coverage_indexes_each_required_live_gate():
+    module = _load_module()
+    coverage = module.audit_proof_shape_audit_coverage()
+
+    assert [row["id"] for row in coverage] == [
+        "official_restore_worker_image_proof",
+        "rust_restore_execution_effects_packet",
+        "same_effects_python_rollback_visibility",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback",
+        "external_storage_signoff_for_restore_transfer",
+        "route_owner_manifest_restore_storage_flip",
+    ]
+    assert all(row["audit_script_exists"] for row in coverage)
+    assert all(row["test_file_exists"] for row in coverage)
+    assert all(row["audit_indexes_required_id"] for row in coverage)
+    assert all(row["audit_indexes_truth_ready_key"] for row in coverage)
+    assert all(row["audit_indexes_shape_ready_key"] for row in coverage)
+    assert all(row["audit_indexes_live_ready_false"] for row in coverage)
+    assert all(row["test_indexes_truth_ready_key"] for row in coverage)
+    assert all(row["proof_shape_audit_indexed"] for row in coverage)
+    assert all(row["live_evidence_ready"] is False for row in coverage)

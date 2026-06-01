@@ -1100,6 +1100,9 @@ Fresh verification command:
 Result:
 
 - PASS: `restore_after_effects_rollback_acceptance_shape_ready=true`.
+- PASS: `proof_shape_audit_coverage_ready=true`; the required
+  proof-shape audit coverage is indexed for all six restore after-effects
+  evidence ids.
 - REQUIRED / MISSING: `official_restore_worker_image_proof`.
 - REQUIRED / MISSING: `rust_restore_execution_effects_packet`.
 - REQUIRED / MISSING: `same_effects_python_rollback_visibility`.
