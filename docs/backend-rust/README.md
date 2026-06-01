@@ -272,7 +272,7 @@ work:
    selection, compose start, and restore handoff runtime probe, with an
    explicit Rust builder registry metadata preflight. The latest repo-native
    image proof attempt still ran `docker manifest inspect rust:1.90-slim` before
-   `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
+   `docker build --build-arg RUST_BUILDER_IMAGE=rust:1.90-slim --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
    and then prepared the drill override with
    `blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`,
    but the build/live drill stopped before Docker build because Docker could not

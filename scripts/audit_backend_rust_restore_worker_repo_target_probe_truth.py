@@ -92,6 +92,8 @@ def audit_repo_target_runtime_shape(
     return {
         "dockerfile_declares_restore_worker_runtime_target": _has_all(
             dockerfile_norm,
+            "ARG RUST_BUILDER_IMAGE=rust:1.90-slim",
+            "FROM ${RUST_BUILDER_IMAGE} AS rust-builder",
             "FROM runtime-base AS rust-restore-worker-runtime",
             'LABEL io.blackbox.runtime-unit="rust-restore-worker"',
             "ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker",
@@ -123,7 +125,8 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
         _section(verification_evidence, "## Restore worker repo-target build probe")
     )
     expected_build_command = (
-        "docker build --target rust-restore-worker-runtime -t "
+        "docker build --build-arg RUST_BUILDER_IMAGE=rust:1.90-slim "
+        "--target rust-restore-worker-runtime -t "
         "local/blackbox-rust-restore-worker:repo-target-probe ."
     )
     expected_metadata_command = "docker manifest inspect rust:1.90-slim"

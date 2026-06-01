@@ -117,6 +117,8 @@ def planned_commands(
         "docker_build": [
             "docker",
             "build",
+            "--build-arg",
+            f"RUST_BUILDER_IMAGE={rust_builder_image}",
             "--target",
             "rust-restore-worker-runtime",
             "-t",

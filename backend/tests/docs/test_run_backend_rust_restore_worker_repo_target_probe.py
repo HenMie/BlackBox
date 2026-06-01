@@ -53,6 +53,8 @@ def test_planned_commands_use_repo_restore_target_and_service_image_override(tmp
     assert commands["docker_build"] == [
         "docker",
         "build",
+        "--build-arg",
+        "RUST_BUILDER_IMAGE=rust:1.90-slim",
         "--target",
         "rust-restore-worker-runtime",
         "-t",

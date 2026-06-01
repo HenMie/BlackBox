@@ -1,3 +1,5 @@
+ARG RUST_BUILDER_IMAGE=rust:1.90-slim
+
 # ───── Stage 1: Frontend dependencies ─────
 FROM node:20-alpine AS frontend-deps
 WORKDIR /app
@@ -22,7 +24,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ───── Stage 4: Rust API build ─────
-FROM rust:1.90-slim AS rust-builder
+FROM ${RUST_BUILDER_IMAGE} AS rust-builder
 WORKDIR /app/rust
 COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates ./crates
