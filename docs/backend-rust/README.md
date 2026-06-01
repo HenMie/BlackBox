@@ -334,6 +334,19 @@ work:
    `uploads_extraction_owner_transfer_ready=false`; this is not live uploads
    extraction owner transfer, not restore runtime ownership handoff, not
    storage/artifact ownership handoff, and not Python retirement.
+3h. `audit_backend_rust_restore_after_effects_rollback_acceptance.py` now makes
+   the restore after-effects rollback acceptance proof shape explicit. It
+   records the required future evidence ids
+   `official_restore_worker_image_proof`,
+   `rust_restore_execution_effects_packet`,
+   `same_effects_python_rollback_visibility`,
+   `no_dual_consumer_or_duplicate_closeout_after_rollback`,
+   `external_storage_signoff_for_restore_transfer`, and
+   `route_owner_manifest_restore_storage_flip`; current repo truth keeps
+   `rollback_after_rust_restore_effects_ready=false` and
+   `uploads_extraction_owner_transfer_ready=false`. This proof shape is not
+   restore runtime handoff, not storage/artifact ownership handoff, not broad
+   `/api` cutover, and not Python retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.

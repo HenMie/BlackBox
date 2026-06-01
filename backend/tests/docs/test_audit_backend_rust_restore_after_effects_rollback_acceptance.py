@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_restore_after_effects_rollback_acceptance",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "restore_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+        ).read_text(),
+        "restore_worker_repo_target_runner": (
+            REPO_ROOT / "scripts/run_backend_rust_restore_worker_repo_target_probe.py"
+        ).read_text(),
+        "restore_rollback_policy_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_restore_rollback_policy_truth.py"
+        ).read_text(),
+        "restore_stage_swap_parity_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_restore_stage_swap_parity_truth.py"
+        ).read_text(),
+        "restore_closeout_parity_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_restore_closeout_plan_parity_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "restore_handoff_evaluator_requires_after_effects_acceptance": True,
+        "restore_prerequisite_proof_surfaces_ready": True,
+        "restore_after_effects_required_proof_shape_ready": True,
+        "docs_index_ready": True,
+        "restore_after_effects_rollback_acceptance_shape_ready": True,
+    }
+    assert summary["restore_after_effects_gates"] == {
+        "restore_after_effects_rollback_acceptance_shape_ready": True,
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "python_retirement_ready": False,
+    }
+    assert [(item["id"], item["status"]) for item in summary["required_proof_shape"]] == [
+        ("official_restore_worker_image_proof", "missing"),
+        ("rust_restore_execution_effects_packet", "missing"),
+        ("same_effects_python_rollback_visibility", "missing"),
+        ("no_dual_consumer_or_duplicate_closeout_after_rollback", "missing"),
+        ("external_storage_signoff_for_restore_transfer", "missing"),
+        ("route_owner_manifest_restore_storage_flip", "missing"),
+    ]
+    assert any(
+        "does not prove rollback after Rust restore effects" in claim
+        for claim in summary["non_claims"]
+    )
+    assert "remain false" in summary["conclusion"]
+
+
+def test_missing_restore_after_effects_field_fails_evaluator_gate():
+    module = _load_module()
+    restore_handoff = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_handoff_evidence_rs=restore_handoff.replace(
+            "rollback_after_rust_restore_effects_evidence",
+            "rollback_effects_evidence_removed",
+        ),
+    )
+
+    assert summary["checks"]["restore_handoff_evaluator"][
+        "restore_handoff_evaluator_requires_after_effects_and_upload_owner_evidence"
+    ] is False
+    assert summary["stop_line"][
+        "restore_handoff_evaluator_requires_after_effects_acceptance"
+    ] is False
+    assert summary["stop_line"][
+        "restore_after_effects_rollback_acceptance_shape_ready"
+    ] is False
+
+
+def test_missing_official_image_runner_gate_fails_prerequisite_surface():
+    module = _load_module()
+    runner = (
+        REPO_ROOT / "scripts/run_backend_rust_restore_worker_repo_target_probe.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_worker_repo_target_runner=runner.replace(
+            "official_restore_worker_image_proof_ready",
+            "image_proof_ready",
+        ),
+    )
+
+    assert summary["checks"]["prerequisite_proof_surfaces"][
+        "repo_target_runner_can_close_official_restore_worker_image_proof_only"
+    ] is False
+    assert summary["stop_line"]["restore_prerequisite_proof_surfaces_ready"] is False
+
+
+def test_missing_stage_swap_upload_transfer_boundary_fails_prerequisite_surface():
+    module = _load_module()
+    stage_swap = (
+        REPO_ROOT / "scripts/audit_backend_rust_restore_stage_swap_parity_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_stage_swap_parity_audit=stage_swap.replace(
+            "uploads_extraction_owner_transfer_ready",
+            "uploads_transfer_ready",
+        ),
+    )
+
+    assert summary["checks"]["prerequisite_proof_surfaces"][
+        "stage_swap_audit_keeps_upload_transfer_false_until_live_handoff"
+    ] is False
+    assert summary["stop_line"]["restore_prerequisite_proof_surfaces_ready"] is False
+
+
+def test_docs_missing_command_fails_docs_index():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "audit_backend_rust_restore_after_effects_rollback_acceptance.py",
+            "restore_after_effects_command_removed.py",
+        ),
+    )
+
+    assert summary["checks"]["docs"][
+        "verification_indexes_restore_after_effects_command_and_missing_items"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_required_proof_shape_statuses_must_stay_missing_until_live_evidence():
+    module = _load_module()
+    proof_shape = module.required_proof_shape()
+
+    assert all(item["status"] == "missing" for item in proof_shape)
+    assert {item["id"] for item in proof_shape} == {
+        "official_restore_worker_image_proof",
+        "rust_restore_execution_effects_packet",
+        "same_effects_python_rollback_visibility",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback",
+        "external_storage_signoff_for_restore_transfer",
+        "route_owner_manifest_restore_storage_flip",
+    }

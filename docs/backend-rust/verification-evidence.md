@@ -1091,6 +1091,35 @@ This verification maps the repo-target image proof boundary only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
+## Restore after-effects rollback acceptance proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py --artifacts-dir .omx/artifacts/restore-after-effects-rollback-acceptance-shape`
+
+Result:
+
+- PASS: `restore_after_effects_rollback_acceptance_shape_ready=true`.
+- REQUIRED / MISSING: `official_restore_worker_image_proof`.
+- REQUIRED / MISSING: `rust_restore_execution_effects_packet`.
+- REQUIRED / MISSING: `same_effects_python_rollback_visibility`.
+- REQUIRED / MISSING:
+  `no_dual_consumer_or_duplicate_closeout_after_rollback`.
+- REQUIRED / MISSING: `external_storage_signoff_for_restore_transfer`.
+- REQUIRED / MISSING: `route_owner_manifest_restore_storage_flip`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+This verification defines the acceptance shape only:
+
+- it does **not** prove rollback after Rust restore effects
+- it does **not** prove uploads extraction owner transfer
+- it does **not** prove restore runtime handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run

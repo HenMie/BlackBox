@@ -99,7 +99,7 @@ def audit_runtime_restore_rollback_contracts(
             in trigger["in_flight_rollback_policy"]
             and "disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ"
             in trigger["in_flight_rollback_policy"]
-            and "future Rust restore executor must not run in parallel"
+            and "Rust restore executor and Python restore_user_task must not run in parallel"
             in trigger["dual_completion_window"]
         ),
         "restore_executor_contract_keeps_python_rollback_and_dead_letter_policy": (
