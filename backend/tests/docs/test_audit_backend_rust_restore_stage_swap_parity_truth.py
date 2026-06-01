@@ -75,8 +75,129 @@ def test_restore_stage_swap_parity_truth_ready_but_live_handoff_false():
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["restore_stage_swap_current"] == {
+        "restore_stage_swap_parity_current_ready": False,
+        "stage_and_swap_parity_ready": False,
+        "restore_import_identity_echo_ready": False,
+        "python_fallback_visibility_ready": False,
+        "restore_stage_swap_dependency_chain_ready": False,
+        "restore_stage_swap_nonclaims_preserved": False,
+    }
     assert "plan/parity evidence only" in summary["conclusion"]
     assert "remain false" in summary["conclusion"]
+
+
+def _restore_stage_swap_summary(
+    *,
+    stage_and_swap_parity: dict | None = None,
+    restore_import_identity_echo: dict | None = None,
+    python_fallback_visibility: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "restore-stage-swap-parity/evidence.json",
+    }
+    return {
+        "stage_and_swap_parity": stage_and_swap_parity or dict(evidence),
+        "restore_import_identity_echo": restore_import_identity_echo
+        or dict(evidence),
+        "python_fallback_visibility": python_fallback_visibility or dict(evidence),
+        "stop_line": stop_line
+        or {
+            "restore_stage_swap_parity_truth_ready": True,
+            "stage_and_swap_parity_plan_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove live uploads extraction owner transfer.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_restore_stage_swap_summary_can_satisfy_parity_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_stage_swap_summary=_restore_stage_swap_summary(),
+    )
+
+    assert summary["restore_stage_swap_current"] == {
+        "restore_stage_swap_parity_current_ready": True,
+        "stage_and_swap_parity_ready": True,
+        "restore_import_identity_echo_ready": True,
+        "python_fallback_visibility_ready": True,
+        "restore_stage_swap_dependency_chain_ready": True,
+        "restore_stage_swap_nonclaims_preserved": True,
+    }
+    assert summary["restore_stage_swap_gates"]["stage_and_swap_parity_ready"] is True
+    assert summary["restore_stage_swap_gates"][
+        "uploads_extraction_owner_transfer_ready"
+    ] is False
+    assert summary["restore_stage_swap_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+
+
+def test_restore_stage_swap_summary_rejects_missing_parity_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_stage_swap_summary=_restore_stage_swap_summary(
+            stage_and_swap_parity={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["restore_stage_swap_current"][
+        "stage_and_swap_parity_ready"
+    ] is False
+    assert summary["restore_stage_swap_current"][
+        "restore_stage_swap_parity_current_ready"
+    ] is False
+
+
+def test_restore_stage_swap_summary_rejects_missing_plan_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_stage_swap_summary=_restore_stage_swap_summary(
+            stop_line={
+                "restore_stage_swap_parity_truth_ready": True,
+                "stage_and_swap_parity_plan_ready": False,
+            },
+        ),
+    )
+
+    assert summary["restore_stage_swap_current"][
+        "restore_stage_swap_dependency_chain_ready"
+    ] is False
+    assert summary["restore_stage_swap_current"][
+        "restore_stage_swap_parity_current_ready"
+    ] is False
+
+
+def test_restore_stage_swap_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_stage_swap_summary=_restore_stage_swap_summary(
+            non_claims=["Uploads extraction owner transfer is complete."],
+        ),
+    )
+
+    assert summary["restore_stage_swap_current"][
+        "restore_stage_swap_nonclaims_preserved"
+    ] is False
+    assert summary["restore_stage_swap_current"][
+        "restore_stage_swap_parity_current_ready"
+    ] is False
 
 
 def test_missing_rust_preflight_before_touching_scratch_fails_helper_gate():

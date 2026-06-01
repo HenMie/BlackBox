@@ -17,6 +17,9 @@ PYTHON_BACKUP_RESTORE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_back
 PYTHON_RUST_CANDIDATE_WRITE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_rust_candidate_write.py"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RESTORE_STAGE_SWAP_PARITY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-stage-swap-parity-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -48,6 +51,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -211,7 +223,8 @@ def audit_python_upload_stage_guard(
             "if not normalized.startswith(\"uploads/\")",
             "candidate_path = (uploads_root / rel_path).resolve(strict=False)",
             "if not candidate_path.is_relative_to(uploads_root)",
-            "if not candidate_path.is_file()",
+            "if candidate_path.is_file()",
+            "visible_files.append(normalized)",
             "Rust restore upload-stage response matched Python restore upload plan but staged files were not visible under the Python uploads directory",
             "Rust import upload-stage response matched Python import upload plan but staged files were not visible under the Python uploads directory",
         ),
@@ -346,6 +359,72 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_stage_swap_parity_current_summary_gates(
+    restore_stage_swap_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_stage_swap_summary:
+        return {
+            "restore_stage_swap_parity_current_ready": False,
+            "stage_and_swap_parity_ready": False,
+            "restore_import_identity_echo_ready": False,
+            "python_fallback_visibility_ready": False,
+            "restore_stage_swap_dependency_chain_ready": False,
+            "restore_stage_swap_nonclaims_preserved": False,
+        }
+
+    parity_ready = _evidence_ref_ready(
+        restore_stage_swap_summary.get("stage_and_swap_parity")
+    )
+    identity_ready = _evidence_ref_ready(
+        restore_stage_swap_summary.get("restore_import_identity_echo")
+    )
+    fallback_visibility_ready = _evidence_ref_ready(
+        restore_stage_swap_summary.get("python_fallback_visibility")
+    )
+
+    stop_line = restore_stage_swap_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_stage_swap_parity_truth_ready") is True
+        and stop_line.get("stage_and_swap_parity_plan_ready") is True
+    )
+
+    non_claims = " ".join(restore_stage_swap_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove live uploads extraction owner transfer." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        parity_ready
+        and identity_ready
+        and fallback_visibility_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_stage_swap_parity_current_ready": current_ready,
+        "stage_and_swap_parity_ready": parity_ready,
+        "restore_import_identity_echo_ready": identity_ready,
+        "python_fallback_visibility_ready": fallback_visibility_ready,
+        "restore_stage_swap_dependency_chain_ready": dependency_ready,
+        "restore_stage_swap_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     rust_restore_archive_rs: str,
@@ -357,6 +436,7 @@ def build_summary(
     python_rust_candidate_write_tests: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_stage_swap_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rust_helper = audit_rust_stage_swap_helper(rust_restore_archive_rs)
     rust_routes = audit_rust_upload_stage_routes(api_shell_app_rs)
@@ -372,6 +452,9 @@ def build_summary(
         python_rust_candidate_write_tests=python_rust_candidate_write_tests,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    restore_stage_swap_current = restore_stage_swap_parity_current_summary_gates(
+        restore_stage_swap_summary
+    )
 
     stop_line = {
         "rust_stage_swap_helper_ready": all(rust_helper.values()),
@@ -396,6 +479,9 @@ def build_summary(
             "python_rust_candidate_write_tests": display_path(PYTHON_RUST_CANDIDATE_WRITE_TESTS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "restore_stage_swap_parity_current_summary": display_path(
+                RESTORE_STAGE_SWAP_PARITY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "rust_stage_swap_helper": rust_helper,
@@ -404,8 +490,10 @@ def build_summary(
             "python_stage_swap_guard": python_guard,
             "tests": tests,
             "docs": docs,
+            "restore_stage_swap_current": restore_stage_swap_current,
         },
         "stop_line": stop_line,
+        "restore_stage_swap_current": restore_stage_swap_current,
         "restore_stage_swap_gates": {
             "restore_stage_swap_parity_truth_ready": stop_line[
                 "restore_stage_swap_parity_truth_ready"
@@ -413,7 +501,9 @@ def build_summary(
             "stage_and_swap_parity_plan_ready": stop_line[
                 "restore_stage_swap_parity_truth_ready"
             ],
-            "stage_and_swap_parity_ready": False,
+            "stage_and_swap_parity_ready": restore_stage_swap_current[
+                "stage_and_swap_parity_ready"
+            ],
             "uploads_extraction_owner_transfer_ready": False,
             "rollback_after_rust_restore_effects_ready": False,
             "restore_runtime_handoff_ready": False,
@@ -455,6 +545,9 @@ def main() -> int:
         python_rust_candidate_write_tests=_read(PYTHON_RUST_CANDIDATE_WRITE_TESTS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_stage_swap_summary=_read_json_if_exists(
+            RESTORE_STAGE_SWAP_PARITY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
