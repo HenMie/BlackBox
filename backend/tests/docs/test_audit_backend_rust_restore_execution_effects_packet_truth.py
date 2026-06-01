@@ -42,6 +42,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "restore_execution_effects_packet_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -89,6 +90,103 @@ def test_restore_execution_effects_packet_shape_ready_but_live_packet_false():
         for claim in summary["non_claims"]
     )
     assert "remain false" in summary["conclusion"]
+
+
+def _live_packet_summary(*, non_claims: list[str] | None = None, packet: dict | None = None):
+    packet = packet or {
+        "user_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "filename": "backup.zip",
+        "status": "ok",
+        "staged_upload_files": ["uploads/images/rust-restored.png"],
+        "replaced_existing_uploads": True,
+        "queued_rebuild_jobs": [{"character_id": "c", "job_id": "j"}],
+        "warnings": [],
+        "error": None,
+        "closeout_result": {
+            "status": "ok",
+            "staged_upload_files": ["uploads/images/rust-restored.png"],
+            "queued_rebuild_jobs": [{"character_id": "c", "job_id": "j"}],
+        },
+        "closeout_error_message": None,
+    }
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+        },
+        "execution_effects_packet": packet,
+        "non_claims": non_claims
+        or [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove uploads extraction owner transfer.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_live_packet_summary_can_satisfy_execution_effects_packet_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_live_packet_summary(),
+    )
+
+    assert summary["checks"]["restore_execution_effects_live_packet"] == {
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "live_packet_field_shape_ready": True,
+        "live_packet_nonclaims_preserved": True,
+    }
+    assert summary["restore_execution_effects_packet_gates"][
+        "official_restore_worker_image_proof_ready"
+    ] is True
+    assert summary["restore_execution_effects_packet_gates"][
+        "rust_restore_execution_effects_packet_ready"
+    ] is True
+    assert summary["restore_execution_effects_packet_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["restore_execution_effects_packet_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_live_packet_summary_without_nonclaims_does_not_satisfy_packet_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_live_packet_summary(
+            non_claims=["Restore runtime handoff is ready."]
+        ),
+    )
+
+    assert summary["checks"]["restore_execution_effects_live_packet"][
+        "live_packet_nonclaims_preserved"
+    ] is False
+    assert summary["restore_execution_effects_packet_gates"][
+        "rust_restore_execution_effects_packet_ready"
+    ] is False
+
+
+def test_live_packet_summary_without_staged_uploads_does_not_satisfy_packet_gate():
+    module = _load_module()
+    packet = _live_packet_summary()["execution_effects_packet"]
+    packet["staged_upload_files"] = []
+    packet["closeout_result"]["staged_upload_files"] = []
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_live_packet_summary(packet=packet),
+    )
+
+    assert summary["checks"]["restore_execution_effects_live_packet"][
+        "live_packet_field_shape_ready"
+    ] is False
+    assert summary["restore_execution_effects_packet_gates"][
+        "rust_restore_execution_effects_packet_ready"
+    ] is False
 
 
 def test_missing_restore_execute_filename_identity_fails_identity_packet_gate():

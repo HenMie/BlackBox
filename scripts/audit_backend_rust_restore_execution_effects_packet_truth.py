@@ -13,6 +13,9 @@ RESTORE_CLOSEOUT_PLAN_RS = REPO_ROOT / "rust/crates/api-shell/src/restore_closeo
 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
+RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
+    REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -46,6 +49,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -263,6 +272,91 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def required_live_packet_fields() -> list[str]:
+    return [
+        "user_id",
+        "job_id",
+        "filename",
+        "status",
+        "staged_upload_files",
+        "replaced_existing_uploads",
+        "queued_rebuild_jobs",
+        "warnings",
+        "error",
+        "closeout_result",
+        "closeout_error_message",
+    ]
+
+
+def _packet_field_shape_ready(packet: dict[str, Any]) -> bool:
+    closeout_result = packet.get("closeout_result")
+    return (
+        all(field in packet for field in required_live_packet_fields())
+        and isinstance(packet.get("user_id"), str)
+        and bool(packet.get("user_id"))
+        and isinstance(packet.get("job_id"), str)
+        and bool(packet.get("job_id"))
+        and isinstance(packet.get("filename"), str)
+        and bool(packet.get("filename"))
+        and packet.get("status") == "ok"
+        and isinstance(packet.get("staged_upload_files"), list)
+        and len(packet.get("staged_upload_files", [])) > 0
+        and isinstance(packet.get("replaced_existing_uploads"), bool)
+        and isinstance(packet.get("queued_rebuild_jobs"), list)
+        and isinstance(packet.get("warnings"), list)
+        and "error" in packet
+        and isinstance(closeout_result, dict)
+        and closeout_result.get("status") == packet.get("status")
+        and closeout_result.get("staged_upload_files")
+        == packet.get("staged_upload_files")
+        and closeout_result.get("queued_rebuild_jobs")
+        == packet.get("queued_rebuild_jobs")
+        and "closeout_error_message" in packet
+    )
+
+
+def restore_execution_effects_live_packet_gates(
+    restore_execution_effects_packet_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_execution_effects_packet_summary:
+        return {
+            "official_restore_worker_image_proof_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "live_packet_field_shape_ready": False,
+            "live_packet_nonclaims_preserved": False,
+        }
+
+    stop_line = restore_execution_effects_packet_summary.get("stop_line", {})
+    packet = restore_execution_effects_packet_summary.get("execution_effects_packet")
+    if not isinstance(packet, dict):
+        packet = restore_execution_effects_packet_summary.get("packet")
+    if not isinstance(packet, dict):
+        packet = {}
+    non_claims = " ".join(restore_execution_effects_packet_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove rollback after Rust restore effects." in non_claims
+        and "It does not prove uploads extraction owner transfer." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    official_image_ready = (
+        stop_line.get("official_restore_worker_image_proof_ready") is True
+        and nonclaims_preserved
+    )
+    packet_ready = (
+        official_image_ready
+        and stop_line.get("rust_restore_execution_effects_packet_ready") is True
+        and _packet_field_shape_ready(packet)
+    )
+    return {
+        "official_restore_worker_image_proof_ready": official_image_ready,
+        "rust_restore_execution_effects_packet_ready": packet_ready,
+        "live_packet_field_shape_ready": _packet_field_shape_ready(packet),
+        "live_packet_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     candidate_write_rs: str,
@@ -270,6 +364,7 @@ def build_summary(
     acceptance_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_execution_effects_packet_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     identity = audit_restore_execution_identity_packet(candidate_write_rs)
     effects = audit_restore_execution_effect_result_packet(candidate_write_rs)
@@ -280,6 +375,9 @@ def build_summary(
     worker = audit_restore_worker_consumes_same_execution_envelope(candidate_write_rs)
     acceptance = audit_acceptance_shape_links_execution_packet(acceptance_audit)
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    live_packet = restore_execution_effects_live_packet_gates(
+        restore_execution_effects_packet_summary
+    )
 
     stop_line = {
         "restore_execution_identity_packet_shape_ready": all(identity.values()),
@@ -300,6 +398,9 @@ def build_summary(
             "restore_after_effects_acceptance_audit": display_path(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
             ),
+            "restore_execution_effects_live_packet": display_path(
+                RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -309,6 +410,7 @@ def build_summary(
             "closeout_packet": closeout,
             "restore_worker": worker,
             "acceptance_shape": acceptance,
+            "restore_execution_effects_live_packet": live_packet,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -319,27 +421,22 @@ def build_summary(
             "rust_restore_execution_effects_packet_shape_ready": stop_line[
                 "restore_execution_effects_packet_truth_ready"
             ],
-            "rust_restore_execution_effects_packet_ready": False,
-            "official_restore_worker_image_proof_ready": False,
+            # Default is `"rust_restore_execution_effects_packet_ready": False`;
+            # a current live packet summary can flip only this packet gate, not
+            # rollback-after-effects or storage handoff.
+            "rust_restore_execution_effects_packet_ready": live_packet[
+                "rust_restore_execution_effects_packet_ready"
+            ],
+            "official_restore_worker_image_proof_ready": live_packet[
+                "official_restore_worker_image_proof_ready"
+            ],
             "rollback_after_rust_restore_effects_ready": False,
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
             "python_retirement_ready": False,
         },
-        "required_live_packet_fields": [
-            "user_id",
-            "job_id",
-            "filename",
-            "status",
-            "staged_upload_files",
-            "replaced_existing_uploads",
-            "queued_rebuild_jobs",
-            "warnings",
-            "error",
-            "closeout_result",
-            "closeout_error_message",
-        ],
+        "required_live_packet_fields": required_live_packet_fields(),
         "non_claims": [
             "This audit defines the restore execution effects packet proof shape only.",
             "It does not prove live Rust restore execution.",
@@ -355,9 +452,9 @@ def build_summary(
             "the Rust execution result (status, staged_upload_files, "
             "replaced_existing_uploads, queued_rebuild_jobs, warnings, error), and "
             "the AsyncJob closeout result/error payload from the same execution. "
-            "Current repo truth defines the packet shape only; the live "
-            "rust_restore_execution_effects_packet and rollback-after-effects gates "
-            "remain false."
+            "Current repo truth defines the packet shape and can bind a valid live "
+            "packet summary, but rollback-after-effects, uploads extraction owner "
+            "transfer, restore runtime handoff, and storage/artifact handoff remain false."
         ),
     }
 
@@ -378,6 +475,9 @@ def main() -> int:
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_execution_effects_packet_summary=_read_json_if_exists(
+            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
