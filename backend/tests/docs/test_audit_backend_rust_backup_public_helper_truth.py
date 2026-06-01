@@ -97,6 +97,141 @@ def test_repo_backup_public_helper_truth_audit_is_ready():
     assert "backup public-helper truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["backup_public_helper_current"] == {
+        "backup_public_helper_current_ready": False,
+        "helper_materializers_current_ready": False,
+        "route_owner_boundary_current_ready": False,
+        "write_runtime_storage_boundary_ready": False,
+        "backup_public_helper_dependency_chain_ready": False,
+        "backup_public_helper_nonclaims_preserved": False,
+    }
+
+
+def _backup_public_helper_summary(
+    *,
+    helper_materializers: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "helper_materializers": helper_materializers
+        or {
+            "ready": True,
+            "evidence_ref": "backup-public-helper/helper-materializers.json",
+        },
+        "route_owner_boundary": {
+            "ready": True,
+            "evidence_ref": "backup-public-helper/route-owner-boundary.json",
+        },
+        "write_runtime_storage_boundary": {
+            "ready": True,
+            "evidence_ref": (
+                "backup-public-helper/write-runtime-storage-boundary.json"
+            ),
+        },
+        "stop_line": stop_line
+        or {
+            "backup_public_helper_truth_ready": True,
+            "backup_public_read_gateway_ready": True,
+            "write_runtime_storage_boundaries_preserved": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove backup/export/restore write ownership handoff.",
+            "It does not prove backup/export/restore runtime ownership handoff.",
+            (
+                "It does not prove export file-serving or archive/storage "
+                "ownership handoff."
+            ),
+            "It does not prove restore/import executor handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_backup_public_helper_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_helper_summary=_backup_public_helper_summary(),
+    )
+
+    assert summary["backup_public_helper_current"] == {
+        "backup_public_helper_current_ready": True,
+        "helper_materializers_current_ready": True,
+        "route_owner_boundary_current_ready": True,
+        "write_runtime_storage_boundary_ready": True,
+        "backup_public_helper_dependency_chain_ready": True,
+        "backup_public_helper_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is True
+    assert "backup public-helper truth is now explicit" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_backup_public_helper_summary_rejects_missing_materializer_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_helper_summary=_backup_public_helper_summary(
+            helper_materializers={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["backup_public_helper_current"][
+        "helper_materializers_current_ready"
+    ] is False
+    assert summary["backup_public_helper_current"][
+        "backup_public_helper_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is True
+
+
+def test_backup_public_helper_summary_rejects_missing_backup_read_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_helper_summary=_backup_public_helper_summary(
+            stop_line={
+                "backup_public_helper_truth_ready": True,
+                "backup_public_read_gateway_ready": False,
+                "write_runtime_storage_boundaries_preserved": True,
+            },
+        ),
+    )
+
+    assert summary["backup_public_helper_current"][
+        "backup_public_helper_dependency_chain_ready"
+    ] is False
+    assert summary["backup_public_helper_current"][
+        "backup_public_helper_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is True
+
+
+def test_backup_public_helper_summary_rejects_write_owner_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_helper_summary=_backup_public_helper_summary(
+            non_claims=[
+                (
+                    "Backup public-helper evidence proves backup/export/restore "
+                    "write ownership handoff."
+                )
+            ],
+        ),
+    )
+
+    assert summary["backup_public_helper_current"][
+        "backup_public_helper_nonclaims_preserved"
+    ] is False
+    assert summary["backup_public_helper_current"][
+        "backup_public_helper_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is True
 
 
 def test_backup_router_missing_export_start_helper_fails_audit():

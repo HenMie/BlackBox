@@ -18,6 +18,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKUP_PUBLIC_HELPER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/backup-public-helper-current/summary.json"
+)
 RUST_CONTRACT_FILES = {
     "export_start": REPO_ROOT / "rust/crates/api-shell/src/async_job_export_start.rs",
     "restore_start": REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_start.rs",
@@ -64,6 +67,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -431,6 +443,83 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def backup_public_helper_current_summary_gates(
+    backup_public_helper_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not backup_public_helper_summary:
+        return {
+            "backup_public_helper_current_ready": False,
+            "helper_materializers_current_ready": False,
+            "route_owner_boundary_current_ready": False,
+            "write_runtime_storage_boundary_ready": False,
+            "backup_public_helper_dependency_chain_ready": False,
+            "backup_public_helper_nonclaims_preserved": False,
+        }
+
+    helper_materializers_ready = _evidence_ref_ready(
+        backup_public_helper_summary.get("helper_materializers")
+    )
+    route_owner_boundary_ready = _evidence_ref_ready(
+        backup_public_helper_summary.get("route_owner_boundary")
+    )
+    write_runtime_storage_boundary_ready = _evidence_ref_ready(
+        backup_public_helper_summary.get("write_runtime_storage_boundary")
+    )
+
+    stop_line = backup_public_helper_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("backup_public_helper_truth_ready") is True
+        and stop_line.get("backup_public_read_gateway_ready") is True
+        and stop_line.get("write_runtime_storage_boundaries_preserved") is True
+    )
+
+    non_claims_value = backup_public_helper_summary.get("non_claims", [])
+    non_claims = (
+        " ".join(non_claims_value)
+        if isinstance(non_claims_value, list)
+        else str(non_claims_value)
+    )
+    nonclaims_preserved = (
+        "It does not prove backup/export/restore write ownership handoff."
+        in non_claims
+        and "It does not prove backup/export/restore runtime ownership handoff."
+        in non_claims
+        and "It does not prove export file-serving or archive/storage ownership handoff."
+        in non_claims
+        and "It does not prove restore/import executor handoff." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        helper_materializers_ready
+        and route_owner_boundary_ready
+        and write_runtime_storage_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "backup_public_helper_current_ready": current_ready,
+        "helper_materializers_current_ready": helper_materializers_ready,
+        "route_owner_boundary_current_ready": route_owner_boundary_ready,
+        "write_runtime_storage_boundary_ready": write_runtime_storage_boundary_ready,
+        "backup_public_helper_dependency_chain_ready": dependency_ready,
+        "backup_public_helper_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_router: str,
@@ -444,6 +533,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     rust_contract_texts: dict[str, str],
+    backup_public_helper_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     router = audit_backup_router(backup_router, backup_router_tests)
     rust_client = audit_rust_candidate_write(rust_candidate_write)
@@ -454,6 +544,9 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    backup_public_helper_current = backup_public_helper_current_summary_gates(
+        backup_public_helper_summary
+    )
 
     stop_line = {
         "backup_router_ready": all(router.values()),
@@ -505,6 +598,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "backup_public_helper_current_summary": display_path(
+                BACKUP_PUBLIC_HELPER_CURRENT_SUMMARY
+            ),
             "rust_contracts": {
                 name: display_path(path) for name, path in RUST_CONTRACT_FILES.items()
             },
@@ -519,7 +615,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "backup_public_helper_current": backup_public_helper_current,
         },
+        "backup_public_helper_current": backup_public_helper_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -554,6 +652,9 @@ def main() -> int:
         rust_contract_texts={
             name: _read(path) for name, path in RUST_CONTRACT_FILES.items()
         },
+        backup_public_helper_summary=_read_json_if_exists(
+            BACKUP_PUBLIC_HELPER_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
