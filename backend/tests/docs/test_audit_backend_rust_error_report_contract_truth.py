@@ -58,6 +58,118 @@ def test_error_report_contract_truth_audit_is_ready_and_nonclaim():
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "existing exact-match /api/v1/error-reports" in summary["conclusion"]
     assert "reference comparison for create-shape parity only" in summary["conclusion"]
+    assert summary["error_report_current"] == {
+        "error_report_current_ready": False,
+        "exact_create_exception_ready": False,
+        "route_family_boundary_current_ready": False,
+        "cleanup_boundary_current_ready": False,
+        "error_report_dependency_chain_ready": False,
+        "error_report_nonclaims_preserved": False,
+    }
+
+
+def _error_report_summary(
+    *,
+    cleanup_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "exact_create_exception": {
+            "ready": True,
+            "evidence_ref": "error-report/exact-create-exception.json",
+        },
+        "route_family_boundary": {
+            "ready": True,
+            "evidence_ref": "error-report/route-family-boundary.json",
+        },
+        "cleanup_boundary": cleanup_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "error-report/python-cleanup-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "error_report_contract_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "python_cleanup_boundary_preserved": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove long-tail CRUD cutover.",
+            "It does not prove admin/error-log cleanup worker ownership transfer.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_error_report_summary_can_satisfy_exact_create_exception_only():
+    module = _load_module()
+    summary = _summary(module, error_report_summary=_error_report_summary())
+
+    assert summary["error_report_current"] == {
+        "error_report_current_ready": True,
+        "exact_create_exception_ready": True,
+        "route_family_boundary_current_ready": True,
+        "cleanup_boundary_current_ready": True,
+        "error_report_dependency_chain_ready": True,
+        "error_report_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["error_report_contract_truth_ready"] is True
+    assert "cleanup ownership as a boundary marker" in summary["conclusion"]
+
+
+def test_error_report_summary_rejects_missing_cleanup_boundary_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        error_report_summary=_error_report_summary(
+            cleanup_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["error_report_current"]["cleanup_boundary_current_ready"] is False
+    assert summary["error_report_current"]["error_report_current_ready"] is False
+    assert summary["stop_line"]["error_report_contract_truth_ready"] is True
+
+
+def test_error_report_summary_rejects_missing_broad_api_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        error_report_summary=_error_report_summary(
+            stop_line={
+                "error_report_contract_truth_ready": True,
+                "broad_api_default_unchanged": False,
+                "python_cleanup_boundary_preserved": True,
+            },
+        ),
+    )
+
+    assert summary["error_report_current"][
+        "error_report_dependency_chain_ready"
+    ] is False
+    assert summary["error_report_current"]["error_report_current_ready"] is False
+    assert summary["stop_line"]["error_report_contract_truth_ready"] is True
+
+
+def test_error_report_summary_rejects_cleanup_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        error_report_summary=_error_report_summary(
+            non_claims=[
+                "Error-report create exception proves cleanup worker ownership transfer."
+            ],
+        ),
+    )
+
+    assert summary["error_report_current"][
+        "error_report_nonclaims_preserved"
+    ] is False
+    assert summary["error_report_current"]["error_report_current_ready"] is False
+    assert summary["stop_line"]["error_report_contract_truth_ready"] is True
 
 
 def test_error_report_contract_truth_rejects_missing_context_guard():

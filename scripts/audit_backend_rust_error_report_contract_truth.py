@@ -23,6 +23,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ERROR_REPORT_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/error-report-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -58,6 +61,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -306,6 +318,74 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def error_report_current_summary_gates(
+    error_report_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not error_report_summary:
+        return {
+            "error_report_current_ready": False,
+            "exact_create_exception_ready": False,
+            "route_family_boundary_current_ready": False,
+            "cleanup_boundary_current_ready": False,
+            "error_report_dependency_chain_ready": False,
+            "error_report_nonclaims_preserved": False,
+        }
+
+    exact_create_ready = _evidence_ref_ready(
+        error_report_summary.get("exact_create_exception")
+    )
+    route_boundary_ready = _evidence_ref_ready(
+        error_report_summary.get("route_family_boundary")
+    )
+    cleanup_boundary_ready = _evidence_ref_ready(
+        error_report_summary.get("cleanup_boundary")
+    )
+
+    stop_line = error_report_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("error_report_contract_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("python_cleanup_boundary_preserved") is True
+    )
+
+    non_claims = " ".join(error_report_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove long-tail CRUD cutover." in non_claims
+        and "It does not prove admin/error-log cleanup worker ownership transfer."
+        in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        exact_create_ready
+        and route_boundary_ready
+        and cleanup_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "error_report_current_ready": current_ready,
+        "exact_create_exception_ready": exact_create_ready,
+        "route_family_boundary_current_ready": route_boundary_ready,
+        "cleanup_boundary_current_ready": cleanup_boundary_ready,
+        "error_report_dependency_chain_ready": dependency_ready,
+        "error_report_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     router: str,
@@ -321,6 +401,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    error_report_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     reference_checks = audit_python_error_report_truth(
         router=router, schema=schema, service=service, model=model
@@ -340,6 +421,7 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    error_report_current = error_report_current_summary_gates(error_report_summary)
     stop_line = {
         "python_frontend_create_reference_ready": all(reference_checks.values()),
         "rust_error_report_contract_ready": all(rust_checks.values()),
@@ -362,13 +444,16 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "error_report_current_summary": display_path(ERROR_REPORT_CURRENT_SUMMARY),
         },
         "checks": {
             "python_frontend_create_reference": reference_checks,
             "rust_error_report_contracts": rust_checks,
             "route_family_boundary": boundary_checks,
             "docs_index": docs_checks,
+            "error_report_current": error_report_current,
         },
+        "error_report_current": error_report_current,
         "stop_line": stop_line,
         "non_claims": [
             "not long-tail CRUD cutover",
@@ -407,6 +492,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        error_report_summary=_read_json_if_exists(ERROR_REPORT_CURRENT_SUMMARY),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "summary.json").write_text(
