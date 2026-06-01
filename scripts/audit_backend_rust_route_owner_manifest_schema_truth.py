@@ -21,6 +21,9 @@ NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ROUTE_OWNER_MANIFEST_SCHEMA_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/route-owner-manifest-schema-current/summary.json"
+)
 
 REQUIRED_SCHEMA_FIELDS = [
     "route_family",
@@ -113,6 +116,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -396,6 +408,81 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def route_owner_manifest_schema_current_summary_gates(
+    schema_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not schema_summary:
+        return {
+            "route_owner_manifest_schema_current_ready": False,
+            "schema_evidence_ready": False,
+            "manifest_schema_review_ready": False,
+            "schema_dependency_chain_ready": False,
+            "route_owner_schema_nonclaims_preserved": False,
+        }
+
+    schema_evidence_ready = _evidence_ref_ready(schema_summary.get("schema_evidence"))
+    review_ready = _approval_ref_ready(schema_summary.get("manifest_schema_review"))
+
+    stop_line = schema_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("contract_schema_ready") is True
+        and stop_line.get("audit_commands_and_nginx_knobs_ready") is True
+        and stop_line.get("phase_gates_and_stop_lines_ready") is True
+        and stop_line.get("manifest_pointer_ready") is True
+        and stop_line.get("docs_index_ready") is True
+        and stop_line.get("g004_schema_gate_ready") is True
+    )
+
+    non_claims = " ".join(schema_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove route-family owner transfer." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove runtime/scheduler handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        schema_evidence_ready
+        and review_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "route_owner_manifest_schema_current_ready": current_ready,
+        "schema_evidence_ready": schema_evidence_ready,
+        "manifest_schema_review_ready": review_ready,
+        "schema_dependency_chain_ready": dependency_ready,
+        "route_owner_schema_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     public_route_family_contracts_rs: str,
@@ -405,6 +492,7 @@ def build_summary(
     entrypoint: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    route_owner_manifest_schema_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     schema_audit = audit_contract_schema(
         public_route_family_contracts_rs, public_route_family_fixture
@@ -419,6 +507,11 @@ def build_summary(
     docs_audit = audit_readme_and_verification_evidence(
         readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    route_owner_manifest_schema_current = (
+        route_owner_manifest_schema_current_summary_gates(
+            route_owner_manifest_schema_summary
+        )
     )
 
     stop_line = {
@@ -442,6 +535,9 @@ def build_summary(
             "entrypoint": display_path(DOCKER_ENTRYPOINT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "route_owner_manifest_schema_current_summary": display_path(
+                ROUTE_OWNER_MANIFEST_SCHEMA_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "contract_schema": schema_audit,
@@ -449,7 +545,9 @@ def build_summary(
             "phase_gates_and_stop_lines": phase_stop_audit,
             "manifest_pointer": manifest_audit,
             "docs_index": docs_audit,
+            "route_owner_manifest_schema_current": route_owner_manifest_schema_current,
         },
+        "route_owner_manifest_schema_current": route_owner_manifest_schema_current,
         "stop_line": stop_line,
         "conclusion": (
             "Route-owner manifest schema truth is machine-verifiable as a "
@@ -491,6 +589,9 @@ def main() -> int:
         entrypoint=_read(DOCKER_ENTRYPOINT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        route_owner_manifest_schema_summary=_read_json_if_exists(
+            ROUTE_OWNER_MANIFEST_SCHEMA_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "route-owner-manifest-schema-truth-summary.json").write_text(
