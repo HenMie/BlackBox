@@ -64,8 +64,137 @@ def test_restore_no_dual_consumer_truth_is_ready():
         "restore_executor_live_handoff_ready": False,
         "restore_runtime_handoff_ready": False,
     }
+    assert summary["restore_no_dual_consumer_current"] == {
+        "restore_no_dual_consumer_current_ready": False,
+        "restore_executor_live_handoff_ready": False,
+        "python_old_restore_consumer_shutdown_proof_ready": False,
+        "queue_drain_no_dual_consumer_observation_ready": False,
+        "restore_no_dual_consumer_dependency_chain_ready": False,
+        "restore_no_dual_consumer_nonclaims_preserved": False,
+    }
     assert "Restore no-dual-consumer guard truth is explicit and executable" in summary["conclusion"]
     assert "unit-level guard evidence only" in summary["conclusion"]
+
+
+def _restore_no_dual_consumer_summary(
+    *,
+    restore_executor_live_handoff: dict | None = None,
+    python_old_restore_consumer_shutdown_proof: dict | None = None,
+    queue_drain_no_dual_consumer_observation: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "restore-no-dual-consumer/evidence.json",
+    }
+    return {
+        "restore_executor_live_handoff": restore_executor_live_handoff
+        or dict(evidence),
+        "python_old_restore_consumer_shutdown_proof": (
+            python_old_restore_consumer_shutdown_proof or dict(evidence)
+        ),
+        "queue_drain_no_dual_consumer_observation": (
+            queue_drain_no_dual_consumer_observation or dict(evidence)
+        ),
+        "stop_line": stop_line
+        or {
+            "restore_no_dual_consumer_truth_ready": True,
+            "restore_no_dual_consumer_guard_ready": True,
+            "python_old_restore_consumer_shutdown_guard_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove restore runtime handoff.",
+            "It does not prove restore/import closeout handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_restore_no_dual_consumer_summary_can_satisfy_live_observation_gates_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_no_dual_consumer_summary=_restore_no_dual_consumer_summary(),
+    )
+
+    assert summary["restore_no_dual_consumer_current"] == {
+        "restore_no_dual_consumer_current_ready": True,
+        "restore_executor_live_handoff_ready": True,
+        "python_old_restore_consumer_shutdown_proof_ready": True,
+        "queue_drain_no_dual_consumer_observation_ready": True,
+        "restore_no_dual_consumer_dependency_chain_ready": True,
+        "restore_no_dual_consumer_nonclaims_preserved": True,
+    }
+    assert summary["restore_worker_handoff_gates"][
+        "restore_executor_live_handoff_ready"
+    ] is True
+    assert summary["restore_worker_handoff_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+
+
+def test_restore_no_dual_consumer_summary_rejects_missing_executor_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_no_dual_consumer_summary=_restore_no_dual_consumer_summary(
+            restore_executor_live_handoff={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_executor_live_handoff_ready"
+    ] is False
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_no_dual_consumer_current_ready"
+    ] is False
+    assert summary["restore_worker_handoff_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+
+
+def test_restore_no_dual_consumer_summary_rejects_missing_guard_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_no_dual_consumer_summary=_restore_no_dual_consumer_summary(
+            stop_line={
+                "restore_no_dual_consumer_truth_ready": True,
+                "restore_no_dual_consumer_guard_ready": True,
+                "python_old_restore_consumer_shutdown_guard_ready": False,
+            },
+        ),
+    )
+
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_no_dual_consumer_dependency_chain_ready"
+    ] is False
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_no_dual_consumer_current_ready"
+    ] is False
+
+
+def test_restore_no_dual_consumer_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_no_dual_consumer_summary=_restore_no_dual_consumer_summary(
+            non_claims=["Restore runtime handoff is complete."],
+        ),
+    )
+
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_no_dual_consumer_nonclaims_preserved"
+    ] is False
+    assert summary["restore_no_dual_consumer_current"][
+        "restore_no_dual_consumer_current_ready"
+    ] is False
 
 
 def test_restore_python_guard_missing_mode_flag_fails_audit():

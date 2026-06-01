@@ -17,6 +17,9 @@ REQUIRED_PATHS = [
 ]
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 BACKUP_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+RESTORE_NO_DUAL_CONSUMER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-no-dual-consumer-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -45,6 +48,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -303,6 +315,78 @@ def audit_readme(readme: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_no_dual_consumer_current_summary_gates(
+    restore_no_dual_consumer_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_no_dual_consumer_summary:
+        return {
+            "restore_no_dual_consumer_current_ready": False,
+            "restore_executor_live_handoff_ready": False,
+            "python_old_restore_consumer_shutdown_proof_ready": False,
+            "queue_drain_no_dual_consumer_observation_ready": False,
+            "restore_no_dual_consumer_dependency_chain_ready": False,
+            "restore_no_dual_consumer_nonclaims_preserved": False,
+        }
+
+    executor_ready = _evidence_ref_ready(
+        restore_no_dual_consumer_summary.get("restore_executor_live_handoff")
+    )
+    old_consumer_shutdown_ready = _evidence_ref_ready(
+        restore_no_dual_consumer_summary.get(
+            "python_old_restore_consumer_shutdown_proof"
+        )
+    )
+    queue_no_dual_ready = _evidence_ref_ready(
+        restore_no_dual_consumer_summary.get(
+            "queue_drain_no_dual_consumer_observation"
+        )
+    )
+
+    stop_line = restore_no_dual_consumer_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_no_dual_consumer_truth_ready") is True
+        and stop_line.get("restore_no_dual_consumer_guard_ready") is True
+        and stop_line.get("python_old_restore_consumer_shutdown_guard_ready")
+        is True
+    )
+
+    non_claims = " ".join(restore_no_dual_consumer_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove restore/import closeout handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        executor_ready
+        and old_consumer_shutdown_ready
+        and queue_no_dual_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_no_dual_consumer_current_ready": current_ready,
+        "restore_executor_live_handoff_ready": executor_ready,
+        "python_old_restore_consumer_shutdown_proof_ready": old_consumer_shutdown_ready,
+        "queue_drain_no_dual_consumer_observation_ready": queue_no_dual_ready,
+        "restore_no_dual_consumer_dependency_chain_ready": dependency_ready,
+        "restore_no_dual_consumer_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     config: str,
@@ -313,6 +397,7 @@ def build_summary(
     storage_artifact_handoff_contracts: str,
     verification_evidence: str,
     backend_rust_readme: str,
+    restore_no_dual_consumer_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     py_guard = audit_py_restore_gating(config, backup_service, backup_service_tests)
     rs_contract = audit_rust_restore_slice(
@@ -322,6 +407,11 @@ def build_summary(
     )
     evidence = audit_verification_evidence(verification_evidence)
     readme = audit_readme(backend_rust_readme)
+    restore_no_dual_consumer_current = (
+        restore_no_dual_consumer_current_summary_gates(
+            restore_no_dual_consumer_summary
+        )
+    )
 
     stop_line = {
         "py_guard_ready": all(py_guard.values()),
@@ -338,9 +428,15 @@ def build_summary(
                 py_guard["python_restore_worker_disabled_unit_test_proves_no_db_or_restore"],
             ]
         ),
-        "python_old_restore_consumer_shutdown_proof_ready": False,
-        "queue_drain_no_dual_consumer_observation_ready": False,
-        "restore_executor_live_handoff_ready": False,
+        "python_old_restore_consumer_shutdown_proof_ready": restore_no_dual_consumer_current[
+            "python_old_restore_consumer_shutdown_proof_ready"
+        ],
+        "queue_drain_no_dual_consumer_observation_ready": restore_no_dual_consumer_current[
+            "queue_drain_no_dual_consumer_observation_ready"
+        ],
+        "restore_executor_live_handoff_ready": restore_no_dual_consumer_current[
+            "restore_executor_live_handoff_ready"
+        ],
         "restore_runtime_handoff_ready": False,
     }
 
@@ -370,14 +466,19 @@ def build_summary(
             "backup_service_tests": display_path(BACKUP_SERVICE_TESTS),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "backend_rust_readme": "docs/backend-rust/README.md",
+            "restore_no_dual_consumer_current_summary": display_path(
+                RESTORE_NO_DUAL_CONSUMER_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "python_guard": py_guard,
             "rust_contracts": rs_contract,
             "verification_evidence": evidence,
             "readme": readme,
+            "restore_no_dual_consumer_current": restore_no_dual_consumer_current,
         },
         "stop_line": stop_line,
+        "restore_no_dual_consumer_current": restore_no_dual_consumer_current,
         "restore_worker_handoff_gates": restore_worker_handoff_gates,
         "conclusion": conclusion,
     }
@@ -398,6 +499,9 @@ def main() -> int:
         storage_artifact_handoff_contracts=_read(REQUIRED_PATHS[4]),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         backend_rust_readme=_read(REPO_ROOT / "docs" / "backend-rust" / "README.md"),
+        restore_no_dual_consumer_summary=_read_json_if_exists(
+            RESTORE_NO_DUAL_CONSUMER_CURRENT_SUMMARY
+        ),
     )
 
     summary_path = artifact_dir / "summary.json"
