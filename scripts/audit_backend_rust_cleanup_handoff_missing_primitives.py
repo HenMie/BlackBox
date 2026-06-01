@@ -39,6 +39,20 @@ BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
 )
+BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-acceptance-audit/summary.json"
+)
+BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json"
+)
+EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / ".omx/artifacts/phase-e-export-stop-writing-acceptance-audit/summary.json"
+)
+EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json"
+)
 EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
@@ -475,7 +489,14 @@ def build_ready_now_next_steps() -> list[str]:
 def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
     backup_evidence: dict[str, Any] = {
         "artifact_class": "backup_artifact",
+        "rust_write_ready": False,
+        "rust_discover_or_serve_ready": False,
+        "old_owner_stop_writing_ready": False,
         "old_cleanup_path_disabled_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
+        "write_evidence": None,
+        "rollback_discover_or_serve_evidence": None,
         "evidence": None,
         "non_claim": (
             "backup-specific disabled-cleanup-window evidence does not prove global "
@@ -483,32 +504,94 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
             "storage sign-off, route-owner manifest storage flip, or Python retirement"
         ),
     }
+    if (
+        BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT.exists()
+        and BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT.exists()
+    ):
+        stop_payload = json.loads(BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT.read_text())
+        rollback_payload = json.loads(BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT.read_text())
+        accepted_scope = stop_payload.get("accepted_scope", {})
+        rollback_artifact = rollback_payload.get("accepted_backup_artifact", {})
+        same_artifact = (
+            accepted_scope.get("job_id") == rollback_artifact.get("job_id")
+            and accepted_scope.get("filename") == rollback_artifact.get("filename")
+            and accepted_scope.get("size_bytes")
+            == rollback_artifact.get("expected_size_bytes")
+        )
+        rust_write_ready = bool(
+            accepted_scope.get("artifact_class") == "backups"
+            and stop_payload.get("phase_e_complete") is False
+            and stop_payload.get("stop_line", {}).get(
+                "phase_e_backup_stop_writing_acceptance_ready"
+            )
+            is True
+        )
+        rollback_ready = bool(
+            same_artifact
+            and rollback_payload.get("stop_line", {}).get(
+                "same_accepted_backup_artifact_python_rollback_discoverable"
+            )
+            is True
+            and rollback_payload.get("stop_line", {}).get("phase_e_complete") is False
+        )
+        backup_evidence.update(
+            {
+                "rust_write_ready": rust_write_ready,
+                "rust_discover_or_serve_ready": rollback_ready,
+                "old_owner_stop_writing_ready": rust_write_ready,
+                "write_evidence": display_path(BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT),
+                "rollback_discover_or_serve_evidence": display_path(
+                    BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+                ),
+                "job_id": accepted_scope.get("job_id"),
+                "filename": accepted_scope.get("filename"),
+                "size_bytes": accepted_scope.get("size_bytes"),
+            }
+        )
     if BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT.exists():
         payload = json.loads(BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT.read_text())
         stop_line = payload.get("stop_line", {})
         accepted = payload.get("accepted_backup_artifact", {})
+        old_cleanup_path_disabled_ready = bool(
+            stop_line.get("old_cleanup_disabled_after_backup_owner_transfer")
+            is True
+            and stop_line.get(
+                "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
+            )
+            is True
+            and stop_line.get("external_storage_signoff_for_backup_transfer")
+            is False
+            and stop_line.get("phase_e_complete") is False
+        )
         backup_evidence.update(
             {
-                "old_cleanup_path_disabled_ready": bool(
-                    stop_line.get("old_cleanup_disabled_after_backup_owner_transfer")
-                    is True
-                    and stop_line.get(
-                        "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
-                    )
-                    is True
-                    and stop_line.get("external_storage_signoff_for_backup_transfer")
-                    is False
-                    and stop_line.get("phase_e_complete") is False
-                ),
+                "old_cleanup_path_disabled_ready": old_cleanup_path_disabled_ready,
+                "no_duplicate_deletion_or_orphan_ready": old_cleanup_path_disabled_ready,
                 "evidence": display_path(BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT),
                 "job_id": accepted.get("job_id"),
                 "filename": accepted.get("filename"),
             }
         )
+    backup_evidence["artifact_class_cleanup_handoff_ready"] = bool(
+        backup_evidence["rust_write_ready"]
+        and backup_evidence["rust_discover_or_serve_ready"]
+        and backup_evidence["old_owner_stop_writing_ready"]
+        and backup_evidence["old_cleanup_path_disabled_ready"]
+        and backup_evidence["no_duplicate_deletion_or_orphan_ready"]
+    )
 
     export_evidence: dict[str, Any] = {
         "artifact_class": "export_artifact",
+        "rust_write_ready": False,
+        "rust_discover_or_serve_ready": False,
+        "old_owner_stop_writing_ready": False,
         "old_cleanup_path_disabled_ready": False,
+        "cleanup_disabled_candidate_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
+        "write_evidence": None,
+        "rollback_discover_or_serve_evidence": None,
+        "cleanup_candidate_evidence": None,
         "evidence": None,
         "non_claim": (
             "fresh export cleanup-disabled candidate evidence does not prove the "
@@ -517,30 +600,74 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
             "route-owner manifest storage flip, or Python retirement"
         ),
     }
+    if (
+        EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT.exists()
+        and EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT.exists()
+    ):
+        stop_payload = json.loads(EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT.read_text())
+        rollback_payload = json.loads(EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT.read_text())
+        accepted_scope = stop_payload.get("accepted_scope", {})
+        rollback_artifact = rollback_payload.get("accepted_export_artifact", {})
+        same_artifact = (
+            accepted_scope.get("job_id") == rollback_artifact.get("job_id")
+            and accepted_scope.get("filename") == rollback_artifact.get("filename")
+            and accepted_scope.get("size_bytes")
+            == rollback_artifact.get("expected_size_bytes")
+        )
+        rust_write_ready = bool(
+            accepted_scope.get("artifact_class") == "exports"
+            and stop_payload.get("phase_e_complete") is False
+            and stop_payload.get("stop_line", {}).get(
+                "phase_e_export_stop_writing_acceptance_ready"
+            )
+            is True
+        )
+        rollback_ready = bool(
+            same_artifact
+            and rollback_payload.get("stop_line", {}).get(
+                "same_accepted_export_artifact_python_rollback_discoverable"
+            )
+            is True
+            and rollback_payload.get("stop_line", {}).get("phase_e_complete") is False
+        )
+        export_evidence.update(
+            {
+                "rust_write_ready": rust_write_ready,
+                "rust_discover_or_serve_ready": rollback_ready,
+                "old_owner_stop_writing_ready": rust_write_ready,
+                "write_evidence": display_path(EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT),
+                "rollback_discover_or_serve_evidence": display_path(
+                    EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+                ),
+                "job_id": accepted_scope.get("job_id"),
+                "filename": accepted_scope.get("filename"),
+                "size_bytes": accepted_scope.get("size_bytes"),
+            }
+        )
     if EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE.exists():
         payload = json.loads(EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE.read_text())
         stop_line = payload.get("stop_line", {})
         accepted = payload.get("accepted_export_artifact", {})
+        candidate_ready = bool(
+            stop_line.get("fresh_local_export_cleanup_disabled_window_candidate_ready")
+            is True
+            and stop_line.get("published_export_stop_writing_acceptance_ready")
+            is False
+            and stop_line.get("same_accepted_export_cleanup_disabled_window_ready")
+            is False
+            and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
+            and stop_line.get("phase_e_complete") is False
+        )
         export_evidence.update(
             {
-                "old_cleanup_path_disabled_ready": bool(
-                    stop_line.get(
-                        "fresh_local_export_cleanup_disabled_window_candidate_ready"
-                    )
-                    is True
-                    and stop_line.get("published_export_stop_writing_acceptance_ready")
-                    is False
-                    and stop_line.get(
-                        "same_accepted_export_cleanup_disabled_window_ready"
-                    )
-                    is False
-                    and stop_line.get("export_artifact_cleanup_path_packet_ready")
-                    is False
-                    and stop_line.get("phase_e_complete") is False
-                ),
+                "old_cleanup_path_disabled_ready": False,
+                "cleanup_disabled_candidate_ready": candidate_ready,
                 "evidence": display_path(EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE),
-                "job_id": accepted.get("job_id"),
-                "filename": accepted.get("filename"),
+                "cleanup_candidate_evidence": display_path(
+                    EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE
+                ),
+                "cleanup_candidate_job_id": accepted.get("job_id"),
+                "cleanup_candidate_filename": accepted.get("filename"),
                 "candidate_only": True,
             }
         )
@@ -557,6 +684,9 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
     )
     restore_evidence: dict[str, Any] = {
         "artifact_class": "restore_artifact",
+        "rust_write_ready": False,
+        "rust_discover_or_serve_ready": False,
+        "old_owner_stop_writing_ready": False,
         "restore_no_dual_consumer_guard_ready": (
             "restore_no_dual_consumer_truth_ready" in restore_audit_source
         ),
@@ -571,6 +701,8 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
         ),
         "python_old_restore_consumer_shutdown_proof_ready": False,
         "old_cleanup_path_disabled_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
         "evidence": display_path(RESTORE_NO_DUAL_CONSUMER_AUDIT)
         if RESTORE_NO_DUAL_CONSUMER_AUDIT.exists()
         else None,
@@ -596,11 +728,36 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
             "route_owner_manifest_storage_flip",
         ],
     }
+    upload_media_generated_image_evidence: dict[str, Any] = {
+        "artifact_class": "upload_media_generated_image",
+        "rust_write_ready": False,
+        "rust_discover_or_serve_ready": False,
+        "old_owner_stop_writing_ready": False,
+        "old_cleanup_path_disabled_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
+        "evidence": None,
+        "non_claim": (
+            "media upload/generated-image candidate helpers remain below route-family "
+            "ownership and do not prove Rust artifact owner-write, public file-serving "
+            "handoff, Python stop-writing, old-cleaner disablement, rollback "
+            "discoverability, or Python retirement"
+        ),
+        "required_next_evidence": [
+            "rust_upload_media_generated_image_owner_write_evidence",
+            "rust_upload_media_generated_image_discover_or_serve_evidence",
+            "python_media_old_owner_stop_writing_proof",
+            "old_cleanup_path_disabled_evidence",
+            "no_duplicate_deletion_or_orphan_evidence",
+            "rollback_after_rust_media_artifacts",
+        ],
+    }
 
     return {
         "backup_artifact": backup_evidence,
         "export_artifact": export_evidence,
         "restore_artifact": restore_evidence,
+        "upload_media_generated_image": upload_media_generated_image_evidence,
         "global_cleanup_authority": {
             "old_cleanup_path_disabled_ready": False,
             "reason": (
@@ -704,6 +861,18 @@ def build_summary(
             "rust_candidate_write_py": display_path(RUST_CANDIDATE_WRITE_PY),
             "backup_cleanup_disabled_window_audit": display_path(
                 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
+            ),
+            "backup_stop_writing_acceptance_audit": display_path(
+                BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT
+            ),
+            "backup_same_artifact_python_rollback_audit": display_path(
+                BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+            ),
+            "export_stop_writing_acceptance_audit": display_path(
+                EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
+            ),
+            "export_same_artifact_python_rollback_audit": display_path(
+                EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
             ),
             "export_cleanup_disabled_window_fresh_candidate": display_path(
                 EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE

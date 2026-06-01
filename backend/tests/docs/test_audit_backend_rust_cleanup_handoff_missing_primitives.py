@@ -97,7 +97,20 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "external_storage_signoff_verdict",
     ]
     backup_evidence = summary["per_artifact_cleanup_evidence"]["backup_artifact"]
+    assert backup_evidence["rust_write_ready"] is True
+    assert backup_evidence["rust_discover_or_serve_ready"] is True
+    assert backup_evidence["old_owner_stop_writing_ready"] is True
     assert backup_evidence["old_cleanup_path_disabled_ready"] is True
+    assert backup_evidence["no_duplicate_deletion_or_orphan_ready"] is True
+    assert backup_evidence["artifact_class_cleanup_handoff_ready"] is True
+    assert (
+        backup_evidence["write_evidence"]
+        == ".omx/artifacts/phase-e-backup-stop-writing-acceptance-audit/summary.json"
+    )
+    assert (
+        backup_evidence["rollback_discover_or_serve_evidence"]
+        == ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json"
+    )
     assert (
         backup_evidence["evidence"]
         == ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
@@ -105,7 +118,36 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
     assert backup_evidence["job_id"] == "c6c83981-d287-4f81-a9f9-2467fbe7297a"
     assert "does not prove global cleanup authority handoff" in backup_evidence["non_claim"]
     export_evidence = summary["per_artifact_cleanup_evidence"]["export_artifact"]
-    assert export_evidence["old_cleanup_path_disabled_ready"] is True
+    assert export_evidence["rust_write_ready"] is True
+    assert export_evidence["rust_discover_or_serve_ready"] is True
+    assert export_evidence["old_owner_stop_writing_ready"] is True
+    assert export_evidence["old_cleanup_path_disabled_ready"] is False
+    assert export_evidence["cleanup_disabled_candidate_ready"] is True
+    assert export_evidence["no_duplicate_deletion_or_orphan_ready"] is False
+    assert export_evidence["artifact_class_cleanup_handoff_ready"] is False
+    assert (
+        export_evidence["write_evidence"]
+        == ".omx/artifacts/phase-e-export-stop-writing-acceptance-audit/summary.json"
+    )
+    assert (
+        export_evidence["rollback_discover_or_serve_evidence"]
+        == ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json"
+    )
+    assert (
+        export_evidence["cleanup_candidate_evidence"]
+        == ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
+    )
+    assert export_evidence["job_id"] == "dec6b422-735a-4eb3-9287-f7130923f9e9"
+    assert (
+        export_evidence["filename"]
+        == "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+    )
+    assert export_evidence["cleanup_candidate_job_id"] == (
+        "4b4dc535-66fa-4706-9573-f4371943090c"
+    )
+    assert export_evidence["cleanup_candidate_filename"] == (
+        "4b4dc535-66fa-4706-9573-f4371943090c.tar.gz"
+    )
     assert (
         export_evidence["evidence"]
         == ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
@@ -115,6 +157,9 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "non_claim"
     ]
     restore_evidence = summary["per_artifact_cleanup_evidence"]["restore_artifact"]
+    assert restore_evidence["rust_write_ready"] is False
+    assert restore_evidence["rust_discover_or_serve_ready"] is False
+    assert restore_evidence["old_owner_stop_writing_ready"] is False
     assert restore_evidence["restore_no_dual_consumer_guard_ready"] is True
     assert restore_evidence["python_old_restore_consumer_shutdown_guard_ready"] is True
     assert restore_evidence["restore_handoff_evidence_packet_ready"] is True
@@ -144,6 +189,33 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "external_storage_signoff_verdict",
         "route_owner_manifest_storage_flip",
     ]
+    upload_evidence = summary["per_artifact_cleanup_evidence"][
+        "upload_media_generated_image"
+    ]
+    assert upload_evidence == {
+        "artifact_class": "upload_media_generated_image",
+        "rust_write_ready": False,
+        "rust_discover_or_serve_ready": False,
+        "old_owner_stop_writing_ready": False,
+        "old_cleanup_path_disabled_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
+        "evidence": None,
+        "non_claim": (
+            "media upload/generated-image candidate helpers remain below route-family "
+            "ownership and do not prove Rust artifact owner-write, public file-serving "
+            "handoff, Python stop-writing, old-cleaner disablement, rollback "
+            "discoverability, or Python retirement"
+        ),
+        "required_next_evidence": [
+            "rust_upload_media_generated_image_owner_write_evidence",
+            "rust_upload_media_generated_image_discover_or_serve_evidence",
+            "python_media_old_owner_stop_writing_proof",
+            "old_cleanup_path_disabled_evidence",
+            "no_duplicate_deletion_or_orphan_evidence",
+            "rollback_after_rust_media_artifacts",
+        ],
+    }
     assert (
         summary["per_artifact_cleanup_evidence"]["global_cleanup_authority"][
             "old_cleanup_path_disabled_ready"
