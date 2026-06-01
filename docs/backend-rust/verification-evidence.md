@@ -1617,10 +1617,12 @@ wiring, `rust/crates/api-shell/src/public_api/error_reports.rs`,
 `backend/app/services/error_log.py`, `backend/app/models/error_log.py`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still expose
 the existing exact-match `/api/v1/error-reports` frontend create exception
-without widening it into long-tail error-log ownership. Error-report contract
-truth uses Python as a reference comparison for create-shape parity only and
-treats Python cleanup ownership as a boundary marker only; it is not long-tail
-CRUD cutover, broad public `/api` cutover, or Python retirement.
+without widening it into long-tail error-log ownership. The `/api/v1/error-reports`
+row remains `readiness_mode=candidate_write` and `cutover_ready=false` with
+pending route-owner, job-semantics, and shadow-review approvals. Error-report
+contract truth uses Python as a reference comparison for create-shape parity only
+and treats Python cleanup ownership as a boundary marker only; it is not
+long-tail CRUD cutover, broad public `/api` cutover, or Python retirement.
 
 This verification maps error-report contract truth only:
 

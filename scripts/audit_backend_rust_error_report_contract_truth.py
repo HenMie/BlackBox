@@ -220,29 +220,50 @@ def audit_route_family_boundary(
     row = _route_row(public_route_family_fixture)
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_error_reports_as_exact_match_create_exception": row
-        == {
-            "route_family": "/api/v1/error-reports",
-            "phase_f_batch": "F-A exact-match exception; admin cleanup task still Python-owned",
-            "phase_gate": "G005 per-family flip gate requires Phase 1 DB/migration gate; Phase 3 G004 schema-only route-owner proof; Phase 6 observability/security gate before cutover_ready may become true; Phase 2 runtime/scheduler gate required before any job or scheduler owner change; row-specific gate: Phase 6 observability/error-log gate before any broader owner transfer",
-            "python_router": "backend/app/routers/error_reports.py",
-            "rust_public_surface": "rust/crates/api-shell/src/public_api/error_reports.rs",
-            "gateway_surface": "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
-            "nginx_env_knob": "ERROR_REPORTS_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback",
-            "traffic_owner": "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)",
-            "db_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
-            "db_write_owner": "hybrid (Rust public create handler; Python rollback router remains mounted)",
-            "job_owner": "Python error-log cleanup worker remains separate",
-            "job_emitter_owner": "Python error-log cleanup worker remains separate",
-            "scheduler_owner": "Python for maintenance cleanup",
-            "storage_owner": "n/a",
-            "storage_artifact_owner": "n/a",
-            "rollback_target": "Python via ERROR_REPORTS_API_UPSTREAM rollback",
-            "audit_command": "python3 scripts/audit_backend_rust_error_report_contract_truth.py --artifacts-dir .omx/artifacts/error-report-contract-truth-audit",
-            "parity_status": "single-route frontend error-report create exception only; admin/error-log cleanup worker/runtime and broader long-tail CRUD remain Python",
-            "cutover_ready": False,
-            "stop_line": "Error-report create hybrid is not long-tail CRUD cutover, admin/error-log cleanup worker transfer, broad /api cutover, or Python retirement.",
-        },
+        "matrix_keeps_error_reports_as_exact_match_create_exception": (
+            row is not None
+            and row["phase_f_batch"]
+            == "F-A exact-match exception; admin cleanup task still Python-owned"
+            and "Phase 6 observability/security gate before cutover_ready may become true"
+            in row["phase_gate"]
+            and "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
+            in row["phase_gate"]
+            and "Phase 6 observability/error-log gate before any broader owner transfer"
+            in row["phase_gate"]
+            and row["python_router"] == "backend/app/routers/error_reports.py"
+            and row["rust_public_surface"]
+            == "rust/crates/api-shell/src/public_api/error_reports.rs"
+            and "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM"
+            in row["gateway_surface"]
+            and "broad location /api/ remains DEFAULT_API_UPSTREAM" in row["gateway_surface"]
+            and row["nginx_env_knob"]
+            == "ERROR_REPORTS_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback"
+            and row["traffic_owner"]
+            == "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)"
+            and row["db_write_owner"]
+            == "hybrid (Rust public create handler; Python rollback router remains mounted)"
+            and row["job_emitter_owner"] == "Python error-log cleanup worker remains separate"
+            and row["scheduler_owner"] == "Python for maintenance cleanup"
+            and row["storage_artifact_owner"] == "n/a"
+            and row["rollback_target"] == "Python via ERROR_REPORTS_API_UPSTREAM rollback"
+            and row["audit_command"]
+            == "python3 scripts/audit_backend_rust_error_report_contract_truth.py --artifacts-dir .omx/artifacts/error-report-contract-truth-audit"
+            and row["readiness_mode"] == "candidate_write"
+            and row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["job_semantics_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
+            and row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["cutover_ready"] is False
+            and "single-route frontend error-report create exception only" in row["parity_status"]
+            and "admin/error-log cleanup worker/runtime and broader long-tail CRUD remain Python"
+            in row["parity_status"]
+            and "admin/error-log cleanup worker transfer" in row["stop_line"]
+            and "broad /api cutover" in row["stop_line"]
+            and "Python retirement" in row["stop_line"]
+        ),
         "manifest_keeps_error_report_exception_below_broad_cutover": _has_all(
             manifest,
             "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust)",
@@ -265,6 +286,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "error-report frontend create Rust contract truth",
             "existing exact-match `/api/v1/error-reports` exception",
+            "`/api/v1/error-reports` public route-family row stays `candidate_write` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, and shadow-review approvals",
             "The cleanup task is not part of readiness here, while long-tail CRUD, broad public `/api`, and Python retirement remain outside this slice",
         ),
         "verification_evidence_indexes_error_report_contract_nonclaim": _has_all(
@@ -273,6 +296,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "error_report_contracts.json",
             "rust/crates/api-shell/src/error_report_contracts.rs",
             "existing exact-match `/api/v1/error-reports` frontend create exception",
+            "`/api/v1/error-reports` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, and shadow-review approvals",
             "does **not** prove long-tail CRUD cutover",
             "treats Python cleanup ownership as a boundary marker only",
             "does **not** prove broad public `/api` cutover",

@@ -1836,11 +1836,14 @@ work:
 39c4. `error_report_contracts.rs`, `error_report_contracts.json`, and
    `audit_backend_rust_error_report_contract_truth.py` now make
    error-report frontend create Rust contract truth executable for the existing
-   exact-match `/api/v1/error-reports` exception. This records create request,
-   success response, request-id header, validation limits, frontend persistence
-   source, and a boundary marker that the Python cleanup task remains separate.
-   The cleanup task is not part of readiness here, while long-tail CRUD, broad
-   public `/api`, and Python retirement remain outside this slice.
+   exact-match `/api/v1/error-reports` exception. The `/api/v1/error-reports`
+   public route-family row stays `candidate_write` and `cutover_ready=false`
+   with pending route-owner, job-semantics, and shadow-review approvals. This
+   records create request, success response, request-id header, validation
+   limits, frontend persistence source, and a boundary marker that the Python
+   cleanup task remains separate. The cleanup task is not part of readiness here,
+   while long-tail CRUD, broad public `/api`, and Python retirement remain outside
+   this slice.
 39c5. `provider_model_prompt_contracts.rs`,
    `provider_model_prompt_contracts.json`,
    `rust/crates/api-shell/src/public_api/prompts.rs`,

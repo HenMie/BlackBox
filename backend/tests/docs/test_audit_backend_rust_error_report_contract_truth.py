@@ -88,6 +88,25 @@ def test_error_report_contract_truth_rejects_route_family_broad_claim():
     assert summary["stop_line"]["route_family_boundary_ready"] is False
 
 
+
+def test_error_report_contract_truth_rejects_approval_or_scheduler_handoff_claim():
+    module = _load_module()
+    matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
+    for row in matrix["contracts"]:
+        if row["route_family"] == "/api/v1/error-reports":
+            row["readiness_mode"] = "rust_owner"
+            row["route_owner_approval"] = "approved"
+            row["job_semantics_approval"] = "approved"
+            row["shadow_review_approval"] = "approved"
+            row["scheduler_owner"] = "Rust"
+            break
+    summary = _summary(module, public_route_family_fixture=matrix)
+
+    assert summary["checks"]["route_family_boundary"][
+        "matrix_keeps_error_reports_as_exact_match_create_exception"
+    ] is False
+    assert summary["stop_line"]["route_family_boundary_ready"] is False
+
 def test_error_report_contract_truth_requires_docs_nonclaim_index():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
