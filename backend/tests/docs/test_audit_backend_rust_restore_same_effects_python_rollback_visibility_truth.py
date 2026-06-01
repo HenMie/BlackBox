@@ -53,6 +53,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "same_effects_visibility_packet_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -99,6 +100,103 @@ def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false
         "does not prove same-effects Python rollback visibility" in claim
         for claim in summary["non_claims"]
     )
+
+
+def _visibility_packet_summary(
+    *,
+    non_claims: list[str] | None = None,
+    packet: dict | None = None,
+):
+    packet = packet or {
+        "user_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "filename": "backup.zip",
+        "staged_upload_files": ["uploads/images/rust-restored.png"],
+        "replaced_existing_uploads": True,
+        "queued_rebuild_jobs": [{"character_id": "c", "job_id": "j"}],
+        "python_rollback_route_target": "python-api",
+        "python_visible_upload_paths": ["uploads/images/rust-restored.png"],
+        "fallback_reextraction_observed": False,
+        "orphan_upload_paths_observed": False,
+    }
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+        },
+        "visibility_packet": packet,
+        "non_claims": non_claims
+        or [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove uploads extraction owner transfer.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_live_visibility_packet_can_satisfy_same_effects_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        same_effects_visibility_packet_summary=_visibility_packet_summary(),
+    )
+
+    assert summary["checks"]["same_effects_visibility_live_packet"] == {
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "live_visibility_packet_field_shape_ready": True,
+        "live_visibility_packet_nonclaims_preserved": True,
+    }
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "same_effects_python_rollback_visibility_ready"
+    ] is True
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_live_visibility_packet_with_extra_python_visible_path_does_not_satisfy_gate():
+    module = _load_module()
+    packet = _visibility_packet_summary()["visibility_packet"]
+    packet["python_visible_upload_paths"] = [
+        "uploads/images/rust-restored.png",
+        "uploads/images/fallback-copy.png",
+    ]
+    summary = _summary(
+        module,
+        same_effects_visibility_packet_summary=_visibility_packet_summary(packet=packet),
+    )
+
+    assert summary["checks"]["same_effects_visibility_live_packet"][
+        "live_visibility_packet_field_shape_ready"
+    ] is False
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "same_effects_python_rollback_visibility_ready"
+    ] is False
+
+
+def test_live_visibility_packet_without_nonclaims_does_not_satisfy_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        same_effects_visibility_packet_summary=_visibility_packet_summary(
+            non_claims=["Storage handoff is ready."]
+        ),
+    )
+
+    assert summary["checks"]["same_effects_visibility_live_packet"][
+        "live_visibility_packet_nonclaims_preserved"
+    ] is False
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "same_effects_python_rollback_visibility_ready"
+    ] is False
 
 
 def test_missing_python_visibility_path_confinement_fails_visibility_gate():

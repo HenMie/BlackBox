@@ -20,6 +20,10 @@ RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT = (
 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
+RESTORE_SAME_EFFECTS_VISIBILITY_PACKET = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -53,6 +57,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -306,6 +316,96 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def required_live_visibility_packet_fields() -> list[str]:
+    return [
+        "user_id",
+        "job_id",
+        "filename",
+        "staged_upload_files",
+        "replaced_existing_uploads",
+        "queued_rebuild_jobs",
+        "python_rollback_route_target",
+        "python_visible_upload_paths",
+        "fallback_reextraction_observed",
+        "orphan_upload_paths_observed",
+    ]
+
+
+def _visibility_packet_field_shape_ready(packet: dict[str, Any]) -> bool:
+    return (
+        all(field in packet for field in required_live_visibility_packet_fields())
+        and isinstance(packet.get("user_id"), str)
+        and bool(packet.get("user_id"))
+        and isinstance(packet.get("job_id"), str)
+        and bool(packet.get("job_id"))
+        and isinstance(packet.get("filename"), str)
+        and bool(packet.get("filename"))
+        and isinstance(packet.get("staged_upload_files"), list)
+        and len(packet.get("staged_upload_files", [])) > 0
+        and isinstance(packet.get("replaced_existing_uploads"), bool)
+        and isinstance(packet.get("queued_rebuild_jobs"), list)
+        and isinstance(packet.get("python_rollback_route_target"), str)
+        and "python" in packet.get("python_rollback_route_target", "").lower()
+        and isinstance(packet.get("python_visible_upload_paths"), list)
+        and packet.get("python_visible_upload_paths")
+        == packet.get("staged_upload_files")
+        and packet.get("fallback_reextraction_observed") is False
+        and packet.get("orphan_upload_paths_observed") is False
+    )
+
+
+def same_effects_visibility_live_packet_gates(
+    same_effects_visibility_packet_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not same_effects_visibility_packet_summary:
+        return {
+            "official_restore_worker_image_proof_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "same_effects_python_rollback_visibility_ready": False,
+            "live_visibility_packet_field_shape_ready": False,
+            "live_visibility_packet_nonclaims_preserved": False,
+        }
+
+    stop_line = same_effects_visibility_packet_summary.get("stop_line", {})
+    packet = same_effects_visibility_packet_summary.get("visibility_packet")
+    if not isinstance(packet, dict):
+        packet = same_effects_visibility_packet_summary.get(
+            "same_effects_python_rollback_visibility_packet"
+        )
+    if not isinstance(packet, dict):
+        packet = {}
+    non_claims = " ".join(same_effects_visibility_packet_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove rollback after Rust restore effects." in non_claims
+        and "It does not prove uploads extraction owner transfer." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    official_image_ready = (
+        stop_line.get("official_restore_worker_image_proof_ready") is True
+        and nonclaims_preserved
+    )
+    execution_packet_ready = (
+        official_image_ready
+        and stop_line.get("rust_restore_execution_effects_packet_ready") is True
+    )
+    visibility_ready = (
+        execution_packet_ready
+        and stop_line.get("same_effects_python_rollback_visibility_ready") is True
+        and _visibility_packet_field_shape_ready(packet)
+    )
+    return {
+        "official_restore_worker_image_proof_ready": official_image_ready,
+        "rust_restore_execution_effects_packet_ready": execution_packet_ready,
+        "same_effects_python_rollback_visibility_ready": visibility_ready,
+        "live_visibility_packet_field_shape_ready": _visibility_packet_field_shape_ready(
+            packet
+        ),
+        "live_visibility_packet_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     python_backup_restore_service: str,
@@ -316,6 +416,7 @@ def build_summary(
     acceptance_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    same_effects_visibility_packet_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_visibility = audit_python_visibility_helpers(python_backup_restore_service)
     rollback_runbook = audit_restore_route_rollback_runbook(control_plane_rollback_runbook)
@@ -328,6 +429,9 @@ def build_summary(
     )
     acceptance = audit_acceptance_shape_links_same_effects(acceptance_audit)
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    live_visibility = same_effects_visibility_live_packet_gates(
+        same_effects_visibility_packet_summary
+    )
 
     stop_line = {
         "python_same_upload_visibility_helper_shape_ready": all(
@@ -363,6 +467,9 @@ def build_summary(
             "restore_after_effects_acceptance_audit": display_path(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
             ),
+            "restore_same_effects_visibility_packet": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -372,6 +479,7 @@ def build_summary(
             "owner_contract": owner_contract,
             "execution_packet": execution_packet,
             "acceptance_shape": acceptance,
+            "same_effects_visibility_live_packet": live_visibility,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -382,27 +490,25 @@ def build_summary(
             "same_effects_python_rollback_visibility_shape_ready": stop_line[
                 "restore_same_effects_python_rollback_visibility_truth_ready"
             ],
-            "same_effects_python_rollback_visibility_ready": False,
-            "rust_restore_execution_effects_packet_ready": False,
-            "official_restore_worker_image_proof_ready": False,
+            # Default is `"same_effects_python_rollback_visibility_ready": False`;
+            # a current same-effects packet can flip only the rollback-visibility
+            # gate, not rollback-after-effects or storage handoff.
+            "same_effects_python_rollback_visibility_ready": live_visibility[
+                "same_effects_python_rollback_visibility_ready"
+            ],
+            "rust_restore_execution_effects_packet_ready": live_visibility[
+                "rust_restore_execution_effects_packet_ready"
+            ],
+            "official_restore_worker_image_proof_ready": live_visibility[
+                "official_restore_worker_image_proof_ready"
+            ],
             "rollback_after_rust_restore_effects_ready": False,
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
             "python_retirement_ready": False,
         },
-        "required_live_visibility_packet_fields": [
-            "user_id",
-            "job_id",
-            "filename",
-            "staged_upload_files",
-            "replaced_existing_uploads",
-            "queued_rebuild_jobs",
-            "python_rollback_route_target",
-            "python_visible_upload_paths",
-            "fallback_reextraction_observed",
-            "orphan_upload_paths_observed",
-        ],
+        "required_live_visibility_packet_fields": required_live_visibility_packet_fields(),
         "non_claims": [
             "This audit defines the same-effects Python rollback visibility proof shape only.",
             "It does not prove same-effects Python rollback visibility.",
@@ -418,8 +524,9 @@ def build_summary(
             "same user_id/job_id/filename and the same staged_upload_files to prove the "
             "Python rollback target can see those paths under the same user upload root "
             "without fallback re-extraction or orphaned upload paths. Current repo truth "
-            "defines the shape only; same-effects rollback visibility and rollback-after-"
-            "Rust-effects gates remain false."
+            "defines the shape and can bind a valid same-effects packet summary, but "
+            "rollback-after-Rust-effects, uploads extraction owner transfer, restore "
+            "runtime handoff, and storage/artifact handoff remain false."
         ),
     }
 
@@ -445,6 +552,9 @@ def main() -> int:
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        same_effects_visibility_packet_summary=_read_json_if_exists(
+            RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
