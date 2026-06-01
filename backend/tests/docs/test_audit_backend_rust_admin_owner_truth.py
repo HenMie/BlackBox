@@ -97,6 +97,119 @@ def test_repo_admin_owner_truth_audit_is_ready():
     assert "admin owner-boundary truth is explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["admin_current"] == {
+        "admin_current_ready": False,
+        "admin_gateway_exception_ready": False,
+        "admin_sidecar_boundary_ready": False,
+        "cleanup_runtime_boundary_ready": False,
+        "admin_dependency_chain_ready": False,
+        "admin_nonclaims_preserved": False,
+    }
+
+
+def _admin_summary(
+    *,
+    admin_gateway_exception: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "admin_gateway_exception": admin_gateway_exception
+        or {
+            "ready": True,
+            "evidence_ref": "admin/gateway-exception.json",
+        },
+        "admin_sidecar_boundary": {
+            "ready": True,
+            "evidence_ref": "admin/sidecar-boundary.json",
+        },
+        "cleanup_runtime_boundary": {
+            "ready": True,
+            "evidence_ref": "admin/python-cleanup-runtime-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "admin_owner_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "python_cleanup_runtime_preserved": True,
+            "residual_admin_writes_python_owned": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad Rust admin write/runtime cutover.",
+            "It does not prove Rust admin cleanup runtime migration.",
+            "It does not prove error-log cleanup emitter shutdown.",
+            "It does not prove admin/auth boundary merge.",
+            "It does not prove broader remaining-domain migration claim.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_admin_summary_can_satisfy_current_gateway_sidecars_only():
+    module = _load_module()
+    summary = _summary(module, admin_summary=_admin_summary())
+
+    assert summary["admin_current"] == {
+        "admin_current_ready": True,
+        "admin_gateway_exception_ready": True,
+        "admin_sidecar_boundary_ready": True,
+        "cleanup_runtime_boundary_ready": True,
+        "admin_dependency_chain_ready": True,
+        "admin_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["admin_owner_truth_ready"] is True
+    assert "candidate_write mode skips" in summary["conclusion"]
+
+
+def test_admin_summary_rejects_missing_gateway_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        admin_summary=_admin_summary(
+            admin_gateway_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["admin_current"]["admin_gateway_exception_ready"] is False
+    assert summary["admin_current"]["admin_current_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is True
+
+
+def test_admin_summary_rejects_missing_cleanup_runtime_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        admin_summary=_admin_summary(
+            stop_line={
+                "admin_owner_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "python_cleanup_runtime_preserved": False,
+                "residual_admin_writes_python_owned": True,
+            },
+        ),
+    )
+
+    assert summary["admin_current"]["admin_dependency_chain_ready"] is False
+    assert summary["admin_current"]["admin_current_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is True
+
+
+def test_admin_summary_rejects_cleanup_runtime_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        admin_summary=_admin_summary(
+            non_claims=[
+                "Admin sidecar evidence proves Rust admin cleanup runtime migration."
+            ],
+        ),
+    )
+
+    assert summary["admin_current"]["admin_nonclaims_preserved"] is False
+    assert summary["admin_current"]["admin_current_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is True
 
 
 

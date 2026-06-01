@@ -40,6 +40,7 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
+ADMIN_CURRENT_SUMMARY = REPO_ROOT / ".omx/artifacts/admin-current/summary.json"
 
 
 def now_utc_compact() -> str:
@@ -68,6 +69,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -553,6 +563,73 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def admin_current_summary_gates(admin_summary: dict[str, Any] | None) -> dict[str, bool]:
+    if not admin_summary:
+        return {
+            "admin_current_ready": False,
+            "admin_gateway_exception_ready": False,
+            "admin_sidecar_boundary_ready": False,
+            "cleanup_runtime_boundary_ready": False,
+            "admin_dependency_chain_ready": False,
+            "admin_nonclaims_preserved": False,
+        }
+
+    gateway_ready = _evidence_ref_ready(admin_summary.get("admin_gateway_exception"))
+    sidecar_boundary_ready = _evidence_ref_ready(
+        admin_summary.get("admin_sidecar_boundary")
+    )
+    cleanup_boundary_ready = _evidence_ref_ready(
+        admin_summary.get("cleanup_runtime_boundary")
+    )
+
+    stop_line = admin_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("admin_owner_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("python_cleanup_runtime_preserved") is True
+        and stop_line.get("residual_admin_writes_python_owned") is True
+    )
+
+    non_claims = " ".join(admin_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad Rust admin write/runtime cutover." in non_claims
+        and "It does not prove Rust admin cleanup runtime migration." in non_claims
+        and "It does not prove error-log cleanup emitter shutdown." in non_claims
+        and "It does not prove admin/auth boundary merge." in non_claims
+        and "It does not prove broader remaining-domain migration claim." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        gateway_ready
+        and sidecar_boundary_ready
+        and cleanup_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "admin_current_ready": current_ready,
+        "admin_gateway_exception_ready": gateway_ready,
+        "admin_sidecar_boundary_ready": sidecar_boundary_ready,
+        "cleanup_runtime_boundary_ready": cleanup_boundary_ready,
+        "admin_dependency_chain_ready": dependency_ready,
+        "admin_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     rust_public_api_mod: str,
@@ -575,6 +652,7 @@ def build_summary(
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    admin_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rust_sidecar_checks = audit_rust_admin_sidecars(
         public_mod=rust_public_api_mod,
@@ -604,6 +682,7 @@ def build_summary(
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    admin_current = admin_current_summary_gates(admin_summary)
 
     stop_line = {
         "rust_admin_sidecars_ready": all(rust_sidecar_checks.values()),
@@ -664,6 +743,7 @@ def build_summary(
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "admin_current_summary": display_path(ADMIN_CURRENT_SUMMARY),
         },
         "checks": {
             "rust_admin_sidecars": rust_sidecar_checks,
@@ -676,7 +756,9 @@ def build_summary(
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
             "verification_evidence": verification_checks,
+            "admin_current": admin_current,
         },
+        "admin_current": admin_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -714,6 +796,7 @@ def main() -> int:
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        admin_summary=_read_json_if_exists(ADMIN_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
