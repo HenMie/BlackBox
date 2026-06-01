@@ -107,6 +107,71 @@ def test_restore_handoff_evidence_truth_is_ready_but_live_handoff_false():
     assert "remain false" in summary["conclusion"]
 
 
+def test_restore_live_probe_summary_can_satisfy_executor_observation_without_handoff():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_runtime_live_probe_summary={
+            "stop_line": {
+                "restore_runtime_live_probe_executable": True,
+                "restore_worker_container_ready": True,
+                "python_old_restore_consumer_shutdown_proof_ready": True,
+                "queue_drain_no_dual_consumer_observation_ready": True,
+                "restore_executor_live_handoff_ready": True,
+            },
+            "non_claims": [
+                "This probe is live docker/redis observation only for the selected compose project.",
+                "It does not execute restore/import work.",
+                "It does not prove status closeout parity, rollback after Rust restore effects, storage/artifact handoff, broad /api cutover, or Python retirement.",
+            ],
+        },
+    )
+
+    assert summary["restore_runtime_live_probe_gates"] == {
+        "restore_executor_live_handoff_ready": True,
+        "python_old_restore_consumer_shutdown_proof_ready": True,
+        "queue_drain_no_dual_consumer_observation_ready": True,
+    }
+    assert summary["restore_handoff_gates"][
+        "restore_executor_live_handoff_ready"
+    ] is True
+    assert summary["restore_handoff_gates"][
+        "python_old_restore_consumer_shutdown_proof_ready"
+    ] is True
+    assert summary["restore_handoff_gates"][
+        "queue_drain_no_dual_consumer_observation_ready"
+    ] is True
+    assert summary["restore_handoff_gates"]["restore_runtime_handoff_ready"] is False
+    assert summary["restore_handoff_gates"]["storage_artifact_handoff_ready"] is False
+    assert summary["restore_handoff_gates"]["python_retirement_ready"] is False
+
+
+def test_restore_live_probe_summary_without_nonclaims_does_not_satisfy_executor_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_runtime_live_probe_summary={
+            "stop_line": {
+                "restore_runtime_live_probe_executable": True,
+                "restore_worker_container_ready": True,
+                "python_old_restore_consumer_shutdown_proof_ready": True,
+                "queue_drain_no_dual_consumer_observation_ready": True,
+                "restore_executor_live_handoff_ready": True,
+            },
+            "non_claims": ["Restore executor handoff is ready for owner transfer."],
+        },
+    )
+
+    assert summary["restore_runtime_live_probe_gates"] == {
+        "restore_executor_live_handoff_ready": False,
+        "python_old_restore_consumer_shutdown_proof_ready": False,
+        "queue_drain_no_dual_consumer_observation_ready": False,
+    }
+    assert summary["restore_handoff_gates"][
+        "restore_executor_live_handoff_ready"
+    ] is False
+
+
 def test_restore_specific_evaluator_missing_route_gate_fails():
     module = _load_module()
     app_source = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

@@ -28,6 +28,9 @@ RESTORE_NO_DUAL_CONSUMER_AUDIT = (
 RESTORE_STAGE_SWAP_PARITY_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_stage_swap_parity_truth.py"
 )
+RESTORE_RUNTIME_LIVE_PROBE = (
+    REPO_ROOT / ".omx/artifacts/restore-runtime-live-probe-current/summary.json"
+)
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -64,6 +67,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -396,6 +405,8 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     evidence_section = _normalize(
         _section(verification_evidence, "## Restore handoff evidence proof-gate")
+        + "\n"
+        + _section(verification_evidence, "## Restore runtime live probe harness")
     )
     return {
         "readme_indexes_restore_handoff_evidence_proof_gate": _has_all(
@@ -405,6 +416,10 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "restore_stage_swap_parity_truth_ready",
             "stage_and_swap_parity_plan_ready=true",
             "stage_and_swap_parity_ready=false",
+            "`run_backend_rust_restore_handoff_runtime_probe.py`",
+            "live Docker/Redis observation",
+            "restore_executor_live_handoff_ready=true",
+            "not restore/import execution",
             "blackbox-rust-restore-worker",
             "rust-restore-worker-runtime",
             "run_restore_worker",
@@ -429,6 +444,8 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "stage_and_swap_parity_plan_ready=true",
             "stage_and_swap_parity_ready=false",
             "restore_worker_runtime_unit_ready",
+            "python3 scripts/run_backend_rust_restore_handoff_runtime_probe.py",
+            "live `blackbox-rust-drill` stack",
             "blackbox-rust-restore-worker",
             "rust-restore-worker-runtime",
             "run_restore_worker",
@@ -442,6 +459,45 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "does **not** prove restore runtime handoff",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
+        ),
+    }
+
+
+def restore_runtime_live_probe_gates(
+    restore_runtime_live_probe_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_runtime_live_probe_summary:
+        return {
+            "restore_executor_live_handoff_ready": False,
+            "python_old_restore_consumer_shutdown_proof_ready": False,
+            "queue_drain_no_dual_consumer_observation_ready": False,
+        }
+    stop_line = restore_runtime_live_probe_summary.get("stop_line", {})
+    non_claims = " ".join(restore_runtime_live_probe_summary.get("non_claims", []))
+    probe_nonclaims_preserved = (
+        "It does not execute restore/import work." in non_claims
+        and "It does not prove status closeout parity" in non_claims
+        and "storage/artifact handoff" in non_claims
+        and "Python retirement" in non_claims
+    )
+    return {
+        "restore_executor_live_handoff_ready": bool(
+            stop_line.get("restore_runtime_live_probe_executable") is True
+            and stop_line.get("restore_worker_container_ready") is True
+            and stop_line.get("python_old_restore_consumer_shutdown_proof_ready")
+            is True
+            and stop_line.get("queue_drain_no_dual_consumer_observation_ready")
+            is True
+            and stop_line.get("restore_executor_live_handoff_ready") is True
+            and probe_nonclaims_preserved
+        ),
+        "python_old_restore_consumer_shutdown_proof_ready": bool(
+            stop_line.get("python_old_restore_consumer_shutdown_proof_ready") is True
+            and probe_nonclaims_preserved
+        ),
+        "queue_drain_no_dual_consumer_observation_ready": bool(
+            stop_line.get("queue_drain_no_dual_consumer_observation_ready") is True
+            and probe_nonclaims_preserved
         ),
     }
 
@@ -465,6 +521,7 @@ def build_summary(
     docker_entrypoint: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_runtime_live_probe_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     packet = audit_worker_handoff_packet_source(
         worker_handoff_evidence_rs,
@@ -492,6 +549,9 @@ def build_summary(
         restore_stage_swap_parity_audit
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    live_probe_gates = restore_runtime_live_probe_gates(
+        restore_runtime_live_probe_summary
+    )
 
     stop_line = {
         "worker_handoff_packet_source_ready": all(packet.values()),
@@ -521,9 +581,15 @@ def build_summary(
         "restore_worker_runtime_unit_ready": stop_line[
             "restore_runtime_unit_scaffold_ready"
         ],
-        "restore_executor_live_handoff_ready": False,
-        "python_old_restore_consumer_shutdown_proof_ready": False,
-        "queue_drain_no_dual_consumer_observation_ready": False,
+        "restore_executor_live_handoff_ready": live_probe_gates[
+            "restore_executor_live_handoff_ready"
+        ],
+        "python_old_restore_consumer_shutdown_proof_ready": live_probe_gates[
+            "python_old_restore_consumer_shutdown_proof_ready"
+        ],
+        "queue_drain_no_dual_consumer_observation_ready": live_probe_gates[
+            "queue_drain_no_dual_consumer_observation_ready"
+        ],
         "restore_status_closeout_parity_ready": False,
         "restore_in_flight_rollback_policy_ready": False,
         "rollback_after_rust_restore_effects_ready": False,
@@ -533,6 +599,20 @@ def build_summary(
     }
 
     if stop_line["restore_handoff_evidence_truth_ready"]:
+        if live_probe_gates["restore_executor_live_handoff_ready"]:
+            live_probe_sentence = (
+                "A current restore runtime live probe can satisfy the restore executor "
+                "container, Python old-consumer shutdown, and queue-drain/no-dual-consumer "
+                "observation gates, but that probe is live Docker/Redis observation only "
+                "and does not execute restore/import or prove status closeout parity. "
+            )
+        else:
+            live_probe_sentence = (
+                "Current repo truth records the evaluator, packet/gate, and runnable "
+                "restore worker unit evidence only; live restore executor handoff, "
+                "live old-consumer shutdown proof, and queue-drain/no-dual-consumer "
+                "observation remain false. "
+            )
         conclusion = (
             "Restore handoff evidence proof-gate is explicit and executable: "
             "the restore-specific evaluator combines the generic worker handoff "
@@ -542,10 +622,8 @@ def build_summary(
             "after Rust restore effects, external storage sign-off, and route-owner "
             "manifest storage flip gates, and the repo exposes a dedicated "
             "blackbox-rust-restore-worker runtime unit wired to run_restore_worker. "
-            "Current repo truth records the evaluator, packet/gate, and runnable "
-            "restore worker unit evidence only; live restore executor handoff, "
-            "live old-consumer shutdown proof, queue-drain/no-dual-consumer observation, "
-            "restore runtime handoff, storage/artifact handoff, and Python retirement "
+            f"{live_probe_sentence}"
+            "Restore runtime handoff, storage/artifact handoff, and Python retirement "
             "remain false."
         )
     else:
@@ -581,6 +659,7 @@ def build_summary(
             "restore_no_dual_consumer_audit": display_path(
                 RESTORE_NO_DUAL_CONSUMER_AUDIT
             ),
+            "restore_runtime_live_probe": display_path(RESTORE_RUNTIME_LIVE_PROBE),
             "dockerfile": display_path(DOCKERFILE),
             "docker_compose": display_path(DOCKER_COMPOSE),
             "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -598,6 +677,7 @@ def build_summary(
         },
         "stop_line": stop_line,
         "restore_handoff_gates": restore_handoff_gates,
+        "restore_runtime_live_probe_gates": live_probe_gates,
         "conclusion": conclusion,
     }
 
@@ -631,6 +711,9 @@ def main() -> int:
         docker_entrypoint=_read(DOCKER_ENTRYPOINT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_runtime_live_probe_summary=_read_json_if_exists(
+            RESTORE_RUNTIME_LIVE_PROBE
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
