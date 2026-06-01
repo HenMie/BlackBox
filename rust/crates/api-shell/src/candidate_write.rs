@@ -212,6 +212,9 @@ pub struct CandidateRestoreExecuteResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub staged_upload_files: Vec<String>,
+    pub replaced_existing_uploads: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued_rebuild_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -224,6 +227,8 @@ pub struct CandidateRestoreRuntimeImportOutcome {
     pub job_id: Uuid,
     pub status: String,
     pub message: Option<String>,
+    pub staged_upload_files: Vec<String>,
+    pub replaced_existing_uploads: bool,
     pub rebuild_character_ids: Vec<Uuid>,
     pub warnings: Vec<String>,
     pub error: Option<String>,
@@ -3386,8 +3391,9 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 ".restore-backup-{}-{}",
                 request.user_id, request.filename
             ));
-            stage_restore_upload_files(&archive_path, uploads_dir, stage_dir, backup_dir)
-                .map_err(restore_archive_inspection_error)?;
+            let upload_stage =
+                stage_restore_upload_files(&archive_path, uploads_dir, stage_dir, backup_dir)
+                    .map_err(restore_archive_inspection_error)?;
 
             sqlx::query(
                 "UPDATE users
@@ -3400,15 +3406,17 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             .await?;
             tx.commit().await?;
 
-            Ok::<Vec<Uuid>, CandidateWriteError>(import_plan.rebuild_character_ids)
+            Ok::<_, CandidateWriteError>((import_plan.rebuild_character_ids, upload_stage))
         }
         .await;
 
         match result {
-            Ok(rebuild_character_ids) => Ok(CandidateRestoreRuntimeImportOutcome {
+            Ok((rebuild_character_ids, upload_stage)) => Ok(CandidateRestoreRuntimeImportOutcome {
                 job_id: request.job_id,
                 status: "ok".to_string(),
                 message: Some("Restore completed successfully".to_string()),
+                staged_upload_files: upload_stage.staged_files,
+                replaced_existing_uploads: upload_stage.replaced_existing_uploads,
                 rebuild_character_ids,
                 warnings: vec![],
                 error: None,
@@ -3428,6 +3436,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     job_id: request.job_id,
                     status: "error".to_string(),
                     message: None,
+                    staged_upload_files: vec![],
+                    replaced_existing_uploads: false,
                     rebuild_character_ids: vec![],
                     warnings: vec![],
                     error: Some(message),
@@ -5345,6 +5355,8 @@ where
             job_id: outcome.job_id.to_string(),
             status: outcome.status,
             message: outcome.message,
+            staged_upload_files: outcome.staged_upload_files,
+            replaced_existing_uploads: outcome.replaced_existing_uploads,
             queued_rebuild_jobs,
             warnings,
             error: outcome.error,
@@ -6736,6 +6748,8 @@ mod tests {
                 job_id: request.job_id,
                 status: "ok".to_string(),
                 message: Some("Restore completed successfully".to_string()),
+                staged_upload_files: vec!["uploads/images/photo.png".to_string()],
+                replaced_existing_uploads: true,
                 rebuild_character_ids: vec![
                     Uuid::parse_str("00000000-0000-0000-0000-000000000501").unwrap(),
                     Uuid::parse_str("00000000-0000-0000-0000-000000000502").unwrap(),
@@ -7551,6 +7565,11 @@ mod tests {
             response.message.as_deref(),
             Some("Restore completed successfully")
         );
+        assert_eq!(
+            response.staged_upload_files,
+            vec!["uploads/images/photo.png".to_string()]
+        );
+        assert!(response.replaced_existing_uploads);
         assert_eq!(response.queued_rebuild_jobs.len(), 2);
         assert_eq!(response.warnings.len(), 0);
         assert!(response.error.is_none());

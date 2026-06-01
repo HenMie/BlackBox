@@ -920,9 +920,14 @@ Result:
   staged-file visibility under the Python uploads directory before skipping
   fallback upload extraction. Invalid payloads, identity mismatch, drift,
   invisible files, and candidate failures fall back to Python upload extraction.
+- PASS: restore runtime execute response preserves `staged_upload_files` plus
+  `replaced_existing_uploads` from Rust `stage_restore_upload_files`, giving
+  rollback-after-Rust-effects drills concrete upload-stage effect input without
+  claiming a live owner transfer.
 - PASS: `stage_and_swap_parity_plan_ready=true` while
   `stage_and_swap_parity_ready=false`,
   `uploads_extraction_owner_transfer_ready=false`,
+  `rollback_after_rust_restore_effects_ready=false`,
   `restore_runtime_handoff_ready=false`,
   `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
 

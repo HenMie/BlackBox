@@ -318,7 +318,11 @@ work:
    stages under request-scoped scratch dirs, swaps through backup dirs, echoes
    `user_id`/`filename`, and Python revalidates response shape, identity,
    staged file set, replacement flag, and staged-file visibility before
-   skipping fallback upload extraction. It deliberately keeps
+   skipping fallback upload extraction. The Rust restore runtime execute
+   response now echoes `staged_upload_files` plus
+   `replaced_existing_uploads` from that same `stage_restore_upload_files`
+   result so later rollback-after-effects drills can point at concrete restore
+   upload effects instead of inferring them from worker completion. It deliberately keeps
    `stage_and_swap_parity_ready=false` and
    `uploads_extraction_owner_transfer_ready=false`; this is not live uploads
    extraction owner transfer, not restore runtime ownership handoff, not
