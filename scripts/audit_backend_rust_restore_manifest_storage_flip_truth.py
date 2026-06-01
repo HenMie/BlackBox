@@ -20,6 +20,9 @@ RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
 BROAD_API_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_broad_api_readiness_gate_truth.py"
+RESTORE_MANIFEST_STORAGE_FLIP_EVIDENCE = (
+    REPO_ROOT / ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -53,6 +56,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -230,6 +239,144 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def required_manifest_flip_fields() -> list[str]:
+    return [
+        "route_family",
+        "traffic_owner",
+        "db_write_owner",
+        "job_emitter_owner",
+        "scheduler_owner",
+        "storage_artifact_owner",
+        "rollback_target",
+        "accepted_evidence_refs",
+        "restore_execution_effects_packet_ref",
+        "same_effects_visibility_packet_ref",
+        "no_dual_closeout_observation_ref",
+        "accepted_upload_effect_paths",
+        "fallback_reextraction_observed",
+        "orphan_upload_paths_observed",
+        "approval_ref",
+        "audit_command",
+        "stop_line",
+    ]
+
+
+def _evidence_refs_contain_required_terms(refs: Any) -> bool:
+    if isinstance(refs, dict):
+        haystack = " ".join(str(item) for pair in refs.items() for item in pair)
+    elif isinstance(refs, list):
+        haystack = " ".join(str(item) for item in refs)
+    else:
+        return False
+    return all(
+        term in haystack
+        for term in (
+            "rust_restore_execution_effects_packet",
+            "same_effects_python_rollback_visibility",
+            "no_dual_consumer_or_duplicate_closeout_after_rollback",
+            "external_storage_signoff_for_restore_transfer",
+        )
+    )
+
+
+def _manifest_flip_field_shape_ready(packet: dict[str, Any]) -> bool:
+    packet_stop_line = packet.get("stop_line")
+    return (
+        all(field in packet for field in required_manifest_flip_fields())
+        and isinstance(packet.get("route_family"), str)
+        and "restore" in packet.get("route_family", "").lower()
+        and isinstance(packet.get("traffic_owner"), str)
+        and bool(packet.get("traffic_owner"))
+        and isinstance(packet.get("db_write_owner"), str)
+        and bool(packet.get("db_write_owner"))
+        and isinstance(packet.get("job_emitter_owner"), str)
+        and bool(packet.get("job_emitter_owner"))
+        and isinstance(packet.get("scheduler_owner"), str)
+        and bool(packet.get("scheduler_owner"))
+        and packet.get("storage_artifact_owner") == "Rust"
+        and packet.get("rollback_target") == "Python"
+        and _evidence_refs_contain_required_terms(packet.get("accepted_evidence_refs"))
+        and isinstance(packet.get("restore_execution_effects_packet_ref"), str)
+        and bool(packet.get("restore_execution_effects_packet_ref"))
+        and isinstance(packet.get("same_effects_visibility_packet_ref"), str)
+        and bool(packet.get("same_effects_visibility_packet_ref"))
+        and isinstance(packet.get("no_dual_closeout_observation_ref"), str)
+        and bool(packet.get("no_dual_closeout_observation_ref"))
+        and isinstance(packet.get("accepted_upload_effect_paths"), list)
+        and len(packet.get("accepted_upload_effect_paths", [])) > 0
+        and packet.get("fallback_reextraction_observed") is False
+        and packet.get("orphan_upload_paths_observed") is False
+        and isinstance(packet.get("approval_ref"), str)
+        and bool(packet.get("approval_ref"))
+        and isinstance(packet.get("audit_command"), str)
+        and "audit_backend_rust_restore_manifest_storage_flip_truth.py"
+        in packet.get("audit_command", "")
+        and isinstance(packet_stop_line, dict)
+        and packet_stop_line.get("route_owner_manifest_restore_storage_flip_ready")
+        is True
+    )
+
+
+def restore_manifest_storage_flip_evidence_gates(
+    restore_manifest_storage_flip_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_manifest_storage_flip_summary:
+        return {
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "manifest_flip_dependency_acceptance_ready": False,
+            "manifest_flip_field_shape_ready": False,
+            "manifest_flip_nonclaims_preserved": False,
+        }
+
+    stop_line = restore_manifest_storage_flip_summary.get("stop_line", {})
+    packet = restore_manifest_storage_flip_summary.get("manifest_flip_packet")
+    if not isinstance(packet, dict):
+        packet = restore_manifest_storage_flip_summary.get(
+            "route_owner_manifest_storage_flip_packet"
+        )
+    if not isinstance(packet, dict):
+        packet = restore_manifest_storage_flip_summary.get("manifest_flip_evidence")
+    if not isinstance(packet, dict):
+        packet = {}
+    non_claims = " ".join(restore_manifest_storage_flip_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    external_signoff_ready = (
+        stop_line.get("external_storage_signoff_for_restore_transfer_ready") is True
+    )
+    rollback_ready = stop_line.get("rollback_after_rust_restore_effects_ready") is True
+    dependency_ready = (
+        external_signoff_ready
+        and rollback_ready
+        and stop_line.get("rust_restore_execution_effects_packet_ready") is True
+        and stop_line.get("same_effects_python_rollback_visibility_ready") is True
+        and stop_line.get(
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+        )
+        is True
+    )
+    manifest_ready = (
+        dependency_ready
+        and stop_line.get("route_owner_manifest_restore_storage_flip_ready") is True
+        and _manifest_flip_field_shape_ready(packet)
+        and nonclaims_preserved
+    )
+    return {
+        "route_owner_manifest_restore_storage_flip_ready": manifest_ready,
+        "external_storage_signoff_for_restore_transfer_ready": external_signoff_ready,
+        "rollback_after_rust_restore_effects_ready": rollback_ready,
+        "manifest_flip_dependency_acceptance_ready": dependency_ready,
+        "manifest_flip_field_shape_ready": _manifest_flip_field_shape_ready(packet),
+        "manifest_flip_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_manifest: str,
@@ -240,6 +387,7 @@ def build_summary(
     broad_api_readiness_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_manifest_storage_flip_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     manifest = audit_route_owner_manifest(route_owner_manifest)
     contract_and_handoff = audit_restore_contract_and_handoff(
@@ -252,6 +400,9 @@ def build_summary(
         broad_api_readiness_audit=broad_api_readiness_audit,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    manifest_flip_evidence = restore_manifest_storage_flip_evidence_gates(
+        restore_manifest_storage_flip_summary
+    )
 
     stop_line = {
         "route_owner_manifest_restore_storage_owner_current_truth_ready": all(manifest.values()),
@@ -275,6 +426,9 @@ def build_summary(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
             ),
             "broad_api_readiness_audit": display_path(BROAD_API_READINESS_AUDIT),
+            "restore_manifest_storage_flip_evidence": display_path(
+                RESTORE_MANIFEST_STORAGE_FLIP_EVIDENCE
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -282,6 +436,7 @@ def build_summary(
             "route_owner_manifest": manifest,
             "contract_and_handoff": contract_and_handoff,
             "dependencies": dependencies,
+            "manifest_flip_evidence": manifest_flip_evidence,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -292,33 +447,27 @@ def build_summary(
             "route_owner_manifest_restore_storage_flip_shape_ready": stop_line[
                 "restore_manifest_storage_flip_truth_ready"
             ],
-            "route_owner_manifest_restore_storage_flip_ready": False,
-            "external_storage_signoff_for_restore_transfer_ready": False,
-            "rollback_after_rust_restore_effects_ready": False,
+            # Default is
+            # `"route_owner_manifest_restore_storage_flip_ready": False`;
+            # a current accepted manifest flip summary can flip only this
+            # manifest gate and its upstream dependency visibility, not restore
+            # runtime handoff, storage/artifact handoff, broad /api, or Python
+            # retirement.
+            "route_owner_manifest_restore_storage_flip_ready": manifest_flip_evidence[
+                "route_owner_manifest_restore_storage_flip_ready"
+            ],
+            "external_storage_signoff_for_restore_transfer_ready": manifest_flip_evidence[
+                "external_storage_signoff_for_restore_transfer_ready"
+            ],
+            "rollback_after_rust_restore_effects_ready": manifest_flip_evidence[
+                "rollback_after_rust_restore_effects_ready"
+            ],
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
             "broad_public_api_cutover_ready": False,
             "python_retirement_ready": False,
         },
-        "required_manifest_flip_fields": [
-            "route_family",
-            "traffic_owner",
-            "db_write_owner",
-            "job_emitter_owner",
-            "scheduler_owner",
-            "storage_artifact_owner",
-            "rollback_target",
-            "accepted_evidence_refs",
-            "restore_execution_effects_packet_ref",
-            "same_effects_visibility_packet_ref",
-            "no_dual_closeout_observation_ref",
-            "accepted_upload_effect_paths",
-            "fallback_reextraction_observed",
-            "orphan_upload_paths_observed",
-            "approval_ref",
-            "audit_command",
-            "stop_line",
-        ],
+        "required_manifest_flip_fields": required_manifest_flip_fields(),
         "non_claims": [
             "This audit defines the restore route-owner manifest storage flip proof shape only.",
             "It does not prove route-owner manifest storage flip.",
@@ -340,8 +489,8 @@ def build_summary(
             "audit command, stop-line, and the same restore execution effects, visibility, "
             "no-dual, accepted upload effect paths, and fallback/orphan observations accepted "
             "by external storage sign-off after rollback/sign-off gates close. Current "
-            "repo truth keeps manifest flip, storage/artifact handoff, broad /api cutover, "
-            "and Python retirement false."
+            "repo truth can bind a valid accepted manifest flip summary, but storage/"
+            "artifact handoff, broad /api cutover, and Python retirement remain false."
         ),
     }
 
@@ -365,6 +514,9 @@ def main() -> int:
         broad_api_readiness_audit=_read(BROAD_API_READINESS_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_manifest_storage_flip_summary=_read_json_if_exists(
+            RESTORE_MANIFEST_STORAGE_FLIP_EVIDENCE
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

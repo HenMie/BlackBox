@@ -51,6 +51,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "restore_manifest_storage_flip_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -87,6 +88,150 @@ def test_restore_manifest_storage_flip_shape_ready_but_live_gate_false():
         "does not prove route-owner manifest storage flip" in claim
         for claim in summary["non_claims"]
     )
+
+
+def _manifest_flip_summary(
+    *,
+    non_claims: list[str] | None = None,
+    stop_line: dict | None = None,
+    packet: dict | None = None,
+):
+    stop_line = stop_line or {
+        "route_owner_manifest_restore_storage_flip_ready": True,
+        "external_storage_signoff_for_restore_transfer_ready": True,
+        "rollback_after_rust_restore_effects_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+    }
+    packet = packet or {
+        "route_family": "/api/v1/data restore trigger (`POST /restore`)",
+        "traffic_owner": "hybrid (gateway exact-match → Rust)",
+        "db_write_owner": "hybrid (Rust restore-start AsyncJob creation)",
+        "job_emitter_owner": "Rust",
+        "scheduler_owner": "Python",
+        "storage_artifact_owner": "Rust",
+        "rollback_target": "Python",
+        "accepted_evidence_refs": {
+            "rust_restore_execution_effects_packet": "restore-execution/summary.json",
+            "same_effects_python_rollback_visibility": "restore-visibility/summary.json",
+            "no_dual_consumer_or_duplicate_closeout_after_rollback": "restore-no-dual/summary.json",
+            "external_storage_signoff_for_restore_transfer": "restore-signoff/summary.json",
+        },
+        "restore_execution_effects_packet_ref": "restore-execution/summary.json",
+        "same_effects_visibility_packet_ref": "restore-visibility/summary.json",
+        "no_dual_closeout_observation_ref": "restore-no-dual/summary.json",
+        "accepted_upload_effect_paths": ["uploads/images/rust-restored.png"],
+        "fallback_reextraction_observed": False,
+        "orphan_upload_paths_observed": False,
+        "approval_ref": "restore-signoff/summary.json",
+        "audit_command": (
+            "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py "
+            "--artifacts-dir .omx/artifacts/restore-manifest-storage-flip-truth-audit"
+        ),
+        "stop_line": {
+            "route_owner_manifest_restore_storage_flip_ready": True,
+        },
+    }
+    return {
+        "stop_line": stop_line,
+        "manifest_flip_packet": packet,
+        "non_claims": non_claims
+        or [
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_manifest_flip_evidence_can_satisfy_manifest_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"] == {
+        "route_owner_manifest_restore_storage_flip_ready": True,
+        "external_storage_signoff_for_restore_transfer_ready": True,
+        "rollback_after_rust_restore_effects_ready": True,
+        "manifest_flip_dependency_acceptance_ready": True,
+        "manifest_flip_field_shape_ready": True,
+        "manifest_flip_nonclaims_preserved": True,
+    }
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is True
+    assert summary["restore_manifest_storage_flip_gates"][
+        "external_storage_signoff_for_restore_transfer_ready"
+    ] is True
+    assert summary["restore_manifest_storage_flip_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is True
+    assert summary["restore_manifest_storage_flip_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "broad_public_api_cutover_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "python_retirement_ready"
+    ] is False
+
+
+def test_manifest_flip_without_external_signoff_dependency_does_not_satisfy_gate():
+    module = _load_module()
+    stop_line = _manifest_flip_summary()["stop_line"]
+    stop_line["external_storage_signoff_for_restore_transfer_ready"] = False
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(
+            stop_line=stop_line,
+        ),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"][
+        "manifest_flip_dependency_acceptance_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+
+
+def test_manifest_flip_without_downstream_nonclaims_does_not_satisfy_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(
+            non_claims=["Manifest flip proves storage handoff."]
+        ),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"][
+        "manifest_flip_nonclaims_preserved"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+
+
+def test_manifest_flip_packet_must_flip_storage_owner_to_rust():
+    module = _load_module()
+    packet = _manifest_flip_summary()["manifest_flip_packet"]
+    packet["storage_artifact_owner"] = "Python"
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(packet=packet),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"][
+        "manifest_flip_field_shape_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
 
 
 def test_manifest_restore_trigger_storage_owner_flip_fails_current_truth_gate():
