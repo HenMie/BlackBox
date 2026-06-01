@@ -22,6 +22,29 @@ def _load_module():
     return module
 
 
+def _summary(module, **overrides):
+    payload = {
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "deploy_split_review": (
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        "deploy_unit_inventory": (
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
 def test_repo_backup_shadow_owner_truth_audit_is_ready():
     module = _load_module()
 
@@ -56,6 +79,152 @@ def test_repo_backup_shadow_owner_truth_audit_is_ready():
     assert "backup shadow owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["backup_shadow_owner_current"] == {
+        "backup_shadow_owner_current_ready": False,
+        "public_read_shadow_boundary_ready": False,
+        "deploy_owner_boundary_ready": False,
+        "storage_blocker_decomposition_ready": False,
+        "backup_shadow_dependency_chain_ready": False,
+        "backup_shadow_nonclaims_preserved": False,
+    }
+
+
+def _shadow_summary(
+    *,
+    public_read_shadow_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "public_read_shadow_boundary": public_read_shadow_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "backup-shadow/public-read-boundary.json",
+        },
+        "deploy_owner_boundary": {
+            "ready": True,
+            "evidence_ref": "backup-shadow/deploy-owner-boundary.json",
+        },
+        "storage_blocker_decomposition": {
+            "ready": True,
+            "evidence_ref": "backup-shadow/storage-decomposition.json",
+        },
+        "stop_line": stop_line
+        or {
+            "backup_shadow_owner_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_job_storage_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not public `/api/v1/data` cutover",
+            "not storage/artifact ownership handoff",
+            "not backup/export/restore runtime ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_shadow_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, shadow_summary=_shadow_summary())
+
+    assert summary["backup_shadow_owner_current"] == {
+        "backup_shadow_owner_current_ready": True,
+        "public_read_shadow_boundary_ready": True,
+        "deploy_owner_boundary_ready": True,
+        "storage_blocker_decomposition_ready": True,
+        "backup_shadow_dependency_chain_ready": True,
+        "backup_shadow_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is True
+
+
+def test_shadow_summary_rejects_missing_public_read_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        shadow_summary=_shadow_summary(
+            public_read_shadow_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["backup_shadow_owner_current"][
+            "public_read_shadow_boundary_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_shadow_owner_current"][
+            "backup_shadow_owner_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is True
+
+
+def test_shadow_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        shadow_summary=_shadow_summary(
+            stop_line={
+                "backup_shadow_owner_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": False,
+                "route_owner_job_storage_shadow_review_pending": True,
+            },
+        ),
+    )
+
+    assert (
+        summary["backup_shadow_owner_current"][
+            "backup_shadow_dependency_chain_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_shadow_owner_current"][
+            "backup_shadow_owner_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is True
+
+
+def test_shadow_summary_rejects_storage_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        shadow_summary=_shadow_summary(
+            non_claims=[
+                "Backup shadow lane proves storage/artifact ownership handoff.",
+                "not public `/api/v1/data` cutover",
+                "not backup/export/restore runtime ownership handoff",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert (
+        summary["backup_shadow_owner_current"][
+            "backup_shadow_nonclaims_preserved"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_shadow_owner_current"][
+            "backup_shadow_owner_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is True
 
 
 def test_manifest_missing_backup_python_owner_truth_fails_audit():
