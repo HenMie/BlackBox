@@ -14,6 +14,7 @@ from app.services.backup_restore import (
     _candidate_import_upload_stage_or_false,
     _candidate_restore_upload_stage_or_false,
     _candidate_restore_same_effects_python_rollback_visibility_matches_packet,
+    _candidate_restore_same_effects_python_rollback_visibility_packet,
     _wipe_and_import,
     enqueue_vector_rebuilds,
     import_user_data,
@@ -668,19 +669,18 @@ def test_same_effects_python_rollback_visibility_packet_matches_same_restore_eff
 
     monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
 
+    packet = _candidate_restore_same_effects_python_rollback_visibility_packet(
+        user_id=USER_ID,
+        job_id="00000000-0000-0000-0000-000000000210",
+        filename="2026-04-18.tar.gz",
+        staged_upload_files=staged_upload_files,
+        replaced_existing_uploads=True,
+        queued_rebuild_jobs=queued_rebuild_jobs,
+    )
+
+    assert packet["python_visible_upload_paths"] == staged_upload_files
     assert _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
-        {
-            "user_id": str(USER_ID),
-            "job_id": "00000000-0000-0000-0000-000000000210",
-            "filename": "2026-04-18.tar.gz",
-            "staged_upload_files": staged_upload_files,
-            "replaced_existing_uploads": True,
-            "queued_rebuild_jobs": queued_rebuild_jobs,
-            "python_rollback_route_target": "POST /api/v1/data/restore -> Python API rollback",
-            "python_visible_upload_paths": staged_upload_files,
-            "fallback_reextraction_observed": False,
-            "orphan_upload_paths_observed": False,
-        },
+        packet,
         user_id=USER_ID,
         job_id="00000000-0000-0000-0000-000000000210",
         filename="2026-04-18.tar.gz",
@@ -725,6 +725,43 @@ def test_same_effects_python_rollback_visibility_packet_rejects_fallback_reextra
         queued_rebuild_jobs=[],
     )
     assert "drifted from restore execution effects" in caplog.text
+
+
+def test_same_effects_python_rollback_visibility_packet_reports_visible_subset(
+    monkeypatch,
+    tmp_path,
+):
+    staged_upload_files = [
+        "uploads/rust-truth/photo.png",
+        "uploads/rust-truth/missing.png",
+        "uploads/../escape.png",
+    ]
+    storage_root = tmp_path / "storage"
+    staged_file = storage_root / "uploads" / str(USER_ID) / "rust-truth" / "photo.png"
+    staged_file.parent.mkdir(parents=True)
+    staged_file.write_bytes(b"rust-staged")
+
+    monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
+
+    packet = _candidate_restore_same_effects_python_rollback_visibility_packet(
+        user_id=USER_ID,
+        job_id="00000000-0000-0000-0000-000000000210",
+        filename="2026-04-18.tar.gz",
+        staged_upload_files=staged_upload_files,
+        replaced_existing_uploads=False,
+        queued_rebuild_jobs=[],
+    )
+
+    assert packet["python_visible_upload_paths"] == ["uploads/rust-truth/photo.png"]
+    assert not _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
+        packet,
+        user_id=USER_ID,
+        job_id="00000000-0000-0000-0000-000000000210",
+        filename="2026-04-18.tar.gz",
+        staged_upload_files=staged_upload_files,
+        replaced_existing_uploads=False,
+        queued_rebuild_jobs=[],
+    )
 
 
 def test_same_effects_python_rollback_visibility_packet_requires_visible_upload_paths(

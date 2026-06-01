@@ -1173,6 +1173,9 @@ Result:
   `queued_rebuild_jobs`,
   `python_rollback_route_target`, `python_visible_upload_paths`,
   `fallback_reextraction_observed`, and `orphan_upload_paths_observed`.
+  The visible paths are computed from the same Python upload root, so missing
+  files or path escapes stay visible as packet mismatch instead of being hidden
+  behind fallback extraction.
 - BLOCKED: `same_effects_python_rollback_visibility_ready=false`.
 - BLOCKED: `rust_restore_execution_effects_packet_ready=false`.
 - BLOCKED: `official_restore_worker_image_proof_ready=false`.

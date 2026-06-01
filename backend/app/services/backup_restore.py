@@ -61,6 +61,7 @@ _RESTORE_ARCHIVE_PREFLIGHT_VALIDATION_ERROR = (
     "Rust restore archive preflight response validation failed"
 )
 _RESTORE_UPLOAD_STAGE_VALIDATION_ERROR = "Rust restore upload-stage response validation failed"
+_RESTORE_PYTHON_ROLLBACK_ROUTE_TARGET = "POST /api/v1/data/restore -> Python API rollback"
 
 
 @dataclass(slots=True)
@@ -591,33 +592,76 @@ def _candidate_import_upload_stage_matches_python_plan(
     return False
 
 
-def _candidate_upload_stage_files_are_visible(
+def _candidate_upload_stage_visible_files(
     *,
     user_id: uuid.UUID,
     upload_file_entries: list[str],
-) -> bool:
+) -> list[str]:
     if not upload_file_entries:
-        return True
+        return []
 
     uploads_dir = _uploads_dir(user_id)
     try:
         uploads_root = uploads_dir.resolve(strict=False)
     except OSError:
-        return False
+        return []
 
+    visible_files: list[str] = []
     for entry in upload_file_entries:
         normalized = entry.replace("\\", "/")
         if not normalized.startswith("uploads/"):
-            return False
+            continue
         rel_path = normalized[len("uploads/") :].lstrip("/")
         if not rel_path:
-            return False
+            continue
         candidate_path = (uploads_root / rel_path).resolve(strict=False)
         if not candidate_path.is_relative_to(uploads_root):
-            return False
-        if not candidate_path.is_file():
-            return False
-    return True
+            continue
+        if candidate_path.is_file():
+            visible_files.append(normalized)
+    return visible_files
+
+
+def _candidate_upload_stage_files_are_visible(
+    *,
+    user_id: uuid.UUID,
+    upload_file_entries: list[str],
+) -> bool:
+    return (
+        _candidate_upload_stage_visible_files(
+            user_id=user_id,
+            upload_file_entries=upload_file_entries,
+        )
+        == upload_file_entries
+    )
+
+
+def _candidate_restore_same_effects_python_rollback_visibility_packet(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID | str,
+    filename: str,
+    staged_upload_files: list[str],
+    replaced_existing_uploads: bool,
+    queued_rebuild_jobs: list[dict[str, object]],
+    fallback_reextraction_observed: bool = False,
+    orphan_upload_paths_observed: bool = False,
+) -> dict[str, object]:
+    return {
+        "user_id": str(user_id),
+        "job_id": str(job_id),
+        "filename": filename,
+        "staged_upload_files": staged_upload_files,
+        "replaced_existing_uploads": replaced_existing_uploads,
+        "queued_rebuild_jobs": queued_rebuild_jobs,
+        "python_rollback_route_target": _RESTORE_PYTHON_ROLLBACK_ROUTE_TARGET,
+        "python_visible_upload_paths": _candidate_upload_stage_visible_files(
+            user_id=user_id,
+            upload_file_entries=staged_upload_files,
+        ),
+        "fallback_reextraction_observed": fallback_reextraction_observed,
+        "orphan_upload_paths_observed": orphan_upload_paths_observed,
+    }
 
 
 def _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
@@ -642,7 +686,6 @@ def _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
         "fallback_reextraction_observed",
         "orphan_upload_paths_observed",
     }
-    expected_route_target = "POST /api/v1/data/restore -> Python API rollback"
     if set(payload.keys()) != expected_keys:
         logger.warning(
             "Rust restore same-effects rollback visibility packet had unexpected shape; "
@@ -656,7 +699,7 @@ def _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
         "staged_upload_files": staged_upload_files,
         "replaced_existing_uploads": replaced_existing_uploads,
         "queued_rebuild_jobs": queued_rebuild_jobs,
-        "python_rollback_route_target": expected_route_target,
+        "python_rollback_route_target": _RESTORE_PYTHON_ROLLBACK_ROUTE_TARGET,
         "python_visible_upload_paths": staged_upload_files,
         "fallback_reextraction_observed": False,
         "orphan_upload_paths_observed": False,
