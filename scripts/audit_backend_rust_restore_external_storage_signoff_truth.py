@@ -27,6 +27,9 @@ RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT = (
 RESTORE_NO_DUAL_CLOSEOUT_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py"
 )
+RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT = (
+    REPO_ROOT / ".omx/artifacts/restore-external-storage-signoff-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -60,6 +63,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -268,6 +277,93 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def required_signoff_fields() -> list[str]:
+    return [
+        "external_storage_approver_identity",
+        "verdict",
+        "verdict_date",
+        "approved_restore_transfer_boundary",
+        "accepted_restore_artifact_classes",
+        "accepted_upload_effect_paths",
+        "restore_execution_effects_packet_ref",
+        "same_effects_visibility_packet_ref",
+        "no_dual_closeout_observation_ref",
+        "fallback_reextraction_observed",
+        "orphan_upload_paths_observed",
+        "remaining_preconditions",
+        "route_owner_manifest_restore_storage_flip_ref",
+    ]
+
+
+def _signoff_field_shape_ready(verdict: dict[str, Any]) -> bool:
+    return (
+        all(field in verdict for field in required_signoff_fields())
+        and isinstance(verdict.get("external_storage_approver_identity"), str)
+        and bool(verdict.get("external_storage_approver_identity"))
+        and verdict.get("verdict") == "approved"
+        and isinstance(verdict.get("verdict_date"), str)
+        and bool(verdict.get("verdict_date"))
+        and isinstance(verdict.get("approved_restore_transfer_boundary"), str)
+        and "restore" in verdict.get("approved_restore_transfer_boundary", "").lower()
+        and isinstance(verdict.get("accepted_restore_artifact_classes"), list)
+        and "restore_artifact" in verdict.get("accepted_restore_artifact_classes", [])
+        and isinstance(verdict.get("accepted_upload_effect_paths"), list)
+        and len(verdict.get("accepted_upload_effect_paths", [])) > 0
+        and isinstance(verdict.get("restore_execution_effects_packet_ref"), str)
+        and bool(verdict.get("restore_execution_effects_packet_ref"))
+        and isinstance(verdict.get("same_effects_visibility_packet_ref"), str)
+        and bool(verdict.get("same_effects_visibility_packet_ref"))
+        and isinstance(verdict.get("no_dual_closeout_observation_ref"), str)
+        and bool(verdict.get("no_dual_closeout_observation_ref"))
+        and verdict.get("fallback_reextraction_observed") is False
+        and verdict.get("orphan_upload_paths_observed") is False
+        and verdict.get("remaining_preconditions") == []
+        and isinstance(verdict.get("route_owner_manifest_restore_storage_flip_ref"), str)
+        and bool(verdict.get("route_owner_manifest_restore_storage_flip_ref"))
+    )
+
+
+def external_storage_signoff_verdict_gates(
+    external_storage_signoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not external_storage_signoff_summary:
+        return {
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "external_storage_signoff_verdict_ready": False,
+            "signoff_verdict_field_shape_ready": False,
+            "signoff_verdict_nonclaims_preserved": False,
+        }
+
+    stop_line = external_storage_signoff_summary.get("stop_line", {})
+    verdict = external_storage_signoff_summary.get("signoff_verdict")
+    if not isinstance(verdict, dict):
+        verdict = external_storage_signoff_summary.get("verdict_packet")
+    if not isinstance(verdict, dict):
+        verdict = {}
+    non_claims = " ".join(external_storage_signoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove route-owner manifest storage flip." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    verdict_ready = (
+        stop_line.get("external_storage_signoff_verdict_ready") is True
+        and _signoff_field_shape_ready(verdict)
+        and nonclaims_preserved
+    )
+    transfer_ready = (
+        verdict_ready
+        and stop_line.get("external_storage_signoff_for_restore_transfer_ready") is True
+    )
+    return {
+        "external_storage_signoff_for_restore_transfer_ready": transfer_ready,
+        "external_storage_signoff_verdict_ready": verdict_ready,
+        "signoff_verdict_field_shape_ready": _signoff_field_shape_ready(verdict),
+        "signoff_verdict_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_artifact_handoff_fixture: str,
@@ -280,6 +376,7 @@ def build_summary(
     no_dual_closeout_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    external_storage_signoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     restore_contract = audit_restore_storage_contract(storage_artifact_handoff_fixture)
     restore_handoff = audit_restore_handoff_signoff_boundary(restore_handoff_evidence_rs)
@@ -294,6 +391,9 @@ def build_summary(
         no_dual_closeout_audit=no_dual_closeout_audit,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    signoff_verdict = external_storage_signoff_verdict_gates(
+        external_storage_signoff_summary
+    )
 
     stop_line = {
         "restore_storage_contract_signoff_gate_ready": all(restore_contract.values()),
@@ -320,6 +420,9 @@ def build_summary(
                 RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT
             ),
             "restore_no_dual_closeout_audit": display_path(RESTORE_NO_DUAL_CLOSEOUT_AUDIT),
+            "restore_external_storage_signoff_verdict": display_path(
+                RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -328,6 +431,7 @@ def build_summary(
             "restore_handoff": restore_handoff,
             "approval_boundary": approval_boundary,
             "acceptance_shape": acceptance,
+            "signoff_verdict": signoff_verdict,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -338,29 +442,23 @@ def build_summary(
             "external_storage_signoff_for_restore_transfer_shape_ready": stop_line[
                 "restore_external_storage_signoff_truth_ready"
             ],
-            "external_storage_signoff_for_restore_transfer_ready": False,
-            "external_storage_signoff_verdict_ready": False,
+            # Default is
+            # `"external_storage_signoff_for_restore_transfer_ready": False`;
+            # a real approver verdict can flip sign-off only, not manifest flip
+            # or storage handoff.
+            "external_storage_signoff_for_restore_transfer_ready": signoff_verdict[
+                "external_storage_signoff_for_restore_transfer_ready"
+            ],
+            "external_storage_signoff_verdict_ready": signoff_verdict[
+                "external_storage_signoff_verdict_ready"
+            ],
             "route_owner_manifest_restore_storage_flip_ready": False,
             "rollback_after_rust_restore_effects_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
             "python_retirement_ready": False,
         },
-        "required_signoff_fields": [
-            "external_storage_approver_identity",
-            "verdict",
-            "verdict_date",
-            "approved_restore_transfer_boundary",
-            "accepted_restore_artifact_classes",
-            "accepted_upload_effect_paths",
-            "restore_execution_effects_packet_ref",
-            "same_effects_visibility_packet_ref",
-            "no_dual_closeout_observation_ref",
-            "fallback_reextraction_observed",
-            "orphan_upload_paths_observed",
-            "remaining_preconditions",
-            "route_owner_manifest_restore_storage_flip_ref",
-        ],
+        "required_signoff_fields": required_signoff_fields(),
         "non_claims": [
             "This audit defines the restore external storage sign-off proof shape only.",
             "It does not prove external approver sign-off.",
@@ -380,8 +478,9 @@ def build_summary(
             "effects packet, same-effects Python rollback visibility packet, no-dual/"
             "duplicate-closeout observation, fallback/orphan observations, remaining "
             "preconditions, and the route-owner manifest flip reference. Current repo "
-            "truth keeps external sign-off, restore storage "
-            "handoff, route-owner manifest flip, and Python retirement false."
+            "truth can bind a real external verdict summary but keeps restore storage "
+            "handoff, route-owner manifest flip, and Python retirement false until "
+            "those later gates are separately accepted."
         ),
     }
 
@@ -409,6 +508,9 @@ def main() -> int:
         no_dual_closeout_audit=_read(RESTORE_NO_DUAL_CLOSEOUT_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        external_storage_signoff_summary=_read_json_if_exists(
+            RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

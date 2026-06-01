@@ -61,6 +61,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "external_storage_signoff_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -98,6 +99,96 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "does not prove external approver sign-off" in claim
         for claim in summary["non_claims"]
     )
+
+
+def _signoff_summary(*, non_claims: list[str] | None = None, verdict: dict | None = None):
+    verdict = verdict or {
+        "external_storage_approver_identity": "storage-reviewer",
+        "verdict": "approved",
+        "verdict_date": "2026-06-02",
+        "approved_restore_transfer_boundary": "restore/upload extraction transfer",
+        "accepted_restore_artifact_classes": ["restore_artifact"],
+        "accepted_upload_effect_paths": ["uploads/images/rust-restored.png"],
+        "restore_execution_effects_packet_ref": "restore-execution/summary.json",
+        "same_effects_visibility_packet_ref": "restore-visibility/summary.json",
+        "no_dual_closeout_observation_ref": "restore-no-dual/summary.json",
+        "fallback_reextraction_observed": False,
+        "orphan_upload_paths_observed": False,
+        "remaining_preconditions": [],
+        "route_owner_manifest_restore_storage_flip_ref": "docs/backend-rust/route-owner-manifest-v0.md",
+    }
+    return {
+        "stop_line": {
+            "external_storage_signoff_verdict_ready": True,
+            "external_storage_signoff_for_restore_transfer_ready": True,
+        },
+        "signoff_verdict": verdict,
+        "non_claims": non_claims
+        or [
+            "It does not prove route-owner manifest storage flip.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_external_signoff_verdict_can_satisfy_signoff_gate_only():
+    module = _load_module()
+    summary = _summary(module, external_storage_signoff_summary=_signoff_summary())
+
+    assert summary["checks"]["signoff_verdict"] == {
+        "external_storage_signoff_for_restore_transfer_ready": True,
+        "external_storage_signoff_verdict_ready": True,
+        "signoff_verdict_field_shape_ready": True,
+        "signoff_verdict_nonclaims_preserved": True,
+    }
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_for_restore_transfer_ready"
+    ] is True
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_verdict_ready"
+    ] is True
+    assert summary["restore_external_storage_signoff_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_external_signoff_with_remaining_preconditions_does_not_satisfy_gate():
+    module = _load_module()
+    verdict = _signoff_summary()["signoff_verdict"]
+    verdict["remaining_preconditions"] = ["manifest flip still pending"]
+    summary = _summary(
+        module,
+        external_storage_signoff_summary=_signoff_summary(verdict=verdict),
+    )
+
+    assert summary["checks"]["signoff_verdict"][
+        "signoff_verdict_field_shape_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_for_restore_transfer_ready"
+    ] is False
+
+
+def test_external_signoff_without_nonclaims_does_not_satisfy_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        external_storage_signoff_summary=_signoff_summary(
+            non_claims=["Storage handoff is complete."]
+        ),
+    )
+
+    assert summary["checks"]["signoff_verdict"][
+        "signoff_verdict_nonclaims_preserved"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
 
 
 def test_missing_restore_storage_external_signoff_gate_fails_contract_gate():
