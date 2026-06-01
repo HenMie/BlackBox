@@ -63,6 +63,16 @@ RESTORE_NO_DUAL_CONSUMER_AUDIT = (
 RESTORE_HANDOFF_EVIDENCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
 )
+CLEANUP_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/cleanup-handoff-current/summary.json"
+)
+
+ARTIFACT_DOMAIN_ORDER = [
+    "backup_artifact",
+    "export_artifact",
+    "restore_artifact",
+    "upload_media_generated_image",
+]
 
 
 def now_utc_compact() -> str:
@@ -94,6 +104,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -771,6 +787,126 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
     }
 
 
+def required_cleanup_handoff_summary_fields() -> list[str]:
+    return [
+        "artifact_class_evidence",
+        "old_cleanup_path_disabled_observations",
+        "rollback_discoverability_after_real_handoff_ref",
+        "external_storage_signoff_verdict_ref",
+        "route_owner_manifest_storage_flip_ref",
+        "storage_migration_adr_approval_ref",
+        "non_claims",
+        "stop_line",
+    ]
+
+
+def _artifact_cleanup_status_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("rust_write_ready") is True
+        and status.get("rust_discover_or_serve_ready") is True
+        and status.get("old_owner_stop_writing_ready") is True
+        and status.get("old_cleanup_path_disabled_ready") is True
+        and status.get("no_duplicate_deletion_or_orphan_ready") is True
+        and status.get("artifact_class_cleanup_handoff_ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def cleanup_handoff_summary_gates(
+    cleanup_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not cleanup_handoff_summary:
+        return {
+            "cleanup_handoff_evidence_summary_ready": False,
+            "all_artifact_classes_cleanup_handoff_ready": False,
+            "old_cleanup_path_disabled_observations_ready": False,
+            "rollback_discoverability_after_real_handoff_ready": False,
+            "external_storage_signoff_verdict_ready": False,
+            "route_owner_manifest_storage_flip_ready": False,
+            "storage_migration_adr_approval_ready": False,
+            "cleanup_handoff_nonclaims_preserved": False,
+        }
+
+    artifact_class_evidence = cleanup_handoff_summary.get("artifact_class_evidence", {})
+    stop_line = cleanup_handoff_summary.get("stop_line", {})
+    non_claims = " ".join(cleanup_handoff_summary.get("non_claims", []))
+    all_artifacts_ready = (
+        isinstance(artifact_class_evidence, dict)
+        and all(
+            _artifact_cleanup_status_ready(artifact_class_evidence.get(domain))
+            for domain in ARTIFACT_DOMAIN_ORDER
+        )
+    )
+    old_cleanup_ready = (
+        isinstance(
+            cleanup_handoff_summary.get("old_cleanup_path_disabled_observations"), list
+        )
+        and len(cleanup_handoff_summary.get("old_cleanup_path_disabled_observations", []))
+        >= len(ARTIFACT_DOMAIN_ORDER)
+        and stop_line.get("old_cleanup_path_disabled_ready") is True
+    )
+    rollback_ready = (
+        isinstance(
+            cleanup_handoff_summary.get(
+                "rollback_discoverability_after_real_handoff_ref"
+            ),
+            str,
+        )
+        and bool(
+            cleanup_handoff_summary.get(
+                "rollback_discoverability_after_real_handoff_ref"
+            )
+        )
+        and stop_line.get("rollback_discoverability_after_real_handoff_ready") is True
+    )
+    signoff_ready = (
+        isinstance(cleanup_handoff_summary.get("external_storage_signoff_verdict_ref"), str)
+        and bool(cleanup_handoff_summary.get("external_storage_signoff_verdict_ref"))
+        and stop_line.get("external_storage_signoff_verdict_ready") is True
+    )
+    manifest_ready = (
+        isinstance(cleanup_handoff_summary.get("route_owner_manifest_storage_flip_ref"), str)
+        and bool(cleanup_handoff_summary.get("route_owner_manifest_storage_flip_ref"))
+        and stop_line.get("route_owner_manifest_storage_flip_ready") is True
+    )
+    adr_ready = (
+        isinstance(cleanup_handoff_summary.get("storage_migration_adr_approval_ref"), str)
+        and bool(cleanup_handoff_summary.get("storage_migration_adr_approval_ref"))
+        and stop_line.get("storage_migration_adr_approval_ready") is True
+    )
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    summary_ready = (
+        all(
+            field in cleanup_handoff_summary
+            for field in required_cleanup_handoff_summary_fields()
+        )
+        and all_artifacts_ready
+        and old_cleanup_ready
+        and rollback_ready
+        and signoff_ready
+        and manifest_ready
+        and adr_ready
+        and stop_line.get("cleanup_handoff_evidence_ready") is True
+        and nonclaims_preserved
+    )
+    return {
+        "cleanup_handoff_evidence_summary_ready": summary_ready,
+        "all_artifact_classes_cleanup_handoff_ready": all_artifacts_ready,
+        "old_cleanup_path_disabled_observations_ready": old_cleanup_ready,
+        "rollback_discoverability_after_real_handoff_ready": rollback_ready,
+        "external_storage_signoff_verdict_ready": signoff_ready,
+        "route_owner_manifest_storage_flip_ready": manifest_ready,
+        "storage_migration_adr_approval_ready": adr_ready,
+        "cleanup_handoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -787,6 +923,7 @@ def build_summary(
     api_shell_lib_rs: str,
     api_shell_candidate_write_rs: str,
     rust_candidate_write_py: str,
+    cleanup_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -821,15 +958,39 @@ def build_summary(
 
     missing_primitives = build_missing_primitives()
     per_artifact_cleanup_evidence = build_per_artifact_cleanup_evidence()
+    cleanup_handoff_current_summary = cleanup_handoff_summary_gates(
+        cleanup_handoff_summary
+    )
     ready_now_next_steps = build_ready_now_next_steps()
-    proof_runner_supported = False
+    proof_runner_supported = cleanup_handoff_current_summary[
+        "cleanup_handoff_evidence_summary_ready"
+    ]
+    if proof_runner_supported:
+        missing_primitives = [
+            {
+                **item,
+                "status": "satisfied_by_cleanup_handoff_current_summary",
+                "current_repo_truth": (
+                    "Satisfied by .omx/artifacts/cleanup-handoff-current/summary.json; "
+                    "this closes cleanup-handoff evidence only and does not prove broad "
+                    "/api cutover or Python retirement."
+                ),
+            }
+            for item in missing_primitives
+        ]
 
     failing_checks = [
         name
         for name, ok in stop_line.items()
         if name != "cleanup_handoff_missing_primitives_ready" and not ok
     ]
-    if stop_line["cleanup_handoff_missing_primitives_ready"]:
+    if proof_runner_supported:
+        conclusion = (
+            "Cleanup-handoff current summary satisfies the previously missing cleanup "
+            "primitives, while still preserving non-claims for broad /api cutover and "
+            "Python retirement."
+        )
+    elif stop_line["cleanup_handoff_missing_primitives_ready"]:
         conclusion = (
             "Cleanup-handoff proof runner is not truthfully supported yet. Repo truth keeps "
             "the exact missing primitives explicit: new owner writes every artifact class, "
@@ -883,6 +1044,9 @@ def build_summary(
             "restore_handoff_evidence_audit": display_path(
                 RESTORE_HANDOFF_EVIDENCE_AUDIT
             ),
+            "cleanup_handoff_current_summary": display_path(
+                CLEANUP_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "storage_migration_adr": storage_adr,
@@ -895,9 +1059,11 @@ def build_summary(
             "tmp_drill_helper": tmp_drill,
             "verification_evidence": verification,
             "cleanup_handoff_evidence_gate": cleanup_evidence_gate,
+            "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
         },
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
+        "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
         "missing_primitives": missing_primitives,
         "per_artifact_cleanup_evidence": per_artifact_cleanup_evidence,
         "ready_now_next_steps": ready_now_next_steps,
@@ -931,6 +1097,7 @@ def main() -> int:
         api_shell_lib_rs=_read(API_SHELL_LIB_RS),
         api_shell_candidate_write_rs=_read(API_SHELL_CANDIDATE_WRITE_RS),
         rust_candidate_write_py=_read(RUST_CANDIDATE_WRITE_PY),
+        cleanup_handoff_summary=_read_json_if_exists(CLEANUP_HANDOFF_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
