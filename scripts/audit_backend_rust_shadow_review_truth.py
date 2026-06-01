@@ -20,6 +20,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+SHADOW_REVIEW_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/shadow-review-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -51,6 +54,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -255,6 +267,80 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def shadow_review_current_summary_gates(
+    shadow_review_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not shadow_review_summary:
+        return {
+            "shadow_review_current_ready": False,
+            "approved_shadow_review_signoff_ready": False,
+            "accepted_sample_sets_ready": False,
+            "shadow_review_dependency_chain_ready": False,
+            "shadow_review_nonclaims_preserved": False,
+        }
+
+    signoff_ready = _approval_ref_ready(
+        shadow_review_summary.get("shadow_review_signoff")
+    )
+
+    accepted_sample_sets = shadow_review_summary.get("accepted_sample_sets")
+    sample_sets_ready = (
+        isinstance(accepted_sample_sets, list)
+        and bool(accepted_sample_sets)
+        and all(
+            isinstance(sample_set, str) and bool(sample_set)
+            for sample_set in accepted_sample_sets
+        )
+    )
+
+    stop_line = shadow_review_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("shadow_policy_read_only_ready") is True
+        and stop_line.get("shadow_packet_review_ready") is True
+        and stop_line.get("route_owner_approval_packet_ready") is True
+        and stop_line.get("phase5_blocker_nonclaims_ready") is True
+    )
+
+    non_claims = " ".join(shadow_review_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove live shadow enablement." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact handoff." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        signoff_ready
+        and sample_sets_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "shadow_review_current_ready": current_ready,
+        "approved_shadow_review_signoff_ready": signoff_ready,
+        "accepted_sample_sets_ready": sample_sets_ready,
+        "shadow_review_dependency_chain_ready": dependency_ready,
+        "shadow_review_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     shadow_policy: str,
@@ -263,6 +349,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    shadow_review_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     policy = audit_shadow_policy(shadow_policy)
     packet = audit_shadow_packet(shadow_packet)
@@ -270,6 +357,7 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    shadow_review_current = shadow_review_current_summary_gates(shadow_review_summary)
     stop_line = {
         "shadow_policy_ready": all(policy.values()),
         "shadow_packet_ready": all(packet.values()),
@@ -306,6 +394,7 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "shadow_review_current_summary": display_path(SHADOW_REVIEW_CURRENT_SUMMARY),
         },
         "checks": {
             "shadow_policy": policy,
@@ -314,7 +403,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "shadow_review_current": shadow_review_current,
         },
+        "shadow_review_current": shadow_review_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -337,6 +428,7 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        shadow_review_summary=_read_json_if_exists(SHADOW_REVIEW_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
