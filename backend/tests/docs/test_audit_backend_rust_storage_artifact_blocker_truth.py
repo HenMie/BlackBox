@@ -55,6 +55,128 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     assert "storage/artifact blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["storage_artifact_handoff_current"] == {
+        "storage_artifact_handoff_current_ready": False,
+        "all_storage_domains_handoff_ready": False,
+        "handoff_dependency_chain_ready": False,
+        "rollback_discoverability_ready": False,
+        "storage_artifact_nonclaims_preserved": False,
+    }
+
+
+def _storage_artifact_handoff_summary(
+    *,
+    stop_line: dict | None = None,
+    domain_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    domain_status = {"handoff_ready": True, "evidence_ref": "handoff/domain.json"}
+    domains = {
+        "export_artifact": dict(domain_status),
+        "backup_artifact": dict(domain_status),
+        "restore_artifact": dict(domain_status),
+        "upload_media_generated_image": dict(domain_status),
+        "cleanup_authority": dict(domain_status),
+    }
+    if domain_overrides:
+        for domain, overrides in domain_overrides.items():
+            domains[domain].update(overrides)
+    return {
+        "domains": domains,
+        "stop_line": stop_line
+        or {
+            "storage_artifact_handoff_ready": True,
+            "cleanup_handoff_evidence_summary_ready": True,
+            "route_owner_manifest_storage_flip_ready": True,
+            "storage_approval_verdict_ready": True,
+            "rollback_discoverability_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_storage_artifact_handoff_summary_can_satisfy_current_handoff_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_summary=_storage_artifact_handoff_summary(),
+    )
+
+    assert summary["storage_artifact_handoff_current"] == {
+        "storage_artifact_handoff_current_ready": True,
+        "all_storage_domains_handoff_ready": True,
+        "handoff_dependency_chain_ready": True,
+        "rollback_discoverability_ready": True,
+        "storage_artifact_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_storage_artifact_handoff_summary_rejects_missing_domain_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_summary=_storage_artifact_handoff_summary(
+            domain_overrides={"cleanup_authority": {"evidence_ref": ""}},
+        ),
+    )
+
+    assert summary["storage_artifact_handoff_current"][
+        "all_storage_domains_handoff_ready"
+    ] is False
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_storage_artifact_handoff_summary_rejects_missing_rollback_discoverability():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_summary=_storage_artifact_handoff_summary(
+            stop_line={
+                "storage_artifact_handoff_ready": True,
+                "cleanup_handoff_evidence_summary_ready": True,
+                "route_owner_manifest_storage_flip_ready": True,
+                "storage_approval_verdict_ready": True,
+                "rollback_discoverability_ready": False,
+            },
+        ),
+    )
+
+    assert summary["storage_artifact_handoff_current"][
+        "rollback_discoverability_ready"
+    ] is False
+    assert summary["storage_artifact_handoff_current"][
+        "handoff_dependency_chain_ready"
+    ] is False
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_storage_artifact_handoff_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_summary=_storage_artifact_handoff_summary(
+            non_claims=["Storage/artifact handoff proves broad public /api cutover."],
+        ),
+    )
+
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_nonclaims_preserved"
+    ] is False
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_storage_subaudit_reference_fails_audit():

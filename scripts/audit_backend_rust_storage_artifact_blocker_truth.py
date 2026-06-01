@@ -14,6 +14,16 @@ PHASE5_BLOCKERS = (
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/storage-artifact-handoff-current/summary.json"
+)
+EXPECTED_STORAGE_ARTIFACT_DOMAINS = (
+    "export_artifact",
+    "backup_artifact",
+    "restore_artifact",
+    "upload_media_generated_image",
+    "cleanup_authority",
+)
 
 
 def now_utc_compact() -> str:
@@ -45,6 +55,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -339,17 +358,81 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _artifact_domain_handoff_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("handoff_ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def storage_artifact_handoff_summary_gates(
+    storage_artifact_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not storage_artifact_handoff_summary:
+        return {
+            "storage_artifact_handoff_current_ready": False,
+            "all_storage_domains_handoff_ready": False,
+            "handoff_dependency_chain_ready": False,
+            "rollback_discoverability_ready": False,
+            "storage_artifact_nonclaims_preserved": False,
+        }
+
+    domains = storage_artifact_handoff_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = storage_artifact_handoff_summary.get("artifact_domains")
+    if not isinstance(domains, dict):
+        domains = {}
+    all_domains_ready = all(
+        _artifact_domain_handoff_ready(domains.get(domain))
+        for domain in EXPECTED_STORAGE_ARTIFACT_DOMAINS
+    )
+
+    stop_line = storage_artifact_handoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    rollback_ready = stop_line.get("rollback_discoverability_ready") is True
+    dependency_ready = (
+        stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("cleanup_handoff_evidence_summary_ready") is True
+        and stop_line.get("route_owner_manifest_storage_flip_ready") is True
+        and stop_line.get("storage_approval_verdict_ready") is True
+        and rollback_ready
+    )
+
+    non_claims = " ".join(storage_artifact_handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = all_domains_ready and dependency_ready and nonclaims_preserved
+
+    return {
+        "storage_artifact_handoff_current_ready": current_ready,
+        "all_storage_domains_handoff_ready": all_domains_ready,
+        "handoff_dependency_chain_ready": dependency_ready,
+        "rollback_discoverability_ready": rollback_ready,
+        "storage_artifact_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_artifact_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     manifest = audit_route_owner_manifest(route_owner_manifest)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
+        storage_artifact_handoff_summary
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -386,13 +469,18 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_artifact_handoff_current_summary": display_path(
+                STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
             "route_owner_manifest": manifest,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "storage_artifact_handoff_current": storage_artifact_handoff_current,
         },
+        "storage_artifact_handoff_current": storage_artifact_handoff_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -419,6 +507,9 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_artifact_handoff_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+        ),
     )
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
