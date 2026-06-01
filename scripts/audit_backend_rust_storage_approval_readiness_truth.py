@@ -29,6 +29,9 @@ CLEANUP_AUTHORITY_LIVE_EVIDENCE_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_APPROVAL_CURRENT_VERDICT = (
+    REPO_ROOT / ".omx/artifacts/storage-approval-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -60,6 +63,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -387,6 +396,81 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def required_storage_approval_verdict_fields() -> list[str]:
+    return [
+        "external_storage_approver_identity",
+        "verdict",
+        "verdict_date",
+        "approved_artifact_classes",
+        "cleanup_handoff_summary_ref",
+        "route_owner_manifest_storage_flip_ref",
+        "storage_migration_adr_approval_ref",
+        "remaining_preconditions",
+        "owner_handoff_claimed",
+    ]
+
+
+def storage_approval_verdict_gates(
+    storage_approval_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not storage_approval_summary:
+        return {
+            "storage_approval_verdict_ready": False,
+            "storage_approval_verdict_field_shape_ready": False,
+            "storage_approval_verdict_nonclaims_preserved": False,
+        }
+
+    stop_line = storage_approval_summary.get("stop_line", {})
+    verdict = storage_approval_summary.get("storage_approval_verdict")
+    if not isinstance(verdict, dict):
+        verdict = storage_approval_summary.get("verdict_packet")
+    if not isinstance(verdict, dict):
+        verdict = {}
+    approved_classes = verdict.get("approved_artifact_classes")
+    non_claims = " ".join(storage_approval_summary.get("non_claims", []))
+    field_shape_ready = (
+        all(field in verdict for field in required_storage_approval_verdict_fields())
+        and isinstance(verdict.get("external_storage_approver_identity"), str)
+        and bool(verdict.get("external_storage_approver_identity"))
+        and verdict.get("verdict") == "approved"
+        and isinstance(verdict.get("verdict_date"), str)
+        and bool(verdict.get("verdict_date"))
+        and isinstance(approved_classes, list)
+        and set(approved_classes)
+        >= {
+            "backup_artifact",
+            "export_artifact",
+            "restore_artifact",
+            "upload_media_generated_image",
+        }
+        and isinstance(verdict.get("cleanup_handoff_summary_ref"), str)
+        and bool(verdict.get("cleanup_handoff_summary_ref"))
+        and isinstance(verdict.get("route_owner_manifest_storage_flip_ref"), str)
+        and bool(verdict.get("route_owner_manifest_storage_flip_ref"))
+        and isinstance(verdict.get("storage_migration_adr_approval_ref"), str)
+        and bool(verdict.get("storage_migration_adr_approval_ref"))
+        and verdict.get("remaining_preconditions") == []
+        and verdict.get("owner_handoff_claimed") is False
+    )
+    nonclaims_preserved = (
+        "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    verdict_ready = (
+        stop_line.get("storage_approval_verdict_ready") is True
+        and stop_line.get("cleanup_handoff_evidence_summary_ready") is True
+        and stop_line.get("route_owner_manifest_storage_flip_ready") is True
+        and field_shape_ready
+        and nonclaims_preserved
+    )
+    return {
+        "storage_approval_verdict_ready": verdict_ready,
+        "storage_approval_verdict_field_shape_ready": field_shape_ready,
+        "storage_approval_verdict_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -398,6 +482,7 @@ def build_summary(
     cleanup_authority_live_evidence_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_approval_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     adr = audit_storage_adr(storage_migration_adr)
     packet = audit_approval_packet(route_owner_approval_packet)
@@ -410,6 +495,9 @@ def build_summary(
     )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    storage_approval_current_verdict = storage_approval_verdict_gates(
+        storage_approval_summary
+    )
 
     stop_line = {
         "storage_migration_adr_ready": all(adr.values()),
@@ -431,7 +519,14 @@ def build_summary(
         for name, ok in stop_line.items()
         if name != "storage_approval_readiness_truth_ready" and not ok
     ]
-    if stop_line["storage_approval_readiness_truth_ready"]:
+    if storage_approval_current_verdict["storage_approval_verdict_ready"]:
+        conclusion = (
+            "Storage approval-readiness truth is explicit and a current external "
+            "storage approval verdict is bound. That approval remains separate from "
+            "storage/artifact ownership handoff, broad /api cutover, and Python "
+            "retirement."
+        )
+    elif stop_line["storage_approval_readiness_truth_ready"]:
         conclusion = (
             "Storage approval-readiness truth is now explicit and executable across the "
             "storage ADR, route-owner approval packet, route-owner manifest, Phase 5 "
@@ -459,6 +554,9 @@ def build_summary(
             ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_approval_current_verdict": display_path(
+                STORAGE_APPROVAL_CURRENT_VERDICT
+            ),
         },
         "checks": {
             "storage_migration_adr": adr,
@@ -470,8 +568,10 @@ def build_summary(
             "cleanup_authority_live_evidence_audit": live_evidence_audit,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "storage_approval_current_verdict": storage_approval_current_verdict,
         },
         "stop_line": stop_line,
+        "storage_approval_current_verdict": storage_approval_current_verdict,
         "conclusion": conclusion,
     }
 
@@ -499,6 +599,7 @@ def main() -> int:
         ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_approval_summary=_read_json_if_exists(STORAGE_APPROVAL_CURRENT_VERDICT),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

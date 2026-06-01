@@ -49,6 +49,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "storage_approval_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -73,6 +74,101 @@ def test_repo_storage_approval_readiness_truth_audit_is_ready():
     assert "storage approval-readiness truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["storage_approval_current_verdict"] == {
+        "storage_approval_verdict_ready": False,
+        "storage_approval_verdict_field_shape_ready": False,
+        "storage_approval_verdict_nonclaims_preserved": False,
+    }
+
+
+def _storage_approval_summary(
+    *,
+    non_claims: list[str] | None = None,
+    stop_line: dict | None = None,
+    verdict: dict | None = None,
+):
+    verdict = verdict or {
+        "external_storage_approver_identity": "storage-reviewer",
+        "verdict": "approved",
+        "verdict_date": "2026-06-02",
+        "approved_artifact_classes": [
+            "backup_artifact",
+            "export_artifact",
+            "restore_artifact",
+            "upload_media_generated_image",
+        ],
+        "cleanup_handoff_summary_ref": "cleanup-handoff/summary.json",
+        "route_owner_manifest_storage_flip_ref": (
+            "docs/backend-rust/route-owner-manifest-v0.md"
+        ),
+        "storage_migration_adr_approval_ref": (
+            "docs/backend-rust/storage-migration-adr-template.md"
+        ),
+        "remaining_preconditions": [],
+        "owner_handoff_claimed": False,
+    }
+    return {
+        "stop_line": stop_line
+        or {
+            "storage_approval_verdict_ready": True,
+            "cleanup_handoff_evidence_summary_ready": True,
+            "route_owner_manifest_storage_flip_ready": True,
+        },
+        "storage_approval_verdict": verdict,
+        "non_claims": non_claims
+        or [
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_storage_approval_current_verdict_can_satisfy_approval_only():
+    module = _load_module()
+    summary = _summary(module, storage_approval_summary=_storage_approval_summary())
+
+    assert summary["storage_approval_current_verdict"] == {
+        "storage_approval_verdict_ready": True,
+        "storage_approval_verdict_field_shape_ready": True,
+        "storage_approval_verdict_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is True
+    assert "separate from storage/artifact ownership handoff" in summary["conclusion"]
+
+
+def test_storage_approval_current_verdict_rejects_owner_handoff_claim():
+    module = _load_module()
+    verdict = _storage_approval_summary()["storage_approval_verdict"]
+    verdict["owner_handoff_claimed"] = True
+    summary = _summary(
+        module,
+        storage_approval_summary=_storage_approval_summary(verdict=verdict),
+    )
+
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_field_shape_ready"
+    ] is False
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_ready"
+    ] is False
+
+
+def test_storage_approval_current_verdict_requires_nonclaims():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_approval_summary=_storage_approval_summary(
+            non_claims=["Storage approval proves Python retirement."]
+        ),
+    )
+
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_nonclaims_preserved"
+    ] is False
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_ready"
+    ] is False
 
 
 def test_storage_adr_missing_approval_ready_stop_line_fails_audit():
