@@ -423,9 +423,13 @@ work:
    that the current route-owner manifest still keeps exact restore trigger
    storage/artifact ownership, restore/import writes, and backup/export/restore
    storage handoff as Python-owned until the restore after-effects,
-   external-signoff, and manifest-flip gates close. It also defines the future
-   manifest update fields: route family, all owner dimensions, rollback target,
-   accepted evidence refs, approval ref, audit command, and stop line. This
+   external-signoff, and manifest-flip gates close. The external-signoff
+   dependency is now inherited as the same restore execution effects packet,
+   same-effects Python rollback visibility packet, no-dual observation,
+   accepted upload effect paths, and fallback/orphan observations that the
+   approver accepted. It also defines the future manifest update fields: route
+   family, all owner dimensions, rollback target, accepted evidence refs,
+   those proof refs/observations, approval ref, audit command, and stop line. This
    proves only `route_owner_manifest_restore_storage_flip_shape_ready=true`;
    it deliberately keeps `route_owner_manifest_restore_storage_flip_ready=false`,
    `storage_artifact_handoff_ready=false`, and

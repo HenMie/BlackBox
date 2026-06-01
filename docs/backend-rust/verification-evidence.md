@@ -1290,7 +1290,15 @@ Result:
 - REQUIRED MANIFEST FLIP FIELDS: `route_family`, `traffic_owner`,
   `db_write_owner`, `job_emitter_owner`, `scheduler_owner`,
   `storage_artifact_owner`, `rollback_target`, `accepted_evidence_refs`,
+  `restore_execution_effects_packet_ref`,
+  `same_effects_visibility_packet_ref`,
+  `no_dual_closeout_observation_ref`, `accepted_upload_effect_paths`,
+  `fallback_reextraction_observed`, `orphan_upload_paths_observed`,
   `approval_ref`, `audit_command`, and `stop_line`.
+- REQUIRED DEPENDENCY CHAIN: the manifest flip proof shape must inherit the
+  same restore execution effects packet, same-effects Python rollback visibility
+  packet, no-dual / duplicate-closeout observation, accepted upload effect paths,
+  and fallback/orphan observations accepted by the external storage sign-off.
 - BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.
 - BLOCKED: `external_storage_signoff_for_restore_transfer_ready=false`.
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
@@ -1304,6 +1312,10 @@ shape only:
 
 - it does **not** prove route-owner manifest storage flip
 - it does **not** prove external storage sign-off
+- it does **not** prove a live restore execution effects packet
+- it does **not** prove same-effects Python rollback visibility
+- it does **not** prove no-dual-consumer or duplicate-closeout observation
+  after rollback
 - it does **not** prove rollback after Rust restore effects
 - it does **not** prove restore runtime handoff
 - it does **not** prove storage/artifact ownership handoff

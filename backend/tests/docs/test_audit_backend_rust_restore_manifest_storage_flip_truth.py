@@ -79,6 +79,10 @@ def test_restore_manifest_storage_flip_shape_ready_but_live_gate_false():
         "python_retirement_ready": False,
     }
     assert "storage_artifact_owner" in summary["required_manifest_flip_fields"]
+    assert "restore_execution_effects_packet_ref" in summary["required_manifest_flip_fields"]
+    assert "same_effects_visibility_packet_ref" in summary["required_manifest_flip_fields"]
+    assert "no_dual_closeout_observation_ref" in summary["required_manifest_flip_fields"]
+    assert "accepted_upload_effect_paths" in summary["required_manifest_flip_fields"]
     assert any(
         "does not prove route-owner manifest storage flip" in claim
         for claim in summary["non_claims"]
@@ -124,6 +128,26 @@ def test_missing_manifest_flip_required_gate_fails_contract_gate():
     assert summary["stop_line"][
         "restore_contract_and_handoff_manifest_flip_gate_ready"
     ] is False
+
+
+def test_missing_external_signoff_dependency_chain_fails_manifest_dependency_gate():
+    module = _load_module()
+    signoff = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_external_storage_signoff_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        external_storage_signoff_audit=signoff.replace(
+            "restore_signoff_dependency_chain_ready",
+            "restore_signoff_dependency_chain_removed",
+        ),
+    )
+
+    assert summary["checks"]["dependencies"][
+        "external_signoff_shape_inherits_effects_visibility_no_dual_chain"
+    ] is False
+    assert summary["stop_line"]["manifest_flip_dependency_chain_ready"] is False
 
 
 def test_missing_restore_handoff_manifest_flip_field_fails_contract_gate():

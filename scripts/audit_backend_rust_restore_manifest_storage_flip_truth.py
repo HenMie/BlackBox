@@ -152,6 +152,19 @@ def audit_dependency_and_acceptance(
             '"storage_artifact_handoff_ready": False',
             "route_owner_manifest_restore_storage_flip_ref",
         ),
+        "external_signoff_shape_inherits_effects_visibility_no_dual_chain": _has_all(
+            signoff,
+            "restore_signoff_dependency_chain_ready",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
+            "It does not prove a live restore execution effects packet.",
+            "It does not prove same-effects Python rollback visibility.",
+            "It does not prove no-dual-consumer or duplicate-closeout observation after rollback.",
+        ),
         "after_effects_acceptance_requires_restore_manifest_storage_flip_item": _has_all(
             acceptance,
             '"id": "route_owner_manifest_restore_storage_flip"',
@@ -189,6 +202,8 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "route-owner manifest restore storage flip proof shape",
             "route_owner_manifest_restore_storage_flip_shape_ready=true",
             "route_owner_manifest_restore_storage_flip_ready=false",
+            "restore execution effects packet",
+            "same-effects Python rollback visibility packet",
             "storage_artifact_handoff_ready=false",
             "not route-owner manifest storage flip",
             "not storage/artifact handoff",
@@ -199,6 +214,10 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "restore_manifest_storage_flip_truth_ready=true",
             "route_owner_manifest_restore_storage_flip_shape_ready=true",
             "route_owner_manifest_restore_storage_flip_ready=false",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
             "external_storage_signoff_for_restore_transfer_ready=false",
             "rollback_after_rust_restore_effects_ready=false",
             "restore_runtime_handoff_ready=false",
@@ -290,6 +309,12 @@ def build_summary(
             "storage_artifact_owner",
             "rollback_target",
             "accepted_evidence_refs",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
             "approval_ref",
             "audit_command",
             "stop_line",
@@ -298,6 +323,9 @@ def build_summary(
             "This audit defines the restore route-owner manifest storage flip proof shape only.",
             "It does not prove route-owner manifest storage flip.",
             "It does not prove external storage sign-off.",
+            "It does not prove a live restore execution effects packet.",
+            "It does not prove same-effects Python rollback visibility.",
+            "It does not prove no-dual-consumer or duplicate-closeout observation after rollback.",
             "It does not prove rollback after Rust restore effects.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
@@ -309,7 +337,9 @@ def build_summary(
             "current manifest keeps restore trigger storage and restore/import writes "
             "Python-owned, while future flip evidence must update the route family, "
             "owner dimensions, rollback target, accepted evidence refs, approval ref, "
-            "audit command, and stop-line after rollback/sign-off gates close. Current "
+            "audit command, stop-line, and the same restore execution effects, visibility, "
+            "no-dual, accepted upload effect paths, and fallback/orphan observations accepted "
+            "by external storage sign-off after rollback/sign-off gates close. Current "
             "repo truth keeps manifest flip, storage/artifact handoff, broad /api cutover, "
             "and Python retirement false."
         ),
