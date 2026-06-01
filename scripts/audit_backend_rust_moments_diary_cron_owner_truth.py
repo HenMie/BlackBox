@@ -32,6 +32,9 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+MOMENTS_DIARY_CRON_OWNER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/moments-diary-cron-owner-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -63,6 +66,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -621,6 +633,89 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def moments_diary_cron_current_summary_gates(
+    moments_diary_cron_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not moments_diary_cron_summary:
+        return {
+            "moments_diary_cron_current_ready": False,
+            "moments_candidate_dispatch_current_ready": False,
+            "diary_candidate_dispatch_current_ready": False,
+            "python_cron_gates_current_ready": False,
+            "python_worker_gates_current_ready": False,
+            "scheduler_lease_dispatch_plan_current_ready": False,
+            "moments_diary_cron_dependency_chain_ready": False,
+            "moments_diary_cron_nonclaims_preserved": False,
+        }
+
+    moments_dispatch_ready = _evidence_ref_ready(
+        moments_diary_cron_summary.get("moments_candidate_dispatch")
+    )
+    diary_dispatch_ready = _evidence_ref_ready(
+        moments_diary_cron_summary.get("diary_candidate_dispatch")
+    )
+    python_cron_gates_ready = _evidence_ref_ready(
+        moments_diary_cron_summary.get("python_cron_gates")
+    )
+    python_worker_gates_ready = _evidence_ref_ready(
+        moments_diary_cron_summary.get("python_worker_gates")
+    )
+    lease_dispatch_ready = _evidence_ref_ready(
+        moments_diary_cron_summary.get("scheduler_lease_dispatch_plan")
+    )
+
+    stop_line = moments_diary_cron_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("moments_diary_cron_owner_truth_ready") is True
+        and stop_line.get("moments_diary_cron_schedule_ready") is True
+        and stop_line.get("scheduler_owner_flip_guard_ready") is True
+        and stop_line.get("public_route_family_contract_ready") is True
+    )
+
+    non_claims = " ".join(moments_diary_cron_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove moments cron runtime migration to Rust." in non_claims
+        and "It does not prove diary cron runtime migration to Rust." in non_claims
+        and "It does not prove scheduler owner transfer." in non_claims
+        and "It does not prove auto-post or auto-generation handoff." in non_claims
+        and "It does not prove moments/diary Python worker shutdown." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        moments_dispatch_ready
+        and diary_dispatch_ready
+        and python_cron_gates_ready
+        and python_worker_gates_ready
+        and lease_dispatch_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "moments_diary_cron_current_ready": current_ready,
+        "moments_candidate_dispatch_current_ready": moments_dispatch_ready,
+        "diary_candidate_dispatch_current_ready": diary_dispatch_ready,
+        "python_cron_gates_current_ready": python_cron_gates_ready,
+        "python_worker_gates_current_ready": python_worker_gates_ready,
+        "scheduler_lease_dispatch_plan_current_ready": lease_dispatch_ready,
+        "moments_diary_cron_dependency_chain_ready": dependency_ready,
+        "moments_diary_cron_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     moments_service: str,
@@ -640,6 +735,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     public_route_family_fixture: str | None = None,
+    moments_diary_cron_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
@@ -666,6 +762,9 @@ def build_summary(
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    moments_diary_cron_current = moments_diary_cron_current_summary_gates(
+        moments_diary_cron_summary
+    )
 
     stop_line = {
         "moments_service_ready": all(moments_checks.values()),
@@ -743,6 +842,9 @@ def build_summary(
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "moments_diary_cron_owner_current_summary": display_path(
+                MOMENTS_DIARY_CRON_OWNER_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "moments_service": moments_checks,
@@ -757,7 +859,9 @@ def build_summary(
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
             "verification_evidence": verification_checks,
+            "moments_diary_cron_current": moments_diary_cron_current,
         },
+        "moments_diary_cron_current": moments_diary_cron_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -792,6 +896,9 @@ def main() -> int:
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        moments_diary_cron_summary=_read_json_if_exists(
+            MOMENTS_DIARY_CRON_OWNER_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

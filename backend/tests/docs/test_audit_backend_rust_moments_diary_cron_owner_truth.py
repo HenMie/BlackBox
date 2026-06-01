@@ -96,6 +96,136 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["files"]["scheduler_owner_flip_guard"] == (
         "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
+    assert summary["moments_diary_cron_current"] == {
+        "moments_diary_cron_current_ready": False,
+        "moments_candidate_dispatch_current_ready": False,
+        "diary_candidate_dispatch_current_ready": False,
+        "python_cron_gates_current_ready": False,
+        "python_worker_gates_current_ready": False,
+        "scheduler_lease_dispatch_plan_current_ready": False,
+        "moments_diary_cron_dependency_chain_ready": False,
+        "moments_diary_cron_nonclaims_preserved": False,
+    }
+
+
+def _moments_diary_cron_summary(
+    *,
+    moments_candidate_dispatch: dict | None = None,
+    diary_candidate_dispatch: dict | None = None,
+    python_cron_gates: dict | None = None,
+    python_worker_gates: dict | None = None,
+    scheduler_lease_dispatch_plan: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "moments-diary-cron/evidence.json",
+    }
+    return {
+        "moments_candidate_dispatch": moments_candidate_dispatch or dict(evidence),
+        "diary_candidate_dispatch": diary_candidate_dispatch or dict(evidence),
+        "python_cron_gates": python_cron_gates or dict(evidence),
+        "python_worker_gates": python_worker_gates or dict(evidence),
+        "scheduler_lease_dispatch_plan": scheduler_lease_dispatch_plan
+        or dict(evidence),
+        "stop_line": stop_line
+        or {
+            "moments_diary_cron_owner_truth_ready": True,
+            "moments_diary_cron_schedule_ready": True,
+            "scheduler_owner_flip_guard_ready": True,
+            "public_route_family_contract_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove moments cron runtime migration to Rust.",
+            "It does not prove diary cron runtime migration to Rust.",
+            "It does not prove scheduler owner transfer.",
+            "It does not prove auto-post or auto-generation handoff.",
+            "It does not prove moments/diary Python worker shutdown.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_moments_diary_cron_summary_can_satisfy_candidate_dispatch_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        moments_diary_cron_summary=_moments_diary_cron_summary(),
+    )
+
+    assert summary["moments_diary_cron_current"] == {
+        "moments_diary_cron_current_ready": True,
+        "moments_candidate_dispatch_current_ready": True,
+        "diary_candidate_dispatch_current_ready": True,
+        "python_cron_gates_current_ready": True,
+        "python_worker_gates_current_ready": True,
+        "scheduler_lease_dispatch_plan_current_ready": True,
+        "moments_diary_cron_dependency_chain_ready": True,
+        "moments_diary_cron_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is True
+
+
+def test_moments_diary_cron_summary_rejects_missing_diary_dispatch_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        moments_diary_cron_summary=_moments_diary_cron_summary(
+            diary_candidate_dispatch={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["moments_diary_cron_current"][
+        "diary_candidate_dispatch_current_ready"
+    ] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
+def test_moments_diary_cron_summary_rejects_missing_route_family_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        moments_diary_cron_summary=_moments_diary_cron_summary(
+            stop_line={
+                "moments_diary_cron_owner_truth_ready": True,
+                "moments_diary_cron_schedule_ready": True,
+                "scheduler_owner_flip_guard_ready": True,
+                "public_route_family_contract_ready": False,
+            },
+        ),
+    )
+
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_dependency_chain_ready"
+    ] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
+def test_moments_diary_cron_summary_rejects_generation_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        moments_diary_cron_summary=_moments_diary_cron_summary(
+            non_claims=["Auto-generation handoff is complete."],
+        ),
+    )
+
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_nonclaims_preserved"
+    ] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
 
 
 def test_public_route_family_fixture_promoting_moments_diary_cutover_fails_audit():
