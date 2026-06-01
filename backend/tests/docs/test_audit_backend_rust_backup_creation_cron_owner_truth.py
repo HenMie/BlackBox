@@ -79,6 +79,125 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
     assert summary["files"]["scheduler_owner_flip_guard"] == (
         "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
+    assert summary["backup_creation_cron_current"] == {
+        "backup_creation_cron_current_ready": False,
+        "rust_candidate_backup_start_current_ready": False,
+        "python_backup_cron_gate_current_ready": False,
+        "scheduler_lease_dispatch_plan_current_ready": False,
+        "backup_creation_cron_dependency_chain_ready": False,
+        "backup_creation_cron_nonclaims_preserved": False,
+    }
+
+
+def _backup_creation_cron_summary(
+    *,
+    rust_candidate_backup_start: dict | None = None,
+    python_backup_cron_gate: dict | None = None,
+    scheduler_lease_dispatch_plan: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "backup-creation-cron/evidence.json",
+    }
+    return {
+        "rust_candidate_backup_start": rust_candidate_backup_start or dict(evidence),
+        "python_backup_cron_gate": python_backup_cron_gate or dict(evidence),
+        "scheduler_lease_dispatch_plan": scheduler_lease_dispatch_plan
+        or dict(evidence),
+        "stop_line": stop_line
+        or {
+            "backup_creation_cron_owner_truth_ready": True,
+            "backup_cron_schedule_ready": True,
+            "scheduler_owner_flip_guard_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove backup runtime migration to Rust.",
+            "It does not prove backup artifact ownership handoff.",
+            "It does not prove scheduler owner transfer.",
+            "It does not prove old-emitter shutdown.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_backup_creation_cron_summary_can_satisfy_candidate_start_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_creation_cron_summary=_backup_creation_cron_summary(),
+    )
+
+    assert summary["backup_creation_cron_current"] == {
+        "backup_creation_cron_current_ready": True,
+        "rust_candidate_backup_start_current_ready": True,
+        "python_backup_cron_gate_current_ready": True,
+        "scheduler_lease_dispatch_plan_current_ready": True,
+        "backup_creation_cron_dependency_chain_ready": True,
+        "backup_creation_cron_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is True
+
+
+def test_backup_creation_cron_summary_rejects_missing_candidate_start_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_creation_cron_summary=_backup_creation_cron_summary(
+            rust_candidate_backup_start={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["backup_creation_cron_current"][
+        "rust_candidate_backup_start_current_ready"
+    ] is False
+    assert summary["backup_creation_cron_current"][
+        "backup_creation_cron_current_ready"
+    ] is False
+
+
+def test_backup_creation_cron_summary_rejects_missing_schedule_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_creation_cron_summary=_backup_creation_cron_summary(
+            stop_line={
+                "backup_creation_cron_owner_truth_ready": True,
+                "backup_cron_schedule_ready": False,
+                "scheduler_owner_flip_guard_ready": True,
+            },
+        ),
+    )
+
+    assert summary["backup_creation_cron_current"][
+        "backup_creation_cron_dependency_chain_ready"
+    ] is False
+    assert summary["backup_creation_cron_current"][
+        "backup_creation_cron_current_ready"
+    ] is False
+
+
+def test_backup_creation_cron_summary_rejects_scheduler_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_creation_cron_summary=_backup_creation_cron_summary(
+            non_claims=["Scheduler owner transfer is complete."],
+        ),
+    )
+
+    assert summary["backup_creation_cron_current"][
+        "backup_creation_cron_nonclaims_preserved"
+    ] is False
+    assert summary["backup_creation_cron_current"][
+        "backup_creation_cron_current_ready"
+    ] is False
 
 
 def test_backup_service_missing_cleanup_call_fails_audit():

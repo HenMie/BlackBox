@@ -23,6 +23,9 @@ PHASE5_BLOCKERS = (
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKUP_CREATION_CRON_OWNER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/backup-creation-cron-owner-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -54,6 +57,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -370,6 +382,75 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def backup_creation_cron_current_summary_gates(
+    backup_creation_cron_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not backup_creation_cron_summary:
+        return {
+            "backup_creation_cron_current_ready": False,
+            "rust_candidate_backup_start_current_ready": False,
+            "python_backup_cron_gate_current_ready": False,
+            "scheduler_lease_dispatch_plan_current_ready": False,
+            "backup_creation_cron_dependency_chain_ready": False,
+            "backup_creation_cron_nonclaims_preserved": False,
+        }
+
+    candidate_start_ready = _evidence_ref_ready(
+        backup_creation_cron_summary.get("rust_candidate_backup_start")
+    )
+    python_gate_ready = _evidence_ref_ready(
+        backup_creation_cron_summary.get("python_backup_cron_gate")
+    )
+    lease_dispatch_ready = _evidence_ref_ready(
+        backup_creation_cron_summary.get("scheduler_lease_dispatch_plan")
+    )
+
+    stop_line = backup_creation_cron_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("backup_creation_cron_owner_truth_ready") is True
+        and stop_line.get("backup_cron_schedule_ready") is True
+        and stop_line.get("scheduler_owner_flip_guard_ready") is True
+    )
+
+    non_claims = " ".join(backup_creation_cron_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove backup runtime migration to Rust." in non_claims
+        and "It does not prove backup artifact ownership handoff." in non_claims
+        and "It does not prove scheduler owner transfer." in non_claims
+        and "It does not prove old-emitter shutdown." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        candidate_start_ready
+        and python_gate_ready
+        and lease_dispatch_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "backup_creation_cron_current_ready": current_ready,
+        "rust_candidate_backup_start_current_ready": candidate_start_ready,
+        "python_backup_cron_gate_current_ready": python_gate_ready,
+        "scheduler_lease_dispatch_plan_current_ready": lease_dispatch_ready,
+        "backup_creation_cron_dependency_chain_ready": dependency_ready,
+        "backup_creation_cron_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_service: str,
@@ -383,6 +464,7 @@ def build_summary(
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    backup_creation_cron_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     backup_service_checks = audit_backup_service(backup_service)
     backup_catalog_checks = audit_backup_catalog(backup_catalog)
@@ -397,6 +479,9 @@ def build_summary(
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    backup_creation_cron_current = backup_creation_cron_current_summary_gates(
+        backup_creation_cron_summary
+    )
 
     stop_line = {
         "backup_service_ready": all(backup_service_checks.values()),
@@ -463,6 +548,9 @@ def build_summary(
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "backup_creation_cron_owner_current_summary": display_path(
+                BACKUP_CREATION_CRON_OWNER_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "backup_service": backup_service_checks,
@@ -476,7 +564,9 @@ def build_summary(
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
             "verification_evidence": verification_checks,
+            "backup_creation_cron_current": backup_creation_cron_current,
         },
+        "backup_creation_cron_current": backup_creation_cron_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -505,6 +595,9 @@ def main() -> int:
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        backup_creation_cron_summary=_read_json_if_exists(
+            BACKUP_CREATION_CRON_OWNER_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
