@@ -56,9 +56,100 @@ def test_repo_auth_retirement_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "auth_retirement_blocker_truth_ready": True,
     }
+    assert summary["auth_retirement_current"] == {
+        "auth_retirement_current_ready": False,
+        "auth_route_owner_transfer_ready": False,
+        "python_rollback_removed_ready": False,
+        "auth_review_signoff_ready": False,
+        "auth_retirement_nonclaims_preserved": False,
+    }
     assert "auth-retirement blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+
+
+def _auth_retirement_summary(*, rollback=None, non_claims=None):
+    return {
+        "auth_route_family": {
+            "ready": True,
+            "evidence_ref": "auth-retirement/route-family-owner-transfer.json",
+        },
+        "python_rollback_removed": rollback
+        if rollback is not None
+        else {
+            "ready": True,
+            "evidence_ref": "auth-retirement/python-rollback-removed.json",
+        },
+        "auth_review_signoff": {
+            "ready": True,
+            "evidence_ref": "auth-retirement/review-signoff.json",
+        },
+        "stop_line": {
+            "auth_retirement_ready": True,
+            "auth_route_family_owner_transfer_ready": True,
+            "auth_python_rollback_removed_ready": True,
+            "auth_review_signoff_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_auth_retirement_summary_can_satisfy_current_retirement_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_retirement_summary=_auth_retirement_summary(),
+    )
+
+    assert summary["auth_retirement_current"] == {
+        "auth_retirement_current_ready": True,
+        "auth_route_owner_transfer_ready": True,
+        "python_rollback_removed_ready": True,
+        "auth_review_signoff_ready": True,
+        "auth_retirement_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["auth_retirement_blocker_truth_ready"] is True
+    assert "python retirement" in summary["conclusion"].lower()
+
+
+def test_auth_retirement_summary_rejects_missing_python_rollback_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_retirement_summary=_auth_retirement_summary(
+            rollback={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["auth_retirement_current"][
+        "python_rollback_removed_ready"
+    ] is False
+    assert summary["auth_retirement_current"][
+        "auth_retirement_current_ready"
+    ] is False
+    assert summary["stop_line"]["auth_retirement_blocker_truth_ready"] is True
+
+
+def test_auth_retirement_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        auth_retirement_summary=_auth_retirement_summary(
+            non_claims=["Auth retirement proves Python retirement."],
+        ),
+    )
+
+    assert summary["auth_retirement_current"][
+        "auth_retirement_nonclaims_preserved"
+    ] is False
+    assert summary["auth_retirement_current"][
+        "auth_retirement_current_ready"
+    ] is False
+    assert summary["stop_line"]["auth_retirement_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_auth_retirement_blocker_reference_fails_audit():

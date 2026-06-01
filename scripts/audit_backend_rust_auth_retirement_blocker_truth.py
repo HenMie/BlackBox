@@ -17,6 +17,9 @@ AUTH_REVIEW_EVIDENCE_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+AUTH_RETIREMENT_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/auth-retirement-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -48,6 +51,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -201,6 +213,71 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+
+def _auth_retirement_evidence_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def auth_retirement_summary_gates(
+    auth_retirement_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not auth_retirement_summary:
+        return {
+            "auth_retirement_current_ready": False,
+            "auth_route_owner_transfer_ready": False,
+            "python_rollback_removed_ready": False,
+            "auth_review_signoff_ready": False,
+            "auth_retirement_nonclaims_preserved": False,
+        }
+
+    auth_route = auth_retirement_summary.get("auth_route_family")
+    if not isinstance(auth_route, dict):
+        auth_route = auth_retirement_summary.get("route_family")
+    route_owner_transfer_ready = _auth_retirement_evidence_ready(auth_route)
+    python_rollback_removed_ready = _auth_retirement_evidence_ready(
+        auth_retirement_summary.get("python_rollback_removed")
+    )
+    auth_review_signoff_ready = _auth_retirement_evidence_ready(
+        auth_retirement_summary.get("auth_review_signoff")
+    )
+
+    stop_line = auth_retirement_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("auth_retirement_ready") is True
+        and stop_line.get("auth_route_family_owner_transfer_ready") is True
+        and stop_line.get("auth_python_rollback_removed_ready") is True
+        and stop_line.get("auth_review_signoff_ready") is True
+    )
+
+    non_claims = " ".join(auth_retirement_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        route_owner_transfer_ready
+        and python_rollback_removed_ready
+        and auth_review_signoff_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "auth_retirement_current_ready": current_ready,
+        "auth_route_owner_transfer_ready": route_owner_transfer_ready,
+        "python_rollback_removed_ready": python_rollback_removed_ready,
+        "auth_review_signoff_ready": auth_review_signoff_ready,
+        "auth_retirement_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -208,12 +285,16 @@ def build_summary(
     auth_review_evidence_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    auth_retirement_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     auth_hybrid = audit_auth_hybrid_truth(auth_hybrid_truth_audit)
     auth_review = audit_auth_review_evidence(auth_review_evidence_audit)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    auth_retirement_current = auth_retirement_summary_gates(
+        auth_retirement_summary
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -252,6 +333,9 @@ def build_summary(
             "auth_review_evidence_audit": display_path(AUTH_REVIEW_EVIDENCE_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "auth_retirement_current_summary": display_path(
+                AUTH_RETIREMENT_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -259,7 +343,9 @@ def build_summary(
             "auth_review_evidence_audit": auth_review,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "auth_retirement_current": auth_retirement_current,
         },
+        "auth_retirement_current": auth_retirement_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -286,6 +372,9 @@ def main() -> int:
         auth_review_evidence_audit=_read(AUTH_REVIEW_EVIDENCE_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        auth_retirement_summary=_read_json_if_exists(
+            AUTH_RETIREMENT_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
