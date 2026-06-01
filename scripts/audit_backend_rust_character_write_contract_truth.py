@@ -29,6 +29,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/pu
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CHARACTER_WRITE_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/character-write-current/summary.json"
+)
 
 EXPECTED_OPERATIONS = [
     "POST /api/v1/characters create",
@@ -92,6 +95,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -550,6 +562,79 @@ def audit_route_matrix_and_docs(*, public_route_family_fixture: dict[str, Any], 
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def character_write_current_summary_gates(
+    character_write_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not character_write_summary:
+        return {
+            "character_write_current_ready": False,
+            "create_preflight_boundary_ready": False,
+            "update_preflight_boundary_ready": False,
+            "python_side_effect_boundary_ready": False,
+            "character_write_dependency_chain_ready": False,
+            "character_write_nonclaims_preserved": False,
+        }
+
+    create_preflight_ready = _evidence_ref_ready(
+        character_write_summary.get("create_preflight_boundary")
+    )
+    update_preflight_ready = _evidence_ref_ready(
+        character_write_summary.get("update_preflight_boundary")
+    )
+    side_effect_boundary_ready = _evidence_ref_ready(
+        character_write_summary.get("python_side_effect_boundary")
+    )
+
+    stop_line = character_write_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("character_write_contract_truth_ready") is True
+        and stop_line.get("character_conversation_contract_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+    )
+
+    non_claims = " ".join(character_write_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not character create/update Rust public route ownership" in non_claims
+        and "not gateway-routed character POST/PATCH ownership" in non_claims
+        and "not prompt default-template/default-scheme scaffolding ownership"
+        in non_claims
+        and "not auto-fill config side-effect ownership" in non_claims
+        and "not memory-write side-effect ownership" in non_claims
+        and "not broad public /api cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        create_preflight_ready
+        and update_preflight_ready
+        and side_effect_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "character_write_current_ready": current_ready,
+        "create_preflight_boundary_ready": create_preflight_ready,
+        "update_preflight_boundary_ready": update_preflight_ready,
+        "python_side_effect_boundary_ready": side_effect_boundary_ready,
+        "character_write_dependency_chain_ready": dependency_ready,
+        "character_write_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     fixture: dict[str, Any],
@@ -569,6 +654,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    character_write_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
@@ -594,6 +680,9 @@ def build_summary(
         route_owner_manifest=route_owner_manifest,
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    character_write_current = character_write_current_summary_gates(
+        character_write_summary
     )
 
     stop_line = {
@@ -641,6 +730,9 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "character_write_current_summary": display_path(
+                CHARACTER_WRITE_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "contract_fixture": contract_checks,
@@ -648,7 +740,9 @@ def build_summary(
             "python_router_schema": python_checks,
             "gateway_public_route_boundary": gateway_checks,
             "route_matrix_docs": route_docs_checks,
+            "character_write_current": character_write_current,
         },
+        "character_write_current": character_write_current,
         "stop_line": stop_line,
         "non_claims": EXPECTED_NON_CLAIMS,
         "conclusion": conclusion,
@@ -684,6 +778,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        character_write_summary=_read_json_if_exists(CHARACTER_WRITE_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

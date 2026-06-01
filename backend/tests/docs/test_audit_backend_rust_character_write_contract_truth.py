@@ -77,6 +77,126 @@ def test_character_write_contract_truth_audit_is_ready_and_nonclaim():
         "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate"
     ] is True
     assert "internal non-mutating create/update-boundary preflights" in summary["conclusion"]
+    assert summary["character_write_current"] == {
+        "character_write_current_ready": False,
+        "create_preflight_boundary_ready": False,
+        "update_preflight_boundary_ready": False,
+        "python_side_effect_boundary_ready": False,
+        "character_write_dependency_chain_ready": False,
+        "character_write_nonclaims_preserved": False,
+    }
+
+
+def _character_write_summary(
+    *,
+    create_preflight_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "create_preflight_boundary": create_preflight_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "character-write/create-preflight-boundary.json",
+        },
+        "update_preflight_boundary": {
+            "ready": True,
+            "evidence_ref": "character-write/update-preflight-boundary.json",
+        },
+        "python_side_effect_boundary": {
+            "ready": True,
+            "evidence_ref": "character-write/python-side-effect-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "character_write_contract_truth_ready": True,
+            "character_conversation_contract_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "broad_api_default_unchanged": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not character create/update Rust public route ownership",
+            "not gateway-routed character POST/PATCH ownership",
+            "not prompt default-template/default-scheme scaffolding ownership",
+            "not auto-fill config side-effect ownership",
+            "not memory-write side-effect ownership",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_character_write_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, character_write_summary=_character_write_summary())
+
+    assert summary["character_write_current"] == {
+        "character_write_current_ready": True,
+        "create_preflight_boundary_ready": True,
+        "update_preflight_boundary_ready": True,
+        "python_side_effect_boundary_ready": True,
+        "character_write_dependency_chain_ready": True,
+        "character_write_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["character_write_contract_truth_ready"] is True
+
+
+def test_character_write_summary_rejects_missing_create_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_write_summary=_character_write_summary(
+            create_preflight_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["character_write_current"][
+        "create_preflight_boundary_ready"
+    ] is False
+    assert summary["character_write_current"]["character_write_current_ready"] is False
+    assert summary["stop_line"]["character_write_contract_truth_ready"] is True
+
+
+def test_character_write_summary_rejects_missing_character_conversation_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_write_summary=_character_write_summary(
+            stop_line={
+                "character_write_contract_truth_ready": True,
+                "character_conversation_contract_truth_ready": False,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "broad_api_default_unchanged": True,
+            },
+        ),
+    )
+
+    assert summary["character_write_current"][
+        "character_write_dependency_chain_ready"
+    ] is False
+    assert summary["character_write_current"]["character_write_current_ready"] is False
+    assert summary["stop_line"]["character_write_contract_truth_ready"] is True
+
+
+def test_character_write_summary_rejects_public_route_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_write_summary=_character_write_summary(
+            non_claims=[
+                "Character write evidence proves gateway-routed character POST/PATCH ownership."
+            ],
+        ),
+    )
+
+    assert summary["character_write_current"][
+        "character_write_nonclaims_preserved"
+    ] is False
+    assert summary["character_write_current"]["character_write_current_ready"] is False
+    assert summary["stop_line"]["character_write_contract_truth_ready"] is True
 
 
 def test_character_write_contract_truth_rejects_rust_owner_claim():
