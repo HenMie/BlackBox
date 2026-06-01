@@ -225,6 +225,15 @@ def audit_route_family_matrix(
             and calendar_anniversary_row["rollback_target"].startswith("Python")
             and calendar_anniversary_row["storage_artifact_owner"] == "n/a"
             and calendar_anniversary_row["cutover_ready"] is False
+            and calendar_anniversary_row["readiness_mode"] == "candidate_write"
+            and calendar_anniversary_row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and calendar_anniversary_row["job_semantics_approval"]
+            == "not_applicable_no_job_owner_change"
+            and calendar_anniversary_row["storage_migration_approval"]
+            == "not_applicable_no_storage_surface"
+            and calendar_anniversary_row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
             and "RUST_API_UPSTREAM" in calendar_anniversary_row["gateway_surface"]
             and "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_anniversary_row["gateway_surface"]
             and "calendar month/festival reads are tracked" in calendar_anniversary_row["stop_line"]
@@ -236,8 +245,23 @@ def audit_route_family_matrix(
             and calendar_month_row["rollback_target"].startswith("Python")
             and "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_month_row["gateway_surface"]
             and calendar_month_row["cutover_ready"] is False
+            and calendar_month_row["readiness_mode"] == "shadow"
+            and "Phase 6 observability/security gate before cutover_ready may become true"
+            in calendar_month_row["phase_gate"]
+            and "Phase 4 calendar read route-family rollback gate"
+            in calendar_month_row["phase_gate"]
+            and calendar_month_row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and calendar_month_row["job_semantics_approval"]
+            == "not_applicable_no_job_owner_change"
+            and calendar_month_row["storage_migration_approval"]
+            == "not_applicable_no_storage_surface"
+            and calendar_month_row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
             and "festival parity" in calendar_month_row["parity_status"]
             and "broad /api cutover" in calendar_month_row["stop_line"]
+            and "anniversary writes remain a separate rollback-scoped hybrid exception"
+            in calendar_month_row["stop_line"]
         ),
         "matrix_keeps_sticker_autotag_and_storage_python_owned": (
             stickers_row is not None
@@ -272,6 +296,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "calendar month/anniversary Rust contract prep",
             "direct Rust sidecar calendar route registration",
+            "`/api/v1/calendar month/festival reads` public route-family row stays `shadow` and `cutover_ready=false`",
+            "pending route-owner and shadow-review approvals",
             "calendar month/festival GET/OPTIONS reads and calendar anniversary write routes now land on Rust as rollback-scoped regex exceptions while Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_calendar_contract_prep_nonclaim": _has_all(
@@ -281,6 +307,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "rust/crates/api-shell/src/calendar_contracts.rs",
             "rust/crates/api-shell/src/public_api/calendar.rs",
             "direct Rust sidecar calendar route registration",
+            "`/api/v1/calendar month/festival reads` row remains `readiness_mode=shadow` and `cutover_ready=false`",
+            "pending route-owner and shadow-review approvals",
             "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions",
             "does **not** prove full production `/api/v1/calendar` route-family ownership",
             "does **not** prove Vision auto-tag runtime transfer",

@@ -86,6 +86,23 @@ def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
 
+def test_calendar_contract_prep_rejects_calendar_month_cutover_in_matrix():
+    module = _load_module()
+    matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
+    for row in matrix["contracts"]:
+        if row["route_family"] == "/api/v1/calendar month/festival reads":
+            row["cutover_ready"] = True
+            row["route_owner_approval"] = "approved"
+            row["shadow_review_approval"] = "approved"
+            break
+    summary = _summary(module, public_route_family_fixture=matrix)
+
+    assert summary["checks"]["route_family_matrix"][
+        "matrix_tracks_calendar_month_reads_as_read_only_hybrid_exception"
+    ] is False
+    assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
+
+
 def test_calendar_contract_prep_requires_docs_nonclaim_index():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()

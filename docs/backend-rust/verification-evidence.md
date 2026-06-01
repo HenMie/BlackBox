@@ -1570,7 +1570,7 @@ to confirm `calendar_contracts.json`,
 `rust/crates/api-shell/src/public_api/calendar.rs`, `nginx.conf`, Rust parity
 payload wiring, `backend/app/routers/calendar.py`,
 `route-owner-manifest-v0.md`, and the public route-family matrix expose the
-calendar month/festival GET/OPTIONS and narrow anniversary-write hybrid exceptions plus direct Rust sidecar calendar route registration without claiming broad cutover. Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api` cutover, and Python retirement remain blocked.
+calendar month/festival GET/OPTIONS and narrow anniversary-write hybrid exceptions plus direct Rust sidecar calendar route registration without claiming broad cutover. The `/api/v1/calendar month/festival reads` row remains `readiness_mode=shadow` and `cutover_ready=false` with pending route-owner and shadow-review approvals. Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api` cutover, and Python retirement remain blocked.
 
 This verification maps calendar anniversary-write hybrid truth only:
 

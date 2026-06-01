@@ -1792,10 +1792,13 @@ work:
    `audit_backend_rust_calendar_contract_prep_truth.py` now make the F-A
    calendar month/anniversary Rust contract prep plus direct Rust sidecar
    calendar route registration, festival parity, and the narrow anniversary-write gateway
-   exception executable; calendar month/festival GET/OPTIONS reads and calendar
-   anniversary write routes now land on Rust as rollback-scoped regex exceptions
-   while Vision auto-tag runtime ownership, MediaAsset storage/artifact
-   ownership, broad public `/api`, and Python retirement remain Python-owned or blocked.
+   exception executable; the `/api/v1/calendar month/festival reads` public
+   route-family row stays `shadow` and `cutover_ready=false` with pending
+   route-owner and shadow-review approvals. calendar month/festival GET/OPTIONS
+   reads and calendar anniversary write routes now land on Rust as
+   rollback-scoped regex exceptions while Vision auto-tag runtime ownership,
+   MediaAsset storage/artifact ownership, broad public `/api`, and Python
+   retirement remain Python-owned or blocked.
 39c2. `sticker_contracts.rs`, `sticker_contracts.json`,
    `rust/crates/api-shell/src/public_api/stickers.rs`, and
    `audit_backend_rust_sticker_contract_prep_truth.py` now make the F-A
