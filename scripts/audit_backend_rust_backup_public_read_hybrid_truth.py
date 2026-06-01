@@ -20,6 +20,9 @@ BACKUP_PUBLIC_READ_SMOKE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKUP_PUBLIC_READ_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/backup-public-read-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -51,6 +54,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(content: str) -> str:
@@ -271,6 +283,76 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def backup_public_read_current_summary_gates(
+    backup_public_read_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not backup_public_read_summary:
+        return {
+            "backup_public_read_current_ready": False,
+            "gateway_boundary_ready": False,
+            "rollback_target_ready": False,
+            "opt_in_smoke_current_ready": False,
+            "backup_public_read_dependency_chain_ready": False,
+            "backup_public_read_nonclaims_preserved": False,
+        }
+
+    gateway_ready = _evidence_ref_ready(
+        backup_public_read_summary.get("gateway_boundary")
+    )
+    rollback_ready = _evidence_ref_ready(
+        backup_public_read_summary.get("python_rollback_target")
+    )
+    smoke_ready = _evidence_ref_ready(
+        backup_public_read_summary.get("opt_in_smoke")
+    )
+
+    stop_line = backup_public_read_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("backup_public_read_hybrid_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("write_download_storage_boundaries_preserved") is True
+    )
+
+    non_claims = " ".join(backup_public_read_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove backup/export/restore write ownership handoff."
+        in non_claims
+        and "It does not prove download/file-serving handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        gateway_ready
+        and rollback_ready
+        and smoke_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "backup_public_read_current_ready": current_ready,
+        "gateway_boundary_ready": gateway_ready,
+        "rollback_target_ready": rollback_ready,
+        "opt_in_smoke_current_ready": smoke_ready,
+        "backup_public_read_dependency_chain_ready": dependency_ready,
+        "backup_public_read_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     nginx_conf: str,
@@ -281,6 +363,7 @@ def build_summary(
     backup_public_read_smoke: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    backup_public_read_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     gateway = audit_gateway(nginx_conf)
     entrypoint_audit = audit_entrypoint(entrypoint)
@@ -290,6 +373,9 @@ def build_summary(
     smoke = audit_smoke_test(backup_public_read_smoke)
     readme = audit_readme(backend_rust_readme)
     verification_map = audit_verification_evidence(verification_evidence)
+    backup_public_read_current = backup_public_read_current_summary_gates(
+        backup_public_read_summary
+    )
     stop_line = {
         "gateway_backup_public_read_boundary_present": all(gateway.values()),
         "entrypoint_backup_public_read_defaults_present": all(entrypoint_audit.values()),
@@ -337,6 +423,9 @@ def build_summary(
             "backup_public_read_smoke": display_path(BACKUP_PUBLIC_READ_SMOKE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "backup_public_read_current_summary": display_path(
+                BACKUP_PUBLIC_READ_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "gateway": gateway,
@@ -347,7 +436,9 @@ def build_summary(
             "backup_public_read_smoke": smoke,
             "backend_rust_readme": readme,
             "verification_evidence": verification_map,
+            "backup_public_read_current": backup_public_read_current,
         },
+        "backup_public_read_current": backup_public_read_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -373,6 +464,9 @@ def main() -> int:
         backup_public_read_smoke=_read(BACKUP_PUBLIC_READ_SMOKE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        backup_public_read_summary=_read_json_if_exists(
+            BACKUP_PUBLIC_READ_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

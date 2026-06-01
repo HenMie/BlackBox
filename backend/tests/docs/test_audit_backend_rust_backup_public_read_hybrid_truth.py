@@ -66,6 +66,129 @@ def test_repo_backup_public_read_hybrid_truth_audit_is_ready():
     }
     assert "backup public-read hybrid truth sources now agree" in summary["conclusion"].lower()
     assert "not broad public `/api` cutover" in summary["conclusion"].lower()
+    assert summary["backup_public_read_current"] == {
+        "backup_public_read_current_ready": False,
+        "gateway_boundary_ready": False,
+        "rollback_target_ready": False,
+        "opt_in_smoke_current_ready": False,
+        "backup_public_read_dependency_chain_ready": False,
+        "backup_public_read_nonclaims_preserved": False,
+    }
+
+
+def _backup_public_read_summary(
+    *,
+    opt_in_smoke: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "gateway_boundary": {
+            "ready": True,
+            "evidence_ref": "backup-public-read/gateway-boundary.json",
+        },
+        "python_rollback_target": {
+            "ready": True,
+            "evidence_ref": "backup-public-read/python-rollback-target.json",
+        },
+        "opt_in_smoke": opt_in_smoke
+        or {
+            "ready": True,
+            "evidence_ref": "backup-public-read/opt-in-smoke.json",
+        },
+        "stop_line": stop_line
+        or {
+            "backup_public_read_hybrid_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "write_download_storage_boundaries_preserved": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove backup/export/restore write ownership handoff.",
+            "It does not prove download/file-serving handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_backup_public_read_summary_can_satisfy_read_boundary_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_read_summary=_backup_public_read_summary(),
+    )
+
+    assert summary["backup_public_read_current"] == {
+        "backup_public_read_current_ready": True,
+        "gateway_boundary_ready": True,
+        "rollback_target_ready": True,
+        "opt_in_smoke_current_ready": True,
+        "backup_public_read_dependency_chain_ready": True,
+        "backup_public_read_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
+    assert "download/file-serving handoff" in summary["conclusion"]
+
+
+def test_backup_public_read_summary_rejects_missing_smoke_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_read_summary=_backup_public_read_summary(
+            opt_in_smoke={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["backup_public_read_current"]["opt_in_smoke_current_ready"] is False
+    assert summary["backup_public_read_current"][
+        "backup_public_read_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
+
+
+def test_backup_public_read_summary_rejects_missing_storage_boundary_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_read_summary=_backup_public_read_summary(
+            stop_line={
+                "backup_public_read_hybrid_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "write_download_storage_boundaries_preserved": False,
+            },
+        ),
+    )
+
+    assert summary["backup_public_read_current"][
+        "backup_public_read_dependency_chain_ready"
+    ] is False
+    assert summary["backup_public_read_current"][
+        "backup_public_read_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
+
+
+def test_backup_public_read_summary_rejects_write_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_public_read_summary=_backup_public_read_summary(
+            non_claims=[
+                "Backup public-read evidence proves backup/export/restore write ownership handoff."
+            ],
+        ),
+    )
+
+    assert summary["backup_public_read_current"][
+        "backup_public_read_nonclaims_preserved"
+    ] is False
+    assert summary["backup_public_read_current"][
+        "backup_public_read_current_ready"
+    ] is False
+    assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
 
 
 def test_manifest_missing_backup_read_python_rollback_fails_truth_audit():
