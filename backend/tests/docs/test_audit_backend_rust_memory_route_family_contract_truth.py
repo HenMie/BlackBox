@@ -88,6 +88,140 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     assert "full public /api/v1/memory route-family cutover" not in summary["conclusion"].lower()
     assert "table_fill/all memory rebuild runtime migration" not in summary["conclusion"].lower()
     assert "python retirement" not in summary["conclusion"].lower()
+    assert summary["memory_route_family_current"] == {
+        "memory_route_family_current_ready": False,
+        "memory_public_gateway_exception_ready": False,
+        "memory_write_boundary_current_ready": False,
+        "table_fill_all_runtime_boundary_ready": False,
+        "memory_route_family_dependency_chain_ready": False,
+        "memory_route_family_nonclaims_preserved": False,
+    }
+
+
+def _memory_route_family_summary(
+    *,
+    memory_public_gateway_exception: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "memory_public_gateway_exception": memory_public_gateway_exception
+        or {
+            "ready": True,
+            "evidence_ref": "memory-route-family/public-gateway-exception.json",
+        },
+        "memory_write_boundary": {
+            "ready": True,
+            "evidence_ref": "memory-route-family/write-boundary.json",
+        },
+        "table_fill_all_runtime_boundary": {
+            "ready": True,
+            "evidence_ref": "memory-route-family/table-fill-all-runtime-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "memory_route_family_contract_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "runtime_job_queue_contract_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "broad_api_default_unchanged": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove full public /api/v1/memory route-family cutover.",
+            (
+                "It does not prove memory CRUD/table-scheme/table-fill public "
+                "route ownership transfer beyond vector-clear DELETE."
+            ),
+            "It does not prove table_fill/all memory rebuild runtime migration.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_memory_route_family_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        memory_route_family_summary=_memory_route_family_summary(),
+    )
+
+    assert summary["memory_route_family_current"] == {
+        "memory_route_family_current_ready": True,
+        "memory_public_gateway_exception_ready": True,
+        "memory_write_boundary_current_ready": True,
+        "table_fill_all_runtime_boundary_ready": True,
+        "memory_route_family_dependency_chain_ready": True,
+        "memory_route_family_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is True
+
+
+def test_memory_route_family_summary_rejects_missing_gateway_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        memory_route_family_summary=_memory_route_family_summary(
+            memory_public_gateway_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["memory_route_family_current"][
+        "memory_public_gateway_exception_ready"
+    ] is False
+    assert summary["memory_route_family_current"][
+        "memory_route_family_current_ready"
+    ] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is True
+
+
+def test_memory_route_family_summary_rejects_missing_runtime_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        memory_route_family_summary=_memory_route_family_summary(
+            stop_line={
+                "memory_route_family_contract_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "runtime_job_queue_contract_truth_ready": False,
+                "storage_artifact_blocker_truth_ready": True,
+                "broad_api_default_unchanged": True,
+            },
+        ),
+    )
+
+    assert summary["memory_route_family_current"][
+        "memory_route_family_dependency_chain_ready"
+    ] is False
+    assert summary["memory_route_family_current"][
+        "memory_route_family_current_ready"
+    ] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is True
+
+
+def test_memory_route_family_summary_rejects_memory_route_cutover_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        memory_route_family_summary=_memory_route_family_summary(
+            non_claims=[
+                (
+                    "Memory route-family evidence proves full public "
+                    "/api/v1/memory route-family cutover."
+                )
+            ],
+        ),
+    )
+
+    assert summary["memory_route_family_current"][
+        "memory_route_family_nonclaims_preserved"
+    ] is False
+    assert summary["memory_route_family_current"][
+        "memory_route_family_current_ready"
+    ] is False
+    assert summary["stop_line"]["memory_route_family_contract_truth_ready"] is True
 
 
 def test_memory_route_family_contract_truth_rejects_public_owner_claim():

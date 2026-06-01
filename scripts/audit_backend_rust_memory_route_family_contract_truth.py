@@ -56,6 +56,9 @@ PHASE_D_RUNTIME_PREP = (
 PHASE_C_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
 )
+MEMORY_ROUTE_FAMILY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/memory-route-family-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -91,6 +94,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -731,6 +743,80 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def memory_route_family_current_summary_gates(
+    memory_route_family_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not memory_route_family_summary:
+        return {
+            "memory_route_family_current_ready": False,
+            "memory_public_gateway_exception_ready": False,
+            "memory_write_boundary_current_ready": False,
+            "table_fill_all_runtime_boundary_ready": False,
+            "memory_route_family_dependency_chain_ready": False,
+            "memory_route_family_nonclaims_preserved": False,
+        }
+
+    public_gateway_ready = _evidence_ref_ready(
+        memory_route_family_summary.get("memory_public_gateway_exception")
+    )
+    write_boundary_ready = _evidence_ref_ready(
+        memory_route_family_summary.get("memory_write_boundary")
+    )
+    table_fill_runtime_ready = _evidence_ref_ready(
+        memory_route_family_summary.get("table_fill_all_runtime_boundary")
+    )
+
+    stop_line = memory_route_family_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("memory_route_family_contract_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("runtime_job_queue_contract_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+    )
+
+    non_claims = " ".join(memory_route_family_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove full public /api/v1/memory route-family cutover."
+        in non_claims
+        and "It does not prove memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE."
+        in non_claims
+        and "It does not prove table_fill/all memory rebuild runtime migration."
+        in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        public_gateway_ready
+        and write_boundary_ready
+        and table_fill_runtime_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "memory_route_family_current_ready": current_ready,
+        "memory_public_gateway_exception_ready": public_gateway_ready,
+        "memory_write_boundary_current_ready": write_boundary_ready,
+        "table_fill_all_runtime_boundary_ready": table_fill_runtime_ready,
+        "memory_route_family_dependency_chain_ready": dependency_ready,
+        "memory_route_family_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     fixture: str,
@@ -759,6 +845,7 @@ def build_summary(
     verification_evidence: str,
     phase_d_runtime_prep: str,
     phase_c_blockers: str,
+    memory_route_family_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     fixture_checks = audit_contract_fixture(json.loads(fixture))
     rust_checks = audit_rust_contract_surface(contracts_rs=contracts_rs, app_rs=app_rs, lib_rs=lib_rs)
@@ -789,6 +876,9 @@ def build_summary(
         verification_evidence=verification_evidence,
         phase_d_runtime_prep=phase_d_runtime_prep,
         phase_c_blockers=phase_c_blockers,
+    )
+    memory_route_family_current = memory_route_family_current_summary_gates(
+        memory_route_family_summary
     )
 
     stop_line = {
@@ -845,6 +935,9 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "phase_d_runtime_prep": display_path(PHASE_D_RUNTIME_PREP),
             "phase_c_blockers": display_path(PHASE_C_BLOCKERS),
+            "memory_route_family_current_summary": display_path(
+                MEMORY_ROUTE_FAMILY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "contract_fixture": fixture_checks,
@@ -852,7 +945,9 @@ def build_summary(
             "memory_public_hybrid_gateway": public_handler_checks,
             "memory_truth": memory_checks,
             "docs_index": docs_checks,
+            "memory_route_family_current": memory_route_family_current,
         },
+        "memory_route_family_current": memory_route_family_current,
         "stop_line": stop_line,
         "non_claims": [
             "not full public /api/v1/memory route-family cutover",
@@ -902,6 +997,9 @@ def main() -> None:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         phase_d_runtime_prep=_read(PHASE_D_RUNTIME_PREP),
         phase_c_blockers=_read(PHASE_C_BLOCKERS),
+        memory_route_family_summary=_read_json_if_exists(
+            MEMORY_ROUTE_FAMILY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
