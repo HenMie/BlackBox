@@ -195,28 +195,47 @@ def audit_route_family_boundary(
     row = _route_row(public_route_family_fixture)
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_user_profiles_as_narrow_hybrid_exception": row
-        == {
-            "route_family": "/api/v1/user-profiles",
-            "phase_f_batch": "F-A exact-prefix user profile CRUD/default exception",
-            "python_router": "backend/app/routers/user_profiles.py",
-            "rust_public_surface": "rust/crates/api-shell/src/public_api/user_profiles.rs",
-            "gateway_surface": "GET/POST/PATCH/DELETE /api/v1/user-profiles* -> RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM",
-            "traffic_owner": "hybrid (user profile CRUD/default prefix -> Rust; Python router still mounted)",
-            "db_write_owner": "hybrid (Rust public CRUD/default handler; Python rollback router remains mounted)",
-            "job_emitter_owner": "n/a",
-            "scheduler_owner": "n/a",
-            "storage_artifact_owner": "n/a",
-            "rollback_target": "Python via removing the user-profiles prefix exception",
-            "parity_status": "single route-family user profile CRUD/default exception only; calendar/stickers/character CRUD beyond memory toggles/prompt/model families remain Python",
-            "cutover_ready": False,
-            "stop_line": "User-profiles hybrid is not calendar/stickers/character CRUD beyond memory toggles/prompt/model cutover, conversations/chat ownership transfer, broad /api cutover, or Python retirement.",
-        },
+        "matrix_keeps_user_profiles_as_narrow_hybrid_exception": (
+            row is not None
+            and row["phase_f_batch"] == "F-A exact-prefix user profile CRUD/default exception"
+            and row["phase_gate"].startswith("G005 per-family flip gate")
+            and "Phase 6 observability/security gate before cutover_ready may become true"
+            in row["phase_gate"]
+            and "Phase 4 user-profile route-family rollback gate" in row["phase_gate"]
+            and row["python_router"] == "backend/app/routers/user_profiles.py"
+            and row["rust_public_surface"]
+            == "rust/crates/api-shell/src/public_api/user_profiles.rs"
+            and "GET/POST/PATCH/DELETE /api/v1/user-profiles* -> RUST_API_UPSTREAM"
+            in row["gateway_surface"]
+            and "broad location /api/ remains DEFAULT_API_UPSTREAM" in row["gateway_surface"]
+            and row["traffic_owner"]
+            == "hybrid (user profile CRUD/default prefix -> Rust; Python router still mounted)"
+            and row["db_write_owner"]
+            == "hybrid (Rust public CRUD/default handler; Python rollback router remains mounted)"
+            and row["job_emitter_owner"] == "n/a"
+            and row["scheduler_owner"] == "n/a"
+            and row["storage_artifact_owner"] == "n/a"
+            and row["rollback_target"] == "Python via removing the user-profiles prefix exception"
+            and row["readiness_mode"] == "candidate_write"
+            and row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["job_semantics_approval"] == "not_applicable_no_job_owner_change"
+            and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
+            and row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["cutover_ready"] is False
+            and "single route-family user profile CRUD/default exception only"
+            in row["parity_status"]
+            and "calendar/stickers/character CRUD beyond memory toggles/prompt/model families remain Python"
+            in row["parity_status"]
+            and "broad /api cutover" in row["stop_line"]
+            and "Python retirement" in row["stop_line"]
+        ),
         "manifest_keeps_user_profile_exception_below_broad_cutover": _has_all(
             manifest,
             "`/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust)",
             "Python rollback/direct route owner: `backend/app/routers/user_profiles.py`, `backend/app/services/user_profile.py`",
-            "without widening into calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
+            "without widening into calendar/remaining sticker auto-tag and storage/character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
         ),
     }
 
@@ -233,6 +252,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "user-profile CRUD/default Rust contract truth",
             "existing narrow hybrid `/api/v1/user-profiles` exception",
+            "`/api/v1/user-profiles` public route-family row stays `candidate_write` and `cutover_ready=false`",
+            "pending route-owner and shadow-review approvals",
             "calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         ),
         "verification_evidence_indexes_user_profile_contract_nonclaim": _has_all(
@@ -241,6 +262,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "user_profile_contracts.json",
             "rust/crates/api-shell/src/user_profile_contracts.rs",
             "existing narrow hybrid `/api/v1/user-profiles` CRUD/default exception",
+            "`/api/v1/user-profiles` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
+            "pending route-owner and shadow-review approvals",
             "does **not** prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
             "does **not** prove conversations/chat ownership transfer",
             "does **not** prove broad public `/api` cutover",

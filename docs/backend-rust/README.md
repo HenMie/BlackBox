@@ -1826,7 +1826,9 @@ work:
 39c3. `user_profile_contracts.rs`, `user_profile_contracts.json`, and
    `audit_backend_rust_user_profile_contract_truth.py` now make
    user-profile CRUD/default Rust contract truth executable for the existing
-   narrow hybrid `/api/v1/user-profiles` exception. This records response
+   narrow hybrid `/api/v1/user-profiles` exception. The `/api/v1/user-profiles`
+   public route-family row stays `candidate_write` and `cutover_ready=false`
+   with pending route-owner and shadow-review approvals. This records response
    shape, clear-optional-field update shape, default/delete guard messages,
    and username/signature constraints while keeping calendar/stickers/character CRUD beyond memory toggles/prompt/model
    route-family cutover, conversations/chat ownership, broad public `/api`,

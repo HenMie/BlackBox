@@ -1640,10 +1640,12 @@ wiring, `rust/crates/api-shell/src/public_api/user_profiles.rs`,
 `backend/app/services/user_profile.py`, `route-owner-manifest-v0.md`, and the
 public route-family matrix still expose the existing narrow hybrid
 `/api/v1/user-profiles` CRUD/default exception without widening it into other
-route-family ownership. User-profile contract truth is not calendar/stickers/
-character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership
-transfer, broad public `/api` cutover, storage/artifact handoff, or Python
-retirement.
+route-family ownership. The `/api/v1/user-profiles` row remains
+`readiness_mode=candidate_write` and `cutover_ready=false` with pending
+route-owner and shadow-review approvals. User-profile contract truth is not
+calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family
+cutover, conversations/chat ownership transfer, broad public `/api` cutover,
+storage/artifact handoff, or Python retirement.
 
 This verification maps user-profile contract truth only:
 

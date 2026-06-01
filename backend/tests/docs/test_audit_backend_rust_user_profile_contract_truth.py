@@ -86,6 +86,23 @@ def test_user_profile_contract_truth_rejects_route_family_broad_claim():
     assert summary["stop_line"]["route_family_boundary_ready"] is False
 
 
+
+def test_user_profile_contract_truth_rejects_approval_or_mode_drift():
+    module = _load_module()
+    matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
+    for row in matrix["contracts"]:
+        if row["route_family"] == "/api/v1/user-profiles":
+            row["readiness_mode"] = "rust_owner"
+            row["route_owner_approval"] = "approved"
+            row["shadow_review_approval"] = "approved"
+            break
+    summary = _summary(module, public_route_family_fixture=matrix)
+
+    assert summary["checks"]["route_family_boundary"][
+        "matrix_keeps_user_profiles_as_narrow_hybrid_exception"
+    ] is False
+    assert summary["stop_line"]["route_family_boundary_ready"] is False
+
 def test_user_profile_contract_truth_requires_docs_nonclaim_index():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
