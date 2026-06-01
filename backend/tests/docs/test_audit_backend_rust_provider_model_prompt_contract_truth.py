@@ -94,6 +94,135 @@ def test_provider_model_prompt_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["checks"]["prompt_variables_public_handler_prep"][
         "rust_prompt_model_public_sidecars_are_registered_and_guarded"
     ] is True
+    assert summary["provider_model_prompt_current"] == {
+        "provider_model_prompt_current_ready": False,
+        "provider_credential_gateway_current_ready": False,
+        "prompt_model_gateway_current_ready": False,
+        "security_boundary_current_ready": False,
+        "provider_model_prompt_dependency_chain_ready": False,
+        "provider_model_prompt_nonclaims_preserved": False,
+    }
+
+
+def _provider_model_prompt_summary(
+    *,
+    provider_credential_gateway_slice: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "provider_credential_gateway_slice": provider_credential_gateway_slice
+        or {
+            "ready": True,
+            "evidence_ref": "provider-model-prompt/provider-gateway-slice.json",
+        },
+        "prompt_model_gateway_sidecars": {
+            "ready": True,
+            "evidence_ref": "provider-model-prompt/prompt-model-sidecars.json",
+        },
+        "security_boundary": {
+            "ready": True,
+            "evidence_ref": "provider-model-prompt/security-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "provider_model_prompt_contract_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "storage_artifact_handoff_blocked": True,
+            "residual_prompt_model_writes_python_owned": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
+            "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
+            "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
+            "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
+            "not admin/settings route ownership transfer",
+            "not broad public /api cutover",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_provider_model_prompt_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_model_prompt_summary=_provider_model_prompt_summary(),
+    )
+
+    assert summary["provider_model_prompt_current"] == {
+        "provider_model_prompt_current_ready": True,
+        "provider_credential_gateway_current_ready": True,
+        "prompt_model_gateway_current_ready": True,
+        "security_boundary_current_ready": True,
+        "provider_model_prompt_dependency_chain_ready": True,
+        "provider_model_prompt_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["provider_model_prompt_contract_truth_ready"] is True
+    assert "public HTTPS-only" in summary["conclusion"]
+
+
+def test_provider_model_prompt_summary_rejects_missing_provider_gateway_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_model_prompt_summary=_provider_model_prompt_summary(
+            provider_credential_gateway_slice={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["provider_model_prompt_current"][
+        "provider_credential_gateway_current_ready"
+    ] is False
+    assert summary["provider_model_prompt_current"][
+        "provider_model_prompt_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_model_prompt_contract_truth_ready"] is True
+
+
+def test_provider_model_prompt_summary_rejects_missing_residual_write_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_model_prompt_summary=_provider_model_prompt_summary(
+            stop_line={
+                "provider_model_prompt_contract_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "storage_artifact_handoff_blocked": True,
+                "residual_prompt_model_writes_python_owned": False,
+            },
+        ),
+    )
+
+    assert summary["provider_model_prompt_current"][
+        "provider_model_prompt_dependency_chain_ready"
+    ] is False
+    assert summary["provider_model_prompt_current"][
+        "provider_model_prompt_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_model_prompt_contract_truth_ready"] is True
+
+
+def test_provider_model_prompt_summary_rejects_broad_api_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_model_prompt_summary=_provider_model_prompt_summary(
+            non_claims=[
+                "Provider/model/prompt sidecars prove broad public /api cutover."
+            ],
+        ),
+    )
+
+    assert summary["provider_model_prompt_current"][
+        "provider_model_prompt_nonclaims_preserved"
+    ] is False
+    assert summary["provider_model_prompt_current"][
+        "provider_model_prompt_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_model_prompt_contract_truth_ready"] is True
 
 
 def test_provider_model_prompt_contract_truth_rejects_full_cutover_claim():

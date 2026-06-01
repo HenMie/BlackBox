@@ -30,6 +30,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PROVIDER_MODEL_PROMPT_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/provider-model-prompt-current/summary.json"
+)
 
 EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/providers/credentials",
@@ -153,6 +156,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -1019,6 +1031,69 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def provider_model_prompt_current_summary_gates(
+    provider_model_prompt_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not provider_model_prompt_summary:
+        return {
+            "provider_model_prompt_current_ready": False,
+            "provider_credential_gateway_current_ready": False,
+            "prompt_model_gateway_current_ready": False,
+            "security_boundary_current_ready": False,
+            "provider_model_prompt_dependency_chain_ready": False,
+            "provider_model_prompt_nonclaims_preserved": False,
+        }
+
+    provider_gateway_ready = _evidence_ref_ready(
+        provider_model_prompt_summary.get("provider_credential_gateway_slice")
+    )
+    prompt_model_gateway_ready = _evidence_ref_ready(
+        provider_model_prompt_summary.get("prompt_model_gateway_sidecars")
+    )
+    security_boundary_ready = _evidence_ref_ready(
+        provider_model_prompt_summary.get("security_boundary")
+    )
+
+    stop_line = provider_model_prompt_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("provider_model_prompt_contract_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("storage_artifact_handoff_blocked") is True
+        and stop_line.get("residual_prompt_model_writes_python_owned") is True
+    )
+
+    non_claims = " ".join(provider_model_prompt_summary.get("non_claims", []))
+    nonclaims_preserved = all(claim in non_claims for claim in EXPECTED_NON_CLAIMS)
+    current_ready = (
+        provider_gateway_ready
+        and prompt_model_gateway_ready
+        and security_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "provider_model_prompt_current_ready": current_ready,
+        "provider_credential_gateway_current_ready": provider_gateway_ready,
+        "prompt_model_gateway_current_ready": prompt_model_gateway_ready,
+        "security_boundary_current_ready": security_boundary_ready,
+        "provider_model_prompt_dependency_chain_ready": dependency_ready,
+        "provider_model_prompt_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     fixture: dict[str, Any],
@@ -1038,6 +1113,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    provider_model_prompt_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
@@ -1073,6 +1149,9 @@ def build_summary(
     docs_checks = audit_docs_index(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    provider_model_prompt_current = provider_model_prompt_current_summary_gates(
+        provider_model_prompt_summary
     )
 
     stop_line = {
@@ -1130,6 +1209,9 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "provider_model_prompt_current_summary": display_path(
+                PROVIDER_MODEL_PROMPT_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "contract_fixture": contract_checks,
@@ -1140,7 +1222,9 @@ def build_summary(
             "helper_security_truth": helper_security_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
+            "provider_model_prompt_current": provider_model_prompt_current,
         },
+        "provider_model_prompt_current": provider_model_prompt_current,
         "stop_line": stop_line,
         "non_claims": EXPECTED_NON_CLAIMS,
         "conclusion": conclusion,
@@ -1176,6 +1260,9 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        provider_model_prompt_summary=_read_json_if_exists(
+            PROVIDER_MODEL_PROMPT_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
