@@ -28,6 +28,9 @@ ROUTE_OWNER_SCHEMA_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ROUTE_FAMILY_OWNER_TRANSFER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/route-family-owner-transfer-current/summary.json"
+)
 
 PHASE_6_ROUTE_FAMILIES = {
     "/api/v1/error-reports",
@@ -86,6 +89,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -304,6 +316,78 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _route_family_transfer_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def route_family_owner_transfer_summary_gates(
+    route_family_owner_transfer_summary: dict[str, Any] | None,
+    public_route_family_fixture: str,
+) -> dict[str, bool]:
+    if not route_family_owner_transfer_summary:
+        return {
+            "route_family_owner_transfer_current_ready": False,
+            "all_route_families_transfer_ready": False,
+            "route_family_dependency_chain_ready": False,
+            "route_family_rollback_ready": False,
+            "route_family_nonclaims_preserved": False,
+        }
+
+    route_families = route_family_owner_transfer_summary.get("route_families")
+    if not isinstance(route_families, dict):
+        route_families = route_family_owner_transfer_summary.get("families")
+    if not isinstance(route_families, dict):
+        route_families = {}
+    expected_route_families = [
+        str(row.get("route_family", "")) for row in _fixture_rows(public_route_family_fixture)
+    ]
+    all_families_ready = bool(expected_route_families) and all(
+        _route_family_transfer_ready(route_families.get(route_family))
+        for route_family in expected_route_families
+    )
+
+    stop_line = route_family_owner_transfer_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    rollback_ready = stop_line.get("route_family_rollback_drill_ready") is True
+    dependency_ready = (
+        stop_line.get("route_family_owner_transfer_ready") is True
+        and stop_line.get("public_route_family_matrix_ready") is True
+        and stop_line.get("route_family_flip_gate_ready") is True
+        and stop_line.get("route_owner_manifest_approval_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("shadow_review_approval_ready") is True
+        and rollback_ready
+    )
+
+    non_claims = " ".join(route_family_owner_transfer_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        all_families_ready
+        and dependency_ready
+        and rollback_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "route_family_owner_transfer_current_ready": current_ready,
+        "all_route_families_transfer_ready": all_families_ready,
+        "route_family_dependency_chain_ready": dependency_ready,
+        "route_family_rollback_ready": rollback_ready,
+        "route_family_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     public_route_family_fixture: str,
@@ -316,6 +400,7 @@ def build_summary(
     route_owner_schema_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    route_family_owner_transfer_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     fixture_audit = audit_fixture_flip_gates(public_route_family_fixture)
     gateway_audit = audit_gateway_default_truth(
@@ -332,6 +417,10 @@ def build_summary(
     docs_audit = audit_docs(
         readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    route_family_owner_transfer_current = route_family_owner_transfer_summary_gates(
+        route_family_owner_transfer_summary,
+        public_route_family_fixture,
     )
 
     stop_line = {
@@ -355,13 +444,18 @@ def build_summary(
             "route_owner_schema_audit": display_path(ROUTE_OWNER_SCHEMA_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "route_family_owner_transfer_current_summary": display_path(
+                ROUTE_FAMILY_OWNER_TRANSFER_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "fixture_flip_gates": fixture_audit,
             "gateway_default_truth": gateway_audit,
             "prerequisite_truth_sources": prerequisite_audit,
             "docs_index": docs_audit,
+            "route_family_owner_transfer_current": route_family_owner_transfer_current,
         },
+        "route_family_owner_transfer_current": route_family_owner_transfer_current,
         "stop_line": stop_line,
         "conclusion": (
             "G005 route-family production flip gate truth is machine-verifiable: "
@@ -403,6 +497,9 @@ def main() -> int:
         route_owner_schema_audit=_read(ROUTE_OWNER_SCHEMA_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        route_family_owner_transfer_summary=_read_json_if_exists(
+            ROUTE_FAMILY_OWNER_TRANSFER_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "route-family-flip-gate-truth-summary.json").write_text(

@@ -92,6 +92,135 @@ def test_repo_route_family_flip_gate_truth_audit_is_ready():
         "route_family_flip_gate_truth_ready": True,
     }
     assert "every route-family row stays cutover_ready=false" in summary["conclusion"]
+    assert summary["route_family_owner_transfer_current"] == {
+        "route_family_owner_transfer_current_ready": False,
+        "all_route_families_transfer_ready": False,
+        "route_family_dependency_chain_ready": False,
+        "route_family_rollback_ready": False,
+        "route_family_nonclaims_preserved": False,
+    }
+
+
+def _route_family_owner_transfer_summary(
+    *,
+    family_overrides: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    route_families = {
+        row["route_family"]: {
+            "ready": True,
+            "evidence_ref": "route-family/transfer.json",
+        }
+        for row in _fixture()["contracts"]
+    }
+    if family_overrides:
+        for route_family, overrides in family_overrides.items():
+            route_families[route_family].update(overrides)
+    return {
+        "route_families": route_families,
+        "stop_line": stop_line
+        or {
+            "route_family_owner_transfer_ready": True,
+            "public_route_family_matrix_ready": True,
+            "route_family_flip_gate_ready": True,
+            "route_owner_manifest_approval_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "storage_artifact_handoff_ready": True,
+            "shadow_review_approval_ready": True,
+            "route_family_rollback_drill_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_route_family_owner_transfer_summary_can_satisfy_future_transfer_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_family_owner_transfer_summary=_route_family_owner_transfer_summary(),
+    )
+
+    assert summary["route_family_owner_transfer_current"] == {
+        "route_family_owner_transfer_current_ready": True,
+        "all_route_families_transfer_ready": True,
+        "route_family_dependency_chain_ready": True,
+        "route_family_rollback_ready": True,
+        "route_family_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is True
+    assert "route-family owner transfer or python retirement" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_route_family_owner_transfer_summary_rejects_missing_family_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_family_owner_transfer_summary=_route_family_owner_transfer_summary(
+            family_overrides={
+                "/api/v1/memory": {"ready": True, "evidence_ref": ""}
+            },
+        ),
+    )
+
+    assert summary["route_family_owner_transfer_current"][
+        "all_route_families_transfer_ready"
+    ] is False
+    assert summary["route_family_owner_transfer_current"][
+        "route_family_owner_transfer_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is True
+
+
+def test_route_family_owner_transfer_summary_rejects_missing_flip_gate_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_family_owner_transfer_summary=_route_family_owner_transfer_summary(
+            stop_line={
+                "route_family_owner_transfer_ready": True,
+                "public_route_family_matrix_ready": True,
+                "route_family_flip_gate_ready": False,
+                "route_owner_manifest_approval_ready": True,
+                "runtime_scheduler_handoff_ready": True,
+                "storage_artifact_handoff_ready": True,
+                "shadow_review_approval_ready": True,
+                "route_family_rollback_drill_ready": True,
+            },
+        ),
+    )
+
+    assert summary["route_family_owner_transfer_current"][
+        "route_family_dependency_chain_ready"
+    ] is False
+    assert summary["route_family_owner_transfer_current"][
+        "route_family_owner_transfer_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is True
+
+
+def test_route_family_owner_transfer_summary_rejects_broad_api_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_family_owner_transfer_summary=_route_family_owner_transfer_summary(
+            non_claims=["Route-family owner transfer proves broad public /api cutover."]
+        ),
+    )
+
+    assert summary["route_family_owner_transfer_current"][
+        "route_family_nonclaims_preserved"
+    ] is False
+    assert summary["route_family_owner_transfer_current"][
+        "route_family_owner_transfer_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is True
 
 
 def test_cutover_ready_true_fails_g005_gate_audit():
