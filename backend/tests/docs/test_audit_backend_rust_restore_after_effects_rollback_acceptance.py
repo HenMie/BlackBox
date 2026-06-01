@@ -222,7 +222,28 @@ def test_proof_shape_audit_coverage_indexes_each_required_live_gate():
     assert all(row["audit_indexes_required_id"] for row in coverage)
     assert all(row["audit_indexes_truth_ready_key"] for row in coverage)
     assert all(row["audit_indexes_shape_ready_key"] for row in coverage)
+    assert all(row["audit_indexes_required_dependency_terms"] for row in coverage)
     assert all(row["audit_indexes_live_ready_false"] for row in coverage)
     assert all(row["test_indexes_truth_ready_key"] for row in coverage)
     assert all(row["proof_shape_audit_indexed"] for row in coverage)
     assert all(row["live_evidence_ready"] is False for row in coverage)
+
+
+def test_proof_shape_audit_coverage_fails_when_dependency_terms_are_missing():
+    module = _load_module()
+    original = module.PROOF_SHAPE_AUDITS
+    try:
+        module.PROOF_SHAPE_AUDITS = [
+            {
+                **original[4],
+                "required_source_terms": ["missing_dependency_term_for_test"],
+            }
+        ]
+        coverage = module.audit_proof_shape_audit_coverage()
+    finally:
+        module.PROOF_SHAPE_AUDITS = original
+
+    assert len(coverage) == 1
+    assert coverage[0]["id"] == "external_storage_signoff_for_restore_transfer"
+    assert coverage[0]["audit_indexes_required_dependency_terms"] is False
+    assert coverage[0]["proof_shape_audit_indexed"] is False

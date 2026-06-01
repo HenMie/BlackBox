@@ -52,6 +52,13 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_worker_repo_target_probe_truth_ready",
         "shape_ready_key": "repo_target_runtime_shape_ready",
         "live_ready_key": "official_restore_worker_image_proof_ready",
+        "required_source_terms": [
+            "restore_worker_repo_target_probe_truth_ready",
+            "official_restore_worker_image_proof_ready",
+            "repo_target_build_ready",
+            "repo_target_live_handoff_ready",
+            "blocked before Docker build",
+        ],
     },
     {
         "id": "rust_restore_execution_effects_packet",
@@ -61,6 +68,16 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_execution_effects_packet_truth_ready",
         "shape_ready_key": "rust_restore_execution_effects_packet_shape_ready",
         "live_ready_key": "rust_restore_execution_effects_packet_ready",
+        "required_source_terms": [
+            "user_id",
+            "job_id",
+            "filename",
+            "staged_upload_files",
+            "replaced_existing_uploads",
+            "queued_rebuild_jobs",
+            "closeout_result",
+            "closeout_error_message",
+        ],
     },
     {
         "id": "same_effects_python_rollback_visibility",
@@ -70,6 +87,13 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_same_effects_python_rollback_visibility_truth_ready",
         "shape_ready_key": "same_effects_python_rollback_visibility_shape_ready",
         "live_ready_key": "same_effects_python_rollback_visibility_ready",
+        "required_source_terms": [
+            "rust_restore_execution_effects_packet_ready",
+            "python_visible_upload_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
+            "without fallback re-extraction or orphaned upload paths",
+        ],
     },
     {
         "id": "no_dual_consumer_or_duplicate_closeout_after_rollback",
@@ -79,6 +103,12 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_no_dual_closeout_after_rollback_truth_ready",
         "shape_ready_key": "no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready",
         "live_ready_key": "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+        "required_source_terms": [
+            "same_effects_visibility_packet_ref",
+            "python_visible_upload_paths",
+            "async_job_closeout_writer",
+            "async_job_closeout_count",
+        ],
     },
     {
         "id": "external_storage_signoff_for_restore_transfer",
@@ -88,6 +118,15 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_external_storage_signoff_truth_ready",
         "shape_ready_key": "external_storage_signoff_for_restore_transfer_shape_ready",
         "live_ready_key": "external_storage_signoff_for_restore_transfer_ready",
+        "required_source_terms": [
+            "restore_signoff_dependency_chain_ready",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
+        ],
     },
     {
         "id": "route_owner_manifest_restore_storage_flip",
@@ -97,6 +136,14 @@ PROOF_SHAPE_AUDITS = [
         "truth_ready_key": "restore_manifest_storage_flip_truth_ready",
         "shape_ready_key": "route_owner_manifest_restore_storage_flip_shape_ready",
         "live_ready_key": "route_owner_manifest_restore_storage_flip_ready",
+        "required_source_terms": [
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
+        ],
     },
 ]
 
@@ -275,6 +322,7 @@ def audit_proof_shape_audit_coverage() -> list[dict[str, Any]]:
     for item in PROOF_SHAPE_AUDITS:
         audit_script = item["audit_script"]
         test_file = item["test_file"]
+        required_source_terms = item.get("required_source_terms", [])
         audit_source = _normalize(_read(audit_script)) if audit_script.exists() else ""
         test_source = _normalize(_read(test_file)) if test_file.exists() else ""
         coverage.append(
@@ -287,6 +335,10 @@ def audit_proof_shape_audit_coverage() -> list[dict[str, Any]]:
                 "audit_indexes_required_id": item["id"] in audit_source,
                 "audit_indexes_truth_ready_key": item["truth_ready_key"] in audit_source,
                 "audit_indexes_shape_ready_key": item["shape_ready_key"] in audit_source,
+                "required_source_terms": required_source_terms,
+                "audit_indexes_required_dependency_terms": all(
+                    term in audit_source for term in required_source_terms
+                ),
                 "audit_indexes_live_ready_false": (
                     item["live_ready_key"] in audit_source
                     and (
@@ -311,6 +363,7 @@ def audit_proof_shape_audit_coverage() -> list[dict[str, Any]]:
                 "audit_indexes_required_id",
                 "audit_indexes_truth_ready_key",
                 "audit_indexes_shape_ready_key",
+                "audit_indexes_required_dependency_terms",
                 "audit_indexes_live_ready_false",
                 "test_indexes_truth_ready_key",
             )
@@ -338,6 +391,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "rollback_after_rust_restore_effects_ready=false",
             "uploads_extraction_owner_transfer_ready=false",
             "proof-shape audit scripts/tests are indexed",
+            "required dependency terms",
             "not restore runtime handoff",
             "not storage/artifact ownership handoff",
         ),
@@ -352,6 +406,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "external_storage_signoff_for_restore_transfer",
             "proof_shape_audit_coverage_ready=true",
             "proof-shape audit coverage is indexed",
+            "required dependency terms",
             "does **not** prove rollback after Rust restore effects",
             "does **not** prove uploads extraction owner transfer",
             "does **not** prove storage/artifact ownership handoff",
@@ -451,7 +506,7 @@ def build_summary(
         },
         "non_claims": [
             "This audit defines the accepted restore after-effects proof shape only.",
-            "It indexes the required proof-shape audits/tests but does not satisfy their live evidence gates.",
+            "It indexes the required proof-shape audits/tests and dependency terms but does not satisfy their live evidence gates.",
             "It does not prove rollback after Rust restore effects.",
             "It does not prove uploads extraction owner transfer.",
             "It does not prove restore runtime handoff.",
@@ -465,6 +520,8 @@ def build_summary(
             "dual-consumer/duplicate-closeout observation, external storage sign-off, "
             "and route-owner manifest storage flip. Current repo truth defines this "
             "proof shape and indexes the matching proof-shape audits only; "
+            "coverage now also requires those audits to carry the dependency terms "
+            "needed to bind execution effects, rollback visibility, sign-off, and manifest flip; "
             "rollback-after-effects, uploads extraction owner transfer, "
             "storage/artifact handoff, and Python retirement remain false."
         ),
