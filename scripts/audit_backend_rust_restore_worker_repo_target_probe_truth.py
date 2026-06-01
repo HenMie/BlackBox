@@ -129,10 +129,16 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     expected_drill_command = (
         "blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe"
     )
+    expected_runner_command = (
+        "python3 scripts/run_backend_rust_restore_worker_repo_target_probe.py "
+        "--artifacts-dir .omx/artifacts/restore-worker-repo-target-live-probe"
+    )
     return {
         "readme_records_repo_target_build_probe_blocker_without_handoff_claim": _has_all(
             readme_section,
             "`audit_backend_rust_restore_worker_repo_target_probe_truth.py`",
+            "`run_backend_rust_restore_worker_repo_target_probe.py`",
+            expected_runner_command,
             expected_build_command,
             expected_drill_command,
             "`rust:1.90-slim`",
@@ -146,6 +152,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
         ),
         "verification_records_repo_target_commands_failure_and_nonclaims": _has_all(
             evidence_section,
+            expected_runner_command,
             expected_build_command,
             expected_drill_command,
             "failed to resolve source metadata for docker.io/library/rust:1.90-slim",
@@ -201,10 +208,12 @@ def build_summary(
         conclusion = (
             "Restore worker repo-target probe truth is explicit: the repo declares "
             "a rust-restore-worker-runtime Docker target and compose/entrypoint "
-            "runtime shape, but the latest repo-target build/live drill is blocked "
-            "before image proof by Docker Hub rust:1.90-slim metadata timeout. "
-            "This records the official repo-target image proof as false rather than "
-            "widening the local wrapper-image live probe into restore runtime handoff."
+            "runtime shape, and the repo-target build/live probe now has an "
+            "executable runner, but the latest repo-target build/live drill is "
+            "blocked before image proof by Docker Hub rust:1.90-slim metadata "
+            "timeout. This records the official repo-target image proof as false "
+            "rather than widening the local wrapper-image live probe into restore "
+            "runtime handoff."
         )
     else:
         failing = [

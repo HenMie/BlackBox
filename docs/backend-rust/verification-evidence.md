@@ -1054,6 +1054,7 @@ This verification maps live observation readiness only:
 
 Fresh verification commands:
 
+- `python3 scripts/run_backend_rust_restore_worker_repo_target_probe.py --artifacts-dir .omx/artifacts/restore-worker-repo-target-live-probe`
 - `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
 - `python3 scripts/prepare_backend_rust_tmp_drill_stack.py --artifacts-dir /tmp/bb-restore-handoff-prep-repo-target-blocked --rust-runtime-mode candidate_write --include-rust-artifact-worker-mounts --enable-rust-restore-executor --disable-python-restore-worker --emit-resolved-compose-storage-visibility --service-image blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`
 - `docker compose -p blackbox-rust-drill --env-file /tmp/blackbox-rust-drill.env -f docker-compose.yml -f /tmp/blackbox-rust-drill.override.yml up -d blackbox-worker blackbox-rust-restore-worker`
@@ -1061,6 +1062,10 @@ Fresh verification commands:
 
 Result:
 
+- PASS: `restore_worker_repo_target_runner_ready=true`; the runner now makes the
+  repo-target image proof reproducible as build -> tmp stack image selection ->
+  compose start -> restore handoff runtime probe, instead of relying on a
+  hand-copied command sequence.
 - PASS: `repo_target_runtime_shape_ready=true` is repo-shape evidence only:
   `Dockerfile` declares `rust-restore-worker-runtime`, compose points
   `blackbox-rust-restore-worker` at that build target by default, and the

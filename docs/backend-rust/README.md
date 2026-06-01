@@ -259,14 +259,18 @@ work:
    status-closeout parity, not rollback-after-Rust-effects evidence, not
    storage/artifact ownership handoff, not broad public `/api` cutover, not a
    published official restore-worker image proof, and not Python retirement.
-3d-a. `audit_backend_rust_restore_worker_repo_target_probe_truth.py` now records
+3d-a. `run_backend_rust_restore_worker_repo_target_probe.py` and
+   `audit_backend_rust_restore_worker_repo_target_probe_truth.py` now record
    the sharper repo-target proof boundary for restore worker runtime promotion.
    The repo shape is present: `Dockerfile` declares `rust-restore-worker-runtime`,
    `docker-compose.yml` builds `blackbox-rust-restore-worker` from
    `${BLACKBOX_RUST_RESTORE_WORKER_BUILD_TARGET:-rust-restore-worker-runtime}`,
    and the entrypoint maps `BLACKBOX_RUNTIME_ROLE=rust-restore-worker` to
-   `BLACKBOX_RUST_ROLE=restore-worker`. The latest repo-native image proof
-   attempt ran
+   `BLACKBOX_RUST_ROLE=restore-worker`. The executable runner is
+   `python3 scripts/run_backend_rust_restore_worker_repo_target_probe.py --artifacts-dir .omx/artifacts/restore-worker-repo-target-live-probe`,
+   which expands the proof into repo-target build, tmp-drill stack image
+   selection, compose start, and restore handoff runtime probe. The latest
+   repo-native image proof attempt still ran
    `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
    and then prepared the drill override with
    `blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`,
