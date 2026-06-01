@@ -1219,6 +1219,38 @@ shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Restore external storage sign-off proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_external_storage_signoff_truth.py --artifacts-dir .omx/artifacts/restore-external-storage-signoff-truth-audit`
+
+Result:
+
+- PASS: `restore_external_storage_signoff_truth_ready=true`.
+- PASS: `external_storage_signoff_for_restore_transfer_shape_ready=true`.
+- REQUIRED SIGN-OFF FIELDS: `approver_name`, `verdict`,
+  `verdict_date`, `approved_restore_transfer_boundary`,
+  `accepted_artifact_classes`, `rollback_after_effects_evidence_ref`,
+  `no_dual_closeout_evidence_ref`, `remaining_preconditions`, and
+  `route_owner_manifest_restore_storage_flip_ref`.
+- BLOCKED: `external_storage_signoff_for_restore_transfer_ready=false`.
+- BLOCKED: `external_storage_signoff_verdict_ready=false`.
+- BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+This verification defines the restore external storage sign-off proof shape
+only:
+
+- it does **not** prove external approver sign-off
+- it does **not** prove restore storage/artifact owner transfer
+- it does **not** prove rollback after Rust restore effects
+- it does **not** prove restore runtime handoff
+- it does **not** prove route-owner manifest storage flip
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run

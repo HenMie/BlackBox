@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "audit_backend_rust_restore_external_storage_signoff_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_restore_external_storage_signoff_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "storage_artifact_handoff_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+        ).read_text(),
+        "restore_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+        ).read_text(),
+        "storage_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        "route_owner_approval_packet": (
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        "acceptance_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+        ).read_text(),
+        "no_dual_closeout_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "restore_storage_contract_signoff_gate_ready": True,
+        "restore_handoff_signoff_boundary_ready": True,
+        "storage_approval_boundary_ready": True,
+        "after_effects_acceptance_links_restore_signoff_ready": True,
+        "docs_index_ready": True,
+        "restore_external_storage_signoff_truth_ready": True,
+    }
+    assert summary["restore_external_storage_signoff_gates"] == {
+        "restore_external_storage_signoff_truth_ready": True,
+        "external_storage_signoff_for_restore_transfer_shape_ready": True,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "python_retirement_ready": False,
+    }
+    assert "approver_name" in summary["required_signoff_fields"]
+    assert any(
+        "does not prove external approver sign-off" in claim
+        for claim in summary["non_claims"]
+    )
+
+
+def test_missing_restore_storage_external_signoff_gate_fails_contract_gate():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_fixture=fixture.replace(
+            '"external_storage_signoff_verdict"',
+            '"external_storage_signoff_removed"',
+        ),
+    )
+
+    assert summary["checks"]["restore_contract"][
+        "restore_contract_keeps_external_signoff_and_manifest_flip_missing"
+    ] is False
+    assert summary["stop_line"]["restore_storage_contract_signoff_gate_ready"] is False
+
+
+def test_missing_restore_handoff_external_signoff_field_fails_handoff_gate():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_handoff_evidence_rs=source.replace(
+            "external_storage_signoff_evidence",
+            "external_storage_signoff_evidence_removed",
+        ),
+    )
+
+    assert summary["checks"]["restore_handoff"][
+        "restore_handoff_packet_requires_external_storage_signoff_before_transfer"
+    ] is False
+    assert summary["stop_line"]["restore_handoff_signoff_boundary_ready"] is False
+
+
+def test_missing_storage_adr_restore_exclusion_fails_approval_boundary_gate():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "keep backup/export/restore artifact classes excluded from any current sign-off",
+            "restore transfer is sign-off ready",
+        ),
+    )
+
+    assert summary["checks"]["approval_boundary"][
+        "storage_adr_excludes_restore_from_current_signoff_scope"
+    ] is False
+    assert summary["stop_line"]["storage_approval_boundary_ready"] is False
+
+
+def test_acceptance_shape_must_require_external_storage_signoff_item():
+    module = _load_module()
+    acceptance = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        acceptance_audit=acceptance.replace(
+            '"id": "external_storage_signoff_for_restore_transfer"',
+            '"id": "external_storage_signoff_removed"',
+        ),
+    )
+
+    assert summary["checks"]["acceptance_shape"][
+        "after_effects_acceptance_requires_external_storage_signoff_for_restore_transfer"
+    ] is False
+    assert summary["stop_line"][
+        "after_effects_acceptance_links_restore_signoff_ready"
+    ] is False
+
+
+def test_missing_false_external_signoff_live_gate_fails_docs_index():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "external_storage_signoff_for_restore_transfer_ready=false",
+            "external_storage_signoff_for_restore_transfer_ready=true",
+        ),
+    )
+
+    assert summary["checks"]["docs"][
+        "verification_indexes_restore_external_signoff_command_and_false_live_gates"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False

@@ -386,6 +386,24 @@ work:
    `restore_executor_live_handoff_ready=false`. This is not live
    rollback-after-effects evidence, not restore runtime handoff, not
    storage/artifact handoff, and not Python retirement.
+3l. `audit_backend_rust_restore_external_storage_signoff_truth.py` now makes
+   the restore external storage sign-off proof shape explicit. It ties the
+   restore row in `storage_artifact_handoff_contracts.json`,
+   `restore_handoff_evidence.rs`, `storage-migration-adr-template.md`,
+   `route-owner-approval-packet-20260328.md`, the after-effects acceptance
+   audit, and the no-dual / duplicate-closeout proof shape into one future
+   approver-verdict contract: the sign-off must name the restore/upload
+   extraction transfer boundary, accepted artifact classes, rollback-after-
+   effects evidence, no-dual/duplicate-closeout evidence, remaining
+   preconditions, and the route-owner manifest flip reference. This proves only
+   `external_storage_signoff_for_restore_transfer_shape_ready=true`; it
+   deliberately keeps
+   `external_storage_signoff_for_restore_transfer_ready=false`,
+   `external_storage_signoff_verdict_ready=false`, and
+   `route_owner_manifest_restore_storage_flip_ready=false`. This is not
+   external approver sign-off, not rollback-after-effects evidence, not
+   restore runtime handoff, not storage/artifact handoff, and not Python
+   retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.
