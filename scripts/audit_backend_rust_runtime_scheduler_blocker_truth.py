@@ -25,6 +25,9 @@ TABLE_FILL_AUTO_FILL_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RUNTIME_SCHEDULER_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/runtime-scheduler-handoff-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -56,6 +59,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -288,6 +300,86 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+
+EXPECTED_RUNTIME_SCHEDULER_DOMAINS = (
+    "memory_rebuild_runtime",
+    "backup_creation_runtime",
+    "backup_cron_scheduler",
+    "moments_diary_cron_scheduler",
+    "table_fill_auto_fill_runtime",
+    "scheduler_owner",
+    "worker_owner",
+)
+
+
+def _runtime_domain_handoff_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("handoff_ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def runtime_scheduler_handoff_summary_gates(
+    runtime_scheduler_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not runtime_scheduler_summary:
+        return {
+            "runtime_scheduler_handoff_current_ready": False,
+            "all_runtime_domains_handoff_ready": False,
+            "live_runtime_ownership_ready": False,
+            "runtime_handoff_dependency_chain_ready": False,
+            "runtime_scheduler_nonclaims_preserved": False,
+        }
+
+    domains = runtime_scheduler_summary.get("runtime_domains")
+    if not isinstance(domains, dict):
+        domains = runtime_scheduler_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = {}
+
+    all_domains_ready = all(
+        _runtime_domain_handoff_ready(domains.get(domain))
+        for domain in EXPECTED_RUNTIME_SCHEDULER_DOMAINS
+    )
+    live_runtime_ownership_ready = _runtime_domain_handoff_ready(
+        runtime_scheduler_summary.get("live_runtime_ownership")
+    )
+
+    stop_line = runtime_scheduler_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("full_runtime_scheduler_handoff_ready") is True
+        and stop_line.get("old_emitters_shutdown_ready") is True
+        and stop_line.get("old_consumers_shutdown_ready") is True
+        and stop_line.get("no_dual_scheduler_ready") is True
+        and stop_line.get("runtime_rollback_ready") is True
+        and stop_line.get("live_broker_worker_scheduler_ready") is True
+    )
+
+    non_claims = " ".join(runtime_scheduler_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove storage/artifact handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        all_domains_ready
+        and live_runtime_ownership_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "runtime_scheduler_handoff_current_ready": current_ready,
+        "all_runtime_domains_handoff_ready": all_domains_ready,
+        "live_runtime_ownership_ready": live_runtime_ownership_ready,
+        "runtime_handoff_dependency_chain_ready": dependency_ready,
+        "runtime_scheduler_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -297,6 +389,7 @@ def build_summary(
     table_fill_auto_fill_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    runtime_scheduler_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     memory_rebuild = audit_memory_rebuild_phase_c_audit(memory_rebuild_phase_c_audit)
@@ -305,6 +398,9 @@ def build_summary(
     table_fill_auto_fill = audit_table_fill_auto_fill_audit(table_fill_auto_fill_audit)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    runtime_scheduler_current = runtime_scheduler_handoff_summary_gates(
+        runtime_scheduler_summary
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -348,6 +444,9 @@ def build_summary(
             "table_fill_auto_fill_audit": display_path(TABLE_FILL_AUTO_FILL_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "runtime_scheduler_handoff_current_summary": display_path(
+                RUNTIME_SCHEDULER_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -357,7 +456,9 @@ def build_summary(
             "table_fill_auto_fill_audit": table_fill_auto_fill,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "runtime_scheduler_current": runtime_scheduler_current,
         },
+        "runtime_scheduler_current": runtime_scheduler_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -386,6 +487,9 @@ def main() -> int:
         table_fill_auto_fill_audit=_read(TABLE_FILL_AUTO_FILL_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        runtime_scheduler_summary=_read_json_if_exists(
+            RUNTIME_SCHEDULER_HANDOFF_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

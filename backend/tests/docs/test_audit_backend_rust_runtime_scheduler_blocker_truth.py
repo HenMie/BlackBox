@@ -64,10 +64,106 @@ def test_repo_runtime_scheduler_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "runtime_scheduler_blocker_truth_ready": True,
     }
+    assert summary["runtime_scheduler_current"] == {
+        "runtime_scheduler_handoff_current_ready": False,
+        "all_runtime_domains_handoff_ready": False,
+        "live_runtime_ownership_ready": False,
+        "runtime_handoff_dependency_chain_ready": False,
+        "runtime_scheduler_nonclaims_preserved": False,
+    }
     assert (
         "runtime/scheduler blocker wording consistency is now explicit and executable"
         in summary["conclusion"].lower()
     )
+
+
+def _runtime_scheduler_summary(module, *, domain_overrides=None, non_claims=None):
+    domains = {
+        domain: {
+            "handoff_ready": True,
+            "evidence_ref": f"runtime-scheduler/{idx}.json",
+        }
+        for idx, domain in enumerate(module.EXPECTED_RUNTIME_SCHEDULER_DOMAINS)
+    }
+    if domain_overrides:
+        for domain, override in domain_overrides.items():
+            domains[domain].update(override)
+    return {
+        "runtime_domains": domains,
+        "live_runtime_ownership": {
+            "handoff_ready": True,
+            "evidence_ref": "runtime-scheduler/live-broker-worker-scheduler.json",
+        },
+        "stop_line": {
+            "full_runtime_scheduler_handoff_ready": True,
+            "old_emitters_shutdown_ready": True,
+            "old_consumers_shutdown_ready": True,
+            "no_dual_scheduler_ready": True,
+            "runtime_rollback_ready": True,
+            "live_broker_worker_scheduler_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove storage/artifact handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_runtime_scheduler_summary_can_satisfy_current_handoff_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_scheduler_summary=_runtime_scheduler_summary(module),
+    )
+
+    assert summary["runtime_scheduler_current"] == {
+        "runtime_scheduler_handoff_current_ready": True,
+        "all_runtime_domains_handoff_ready": True,
+        "live_runtime_ownership_ready": True,
+        "runtime_handoff_dependency_chain_ready": True,
+        "runtime_scheduler_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is True
+    assert "does not directly prove live runtime ownership" in summary["conclusion"]
+
+
+def test_runtime_scheduler_summary_rejects_missing_domain_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_scheduler_summary=_runtime_scheduler_summary(
+            module,
+            domain_overrides={"scheduler_owner": {"evidence_ref": ""}},
+        ),
+    )
+
+    assert summary["runtime_scheduler_current"][
+        "all_runtime_domains_handoff_ready"
+    ] is False
+    assert summary["runtime_scheduler_current"][
+        "runtime_scheduler_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is True
+
+
+def test_runtime_scheduler_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_scheduler_summary=_runtime_scheduler_summary(
+            module,
+            non_claims=["Runtime handoff proves Python retirement."],
+        ),
+    )
+
+    assert summary["runtime_scheduler_current"][
+        "runtime_scheduler_nonclaims_preserved"
+    ] is False
+    assert summary["runtime_scheduler_current"][
+        "runtime_scheduler_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_top_level_runtime_scheduler_audit_reference_fails_audit():
