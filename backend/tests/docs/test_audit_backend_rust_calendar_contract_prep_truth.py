@@ -56,6 +56,118 @@ def test_calendar_contract_prep_truth_audit_is_ready_and_nonclaim():
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "month/festival GET/OPTIONS reads" in summary["conclusion"]
     assert "Python retirement remain blocked" in summary["conclusion"]
+    assert summary["calendar_current"] == {
+        "calendar_current_ready": False,
+        "calendar_month_read_boundary_ready": False,
+        "anniversary_write_boundary_ready": False,
+        "approval_boundary_ready": False,
+        "calendar_dependency_chain_ready": False,
+        "calendar_nonclaims_preserved": False,
+    }
+
+
+def _calendar_summary(
+    *,
+    calendar_month_read_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "calendar_month_read_boundary": calendar_month_read_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "calendar/month-read-boundary.json",
+        },
+        "anniversary_write_boundary": {
+            "ready": True,
+            "evidence_ref": "calendar/anniversary-write-boundary.json",
+        },
+        "approval_boundary": {
+            "ready": True,
+            "evidence_ref": "calendar/pending-approval-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "calendar_contract_prep_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "route_owner_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not full production /api/v1/calendar route-family ownership",
+            "not Vision auto-tag runtime transfer",
+            "not MediaAsset storage/artifact ownership transfer",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_calendar_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, calendar_summary=_calendar_summary())
+
+    assert summary["calendar_current"] == {
+        "calendar_current_ready": True,
+        "calendar_month_read_boundary_ready": True,
+        "anniversary_write_boundary_ready": True,
+        "approval_boundary_ready": True,
+        "calendar_dependency_chain_ready": True,
+        "calendar_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["calendar_contract_prep_truth_ready"] is True
+
+
+def test_calendar_summary_rejects_missing_month_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        calendar_summary=_calendar_summary(
+            calendar_month_read_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["calendar_current"]["calendar_month_read_boundary_ready"] is False
+    assert summary["calendar_current"]["calendar_current_ready"] is False
+    assert summary["stop_line"]["calendar_contract_prep_truth_ready"] is True
+
+
+def test_calendar_summary_rejects_missing_approval_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        calendar_summary=_calendar_summary(
+            stop_line={
+                "calendar_contract_prep_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "route_owner_shadow_review_pending": False,
+            },
+        ),
+    )
+
+    assert summary["calendar_current"]["calendar_dependency_chain_ready"] is False
+    assert summary["calendar_current"]["calendar_current_ready"] is False
+    assert summary["stop_line"]["calendar_contract_prep_truth_ready"] is True
+
+
+def test_calendar_summary_rejects_storage_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        calendar_summary=_calendar_summary(
+            non_claims=[
+                "Calendar evidence proves MediaAsset storage/artifact ownership transfer."
+            ],
+        ),
+    )
+
+    assert summary["calendar_current"]["calendar_nonclaims_preserved"] is False
+    assert summary["calendar_current"]["calendar_current_ready"] is False
+    assert summary["stop_line"]["calendar_contract_prep_truth_ready"] is True
 
 
 def test_calendar_contract_prep_rejects_missing_leap_day_truth():

@@ -22,6 +22,9 @@ LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CALENDAR_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/calendar-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -57,6 +60,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -318,6 +330,77 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def calendar_current_summary_gates(
+    calendar_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not calendar_summary:
+        return {
+            "calendar_current_ready": False,
+            "calendar_month_read_boundary_ready": False,
+            "anniversary_write_boundary_ready": False,
+            "approval_boundary_ready": False,
+            "calendar_dependency_chain_ready": False,
+            "calendar_nonclaims_preserved": False,
+        }
+
+    month_read_ready = _evidence_ref_ready(
+        calendar_summary.get("calendar_month_read_boundary")
+    )
+    anniversary_write_ready = _evidence_ref_ready(
+        calendar_summary.get("anniversary_write_boundary")
+    )
+    approval_boundary_ready = _evidence_ref_ready(
+        calendar_summary.get("approval_boundary")
+    )
+
+    stop_line = calendar_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("calendar_contract_prep_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("route_owner_shadow_review_pending") is True
+    )
+
+    non_claims = " ".join(calendar_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not full production /api/v1/calendar route-family ownership"
+        in non_claims
+        and "not Vision auto-tag runtime transfer" in non_claims
+        and "not MediaAsset storage/artifact ownership transfer" in non_claims
+        and "not broad public /api cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        month_read_ready
+        and anniversary_write_ready
+        and approval_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "calendar_current_ready": current_ready,
+        "calendar_month_read_boundary_ready": month_read_ready,
+        "anniversary_write_boundary_ready": anniversary_write_ready,
+        "approval_boundary_ready": approval_boundary_ready,
+        "calendar_dependency_chain_ready": dependency_ready,
+        "calendar_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     calendar_router: str,
@@ -332,6 +415,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    calendar_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_checks = audit_python_calendar_router(calendar_router)
     rust_checks = audit_rust_calendar_contracts(
@@ -351,6 +435,7 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    calendar_current = calendar_current_summary_gates(calendar_summary)
     stop_line = {
         "python_calendar_owner_truth_ready": all(python_checks.values()),
         "rust_calendar_contract_prep_ready": all(rust_checks.values()),
@@ -372,13 +457,16 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "calendar_current_summary": display_path(CALENDAR_CURRENT_SUMMARY),
         },
         "checks": {
             "python_calendar_router": python_checks,
             "rust_calendar_contracts": rust_checks,
             "route_family_matrix": matrix_checks,
             "docs_index": docs_checks,
+            "calendar_current": calendar_current,
         },
+        "calendar_current": calendar_current,
         "stop_line": stop_line,
         "non_claims": [
             "not full production /api/v1/calendar route-family ownership",
@@ -417,6 +505,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        calendar_summary=_read_json_if_exists(CALENDAR_CURRENT_SUMMARY),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "summary.json").write_text(
