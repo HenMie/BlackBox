@@ -88,7 +88,110 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
     }
     assert summary["row_summary"]["cutover_ready_true_rows"] == []
     assert summary["row_summary"]["rows_missing_rollback"] == []
+    assert summary["broad_api_cutover_current"] == {
+        "broad_api_cutover_current_ready": False,
+        "all_route_families_owner_transfer_ready": False,
+        "gateway_default_cutover_ready": False,
+        "cutover_dependency_chain_ready": False,
+        "broad_api_cutover_nonclaims_preserved": False,
+    }
     assert "readiness gate proof only" in summary["conclusion"]
+
+
+def _broad_api_cutover_summary(module, *, route_overrides=None, non_claims=None):
+    fixture = module._read_json(
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+    )
+    route_families = {
+        row["route_family"]: {
+            "owner_transfer_ready": True,
+            "cutover_ready": True,
+            "evidence_ref": f"broad-api-cutover/{idx}.json",
+        }
+        for idx, row in enumerate(fixture["contracts"])
+    }
+    if route_overrides:
+        for route_family, override in route_overrides.items():
+            route_families[route_family].update(override)
+    return {
+        "route_families": route_families,
+        "gateway_default_cutover": {
+            "default_api_upstream_flipped_to_rust": True,
+            "evidence_ref": "gateway/default-api-upstream-cutover.json",
+        },
+        "stop_line": {
+            "broad_api_cutover_ready": True,
+            "route_family_owner_transfer_ready": True,
+            "storage_artifact_handoff_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "production_security_signoff_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_broad_api_cutover_summary_can_satisfy_current_cutover_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(module),
+    )
+
+    assert summary["broad_api_cutover_current"] == {
+        "broad_api_cutover_current_ready": True,
+        "all_route_families_owner_transfer_ready": True,
+        "gateway_default_cutover_ready": True,
+        "cutover_dependency_chain_ready": True,
+        "broad_api_cutover_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["broad_api_cutover_ready"] is False
+    assert summary["stop_line"]["route_family_owner_transfer_ready"] is False
+    assert summary["stop_line"]["python_retirement_ready"] is False
+    assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is True
+
+
+def test_broad_api_cutover_summary_rejects_missing_route_family_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(
+            module,
+            route_overrides={
+                "/api/v1/media": {"evidence_ref": ""},
+            },
+        ),
+    )
+
+    assert summary["broad_api_cutover_current"][
+        "all_route_families_owner_transfer_ready"
+    ] is False
+    assert summary["broad_api_cutover_current"][
+        "broad_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["broad_api_cutover_ready"] is False
+
+
+def test_broad_api_cutover_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(
+            module,
+            non_claims=["Broad API cutover proves Python retirement."],
+        ),
+    )
+
+    assert summary["broad_api_cutover_current"][
+        "broad_api_cutover_nonclaims_preserved"
+    ] is False
+    assert summary["broad_api_cutover_current"][
+        "broad_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["python_retirement_ready"] is False
 
 
 def test_route_family_cutover_ready_claim_fails_broad_api_readiness_gate():

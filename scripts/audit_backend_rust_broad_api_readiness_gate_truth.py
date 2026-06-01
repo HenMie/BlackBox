@@ -17,6 +17,9 @@ STORAGE_SPLIT_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_s
 OBSERVABILITY_SECURITY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_observability_security_gate_truth.py"
 BROAD_API_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
 PUBLIC_ROUTE_FAMILY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_public_route_family_matrix_truth.py"
+BROAD_API_CUTOVER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/broad-api-cutover-current/summary.json"
+)
 
 PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
@@ -71,6 +74,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -185,7 +197,8 @@ def audit_prerequisite_truth_sources(
             "storage_artifact_handoff_ready",
             "cleanup_ownership_ready",
             "external_storage_signoff_ready",
-            "restore and media remain Python-owned",
+            "restore has no-dual-consumer",
+            "media remains",
             "no broad /api cutover",
         ),
         "phase6_observability_security_gate_is_ready_but_not_signoff": _has_all(
@@ -284,6 +297,91 @@ def audit_route_family_rows_and_rollback_evidence(
             "this does not authorize broad",
         ),
     }, row_summary
+
+
+
+def _route_family_cutover_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("owner_transfer_ready") is True
+        and status.get("cutover_ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def _gateway_default_cutover_ready(summary: dict[str, Any]) -> bool:
+    gateway = summary.get("gateway_default_cutover")
+    if not isinstance(gateway, dict):
+        gateway = summary.get("gateway")
+    if not isinstance(gateway, dict):
+        return False
+    default_points_to_rust = (
+        gateway.get("default_api_upstream_flipped_to_rust") is True
+        or gateway.get("default_api_upstream") == "RUST_API_UPSTREAM"
+        or gateway.get("default_api_upstream_points_to") == "RUST_API_UPSTREAM"
+        or gateway.get("default_api_upstream_points_to") == "rust"
+    )
+    return (
+        default_points_to_rust
+        and isinstance(gateway.get("evidence_ref"), str)
+        and bool(gateway.get("evidence_ref"))
+    )
+
+
+def broad_api_cutover_summary_gates(
+    broad_api_cutover_summary: dict[str, Any] | None,
+    *,
+    expected_route_families: list[str],
+) -> dict[str, bool]:
+    if not broad_api_cutover_summary:
+        return {
+            "broad_api_cutover_current_ready": False,
+            "all_route_families_owner_transfer_ready": False,
+            "gateway_default_cutover_ready": False,
+            "cutover_dependency_chain_ready": False,
+            "broad_api_cutover_nonclaims_preserved": False,
+        }
+
+    route_families = broad_api_cutover_summary.get("route_families")
+    if not isinstance(route_families, dict):
+        route_families = broad_api_cutover_summary.get("domains")
+    if not isinstance(route_families, dict):
+        route_families = {}
+
+    all_route_families_ready = all(
+        _route_family_cutover_ready(route_families.get(route_family))
+        for route_family in expected_route_families
+    )
+    gateway_ready = _gateway_default_cutover_ready(broad_api_cutover_summary)
+
+    stop_line = broad_api_cutover_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("broad_api_cutover_ready") is True
+        and stop_line.get("route_family_owner_transfer_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("production_security_signoff_ready") is True
+    )
+
+    non_claims = " ".join(broad_api_cutover_summary.get("non_claims", []))
+    nonclaims_preserved = "It does not prove Python retirement." in non_claims
+    cutover_ready = (
+        all_route_families_ready
+        and gateway_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "broad_api_cutover_current_ready": cutover_ready,
+        "all_route_families_owner_transfer_ready": all_route_families_ready,
+        "gateway_default_cutover_ready": gateway_ready,
+        "cutover_dependency_chain_ready": dependency_ready,
+        "broad_api_cutover_nonclaims_preserved": nonclaims_preserved,
+    }
 
 
 def audit_gateway_default_and_blocker_truth(
@@ -400,6 +498,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    broad_api_cutover_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     prerequisites = audit_prerequisite_truth_sources(
         db_ownership_audit=db_ownership_audit,
@@ -423,6 +522,12 @@ def build_summary(
     docs_index = audit_docs_index(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    broad_api_cutover_current = broad_api_cutover_summary_gates(
+        broad_api_cutover_summary,
+        expected_route_families=[
+            row["route_family"] for row in public_route_family_fixture["contracts"]
+        ],
     )
 
     stop_line = {
@@ -458,6 +563,9 @@ def build_summary(
             "observability_security_audit": display_path(OBSERVABILITY_SECURITY_AUDIT),
             "broad_api_blocker_audit": display_path(BROAD_API_BLOCKER_AUDIT),
             "public_route_family_audit": display_path(PUBLIC_ROUTE_FAMILY_AUDIT),
+            "broad_api_cutover_current_summary": display_path(
+                BROAD_API_CUTOVER_CURRENT_SUMMARY
+            ),
             "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "nginx_conf": display_path(NGINX_CONF),
@@ -471,8 +579,10 @@ def build_summary(
             "route_family_rows_and_rollback_evidence": route_rows,
             "gateway_default_and_blocker_truth": gateway_default,
             "docs_index": docs_index,
+            "broad_api_cutover_current": broad_api_cutover_current,
         },
         "row_summary": row_summary,
+        "broad_api_cutover_current": broad_api_cutover_current,
         "stop_line": stop_line,
         "conclusion": (
             "G008 broad /api readiness gate truth is executable: Phase 1-6 "
@@ -520,6 +630,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        broad_api_cutover_summary=_read_json_if_exists(
+            BROAD_API_CUTOVER_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "broad-api-readiness-gate-truth-summary.json").write_text(
