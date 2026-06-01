@@ -18,6 +18,9 @@ RESTORE_CLOSEOUT_PLAN_RS = REPO_ROOT / "rust/crates/api-shell/src/restore_closeo
 CONTROL_PLANE_ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RESTORE_ROLLBACK_POLICY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-rollback-policy-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -49,6 +52,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -279,6 +291,85 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_rollback_policy_current_summary_gates(
+    restore_rollback_policy_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_rollback_policy_summary:
+        return {
+            "restore_rollback_policy_current_ready": False,
+            "restore_in_flight_rollback_policy_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "restore_executor_live_handoff_ready": False,
+            "queue_drain_no_dual_consumer_observation_ready": False,
+            "restore_rollback_policy_dependency_chain_ready": False,
+            "restore_rollback_policy_nonclaims_preserved": False,
+        }
+
+    in_flight_policy_ready = _evidence_ref_ready(
+        restore_rollback_policy_summary.get("restore_in_flight_rollback_policy")
+    )
+    after_effects_ready = _evidence_ref_ready(
+        restore_rollback_policy_summary.get("rollback_after_rust_restore_effects")
+    )
+    executor_ready = _evidence_ref_ready(
+        restore_rollback_policy_summary.get("restore_executor_live_handoff")
+    )
+    queue_no_dual_ready = _evidence_ref_ready(
+        restore_rollback_policy_summary.get(
+            "queue_drain_no_dual_consumer_observation"
+        )
+    )
+
+    stop_line = restore_rollback_policy_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_rollback_policy_truth_ready") is True
+        and stop_line.get("restore_in_flight_rollback_policy_plan_ready") is True
+        and stop_line.get("restore_after_effects_input_evidence_ready") is True
+        and stop_line.get("restore_no_dual_consumer_current_ready") is True
+        and stop_line.get(
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+        )
+        is True
+    )
+
+    non_claims = " ".join(restore_rollback_policy_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        in_flight_policy_ready
+        and after_effects_ready
+        and executor_ready
+        and queue_no_dual_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_rollback_policy_current_ready": current_ready,
+        "restore_in_flight_rollback_policy_ready": in_flight_policy_ready,
+        "rollback_after_rust_restore_effects_ready": after_effects_ready,
+        "restore_executor_live_handoff_ready": executor_ready,
+        "queue_drain_no_dual_consumer_observation_ready": queue_no_dual_ready,
+        "restore_rollback_policy_dependency_chain_ready": dependency_ready,
+        "restore_rollback_policy_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
@@ -291,6 +382,7 @@ def build_summary(
     control_plane_rollback_runbook: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_rollback_policy_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime_contracts = audit_runtime_restore_rollback_contracts(
         runtime_job_queue_contracts_rs=runtime_job_queue_contracts_rs,
@@ -307,6 +399,9 @@ def build_summary(
     )
     runbook = audit_restore_rollback_runbook(control_plane_rollback_runbook)
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    restore_rollback_policy_current = restore_rollback_policy_current_summary_gates(
+        restore_rollback_policy_summary
+    )
 
     stop_line = {
         "restore_runtime_rollback_contract_ready": all(runtime_contracts.values()),
@@ -327,16 +422,36 @@ def build_summary(
         "restore_after_effects_input_evidence_ready": stop_line[
             "restore_after_effects_input_evidence_ready"
         ],
-        "restore_in_flight_rollback_policy_ready": False,
-        "rollback_after_rust_restore_effects_ready": False,
-        "restore_executor_live_handoff_ready": False,
-        "queue_drain_no_dual_consumer_observation_ready": False,
+        "restore_in_flight_rollback_policy_ready": restore_rollback_policy_current[
+            "restore_in_flight_rollback_policy_ready"
+        ],
+        "rollback_after_rust_restore_effects_ready": restore_rollback_policy_current[
+            "rollback_after_rust_restore_effects_ready"
+        ],
+        "restore_executor_live_handoff_ready": restore_rollback_policy_current[
+            "restore_executor_live_handoff_ready"
+        ],
+        "queue_drain_no_dual_consumer_observation_ready": restore_rollback_policy_current[
+            "queue_drain_no_dual_consumer_observation_ready"
+        ],
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
 
     if stop_line["restore_rollback_policy_truth_ready"]:
+        if restore_rollback_policy_current["restore_rollback_policy_current_ready"]:
+            evidence_sentence = (
+                "A current rollback policy summary can satisfy the live "
+                "in-flight rollback policy and rollback-after-Rust-effects gates "
+                "together with restore executor and queue-drain/no-dual prerequisites, "
+                "but it remains rollback evidence only. "
+            )
+        else:
+            evidence_sentence = (
+                "This is rollback policy plan evidence only; live rollback-after-"
+                "Rust-effects evidence remains false. "
+            )
         conclusion = (
             "Restore rollback policy proof-gate is explicit and executable: runtime "
             "contracts pin restore trigger and restore executor rollback targets to "
@@ -346,9 +461,10 @@ def build_summary(
             "the restore execute response and closeout path preserve upload-stage effect "
             "inputs for a future rollback-after-effects drill, "
             "and the runbook records route-specific gateway rollback without broad /api "
-            "cutover. This is rollback policy plan evidence only; live rollback-after-"
-            "Rust-effects evidence, restore runtime handoff, storage/artifact handoff, "
-            "and Python retirement remain false."
+            "cutover. "
+            f"{evidence_sentence}"
+            "Restore runtime handoff, storage/artifact handoff, and Python retirement "
+            "remain false."
         )
     else:
         failing = [
@@ -378,6 +494,9 @@ def build_summary(
             "control_plane_rollback_runbook": display_path(CONTROL_PLANE_ROLLBACK_RUNBOOK),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "restore_rollback_policy_current_summary": display_path(
+                RESTORE_ROLLBACK_POLICY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "runtime_contracts": runtime_contracts,
@@ -385,8 +504,10 @@ def build_summary(
             "after_effects_input_evidence": after_effects_input_evidence,
             "runbook": runbook,
             "docs": docs,
+            "restore_rollback_policy_current": restore_rollback_policy_current,
         },
         "stop_line": stop_line,
+        "restore_rollback_policy_current": restore_rollback_policy_current,
         "restore_rollback_policy_gates": gates,
         "conclusion": conclusion,
     }
@@ -414,6 +535,9 @@ def main() -> int:
         control_plane_rollback_runbook=_read(CONTROL_PLANE_ROLLBACK_RUNBOOK),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_rollback_policy_summary=_read_json_if_exists(
+            RESTORE_ROLLBACK_POLICY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

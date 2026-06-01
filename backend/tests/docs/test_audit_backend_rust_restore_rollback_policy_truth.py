@@ -81,8 +81,146 @@ def test_restore_rollback_policy_truth_ready_but_live_rollback_false():
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["restore_rollback_policy_current"] == {
+        "restore_rollback_policy_current_ready": False,
+        "restore_in_flight_rollback_policy_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_executor_live_handoff_ready": False,
+        "queue_drain_no_dual_consumer_observation_ready": False,
+        "restore_rollback_policy_dependency_chain_ready": False,
+        "restore_rollback_policy_nonclaims_preserved": False,
+    }
     assert "policy plan evidence only" in summary["conclusion"]
     assert "remain false" in summary["conclusion"]
+
+
+def _restore_rollback_policy_summary(
+    *,
+    restore_in_flight_rollback_policy: dict | None = None,
+    rollback_after_rust_restore_effects: dict | None = None,
+    restore_executor_live_handoff: dict | None = None,
+    queue_drain_no_dual_consumer_observation: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "restore-rollback-policy/evidence.json",
+    }
+    return {
+        "restore_in_flight_rollback_policy": (
+            restore_in_flight_rollback_policy or dict(evidence)
+        ),
+        "rollback_after_rust_restore_effects": (
+            rollback_after_rust_restore_effects or dict(evidence)
+        ),
+        "restore_executor_live_handoff": restore_executor_live_handoff
+        or dict(evidence),
+        "queue_drain_no_dual_consumer_observation": (
+            queue_drain_no_dual_consumer_observation or dict(evidence)
+        ),
+        "stop_line": stop_line
+        or {
+            "restore_rollback_policy_truth_ready": True,
+            "restore_in_flight_rollback_policy_plan_ready": True,
+            "restore_after_effects_input_evidence_ready": True,
+            "restore_no_dual_consumer_current_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_restore_rollback_policy_summary_can_satisfy_rollback_gates_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(),
+    )
+
+    assert summary["restore_rollback_policy_current"] == {
+        "restore_rollback_policy_current_ready": True,
+        "restore_in_flight_rollback_policy_ready": True,
+        "rollback_after_rust_restore_effects_ready": True,
+        "restore_executor_live_handoff_ready": True,
+        "queue_drain_no_dual_consumer_observation_ready": True,
+        "restore_rollback_policy_dependency_chain_ready": True,
+        "restore_rollback_policy_nonclaims_preserved": True,
+    }
+    assert summary["restore_rollback_policy_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is True
+    assert summary["restore_rollback_policy_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+    assert summary["restore_rollback_policy_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_restore_rollback_policy_summary_rejects_missing_after_effects_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            rollback_after_rust_restore_effects={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_current_ready"
+    ] is False
+
+
+def test_restore_rollback_policy_summary_rejects_missing_no_dual_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            stop_line={
+                "restore_rollback_policy_truth_ready": True,
+                "restore_in_flight_rollback_policy_plan_ready": True,
+                "restore_after_effects_input_evidence_ready": True,
+                "restore_no_dual_consumer_current_ready": True,
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            },
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_dependency_chain_ready"
+    ] is False
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_current_ready"
+    ] is False
+
+
+def test_restore_rollback_policy_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            non_claims=["Python retirement is complete."],
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_nonclaims_preserved"
+    ] is False
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_current_ready"
+    ] is False
 
 
 def test_missing_restore_trigger_runtime_policy_fails_contract_gate():
