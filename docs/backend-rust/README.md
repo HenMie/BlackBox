@@ -708,9 +708,12 @@ work:
    `backend/app/routers/media.py`,
    `backend/app/services/media.py`,
    `backend/app/models/media.py`,
+   `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`,
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the media/image pipeline
-   stays grounded as Python-owned runtime plus storage truth, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
+   stays grounded as Python-owned runtime plus storage truth, while the
+   `/api/v1/media` public route-family row stays `shadow` and `cutover_ready=false`
+   with pending route-owner, job-semantics, storage-migration, and shadow-review approvals, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
    candidate_write metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch plus generated-image link-failure rollback of the just-created Rust upload composite asset/file called out as prep only, rather than
    drifting into image-job runtime handoff, generated-image storage owner
    transfer, public media cutover, or decommission claims. The Rust upload

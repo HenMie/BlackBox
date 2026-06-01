@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -111,6 +112,7 @@ def test_repo_media_owner_truth_audit_is_ready():
         "runtime_sources_ready": True,
         "media_route_sources_ready": True,
         "route_owner_manifest_ready": True,
+        "public_route_family_contract_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
@@ -252,6 +254,29 @@ def test_route_manifest_missing_media_rust_helper_evidence_fails_audit():
     )
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_public_route_family_fixture_promoting_media_cutover_fails_audit():
+    module = _load_module()
+    fixture = json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
+    )
+    for row in fixture["contracts"]:
+        if row["route_family"] == "/api/v1/media":
+            row["cutover_ready"] = True
+            row["storage_migration_approval"] = "approved"
+            break
+
+    summary = _build_summary(
+        module,
+        public_route_family_fixture=json.dumps(fixture),
+    )
+
+    assert summary["stop_line"]["public_route_family_contract_ready"] is False
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 

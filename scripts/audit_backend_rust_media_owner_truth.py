@@ -21,6 +21,10 @@ RUST_MEDIA_STORAGE_PATH = REPO_ROOT / "rust/crates/api-shell/src/media_storage_p
 RUST_MEDIA_ASSET = REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
 RUST_MEDIA_UPLOAD = REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
 RUST_MESSAGE_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -103,6 +107,10 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
         values = [cell.strip() for cell in line.split("|")[1:-1]]
         rows.append(dict(zip(headers, values, strict=True)))
     return rows
+
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    return json.loads(fixture_json)["contracts"]
 
 
 def audit_chat_and_image_runtime(chat_service: str, image_gen_service: str) -> dict[str, bool]:
@@ -617,6 +625,55 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     }
 
 
+def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    media_row = next(row for row in rows if row["route_family"] == "/api/v1/media")
+    media_context = json.dumps(media_row, sort_keys=True)
+    return {
+        "media_route_family_row_keeps_shadow_noncutover_contract": (
+            media_row["phase_f_batch"]
+            == "F-E/F-F media metadata-list exact exception; upload/delete/file-serving still blocked by storage/artifact handoff"
+            and _has_all(
+                media_row["phase_gate"],
+                "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
+                "Phase 5 storage/artifact split gate before media-family completion",
+                "Phase 6 observability/security gate before cutover_ready may become true",
+            )
+            and media_row["readiness_mode"] == "shadow"
+            and media_row["cutover_ready"] is False
+            and media_row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and media_row["job_semantics_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and media_row["storage_migration_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and media_row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
+        ),
+        "media_route_family_row_keeps_python_owners_and_rollback": _has_all(
+            media_context,
+            "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match",
+            "/api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership",
+            "Python/generated-image pipeline",
+            '"storage_artifact_owner": "Python"',
+            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM",
+            "no Rust media upload/delete/file-serving route owner",
+            "byte-level MIME/generated-image/storage handoff remains pending",
+        ),
+        "media_route_family_row_keeps_route_complete_stop_line": _has_all(
+            media_row["stop_line"],
+            "Media metadata-list hybrid is not upload/serve/delete route ownership",
+            "unauthenticated /api/v1/media/{media_id} file-serving handoff",
+            "generated-image storage",
+            "storage/artifact handoff",
+            "route-family-complete /api/v1/media cutover",
+            "broad /api cutover",
+            "Python retirement",
+        ),
+    }
+
+
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     matrix_rows = _table_rows(content, "## Current blocker matrix")
     storage_row = next(
@@ -666,7 +723,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/routers/media.py`",
             "`backend/app/services/media.py`",
             "`backend/app/models/media.py`",
+            "`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`",
             "Rust",
+            "`/api/v1/media` public route-family row stays `shadow` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
             "generated-image link-failure rollback of the just-created Rust upload composite asset/file",
             "declared common image/pdf/video/audio MIME unknown-signature guard",
@@ -702,7 +762,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/models/media.py",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
+            "public-route-family matrix row",
             "candidate_write metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool plus generated-image link-failure rollback of the just-created Rust upload composite asset/file as prep only",
+            "`/api/v1/media` row remains `readiness_mode=shadow` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "generated-image link-failure rollback of the just-created Rust upload composite asset/file",
             "declared common image/pdf/video/audio MIME unknown-signature guard",
         ),
@@ -739,6 +802,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    public_route_family_fixture: str | None = None,
     media_service_tests: str | None = None,
 ) -> dict[str, Any]:
     runtime = audit_chat_and_image_runtime(chat_service, image_gen_service)
@@ -756,6 +820,9 @@ def build_summary(
         rust_media_upload=rust_media_upload,
     )
     manifest = audit_route_owner_manifest(route_owner_manifest)
+    fixture = audit_public_route_family_contract(
+        public_route_family_fixture or _read(PUBLIC_ROUTE_FAMILY_FIXTURE)
+    )
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
@@ -763,6 +830,7 @@ def build_summary(
         "runtime_sources_ready": all(runtime.values()),
         "media_route_sources_ready": all(route_sources.values()),
         "route_owner_manifest_ready": all(manifest.values()),
+        "public_route_family_contract_ready": all(fixture.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -778,7 +846,7 @@ def build_summary(
         conclusion = (
             "Media/image owner-boundary truth is now explicit and executable across "
             "the Python chat/image runtime path, media route/storage helpers, route-owner "
-            "manifest, Phase 5 blocker matrix, README index, and verification map. "
+            "manifest, public route-family matrix row, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
             "the exact GET/OPTIONS `/api/v1/media` metadata-list route can land on Rust while upload/delete/file-serving and generated-image ownership stay on Python; candidate_write list/lookup uses Rust truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
             "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, while the Rust upload/delete composite helpers now add an independent dangerous-extension / allowed MIME-prefix rechecks, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG/JPEG/GIF/WebP/PDF plus MP4/WebM/Ogg/MP3/WAV signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
@@ -810,6 +878,7 @@ def build_summary(
             "rust_media_asset": display_path(RUST_MEDIA_ASSET),
             "rust_message_media": display_path(RUST_MESSAGE_MEDIA),
             "rust_media_upload": display_path(RUST_MEDIA_UPLOAD),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -819,6 +888,7 @@ def build_summary(
             "runtime_sources": runtime,
             "media_route_sources": route_sources,
             "route_owner_manifest": manifest,
+            "public_route_family_contract": fixture,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
@@ -854,6 +924,7 @@ def main() -> int:
         rust_message_media=_read(RUST_MESSAGE_MEDIA),
         rust_media_upload=_read(RUST_MEDIA_UPLOAD),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
