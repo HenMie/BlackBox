@@ -20,6 +20,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKUP_RESTORE_FOLLOWUP_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/backup-restore-followup-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -51,6 +54,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -311,6 +323,77 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def backup_restore_followup_current_summary_gates(
+    followup_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not followup_summary:
+        return {
+            "backup_restore_followup_current_ready": False,
+            "vector_rebuild_followup_evidence_ready": False,
+            "restore_import_python_boundary_ready": False,
+            "archive_storage_boundary_ready": False,
+            "followup_dependency_chain_ready": False,
+            "followup_nonclaims_preserved": False,
+        }
+
+    vector_rebuild_ready = _evidence_ref_ready(
+        followup_summary.get("vector_rebuild_followup")
+    )
+    restore_import_ready = _evidence_ref_ready(
+        followup_summary.get("restore_import_python_boundary")
+    )
+    archive_storage_ready = _evidence_ref_ready(
+        followup_summary.get("archive_storage_boundary")
+    )
+
+    stop_line = followup_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("backup_restore_followup_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_job_storage_shadow_review_pending") is True
+    )
+
+    non_claims = " ".join(followup_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not backup/export/restore runtime ownership handoff" in non_claims
+        and "not archive/storage ownership handoff" in non_claims
+        and "not restore/import status closeout handoff" in non_claims
+        and "not public `/api/v1/data` cutover" in non_claims
+        and "not storage/artifact rollback handoff" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        vector_rebuild_ready
+        and restore_import_ready
+        and archive_storage_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "backup_restore_followup_current_ready": current_ready,
+        "vector_rebuild_followup_evidence_ready": vector_rebuild_ready,
+        "restore_import_python_boundary_ready": restore_import_ready,
+        "archive_storage_boundary_ready": archive_storage_ready,
+        "followup_dependency_chain_ready": dependency_ready,
+        "followup_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_restore: str,
@@ -321,6 +404,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    followup_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sources = audit_sources(
         backup_restore,
@@ -332,6 +416,9 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    followup_current = backup_restore_followup_current_summary_gates(
+        followup_summary
+    )
     stop_line = {
         "sources_ready": all(sources.values()),
         "route_owner_manifest_ready": all(manifest.values()),
@@ -377,6 +464,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "backup_restore_followup_current_summary": display_path(
+                BACKUP_RESTORE_FOLLOWUP_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "sources": sources,
@@ -385,7 +475,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "backup_restore_followup_current": followup_current,
         },
+        "backup_restore_followup_current": followup_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -416,6 +508,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        followup_summary=_read_json_if_exists(
+            BACKUP_RESTORE_FOLLOWUP_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

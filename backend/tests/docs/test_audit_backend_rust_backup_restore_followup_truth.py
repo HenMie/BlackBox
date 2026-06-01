@@ -69,6 +69,154 @@ def test_repo_backup_restore_followup_truth_audit_is_ready():
     assert "backup/restore follow-up truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["backup_restore_followup_current"] == {
+        "backup_restore_followup_current_ready": False,
+        "vector_rebuild_followup_evidence_ready": False,
+        "restore_import_python_boundary_ready": False,
+        "archive_storage_boundary_ready": False,
+        "followup_dependency_chain_ready": False,
+        "followup_nonclaims_preserved": False,
+    }
+
+
+def _followup_summary(
+    *,
+    vector_rebuild_followup: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "vector_rebuild_followup": vector_rebuild_followup
+        or {
+            "ready": True,
+            "evidence_ref": "backup-restore/vector-rebuild-followup.json",
+        },
+        "restore_import_python_boundary": {
+            "ready": True,
+            "evidence_ref": "backup-restore/restore-import-python-boundary.json",
+        },
+        "archive_storage_boundary": {
+            "ready": True,
+            "evidence_ref": "backup-restore/archive-storage-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "backup_restore_followup_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_job_storage_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not backup/export/restore runtime ownership handoff",
+            "not archive/storage ownership handoff",
+            "not restore/import status closeout handoff",
+            "not public `/api/v1/data` cutover",
+            "not storage/artifact rollback handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_followup_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, followup_summary=_followup_summary())
+
+    assert summary["backup_restore_followup_current"] == {
+        "backup_restore_followup_current_ready": True,
+        "vector_rebuild_followup_evidence_ready": True,
+        "restore_import_python_boundary_ready": True,
+        "archive_storage_boundary_ready": True,
+        "followup_dependency_chain_ready": True,
+        "followup_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is True
+
+
+def test_followup_summary_rejects_missing_vector_rebuild_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        followup_summary=_followup_summary(
+            vector_rebuild_followup={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["backup_restore_followup_current"][
+            "vector_rebuild_followup_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_restore_followup_current"][
+            "backup_restore_followup_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is True
+
+
+def test_followup_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        followup_summary=_followup_summary(
+            stop_line={
+                "backup_restore_followup_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": False,
+                "route_owner_job_storage_shadow_review_pending": True,
+            },
+        ),
+    )
+
+    assert (
+        summary["backup_restore_followup_current"][
+            "followup_dependency_chain_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_restore_followup_current"][
+            "backup_restore_followup_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is True
+
+
+def test_followup_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        followup_summary=_followup_summary(
+            non_claims=[
+                "Backup/restore follow-up proves runtime ownership handoff.",
+                "not archive/storage ownership handoff",
+                "not restore/import status closeout handoff",
+                "not public `/api/v1/data` cutover",
+                "not storage/artifact rollback handoff",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert (
+        summary["backup_restore_followup_current"][
+            "followup_nonclaims_preserved"
+        ]
+        is False
+    )
+    assert (
+        summary["backup_restore_followup_current"][
+            "backup_restore_followup_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["backup_restore_followup_truth_ready"] is True
 
 
 def test_runtime_ownership_missing_followup_notes_fails_audit():
