@@ -22,6 +22,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+ROUTE_OWNER_APPROVAL_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/route-owner-approval-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -53,6 +56,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -316,6 +328,73 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def route_owner_approval_summary_gates(
+    route_owner_approval_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not route_owner_approval_summary:
+        return {
+            "route_owner_approval_current_ready": False,
+            "approved_route_owner_signoff_ready": False,
+            "approved_rollback_owner_signoff_ready": False,
+            "route_owner_approval_dependency_chain_ready": False,
+            "route_owner_approval_nonclaims_preserved": False,
+        }
+
+    route_owner_ready = _approval_ref_ready(
+        route_owner_approval_summary.get("route_owner_signoff")
+    )
+    rollback_owner_ready = _approval_ref_ready(
+        route_owner_approval_summary.get("rollback_owner_signoff")
+    )
+
+    stop_line = route_owner_approval_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("route_owner_artifact_approved") is True
+        and stop_line.get("rollback_owner_artifact_approved") is True
+        and stop_line.get("route_owner_manifest_approval_ready") is True
+        and stop_line.get("control_plane_runbook_ready") is True
+        and stop_line.get("rollback_drill_plan_ready") is True
+        and stop_line.get("shadow_review_approval_ready") is True
+    )
+
+    non_claims = " ".join(route_owner_approval_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        route_owner_ready
+        and rollback_owner_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "route_owner_approval_current_ready": current_ready,
+        "approved_route_owner_signoff_ready": route_owner_ready,
+        "approved_rollback_owner_signoff_ready": rollback_owner_ready,
+        "route_owner_approval_dependency_chain_ready": dependency_ready,
+        "route_owner_approval_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_approval_packet: str,
@@ -326,6 +405,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    route_owner_approval_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     packet = audit_route_owner_packet(route_owner_approval_packet)
     manifest = audit_route_owner_manifest(route_owner_manifest)
@@ -335,6 +415,9 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    route_owner_approval_current = route_owner_approval_summary_gates(
+        route_owner_approval_summary
+    )
 
     stop_line = {
         "route_owner_packet_ready": all(packet.values()),
@@ -372,6 +455,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "route_owner_approval_current_summary": display_path(
+                ROUTE_OWNER_APPROVAL_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "route_owner_approval_packet": packet,
@@ -382,7 +468,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "route_owner_approval_current": route_owner_approval_current,
         },
+        "route_owner_approval_current": route_owner_approval_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -408,6 +496,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        route_owner_approval_summary=_read_json_if_exists(
+            ROUTE_OWNER_APPROVAL_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

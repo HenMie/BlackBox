@@ -96,6 +96,130 @@ def test_repo_route_owner_artifact_readiness_truth_audit_is_ready():
     assert "route-owner artifact readiness truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["route_owner_approval_current"] == {
+        "route_owner_approval_current_ready": False,
+        "approved_route_owner_signoff_ready": False,
+        "approved_rollback_owner_signoff_ready": False,
+        "route_owner_approval_dependency_chain_ready": False,
+        "route_owner_approval_nonclaims_preserved": False,
+    }
+
+
+def _route_owner_approval_summary(
+    *,
+    route_owner_signoff: dict | None = None,
+    rollback_owner_signoff: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    signoff = {
+        "ready": True,
+        "approver": "external-reviewer",
+        "verdict": "approved",
+        "evidence_ref": "route-owner/approval.json",
+    }
+    return {
+        "route_owner_signoff": route_owner_signoff or dict(signoff),
+        "rollback_owner_signoff": rollback_owner_signoff or dict(signoff),
+        "stop_line": stop_line
+        or {
+            "route_owner_artifact_approved": True,
+            "rollback_owner_artifact_approved": True,
+            "route_owner_manifest_approval_ready": True,
+            "control_plane_runbook_ready": True,
+            "rollback_drill_plan_ready": True,
+            "shadow_review_approval_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_route_owner_approval_summary_can_satisfy_approval_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_owner_approval_summary=_route_owner_approval_summary(),
+    )
+
+    assert summary["route_owner_approval_current"] == {
+        "route_owner_approval_current_ready": True,
+        "approved_route_owner_signoff_ready": True,
+        "approved_rollback_owner_signoff_ready": True,
+        "route_owner_approval_dependency_chain_ready": True,
+        "route_owner_approval_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is True
+
+
+def test_route_owner_approval_summary_rejects_missing_approver():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_owner_approval_summary=_route_owner_approval_summary(
+            route_owner_signoff={
+                "ready": True,
+                "approver": "",
+                "verdict": "approved",
+                "evidence_ref": "route-owner/approval.json",
+            },
+        ),
+    )
+
+    assert summary["route_owner_approval_current"][
+        "approved_route_owner_signoff_ready"
+    ] is False
+    assert summary["route_owner_approval_current"][
+        "route_owner_approval_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is True
+
+
+def test_route_owner_approval_summary_rejects_missing_shadow_review_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_owner_approval_summary=_route_owner_approval_summary(
+            stop_line={
+                "route_owner_artifact_approved": True,
+                "rollback_owner_artifact_approved": True,
+                "route_owner_manifest_approval_ready": True,
+                "control_plane_runbook_ready": True,
+                "rollback_drill_plan_ready": True,
+                "shadow_review_approval_ready": False,
+            },
+        ),
+    )
+
+    assert summary["route_owner_approval_current"][
+        "route_owner_approval_dependency_chain_ready"
+    ] is False
+    assert summary["route_owner_approval_current"][
+        "route_owner_approval_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is True
+
+
+def test_route_owner_approval_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        route_owner_approval_summary=_route_owner_approval_summary(
+            non_claims=["Route-owner approval proves broad public /api cutover."],
+        ),
+    )
+
+    assert summary["route_owner_approval_current"][
+        "route_owner_approval_nonclaims_preserved"
+    ] is False
+    assert summary["route_owner_approval_current"][
+        "route_owner_approval_current_ready"
+    ] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is True
 
 
 def test_packet_missing_external_verdict_pending_fails_audit():
