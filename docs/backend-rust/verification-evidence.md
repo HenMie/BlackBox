@@ -1149,6 +1149,38 @@ This verification defines the restore execution effects packet shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Restore same-effects Python rollback visibility proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py --artifacts-dir .omx/artifacts/restore-same-effects-python-rollback-visibility-truth-audit`
+
+Result:
+
+- PASS: `restore_same_effects_python_rollback_visibility_truth_ready=true`.
+- PASS: `same_effects_python_rollback_visibility_shape_ready=true`.
+- REQUIRED LIVE VISIBILITY FIELDS: `user_id`, `job_id`, `filename`,
+  `staged_upload_files`, `replaced_existing_uploads`,
+  `python_rollback_route_target`, `python_visible_upload_paths`,
+  `fallback_reextraction_observed`, and `orphan_upload_paths_observed`.
+- BLOCKED: `same_effects_python_rollback_visibility_ready=false`.
+- BLOCKED: `rust_restore_execution_effects_packet_ready=false`.
+- BLOCKED: `official_restore_worker_image_proof_ready=false`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+This verification defines the same-effects Python rollback visibility proof
+shape only:
+
+- it does **not** prove same-effects Python rollback visibility
+- it does **not** prove rollback after Rust restore effects
+- it does **not** prove uploads extraction owner transfer
+- it does **not** prove restore runtime handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run

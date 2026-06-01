@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PYTHON_BACKUP_RESTORE_SERVICE = REPO_ROOT / "backend/app/services/backup_restore.py"
+CONTROL_PLANE_ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+STORAGE_ARTIFACT_HANDOFF_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+)
+RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+)
+RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-restore-same-effects-python-rollback-visibility-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        return ""
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _storage_contract_by_domain(fixture_json: str, domain: str) -> dict[str, Any]:
+    for row in json.loads(fixture_json)["contracts"]:
+        if row["domain"] == domain:
+            return row
+    raise AssertionError(f"missing storage handoff domain: {domain}")
+
+
+def audit_python_visibility_helpers(python_backup_restore_service: str) -> dict[str, bool]:
+    source = _normalize(python_backup_restore_service)
+    return {
+        "python_visibility_helper_reuses_same_user_upload_root_and_rejects_escapes": _has_all(
+            source,
+            "def _candidate_upload_stage_files_are_visible(",
+            "uploads_dir = _uploads_dir(user_id)",
+            "uploads_root = uploads_dir.resolve(strict=False)",
+            "normalized = entry.replace(\"\\\\\", \"/\")",
+            "if not normalized.startswith(\"uploads/\")",
+            "candidate_path = (uploads_root / rel_path).resolve(strict=False)",
+            "if not candidate_path.is_relative_to(uploads_root)",
+            "if not candidate_path.is_file()",
+        ),
+        "python_restore_stage_guard_requires_same_identity_and_same_file_set": _has_all(
+            source,
+            "def _candidate_restore_upload_stage_matches_python_plan(",
+            '"user_id": str(user_id)',
+            '"filename": filename',
+            '"staged_files": upload_file_entries',
+            '"replaced_existing_uploads": bool(upload_file_entries) and uploads_dir_existed_before_stage',
+            "if payload == expected:",
+            "Rust restore upload-stage response drifted from Python restore upload plan",
+        ),
+        "python_restore_stage_fallback_refuses_invisible_rust_effects": _has_all(
+            source,
+            "async def _candidate_restore_upload_stage_or_false(",
+            "payload = await stage_candidate_restore_upload_files(",
+            "stage_result = _validate_restore_upload_stage_payload(",
+            "if not _candidate_restore_upload_stage_matches_python_plan(",
+            "if not _candidate_upload_stage_files_are_visible(",
+            "Rust restore upload-stage response matched Python restore upload plan but staged files were not visible under the Python uploads directory",
+            "falling back to Python upload extraction",
+        ),
+        "python_import_stage_uses_same_visibility_guard_for_import_rollback_scope": _has_all(
+            source,
+            "async def _candidate_import_upload_stage_or_false(",
+            "payload = await stage_candidate_import_upload_files(",
+            "if not _candidate_import_upload_stage_matches_python_plan(",
+            "if not _candidate_upload_stage_files_are_visible(",
+            "Rust import upload-stage response matched Python import upload plan but staged files were not visible under the Python uploads directory",
+        ),
+    }
+
+
+def audit_restore_route_rollback_runbook(control_plane_rollback_runbook: str) -> dict[str, bool]:
+    section = _normalize(
+        _section(control_plane_rollback_runbook, "## Restore trigger gateway rollback")
+    )
+    return {
+        "restore_trigger_rollback_is_route_specific_and_keeps_python_runtime_owner": _has_all(
+            section,
+            "operators can roll just that trigger back to the Python API",
+            "Keep `POST /import`, restore worker/runtime closeout, archive/import execution, upload extraction, and storage/artifact ownership framed as Python-owned",
+            "Set the exact restore-trigger upstream to the Python API target",
+            "confirm `DEFAULT_API_UPSTREAM` stayed unchanged",
+            "route-specific",
+            "not restore execution handoff",
+            "not storage/artifact ownership handoff",
+        ),
+        "restore_rollback_checklist_preserves_jobs_observability_without_broad_cutover": _has_all(
+            section,
+            "`POST /api/v1/data/restore`",
+            "`POST /api/v1/data/import` remains on Python",
+            "`GET /api/v1/data/jobs/{job_id}` remains observable",
+            "not prove rollback-after-Rust-effects evidence",
+        ),
+    }
+
+
+def audit_owner_contract_keeps_same_effects_visibility_missing(
+    *, storage_artifact_handoff_fixture: str, route_owner_manifest: str
+) -> dict[str, bool]:
+    restore = _storage_contract_by_domain(storage_artifact_handoff_fixture, "restore_artifact")
+    restore_json = json.dumps(restore, sort_keys=True)
+    manifest = _normalize(route_owner_manifest)
+    return {
+        "restore_storage_contract_requires_rollback_after_rust_effects_before_handoff": (
+            restore.get("handoff_ready") is False
+            and restore.get("narrow_acceptance_closed") is False
+            and "rollback_after_rust_restore_effects" in restore.get("required_missing_gates", [])
+            and "uploads_extraction_owner_transfer" in restore.get("required_missing_gates", [])
+            and "route_owner_manifest_storage_flip" in restore.get("required_missing_gates", [])
+            and _has_all(
+                restore_json,
+                "default restore_user_task",
+                "restore_from_backup",
+                "import_user_data",
+                "uploads extraction",
+                "storage/artifact rollback remain Python-owned",
+            )
+        ),
+        "route_owner_manifest_keeps_restore_python_rollback_and_storage_owner": _has_all(
+            manifest,
+            "`/api/v1/data` restore trigger (`POST /restore`)",
+            "Python restore worker still owns running/completed/failed closeout",
+            "Rust restore-start AsyncJob creation; Python restore worker still owns",
+            "Python runtime/closeout owner",
+            "Rollback: point the exact restore-trigger route back to the Python API",
+            "storage/artifact owner handoff",
+            "restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python",
+        ),
+    }
+
+
+def audit_execution_packet_dependency(restore_execution_effects_packet_audit: str) -> dict[str, bool]:
+    source = _normalize(restore_execution_effects_packet_audit)
+    return {
+        "execution_effects_packet_names_same_live_packet_fields": _has_all(
+            source,
+            '"user_id"',
+            '"job_id"',
+            '"filename"',
+            '"staged_upload_files"',
+            '"replaced_existing_uploads"',
+            '"queued_rebuild_jobs"',
+            '"closeout_result"',
+            '"closeout_error_message"',
+        ),
+        "execution_effects_packet_keeps_live_packet_false_until_same_run_exists": _has_all(
+            source,
+            '"rust_restore_execution_effects_packet_shape_ready"',
+            '"rust_restore_execution_effects_packet_ready": False',
+            '"rollback_after_rust_restore_effects_ready": False',
+            "It does not prove live Rust restore execution.",
+        ),
+    }
+
+
+def audit_acceptance_shape_links_same_effects(acceptance_audit: str) -> dict[str, bool]:
+    source = _normalize(acceptance_audit)
+    return {
+        "after_effects_acceptance_requires_same_effects_python_rollback_visibility": _has_all(
+            source,
+            '"id": "same_effects_python_rollback_visibility"',
+            "same Rust-affected restore artifacts/uploads must remain visible",
+            "without fallback re-extraction or orphaned upload paths",
+            "Python rollback visibility for those same effects",
+        ),
+        "after_effects_acceptance_keeps_same_effects_live_gates_false": _has_all(
+            source,
+            '"rollback_after_rust_restore_effects_ready": False',
+            '"uploads_extraction_owner_transfer_ready": False',
+            '"storage_artifact_handoff_ready": False',
+            '"python_retirement_ready": False',
+        ),
+    }
+
+
+def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
+    readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
+    evidence_section = _normalize(
+        _section(
+            verification_evidence,
+            "## Restore same-effects Python rollback visibility proof shape",
+        )
+    )
+    command = (
+        "python3 scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py "
+        "--artifacts-dir .omx/artifacts/restore-same-effects-python-rollback-visibility-truth-audit"
+    )
+    return {
+        "readme_indexes_same_effects_visibility_nonclaim": _has_all(
+            readme_section,
+            "audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py",
+            "same-effects Python rollback visibility proof shape",
+            "same_effects_python_rollback_visibility_shape_ready=true",
+            "same_effects_python_rollback_visibility_ready=false",
+            "same user upload root",
+            "same staged file set",
+            "not rollback-after-effects evidence",
+            "not storage/artifact handoff",
+        ),
+        "verification_indexes_same_effects_visibility_command_and_false_live_gates": _has_all(
+            evidence_section,
+            command,
+            "restore_same_effects_python_rollback_visibility_truth_ready=true",
+            "same_effects_python_rollback_visibility_shape_ready=true",
+            "same_effects_python_rollback_visibility_ready=false",
+            "rust_restore_execution_effects_packet_ready=false",
+            "rollback_after_rust_restore_effects_ready=false",
+            "uploads_extraction_owner_transfer_ready=false",
+            "storage_artifact_handoff_ready=false",
+            "python_retirement_ready=false",
+            "does **not** prove same-effects Python rollback visibility",
+            "does **not** prove rollback after Rust restore effects",
+            "does **not** prove storage/artifact ownership handoff",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    python_backup_restore_service: str,
+    control_plane_rollback_runbook: str,
+    route_owner_manifest: str,
+    storage_artifact_handoff_fixture: str,
+    restore_execution_effects_packet_audit: str,
+    acceptance_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    python_visibility = audit_python_visibility_helpers(python_backup_restore_service)
+    rollback_runbook = audit_restore_route_rollback_runbook(control_plane_rollback_runbook)
+    owner_contract = audit_owner_contract_keeps_same_effects_visibility_missing(
+        storage_artifact_handoff_fixture=storage_artifact_handoff_fixture,
+        route_owner_manifest=route_owner_manifest,
+    )
+    execution_packet = audit_execution_packet_dependency(
+        restore_execution_effects_packet_audit
+    )
+    acceptance = audit_acceptance_shape_links_same_effects(acceptance_audit)
+    docs = audit_docs(backend_rust_readme, verification_evidence)
+
+    stop_line = {
+        "python_same_upload_visibility_helper_shape_ready": all(
+            python_visibility.values()
+        ),
+        "restore_route_specific_rollback_shape_ready": all(rollback_runbook.values()),
+        "owner_contract_keeps_same_effects_visibility_missing": all(
+            owner_contract.values()
+        ),
+        "restore_execution_effects_packet_dependency_ready": all(
+            execution_packet.values()
+        ),
+        "after_effects_acceptance_links_same_effects_visibility_ready": all(
+            acceptance.values()
+        ),
+        "docs_index_ready": all(docs.values()),
+    }
+    stop_line["restore_same_effects_python_rollback_visibility_truth_ready"] = all(
+        stop_line.values()
+    )
+
+    return {
+        "files": {
+            "python_backup_restore_service": display_path(PYTHON_BACKUP_RESTORE_SERVICE),
+            "control_plane_rollback_runbook": display_path(CONTROL_PLANE_ROLLBACK_RUNBOOK),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "storage_artifact_handoff_fixture": display_path(
+                STORAGE_ARTIFACT_HANDOFF_FIXTURE
+            ),
+            "restore_execution_effects_packet_audit": display_path(
+                RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT
+            ),
+            "restore_after_effects_acceptance_audit": display_path(
+                RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
+            ),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "python_visibility": python_visibility,
+            "rollback_runbook": rollback_runbook,
+            "owner_contract": owner_contract,
+            "execution_packet": execution_packet,
+            "acceptance_shape": acceptance,
+            "docs": docs,
+        },
+        "stop_line": stop_line,
+        "same_effects_python_rollback_visibility_gates": {
+            "restore_same_effects_python_rollback_visibility_truth_ready": stop_line[
+                "restore_same_effects_python_rollback_visibility_truth_ready"
+            ],
+            "same_effects_python_rollback_visibility_shape_ready": stop_line[
+                "restore_same_effects_python_rollback_visibility_truth_ready"
+            ],
+            "same_effects_python_rollback_visibility_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "official_restore_worker_image_proof_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "uploads_extraction_owner_transfer_ready": False,
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "required_live_visibility_packet_fields": [
+            "user_id",
+            "job_id",
+            "filename",
+            "staged_upload_files",
+            "replaced_existing_uploads",
+            "python_rollback_route_target",
+            "python_visible_upload_paths",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
+        ],
+        "non_claims": [
+            "This audit defines the same-effects Python rollback visibility proof shape only.",
+            "It does not prove same-effects Python rollback visibility.",
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove uploads extraction owner transfer.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+        "conclusion": (
+            "Same-effects Python rollback visibility proof shape is explicit: after a "
+            "live Rust restore execution packet exists, rollback evidence must use the "
+            "same user_id/job_id/filename and the same staged_upload_files to prove the "
+            "Python rollback target can see those paths under the same user upload root "
+            "without fallback re-extraction or orphaned upload paths. Current repo truth "
+            "defines the shape only; same-effects rollback visibility and rollback-after-"
+            "Rust-effects gates remain false."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit the same-effects Python rollback visibility proof shape without "
+            "claiming live rollback-after-effects evidence."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path)
+    args = parser.parse_args()
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        python_backup_restore_service=_read(PYTHON_BACKUP_RESTORE_SERVICE),
+        control_plane_rollback_runbook=_read(CONTROL_PLANE_ROLLBACK_RUNBOOK),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        storage_artifact_handoff_fixture=_read(STORAGE_ARTIFACT_HANDOFF_FIXTURE),
+        restore_execution_effects_packet_audit=_read(
+            RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT
+        ),
+        acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    print(
+        f"[restore-same-effects-python-rollback-visibility-truth] wrote {display_path(summary_path)}"
+    )
+    print(
+        json.dumps(
+            summary["same_effects_python_rollback_visibility_gates"],
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0 if summary["stop_line"]["restore_same_effects_python_rollback_visibility_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

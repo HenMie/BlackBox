@@ -359,6 +359,17 @@ work:
    live Rust restore execution, not rollback-after-effects evidence, not
    restore runtime handoff, not storage/artifact handoff, and not Python
    retirement.
+3j. `audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py`
+   now makes the same-effects Python rollback visibility proof shape explicit.
+   It verifies that Python visibility checks re-use the same user upload root,
+   reject path escapes, require the same staged file set, and keep the
+   route-specific restore-trigger rollback framed as Python runtime/storage
+   ownership. This proves only
+   `same_effects_python_rollback_visibility_shape_ready=true`; it deliberately
+   keeps `same_effects_python_rollback_visibility_ready=false` and remains not
+   rollback-after-effects evidence, not uploads extraction owner transfer, not
+   restore runtime handoff, not storage/artifact handoff, and not Python
+   retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.

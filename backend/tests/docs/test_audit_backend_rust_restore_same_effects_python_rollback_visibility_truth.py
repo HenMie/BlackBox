@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_restore_same_effects_python_rollback_visibility_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "python_backup_restore_service": (
+            REPO_ROOT / "backend/app/services/backup_restore.py"
+        ).read_text(),
+        "control_plane_rollback_runbook": (
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "storage_artifact_handoff_fixture": (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+        ).read_text(),
+        "restore_execution_effects_packet_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+        ).read_text(),
+        "acceptance_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "python_same_upload_visibility_helper_shape_ready": True,
+        "restore_route_specific_rollback_shape_ready": True,
+        "owner_contract_keeps_same_effects_visibility_missing": True,
+        "restore_execution_effects_packet_dependency_ready": True,
+        "after_effects_acceptance_links_same_effects_visibility_ready": True,
+        "docs_index_ready": True,
+        "restore_same_effects_python_rollback_visibility_truth_ready": True,
+    }
+    assert summary["same_effects_python_rollback_visibility_gates"] == {
+        "restore_same_effects_python_rollback_visibility_truth_ready": True,
+        "same_effects_python_rollback_visibility_shape_ready": True,
+        "same_effects_python_rollback_visibility_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+        "official_restore_worker_image_proof_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "python_retirement_ready": False,
+    }
+    assert summary["required_live_visibility_packet_fields"] == [
+        "user_id",
+        "job_id",
+        "filename",
+        "staged_upload_files",
+        "replaced_existing_uploads",
+        "python_rollback_route_target",
+        "python_visible_upload_paths",
+        "fallback_reextraction_observed",
+        "orphan_upload_paths_observed",
+    ]
+    assert any(
+        "does not prove same-effects Python rollback visibility" in claim
+        for claim in summary["non_claims"]
+    )
+
+
+def test_missing_python_visibility_path_confinement_fails_visibility_gate():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        python_backup_restore_service=service.replace(
+            "if not candidate_path.is_relative_to(uploads_root):",
+            "if False:",
+        ),
+    )
+
+    assert summary["checks"]["python_visibility"][
+        "python_visibility_helper_reuses_same_user_upload_root_and_rejects_escapes"
+    ] is False
+    assert summary["stop_line"]["python_same_upload_visibility_helper_shape_ready"] is False
+
+
+def test_missing_route_specific_rollback_nonclaim_fails_runbook_gate():
+    module = _load_module()
+    runbook = (
+        REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        control_plane_rollback_runbook=runbook.replace(
+            "not prove rollback-after-Rust-effects evidence",
+            "rollback evidence handled elsewhere",
+        ),
+    )
+
+    assert summary["checks"]["rollback_runbook"][
+        "restore_rollback_checklist_preserves_jobs_observability_without_broad_cutover"
+    ] is False
+    assert summary["stop_line"]["restore_route_specific_rollback_shape_ready"] is False
+
+
+def test_missing_storage_contract_rollback_gate_fails_owner_contract_gate():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_fixture=fixture.replace(
+            '"rollback_after_rust_restore_effects"',
+            '"rollback_after_restore_effects_removed"',
+        ),
+    )
+
+    assert summary["checks"]["owner_contract"][
+        "restore_storage_contract_requires_rollback_after_rust_effects_before_handoff"
+    ] is False
+    assert summary["stop_line"]["owner_contract_keeps_same_effects_visibility_missing"] is False
+
+
+def test_missing_execution_packet_dependency_fails_dependency_gate():
+    module = _load_module()
+    audit = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_audit=audit.replace(
+            '"staged_upload_files"',
+            '"staged_upload_files_removed"',
+        ),
+    )
+
+    assert summary["checks"]["execution_packet"][
+        "execution_effects_packet_names_same_live_packet_fields"
+    ] is False
+    assert summary["stop_line"]["restore_execution_effects_packet_dependency_ready"] is False
+
+
+def test_acceptance_shape_must_require_same_effects_visibility():
+    module = _load_module()
+    acceptance = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        acceptance_audit=acceptance.replace(
+            '"id": "same_effects_python_rollback_visibility"',
+            '"id": "same_effects_visibility_removed"',
+        ),
+    )
+
+    assert summary["checks"]["acceptance_shape"][
+        "after_effects_acceptance_requires_same_effects_python_rollback_visibility"
+    ] is False
+    assert summary["stop_line"][
+        "after_effects_acceptance_links_same_effects_visibility_ready"
+    ] is False
+
+
+def test_docs_missing_false_live_gate_fails_docs_index():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "same_effects_python_rollback_visibility_ready=false",
+            "same_effects_python_rollback_visibility_ready=true",
+        ),
+    )
+
+    assert summary["checks"]["docs"][
+        "verification_indexes_same_effects_visibility_command_and_false_live_gates"
+    ] is False
+    assert summary["stop_line"]["docs_index_ready"] is False
