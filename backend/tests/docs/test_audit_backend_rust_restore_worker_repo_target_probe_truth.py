@@ -46,6 +46,7 @@ def test_restore_worker_repo_target_probe_truth_ready_but_build_false():
         "repo_target_runtime_shape_ready": True,
         "repo_target_build_probe_recorded": True,
         "restore_worker_repo_target_probe_truth_ready": True,
+        "rust_builder_registry_metadata_ready": False,
         "repo_target_build_ready": False,
         "repo_target_live_handoff_ready": False,
         "official_restore_worker_image_proof_ready": False,
@@ -53,7 +54,7 @@ def test_restore_worker_repo_target_probe_truth_ready_but_build_false():
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
-    assert "repo-target build/live drill is blocked" in summary["conclusion"]
+    assert "blocked before Docker build" in summary["conclusion"]
 
 
 def test_missing_dockerfile_restore_target_fails_runtime_shape():
@@ -100,7 +101,7 @@ def test_docs_missing_repo_target_blocker_fails_truth():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "failed to resolve source metadata for docker.io/library/rust:1.90-slim",
+            "Docker build was skipped",
             "repo target build result documented elsewhere",
         ),
     )

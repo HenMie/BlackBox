@@ -13,6 +13,7 @@ from typing import Any, Callable
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_COMPOSE_PROJECT = "blackbox-rust-drill"
 DEFAULT_IMAGE_TAG = "local/blackbox-rust-restore-worker:repo-target-probe"
+DEFAULT_RUST_BUILDER_IMAGE = "rust:1.90-slim"
 DEFAULT_ENV_OUTPUT_PATH = Path("/tmp/blackbox-rust-drill.env")
 DEFAULT_OVERRIDE_OUTPUT_PATH = Path("/tmp/blackbox-rust-drill.override.yml")
 
@@ -102,10 +103,17 @@ def planned_commands(
     compose_project: str,
     prepare_artifact_dir: Path,
     runtime_probe_artifact_dir: Path,
+    rust_builder_image: str = DEFAULT_RUST_BUILDER_IMAGE,
     env_output_path: Path = DEFAULT_ENV_OUTPUT_PATH,
     override_output_path: Path = DEFAULT_OVERRIDE_OUTPUT_PATH,
 ) -> dict[str, list[str]]:
     return {
+        "rust_builder_registry_metadata": [
+            "docker",
+            "manifest",
+            "inspect",
+            rust_builder_image,
+        ],
         "docker_build": [
             "docker",
             "build",
@@ -169,11 +177,20 @@ def build_summary(
     *,
     image_tag: str,
     compose_project: str,
+    rust_builder_image: str,
     commands: dict[str, list[str]],
     results: dict[str, CommandResult | None],
     runtime_probe_summary: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    build_ready = results.get("docker_build") is not None and results["docker_build"].ok
+    registry_metadata_ready = (
+        results.get("rust_builder_registry_metadata") is not None
+        and results["rust_builder_registry_metadata"].ok
+    )
+    build_ready = (
+        registry_metadata_ready
+        and results.get("docker_build") is not None
+        and results["docker_build"].ok
+    )
     stack_prepared = (
         build_ready
         and results.get("prepare_tmp_drill_stack") is not None
@@ -208,6 +225,7 @@ def build_summary(
 
     stop_line = {
         "restore_worker_repo_target_runner_ready": True,
+        "rust_builder_registry_metadata_ready": registry_metadata_ready,
         "repo_target_build_ready": build_ready,
         "repo_target_stack_prepared": stack_prepared,
         "repo_target_compose_started": compose_started,
@@ -221,7 +239,18 @@ def build_summary(
         "python_retirement_ready": False,
     }
 
-    if not build_ready:
+    if not registry_metadata_ready:
+        blocker = results.get("rust_builder_registry_metadata")
+        conclusion = (
+            "Restore worker repo-target live probe is executable, but Docker "
+            f"could not resolve the Rust builder image metadata for {rust_builder_image}. "
+            "The Docker build was skipped so registry/network unavailability is not "
+            "misclassified as a repo-target build failure. The official restore-worker "
+            "image proof remains false."
+        )
+        if blocker and blocker.stderr_tail:
+            conclusion += f" Registry stderr tail: {blocker.stderr_tail.strip()}"
+    elif not build_ready:
         blocker = results.get("docker_build")
         conclusion = (
             "Restore worker repo-target live probe is executable, but the Docker "
@@ -251,6 +280,7 @@ def build_summary(
     return {
         "image_tag": image_tag,
         "compose_project": compose_project,
+        "rust_builder_image": rust_builder_image,
         "commands": {name: command_string(cmd) for name, cmd in commands.items()},
         "results": {name: command_result_payload(result) for name, result in results.items()},
         "runtime_probe_summary": runtime_probe_summary,
@@ -276,6 +306,7 @@ def run_repo_target_probe(
     artifact_dir: Path,
     image_tag: str,
     compose_project: str,
+    rust_builder_image: str = DEFAULT_RUST_BUILDER_IMAGE,
     command_runner: CommandRunner | None = None,
 ) -> dict[str, Any]:
     log_path = artifact_dir / "repo-target-probe.log"
@@ -286,6 +317,7 @@ def run_repo_target_probe(
         compose_project=compose_project,
         prepare_artifact_dir=prepare_artifact_dir,
         runtime_probe_artifact_dir=runtime_probe_artifact_dir,
+        rust_builder_image=rust_builder_image,
     )
 
     if command_runner is None:
@@ -294,7 +326,14 @@ def run_repo_target_probe(
     results: dict[str, CommandResult | None] = {name: None for name in commands}
     runtime_probe_summary: dict[str, Any] | None = None
 
-    results["docker_build"] = command_runner("docker_build", commands["docker_build"])
+    results["rust_builder_registry_metadata"] = command_runner(
+        "rust_builder_registry_metadata", commands["rust_builder_registry_metadata"]
+    )
+    if (
+        results["rust_builder_registry_metadata"]
+        and results["rust_builder_registry_metadata"].ok
+    ):
+        results["docker_build"] = command_runner("docker_build", commands["docker_build"])
     if results["docker_build"] and results["docker_build"].ok:
         results["prepare_tmp_drill_stack"] = command_runner(
             "prepare_tmp_drill_stack", commands["prepare_tmp_drill_stack"]
@@ -318,6 +357,7 @@ def run_repo_target_probe(
     return build_summary(
         image_tag=image_tag,
         compose_project=compose_project,
+        rust_builder_image=rust_builder_image,
         commands=commands,
         results=results,
         runtime_probe_summary=runtime_probe_summary,
@@ -334,6 +374,7 @@ def main() -> int:
     )
     parser.add_argument("--compose-project", default=DEFAULT_COMPOSE_PROJECT)
     parser.add_argument("--image-tag", default=DEFAULT_IMAGE_TAG)
+    parser.add_argument("--rust-builder-image", default=DEFAULT_RUST_BUILDER_IMAGE)
     parser.add_argument("--artifacts-dir", type=Path)
     parser.add_argument(
         "--require-official-image-proof",
@@ -350,6 +391,7 @@ def main() -> int:
         artifact_dir=artifact_dir,
         image_tag=args.image_tag,
         compose_project=args.compose_project,
+        rust_builder_image=args.rust_builder_image,
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

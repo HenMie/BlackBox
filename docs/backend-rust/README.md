@@ -269,14 +269,16 @@ work:
    `BLACKBOX_RUST_ROLE=restore-worker`. The executable runner is
    `python3 scripts/run_backend_rust_restore_worker_repo_target_probe.py --artifacts-dir .omx/artifacts/restore-worker-repo-target-live-probe`,
    which expands the proof into repo-target build, tmp-drill stack image
-   selection, compose start, and restore handoff runtime probe. The latest
-   repo-native image proof attempt still ran
+   selection, compose start, and restore handoff runtime probe, with an
+   explicit Rust builder registry metadata preflight. The latest repo-native
+   image proof attempt still ran `docker manifest inspect rust:1.90-slim` before
    `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
    and then prepared the drill override with
    `blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`,
-   but the build/live drill stopped before image proof because Docker could not
+   but the build/live drill stopped before Docker build because Docker could not
    resolve `rust:1.90-slim` metadata from `registry-1.docker.io` and returned
-   `i/o timeout`. Current repo truth is therefore
+   `Client.Timeout exceeded while awaiting headers`. Current repo truth is therefore
+   `rust_builder_registry_metadata_ready=false`,
    `repo_target_build_ready=false` and
    `official_restore_worker_image_proof_ready=false`; this blocker record is
    not restore runtime handoff, not storage/artifact handoff, not broad public

@@ -44,6 +44,12 @@ def test_planned_commands_use_repo_restore_target_and_service_image_override(tmp
         runtime_probe_artifact_dir=tmp_path / "runtime",
     )
 
+    assert commands["rust_builder_registry_metadata"] == [
+        "docker",
+        "manifest",
+        "inspect",
+        "rust:1.90-slim",
+    ]
     assert commands["docker_build"] == [
         "docker",
         "build",
@@ -69,7 +75,7 @@ def test_planned_commands_use_repo_restore_target_and_service_image_override(tmp
     )
 
 
-def test_summary_keeps_handoff_gates_false_when_docker_build_fails(tmp_path):
+def test_summary_keeps_handoff_gates_false_when_registry_metadata_fails(tmp_path):
     module = _load_module()
     commands = module.planned_commands(
         image_tag="local/blackbox-rust-restore-worker:probe",
@@ -80,14 +86,16 @@ def test_summary_keeps_handoff_gates_false_when_docker_build_fails(tmp_path):
     summary = module.build_summary(
         image_tag="local/blackbox-rust-restore-worker:probe",
         compose_project="bb-probe",
+        rust_builder_image="rust:1.90-slim",
         commands=commands,
         results={
-            "docker_build": _result(
+            "rust_builder_registry_metadata": _result(
                 module,
-                "docker_build",
+                "rust_builder_registry_metadata",
                 returncode=1,
-                stderr="failed to resolve source metadata for rust:1.90-slim",
+                stderr="context deadline exceeded while awaiting headers",
             ),
+            "docker_build": None,
             "prepare_tmp_drill_stack": None,
             "compose_up_restore_worker": None,
             "runtime_probe": None,
@@ -96,12 +104,53 @@ def test_summary_keeps_handoff_gates_false_when_docker_build_fails(tmp_path):
     )
 
     assert summary["stop_line"]["restore_worker_repo_target_runner_ready"] is True
+    assert summary["stop_line"]["rust_builder_registry_metadata_ready"] is False
     assert summary["stop_line"]["repo_target_build_ready"] is False
     assert summary["stop_line"]["official_restore_worker_image_proof_ready"] is False
     assert summary["stop_line"]["restore_runtime_handoff_ready"] is False
     assert summary["stop_line"]["storage_artifact_handoff_ready"] is False
     assert summary["stop_line"]["python_retirement_ready"] is False
-    assert "failed to resolve source metadata" in summary["conclusion"]
+    assert "Docker build was skipped" in summary["conclusion"]
+    assert "context deadline exceeded" in summary["conclusion"]
+
+
+def test_summary_keeps_handoff_gates_false_when_docker_build_fails_after_registry(
+    tmp_path,
+):
+    module = _load_module()
+    commands = module.planned_commands(
+        image_tag="local/blackbox-rust-restore-worker:probe",
+        compose_project="bb-probe",
+        prepare_artifact_dir=tmp_path / "prepare",
+        runtime_probe_artifact_dir=tmp_path / "runtime",
+    )
+    summary = module.build_summary(
+        image_tag="local/blackbox-rust-restore-worker:probe",
+        compose_project="bb-probe",
+        rust_builder_image="rust:1.90-slim",
+        commands=commands,
+        results={
+            "rust_builder_registry_metadata": _result(
+                module,
+                "rust_builder_registry_metadata",
+            ),
+            "docker_build": _result(
+                module,
+                "docker_build",
+                returncode=1,
+                stderr="failed to build rust-restore-worker-runtime",
+            ),
+            "prepare_tmp_drill_stack": None,
+            "compose_up_restore_worker": None,
+            "runtime_probe": None,
+        },
+        runtime_probe_summary=None,
+    )
+
+    assert summary["stop_line"]["rust_builder_registry_metadata_ready"] is True
+    assert summary["stop_line"]["repo_target_build_ready"] is False
+    assert summary["stop_line"]["official_restore_worker_image_proof_ready"] is False
+    assert "failed to build rust-restore-worker-runtime" in summary["conclusion"]
 
 
 def test_summary_marks_image_proof_only_after_live_probe_passes(tmp_path):
@@ -115,8 +164,13 @@ def test_summary_marks_image_proof_only_after_live_probe_passes(tmp_path):
     summary = module.build_summary(
         image_tag="local/blackbox-rust-restore-worker:probe",
         compose_project="bb-probe",
+        rust_builder_image="rust:1.90-slim",
         commands=commands,
         results={
+            "rust_builder_registry_metadata": _result(
+                module,
+                "rust_builder_registry_metadata",
+            ),
             "docker_build": _result(module, "docker_build"),
             "prepare_tmp_drill_stack": _result(module, "prepare_tmp_drill_stack"),
             "compose_up_restore_worker": _result(module, "compose_up_restore_worker"),
@@ -132,6 +186,7 @@ def test_summary_marks_image_proof_only_after_live_probe_passes(tmp_path):
         },
     )
 
+    assert summary["stop_line"]["rust_builder_registry_metadata_ready"] is True
     assert summary["stop_line"]["repo_target_build_ready"] is True
     assert summary["stop_line"]["repo_target_stack_prepared"] is True
     assert summary["stop_line"]["repo_target_compose_started"] is True
@@ -142,7 +197,7 @@ def test_summary_marks_image_proof_only_after_live_probe_passes(tmp_path):
     assert summary["stop_line"]["python_retirement_ready"] is False
 
 
-def test_run_probe_skips_later_commands_after_build_failure(tmp_path):
+def test_run_probe_skips_later_commands_after_registry_metadata_failure(tmp_path):
     module = _load_module()
     calls: list[str] = []
 
@@ -163,8 +218,37 @@ def test_run_probe_skips_later_commands_after_build_failure(tmp_path):
         command_runner=fake_runner,
     )
 
-    assert calls == ["docker_build"]
+    assert calls == ["rust_builder_registry_metadata"]
+    assert summary["results"]["docker_build"] is None
     assert summary["results"]["prepare_tmp_drill_stack"] is None
+    assert summary["stop_line"]["rust_builder_registry_metadata_ready"] is False
+    assert summary["stop_line"]["repo_target_build_ready"] is False
+
+
+def test_run_probe_skips_later_commands_after_build_failure(tmp_path):
+    module = _load_module()
+    calls: list[str] = []
+
+    def fake_runner(name: str, command: list[str]):
+        calls.append(name)
+        return module.CommandResult(
+            name=name,
+            command=command,
+            returncode=0 if name == "rust_builder_registry_metadata" else 1,
+            stdout_tail="",
+            stderr_tail="build failed" if name == "docker_build" else "",
+        )
+
+    summary = module.run_repo_target_probe(
+        artifact_dir=tmp_path,
+        image_tag="local/blackbox-rust-restore-worker:probe",
+        compose_project="bb-probe",
+        command_runner=fake_runner,
+    )
+
+    assert calls == ["rust_builder_registry_metadata", "docker_build"]
+    assert summary["results"]["prepare_tmp_drill_stack"] is None
+    assert summary["stop_line"]["rust_builder_registry_metadata_ready"] is True
     assert summary["stop_line"]["repo_target_build_ready"] is False
 
 
@@ -204,6 +288,7 @@ def test_run_probe_reads_runtime_probe_summary_after_success(tmp_path):
     )
 
     assert calls == [
+        "rust_builder_registry_metadata",
         "docker_build",
         "prepare_tmp_drill_stack",
         "compose_up_restore_worker",

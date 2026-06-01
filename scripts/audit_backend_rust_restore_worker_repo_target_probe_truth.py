@@ -126,6 +126,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
         "docker build --target rust-restore-worker-runtime -t "
         "local/blackbox-rust-restore-worker:repo-target-probe ."
     )
+    expected_metadata_command = "docker manifest inspect rust:1.90-slim"
     expected_drill_command = (
         "blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe"
     )
@@ -139,11 +140,13 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "`audit_backend_rust_restore_worker_repo_target_probe_truth.py`",
             "`run_backend_rust_restore_worker_repo_target_probe.py`",
             expected_runner_command,
+            expected_metadata_command,
             expected_build_command,
             expected_drill_command,
             "`rust:1.90-slim`",
             "`registry-1.docker.io`",
-            "`i/o timeout`",
+            "`Client.Timeout exceeded while awaiting headers`",
+            "`rust_builder_registry_metadata_ready=false`",
             "`repo_target_build_ready=false`",
             "`official_restore_worker_image_proof_ready=false`",
             "not restore runtime handoff",
@@ -153,13 +156,15 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
         "verification_records_repo_target_commands_failure_and_nonclaims": _has_all(
             evidence_section,
             expected_runner_command,
+            expected_metadata_command,
             expected_build_command,
             expected_drill_command,
-            "failed to resolve source metadata for docker.io/library/rust:1.90-slim",
+            "Docker build was skipped",
             "registry-1.docker.io",
-            "i/o timeout",
+            "Client.Timeout exceeded while awaiting headers",
             "repo_target_runtime_shape_ready",
             "repo_target_build_probe_recorded",
+            "rust_builder_registry_metadata_ready",
             "repo_target_build_ready",
             "official_restore_worker_image_proof_ready",
             "restore_runtime_handoff_ready",
@@ -196,6 +201,7 @@ def build_summary(
         "restore_worker_repo_target_probe_truth_ready": (
             repo_target_runtime_shape_ready and repo_target_build_probe_recorded
         ),
+        "rust_builder_registry_metadata_ready": False,
         "repo_target_build_ready": False,
         "repo_target_live_handoff_ready": False,
         "official_restore_worker_image_proof_ready": False,
@@ -210,10 +216,11 @@ def build_summary(
             "a rust-restore-worker-runtime Docker target and compose/entrypoint "
             "runtime shape, and the repo-target build/live probe now has an "
             "executable runner, but the latest repo-target build/live drill is "
-            "blocked before image proof by Docker Hub rust:1.90-slim metadata "
-            "timeout. This records the official repo-target image proof as false "
-            "rather than widening the local wrapper-image live probe into restore "
-            "runtime handoff."
+            "blocked before Docker build by Docker Hub rust:1.90-slim metadata "
+            "timeout. This records registry metadata readiness, repo-target build, "
+            "and the official repo-target image proof as false rather than "
+            "widening the local wrapper-image live probe into restore runtime "
+            "handoff."
         )
     else:
         failing = [

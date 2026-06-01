@@ -1055,6 +1055,7 @@ This verification maps live observation readiness only:
 Fresh verification commands:
 
 - `python3 scripts/run_backend_rust_restore_worker_repo_target_probe.py --artifacts-dir .omx/artifacts/restore-worker-repo-target-live-probe`
+- `docker manifest inspect rust:1.90-slim`
 - `docker build --target rust-restore-worker-runtime -t local/blackbox-rust-restore-worker:repo-target-probe .`
 - `python3 scripts/prepare_backend_rust_tmp_drill_stack.py --artifacts-dir /tmp/bb-restore-handoff-prep-repo-target-blocked --rust-runtime-mode candidate_write --include-rust-artifact-worker-mounts --enable-rust-restore-executor --disable-python-restore-worker --emit-resolved-compose-storage-visibility --service-image blackbox-rust-restore-worker=local/blackbox-rust-restore-worker:repo-target-probe`
 - `docker compose -p blackbox-rust-drill --env-file /tmp/blackbox-rust-drill.env -f docker-compose.yml -f /tmp/blackbox-rust-drill.override.yml up -d blackbox-worker blackbox-rust-restore-worker`
@@ -1072,11 +1073,13 @@ Result:
   entrypoint maps the restore runtime role to `BLACKBOX_RUST_ROLE=restore-worker`.
 - PASS: `repo_target_build_probe_recorded=true` records the attempted
   repo-native build/live drill and the precise external blocker.
-- BLOCKED: `repo_target_build_ready=false`. The repo-target Docker build did
-  not produce `local/blackbox-rust-restore-worker:repo-target-probe` because
-  Docker failed before the build graph could run:
-  `failed to resolve source metadata for docker.io/library/rust:1.90-slim`,
-  `registry-1.docker.io`, `i/o timeout`.
+- BLOCKED: `rust_builder_registry_metadata_ready=false`. Docker could not
+  resolve the `rust:1.90-slim` builder image metadata from
+  `registry-1.docker.io`; the current stderr is
+  `Client.Timeout exceeded while awaiting headers`.
+- BLOCKED: `repo_target_build_ready=false`. Docker build was skipped after the
+  registry metadata preflight failed, so external registry/network
+  unavailability is not misclassified as a repo-target build failure.
 - BLOCKED: `official_restore_worker_image_proof_ready=false`,
   `restore_runtime_handoff_ready=false`, `storage_artifact_handoff_ready=false`,
   and `python_retirement_ready=false`.
