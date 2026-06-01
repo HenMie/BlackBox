@@ -207,7 +207,7 @@ def audit_rust_restore_slice(candidate_write: str, runtime_contracts: str, hando
             'task_name: "app.services.backup:restore_user_task".to_string()',
             "consumer_owner: \"python TaskIQ restore worker\".to_string()",
             "status_owner: \"python restore runtime/import closeout\".to_string()",
-            "dual_completion_window: \"forbidden: a future Rust restore executor must not run in parallel with Python restore_user_task for the same restore AsyncJob/filename\"",
+            "dual_completion_window: \"forbidden: Rust restore executor and Python restore_user_task must not run in parallel for the same restore AsyncJob/filename\"",
             "rollback_target: \"Python POST /api/v1/data/restore router and restore_user_task\"",
             "in_flight_rollback_policy:",
             "drain: already-enqueued Python restore_user_task jobs remain on Python",

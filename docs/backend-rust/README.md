@@ -370,6 +370,22 @@ work:
    rollback-after-effects evidence, not uploads extraction owner transfer, not
    restore runtime handoff, not storage/artifact handoff, and not Python
    retirement.
+3k. `audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py` now
+   makes the no-dual / duplicate-closeout after rollback proof shape explicit.
+   It ties `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
+   `restore_handoff_evidence.rs`, `candidate_write.rs`,
+   `restore_closeout_plan.rs`, the no-dual guard audit, the rollback-policy
+   audit, and the after-effects acceptance shape into one future live
+   observation contract: queue drain/no-dual-consumer observation must survive
+   rollback for the same restore identity, and exactly one AsyncJob closeout
+   writer/count must be proven for that `job_id`. This proves only
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready=true`;
+   it deliberately keeps
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false`,
+   `queue_drain_no_dual_consumer_observation_ready=false`, and
+   `restore_executor_live_handoff_ready=false`. This is not live
+   rollback-after-effects evidence, not restore runtime handoff, not
+   storage/artifact handoff, and not Python retirement.
 4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
    `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
    artifact gaps called out by the execution addendum.

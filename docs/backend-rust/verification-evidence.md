@@ -1181,6 +1181,44 @@ shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Restore no-dual / duplicate-closeout after rollback proof shape
+
+Fresh verification command:
+
+- `python3 scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py --artifacts-dir .omx/artifacts/restore-no-dual-closeout-after-rollback-truth-audit`
+
+Result:
+
+- PASS: `restore_no_dual_closeout_after_rollback_truth_ready=true`.
+- PASS:
+  `no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready=true`.
+- REQUIRED LIVE OBSERVATION FIELDS: `user_id`, `job_id`,
+  `rollback_event_id`, `rust_consumer_identity`,
+  `python_consumer_identity`, `python_consumer_stopped`,
+  `rust_consumer_single_owner`, `old_owner_queue_name`,
+  `old_owner_domain_depth`, `rust_ready_queue_depth`,
+  `rust_processing_queue_depth`, `async_job_closeout_writer`,
+  `async_job_closeout_count`, `pre_rollback_async_job_status`, and
+  `post_rollback_async_job_status`.
+- BLOCKED:
+  `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false`.
+- BLOCKED: `queue_drain_no_dual_consumer_observation_ready=false`.
+- BLOCKED: `restore_executor_live_handoff_ready=false`.
+- BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
+- BLOCKED: `restore_runtime_handoff_ready=false`,
+  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+This verification defines the no-dual / duplicate-closeout after rollback proof
+shape only:
+
+- it does **not** prove no-dual-consumer observation through rollback
+- it does **not** prove duplicate-closeout absence after rollback
+- it does **not** prove live rollback after Rust restore effects
+- it does **not** prove restore executor live handoff
+- it does **not** prove restore runtime handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Phase D memory_rebuild table_fill/all apply-plan prep evidence
 
 Run

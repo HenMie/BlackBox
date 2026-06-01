@@ -152,7 +152,7 @@ def test_runtime_contract_dual_completion_language_missing_fails_audit():
     summary = _summary(
         module,
         runtime_job_queue_contracts=runtime_contracts.replace(
-            "forbidden: a future Rust restore executor must not run in parallel with Python restore_user_task for the same restore AsyncJob/filename",
+            "forbidden: Rust restore executor and Python restore_user_task must not run in parallel for the same restore AsyncJob/filename",
             "parallel restore workers may run",
             1,
         ),
