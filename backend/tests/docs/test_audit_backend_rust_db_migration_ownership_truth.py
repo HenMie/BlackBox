@@ -49,6 +49,156 @@ def test_repo_db_migration_ownership_truth_audit_is_ready():
     assert summary["schema_cutover_ready"] is False
     assert "Alembic + Python SQLAlchemy Base.metadata" in summary["migration_authority"]["current_schema_truth"]
     assert "not migration owner" in summary["migration_authority"]["rust_sqlx_role"]
+    assert summary["db_migration_ownership_current"] == {
+        "db_migration_ownership_current_ready": False,
+        "approved_migration_owner_signoff_ready": False,
+        "sqlx_drift_check_current_ready": False,
+        "db_migration_dependency_chain_ready": False,
+        "db_migration_nonclaims_preserved": False,
+    }
+
+
+def _db_migration_ownership_summary(
+    *,
+    migration_owner_signoff: dict | None = None,
+    sqlx_drift_check: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "migration_owner_signoff": migration_owner_signoff
+        or {
+            "ready": True,
+            "approver": "external-db-reviewer",
+            "verdict": "approved",
+            "evidence_ref": "db-migration/approval.json",
+        },
+        "sqlx_drift_check": sqlx_drift_check
+        or {
+            "ready": True,
+            "evidence_ref": "db-migration/sqlx-drift-check.json",
+        },
+        "stop_line": stop_line
+        or {
+            "migration_owner_adr_approved": True,
+            "sqlx_drift_check_ready": True,
+            "rollback_compatible_policy_ready": True,
+            "route_owner_manifest_db_rows_ready": True,
+            "python_rollback_compatibility_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove runtime/scheduler handoff.",
+            "It does not prove storage/artifact handoff.",
+            "It does not prove Python retirement.",
+            "It does not allow destructive Rust-only migrations before Python retirement.",
+        ],
+    }
+
+
+def test_db_migration_ownership_summary_can_satisfy_ownership_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        db_migration_ownership_summary=_db_migration_ownership_summary(),
+    )
+
+    assert summary["db_migration_ownership_current"] == {
+        "db_migration_ownership_current_ready": True,
+        "approved_migration_owner_signoff_ready": True,
+        "sqlx_drift_check_current_ready": True,
+        "db_migration_dependency_chain_ready": True,
+        "db_migration_nonclaims_preserved": True,
+    }
+    assert summary["schema_cutover_ready"] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is True
+
+
+def test_db_migration_ownership_summary_rejects_missing_approver():
+    module = _load_module()
+    summary = _summary(
+        module,
+        db_migration_ownership_summary=_db_migration_ownership_summary(
+            migration_owner_signoff={
+                "ready": True,
+                "approver": "",
+                "verdict": "approved",
+                "evidence_ref": "db-migration/approval.json",
+            },
+        ),
+    )
+
+    assert summary["db_migration_ownership_current"][
+        "approved_migration_owner_signoff_ready"
+    ] is False
+    assert summary["db_migration_ownership_current"][
+        "db_migration_ownership_current_ready"
+    ] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is True
+
+
+def test_db_migration_ownership_summary_rejects_missing_drift_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        db_migration_ownership_summary=_db_migration_ownership_summary(
+            sqlx_drift_check={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["db_migration_ownership_current"][
+        "sqlx_drift_check_current_ready"
+    ] is False
+    assert summary["db_migration_ownership_current"][
+        "db_migration_ownership_current_ready"
+    ] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is True
+
+
+def test_db_migration_ownership_summary_rejects_missing_rollback_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        db_migration_ownership_summary=_db_migration_ownership_summary(
+            stop_line={
+                "migration_owner_adr_approved": True,
+                "sqlx_drift_check_ready": True,
+                "rollback_compatible_policy_ready": False,
+                "route_owner_manifest_db_rows_ready": True,
+                "python_rollback_compatibility_ready": True,
+            },
+        ),
+    )
+
+    assert summary["db_migration_ownership_current"][
+        "db_migration_dependency_chain_ready"
+    ] is False
+    assert summary["db_migration_ownership_current"][
+        "db_migration_ownership_current_ready"
+    ] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is True
+
+
+def test_db_migration_ownership_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        db_migration_ownership_summary=_db_migration_ownership_summary(
+            non_claims=["DB migration approval proves Python retirement."],
+        ),
+    )
+
+    assert summary["db_migration_ownership_current"][
+        "db_migration_nonclaims_preserved"
+    ] is False
+    assert summary["db_migration_ownership_current"][
+        "db_migration_ownership_current_ready"
+    ] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is True
 
 
 def test_missing_alembic_base_metadata_binding_fails_audit():

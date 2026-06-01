@@ -19,6 +19,9 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+DB_MIGRATION_OWNERSHIP_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/db-migration-ownership-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -41,6 +44,15 @@ def ensure_artifact_dir(path: Path | None) -> Path:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -182,6 +194,83 @@ def audit_repo_truth_sources(
     }
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def db_migration_ownership_current_summary_gates(
+    ownership_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not ownership_summary:
+        return {
+            "db_migration_ownership_current_ready": False,
+            "approved_migration_owner_signoff_ready": False,
+            "sqlx_drift_check_current_ready": False,
+            "db_migration_dependency_chain_ready": False,
+            "db_migration_nonclaims_preserved": False,
+        }
+
+    signoff_ready = _approval_ref_ready(
+        ownership_summary.get("migration_owner_signoff")
+    )
+    drift_check_ready = _evidence_ref_ready(ownership_summary.get("sqlx_drift_check"))
+
+    stop_line = ownership_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("migration_owner_adr_approved") is True
+        and stop_line.get("sqlx_drift_check_ready") is True
+        and stop_line.get("rollback_compatible_policy_ready") is True
+        and stop_line.get("route_owner_manifest_db_rows_ready") is True
+        and stop_line.get("python_rollback_compatibility_ready") is True
+    )
+
+    non_claims = " ".join(ownership_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove runtime/scheduler handoff." in non_claims
+        and "It does not prove storage/artifact handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+        and "It does not allow destructive Rust-only migrations before Python retirement."
+        in non_claims
+    )
+    current_ready = (
+        signoff_ready
+        and drift_check_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "db_migration_ownership_current_ready": current_ready,
+        "approved_migration_owner_signoff_ready": signoff_ready,
+        "sqlx_drift_check_current_ready": drift_check_ready,
+        "db_migration_dependency_chain_ready": dependency_ready,
+        "db_migration_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     adr: str,
@@ -190,6 +279,7 @@ def build_summary(
     phase5_blockers: str,
     readme: str,
     verification_evidence: str,
+    db_migration_ownership_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     alembic_checks = audit_alembic_env(alembic_env)
     rust_sqlx = audit_rust_sqlx_usage()
@@ -199,6 +289,9 @@ def build_summary(
         phase5_blockers=phase5_blockers,
         readme=readme,
         verification_evidence=verification_evidence,
+    )
+    db_migration_ownership_current = db_migration_ownership_current_summary_gates(
+        db_migration_ownership_summary
     )
     schema_cutover_ready = False
     stop_line = {
@@ -223,13 +316,18 @@ def build_summary(
             "phase5_blockers": "docs/backend-rust/phase5-decommission-blockers-20260329.md",
             "readme": "docs/backend-rust/README.md",
             "verification_evidence": "docs/backend-rust/verification-evidence.md",
+            "db_migration_ownership_current_summary": (
+                ".omx/artifacts/db-migration-ownership-current/summary.json"
+            ),
         },
         "checks": {
             "adr": adr_checks,
             "alembic_env": alembic_checks,
             "rust_sqlx": rust_sqlx,
             "repo_truth": truth_checks,
+            "db_migration_ownership_current": db_migration_ownership_current,
         },
+        "db_migration_ownership_current": db_migration_ownership_current,
         "schema_cutover_ready": schema_cutover_ready,
         "migration_authority": {
             "current_schema_truth": "Alembic + Python SQLAlchemy Base.metadata",
@@ -261,6 +359,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         readme=_read(README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        db_migration_ownership_summary=_read_json_if_exists(
+            DB_MIGRATION_OWNERSHIP_CURRENT_SUMMARY
+        ),
     )
     (artifact_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"[db-migration-ownership-truth] wrote {artifact_dir / 'summary.json'}")
