@@ -1308,20 +1308,14 @@ mod tests {
             filename: "regular.tar.gz".to_string(),
             path: regular.clone(),
         };
-        assert_eq!(
-            remove_cleanup_candidate_file(&regular_candidate).expect("remove should succeed"),
-            true
-        );
+        assert!(remove_cleanup_candidate_file(&regular_candidate).expect("remove should succeed"));
         assert!(!regular.exists());
 
         let missing_candidate = CleanupCandidateFile {
             filename: "missing.tar.gz".to_string(),
             path: root.join("missing.tar.gz"),
         };
-        assert_eq!(
-            remove_cleanup_candidate_file(&missing_candidate).expect("missing should be ok"),
-            false
-        );
+        assert!(!remove_cleanup_candidate_file(&missing_candidate).expect("missing should be ok"));
 
         let dir_path = root.join("directory.tar.gz");
         std::fs::create_dir_all(&dir_path).expect("directory should exist");
@@ -1329,9 +1323,8 @@ mod tests {
             filename: "directory.tar.gz".to_string(),
             path: dir_path.clone(),
         };
-        assert_eq!(
-            remove_cleanup_candidate_file(&directory_candidate).expect("dir should be skipped"),
-            false
+        assert!(
+            !remove_cleanup_candidate_file(&directory_candidate).expect("dir should be skipped")
         );
         assert!(dir_path.is_dir());
 
@@ -1347,9 +1340,8 @@ mod tests {
                 filename: "symlink.tar.gz".to_string(),
                 path: symlink_path.clone(),
             };
-            assert_eq!(
-                remove_cleanup_candidate_file(&symlink_candidate).expect("symlink should skip"),
-                false
+            assert!(
+                !remove_cleanup_candidate_file(&symlink_candidate).expect("symlink should skip")
             );
             assert!(
                 symlink_path.exists(),

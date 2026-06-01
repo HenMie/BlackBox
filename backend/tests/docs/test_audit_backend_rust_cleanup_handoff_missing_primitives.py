@@ -104,6 +104,46 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
     )
     assert backup_evidence["job_id"] == "c6c83981-d287-4f81-a9f9-2467fbe7297a"
     assert "does not prove global cleanup authority handoff" in backup_evidence["non_claim"]
+    export_evidence = summary["per_artifact_cleanup_evidence"]["export_artifact"]
+    assert export_evidence["old_cleanup_path_disabled_ready"] is True
+    assert (
+        export_evidence["evidence"]
+        == ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
+    )
+    assert export_evidence["candidate_only"] is True
+    assert "does not prove the published accepted export artifact cleanup path" in export_evidence[
+        "non_claim"
+    ]
+    restore_evidence = summary["per_artifact_cleanup_evidence"]["restore_artifact"]
+    assert restore_evidence["restore_no_dual_consumer_guard_ready"] is True
+    assert restore_evidence["python_old_restore_consumer_shutdown_guard_ready"] is True
+    assert restore_evidence["restore_handoff_evidence_packet_ready"] is True
+    assert restore_evidence["python_old_restore_consumer_shutdown_proof_ready"] is False
+    assert restore_evidence["old_cleanup_path_disabled_ready"] is False
+    assert (
+        restore_evidence["evidence"]
+        == "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+    )
+    assert (
+        restore_evidence["handoff_evidence"]
+        == "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
+    )
+    assert "guard-only" in summary["per_artifact_cleanup_evidence"][
+        "global_cleanup_authority"
+    ]["reason"]
+    assert "unit-level old-consumer shutdown guard" in restore_evidence["non_claim"]
+    assert "proof-gate is packet-only" in restore_evidence["non_claim"]
+    assert "does not prove live restore Python old-consumer shutdown proof" in restore_evidence[
+        "non_claim"
+    ]
+    assert restore_evidence["required_next_evidence"] == [
+        "restore_executor_live_handoff_evidence",
+        "python_old_restore_consumer_shutdown_proof",
+        "queue_drain_no_dual_consumer_observation",
+        "rollback_after_rust_restore_effects",
+        "external_storage_signoff_verdict",
+        "route_owner_manifest_storage_flip",
+    ]
     assert (
         summary["per_artifact_cleanup_evidence"]["global_cleanup_authority"][
             "old_cleanup_path_disabled_ready"
@@ -146,6 +186,23 @@ def test_cleanup_handoff_evidence_gate_missing_old_cleanup_matrix_fails_audit():
         cleanup_handoff_evidence_rs=cleanup_source.replace(
             "old_cleanup_path_disabled_observations",
             "old_cleanup_path_disabled_summary",
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_handoff_evidence_gate_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_handoff_evidence_gate_missing_per_artifact_status_fails_audit():
+    module = _load_module()
+    cleanup_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_evidence_rs=cleanup_source.replace(
+            "artifact_class_evidence",
+            "artifact_class_summary",
         ),
     )
 
@@ -304,7 +361,6 @@ def test_tmp_drill_helper_missing_candidate_scaffold_expression_fails_audit():
         tmp_drill_helper=helper.replace(
             "--include-rust-cleanup-owner-candidate-mounts",
             "--include-rust-storage-mounts",
-            1,
         ),
     )
 
@@ -334,7 +390,7 @@ def test_readme_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner\n   candidate mount scaffold, optional Rust artifact-worker storage scaffold,\n   and optional resolved compose storage visibility",
+            "optional Rust cleanup-owner\n   candidate mount scaffold, optional Rust artifact-worker storage scaffold,\n   optional resolved compose storage visibility, and optional live docker\n   inspect storage visibility",
             "candidate mount scaffold with optional compose visibility",
             1,
         ),
@@ -352,7 +408,7 @@ def test_verification_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional Rust cleanup-owner candidate\nmount scaffold, optional Rust artifact-worker storage scaffold, and optional\nresolved compose storage visibility as preparation context rather than live\ndocker inspect evidence or owner-switch proof",
+            "optional resolved compose storage visibility as preparation context rather\nthan live docker inspect evidence or owner-switch proof. Treat optional live\ndocker inspect storage visibility as mount evidence only rather than\nartifact-write proof, Python stop-writing proof, rollback proof, or\nowner-switch proof",
             "optional compose visibility exists",
             1,
         ),
@@ -369,17 +425,25 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     first = summary["missing_primitives"][0]["current_repo_truth"]
     assert "Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds" in first
     assert "scaffold-only compose shape" in first
-    assert "no live docker inspect evidence" in first
-    assert "shipped-worker artifact proof" in first
+    assert "live docker inspect shared-storage mount evidence" in first
+    assert "fresh cleanup-owner export artifact cleanup-disabled candidate" in first
+    assert "export-only" in first
+    assert "every-class owner-write proof" in first
+    assert "remain missing" in first
     assert "Python stop-writing proof" in first
-    assert "owner-switch proof exists yet" in first
+    assert "not storage/artifact owner-switch proof" in first
     assert summary["ready_now_next_steps"][0].startswith(
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only"
     )
-    assert "only as preparation context" in summary["ready_now_next_steps"][1]
+    assert "only as partial preparation/evidence" in summary["ready_now_next_steps"][1]
     assert "Rust artifact-worker storage scaffold" in summary["ready_now_next_steps"][1]
     assert "resolved compose storage visibility" in summary["ready_now_next_steps"][1]
-    assert "shipped-worker artifact proof" in summary["ready_now_next_steps"][1]
+    assert "live docker inspect storage visibility" in summary["ready_now_next_steps"][1]
+    assert "fresh cleanup-owner export cleanup-disabled candidate" in summary[
+        "ready_now_next_steps"
+    ][1]
+    assert "every-class artifact proof" in summary["ready_now_next_steps"][1]
+    assert "one export-only cleanup-disabled candidate" in summary["ready_now_next_steps"][2]
 
 
 def test_backup_cleanup_disabled_window_evidence_missing_keeps_per_artifact_gate_false(monkeypatch):

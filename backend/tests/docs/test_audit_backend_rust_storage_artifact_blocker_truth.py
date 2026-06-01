@@ -321,7 +321,7 @@ def test_phase5_blocker_missing_tmp_compose_scope_statement_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\n  compose stack, whose worker bind-mounts\n  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\n  compose stack, whose Python and Rust storage-visible services all\n  bind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage`\n  in `docker inspect`.\n",
             "",
             1,
         ),
@@ -375,7 +375,7 @@ def test_phase5_blocker_missing_storage_visibility_split_statement_fails_audit()
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n  `/app/backend/storage`, while the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing\n  the same `/app/backend/storage` bind mount source in `docker inspect`.\n",
             "",
             1,
         ),
@@ -561,7 +561,11 @@ def test_readme_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate mount scaffold\n   remains preparation-only context and the optional resolved compose storage\n   visibility remains scaffold-only compose shape rather than live docker\n   inspect evidence or owner-switch proof",
+            "optional Rust cleanup-owner candidate scaffold remains preparation-only\n"
+            "   context rather than live docker inspect evidence, the optional resolved compose\n"
+            "   storage visibility remains scaffold-only compose shape rather than live\n"
+            "   docker inspect evidence, and therefore there is still no truthful live\n"
+            "   cleanup-handoff proof runner.",
             "optional compose visibility exists",
             1,
         ),
@@ -577,7 +581,16 @@ def test_readme_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "That same refresh also records the current Python storage-visible services\n   `blackbox-rust-drill-blackbox-api-1`,\n   `blackbox-rust-drill-blackbox-worker-1`, and\n   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n   `/app/backend/storage`, while the current Rust services\n   `blackbox-rust-drill-blackbox-rust-api-1`,\n   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n   `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "That same refresh records the current Python storage-visible services\n"
+            "   `blackbox-rust-drill-blackbox-api-1`,\n"
+            "   `blackbox-rust-drill-blackbox-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n"
+            "   `blackbox-rust-drill-blackbox-rust-api-1`,\n"
+            "   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1`,\n"
+            "   `blackbox-rust-drill-blackbox-rust-export-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-rust-backup-worker-1` all sharing the same\n"
+            "   `/app/backend/storage` bind mount source in `docker inspect`.\n",
             "",
             1,
         ),
@@ -807,9 +820,9 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "It also keeps the current shared-storage visibility\nexplicit: the Python storage-visible services and the current Rust services\nall share `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` in\n`docker inspect`.",
             "different storage visibility summary",
-            1,
+            2,
         ),
     )
 
@@ -825,9 +838,9 @@ def test_verification_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional resolved compose storage visibility as scaffold-only compose shape",
+            "The optional Rust cleanup owner candidate mount scaffold only makes the\nrepo-side override shape express candidate Rust storage visibility for future\ndrills. The optional Rust export/backup/restore artifact worker storage scaffold only\nmakes the repo-side override shape express the shared-storage precondition\nacross Rust public artifact serving, Rust artifact workers, and Python\nrollback/discoverability services for a later isolated shipped-worker artifact\nproof. The optional resolved compose storage visibility only records the\nscaffold-only compose shape for that generated pair; none of these options by\nitself flips owner truth, proves live shipped-worker artifact writes, proves\nPython stop-writing, disables Python cleanup, or creates rollback evidence.",
             "optional compose visibility exists",
-            1,
+            2,
         ),
     )
 
@@ -875,7 +888,7 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional Rust cleanup-owner candidate mount scaffold and optional Rust artifact-worker storage scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
+            "The optional Rust cleanup-owner candidate scaffold\nremains preparation-only context, the optional resolved compose storage\nvisibility remains scaffold-only compose shape rather than live docker inspect\nevidence, and the optional live docker inspect shared-storage mount evidence is\nmount evidence only rather than artifact-write proof, Python stop-writing proof,\nrollback proof, cleanup-handoff completion, or storage/artifact ownership\ntransfer.",
             "optional Rust cleanup-owner candidate mount scaffold",
             1,
         ),

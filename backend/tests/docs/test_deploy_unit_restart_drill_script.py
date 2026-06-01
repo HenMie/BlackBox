@@ -35,6 +35,7 @@ def test_runtime_services_match_current_split_runtime_units():
         "blackbox-rust-memory-rebuild-worker",
         "blackbox-rust-export-worker",
         "blackbox-rust-backup-worker",
+        "blackbox-rust-restore-worker",
         "blackbox-gateway",
     ]
     assert module.DEPENDENCY_SERVICES == ["postgres", "redis"]
@@ -136,12 +137,14 @@ def test_parse_service_image_overrides_maps_service_to_image_ref():
         [
             "blackbox-api=chouann/blackbox-api:v0.2.7",
             "blackbox-gateway=chouann/blackbox-gateway:v0.2.7",
+            "blackbox-rust-restore-worker=chouann/blackbox-rust-restore-worker:v0.2.7",
         ]
     )
 
     assert parsed == {
         "blackbox-api": "chouann/blackbox-api:v0.2.7",
         "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
+        "blackbox-rust-restore-worker": "chouann/blackbox-rust-restore-worker:v0.2.7",
     }
 
 
@@ -156,7 +159,7 @@ def test_service_image_overrides_for_git_tag_builds_per_service_refs():
     module = _load_module()
 
     overrides = module.service_image_overrides_for_git_tag(
-        ["blackbox-api", "blackbox-gateway"],
+        ["blackbox-api", "blackbox-gateway", "blackbox-rust-restore-worker"],
         git_tag="v0.2.8",
         image_namespace="chouann",
     )
@@ -164,6 +167,7 @@ def test_service_image_overrides_for_git_tag_builds_per_service_refs():
     assert overrides == {
         "blackbox-api": "chouann/blackbox-api:0.2.8",
         "blackbox-gateway": "chouann/blackbox-gateway:0.2.8",
+        "blackbox-rust-restore-worker": "chouann/blackbox-rust-restore-worker:0.2.8",
     }
 
 

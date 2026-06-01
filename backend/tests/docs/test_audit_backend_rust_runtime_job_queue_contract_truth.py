@@ -246,7 +246,7 @@ def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
     summary = _summary(
         module,
         runtime_job_queue_fixture=fixture.replace(
-            "Exact restore trigger ingress is not restore runtime",
+            "Default exact restore trigger ingress remains Python restore runtime unless RUST_RESTORE_EXECUTOR_ENABLED is explicitly enabled",
             "restore trigger details are elsewhere",
             1,
         ),
@@ -642,7 +642,7 @@ def test_diary_service_missing_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_candidate_write_missing_restore_taskiq_payload_fails_audit():
+def test_candidate_write_missing_python_restore_taskiq_payload_fails_audit():
     module = _load_module()
     candidate_write = (
         REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
@@ -650,8 +650,8 @@ def test_candidate_write_missing_restore_taskiq_payload_fails_audit():
     summary = _summary(
         module,
         candidate_write_rs=candidate_write.replace(
-            'RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
-            'RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute"',
+            'PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
+            'PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute"',
             1,
         ),
     )

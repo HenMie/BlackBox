@@ -232,7 +232,16 @@ def test_phase5_blocker_matrix_keeps_cleanup_disablement_scaffold_narrow():
     content = _read(BLOCKERS_PATH)
     normalized = " ".join(content.split())
 
-    assert "`backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with" in content
+    assert (
+        "`backend/app/config.py` now exposes `RUST_STORAGE_CLEANUP_OWNER_ENABLED` "
+        "with default `False`"
+        in normalized
+    )
+    assert (
+        "`backend/app/config.py` still exposes `PYTHON_STORAGE_CLEANUP_ENABLED` "
+        "with default `True`"
+        in normalized
+    )
     assert "`cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`" in content
     assert (
         "That default-enabled scaffold is not old-cleaner disablement proof or "
@@ -256,8 +265,9 @@ def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
     )
     assert (
         "That recorded probe is specific to the current `blackbox-rust-drill` "
-        "tmp compose stack, whose worker bind-mounts "
-        "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
+        "tmp compose stack, whose Python and Rust storage-visible services all "
+        "bind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` "
+        "in `docker inspect`."
         in normalized
     )
     assert ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/" in content

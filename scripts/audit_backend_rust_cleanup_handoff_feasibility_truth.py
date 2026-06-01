@@ -399,7 +399,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does not prove DB metadata orphan absence",
             "still no cleanup-handoff runner",
             "optional Rust cleanup-owner candidate scaffold remains preparation-only context rather than live docker inspect evidence",
-            "optional resolved compose storage visibility remains scaffold-only compose shape",
+            "optional resolved compose storage visibility remains scaffold-only compose shape rather than live docker inspect evidence",
             "no truthful live cleanup-handoff proof runner can be claimed yet.",
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(

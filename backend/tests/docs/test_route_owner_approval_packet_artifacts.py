@@ -145,7 +145,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         in content
     )
     assert (
-        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack Python-vs-Rust storage visibility confirmation, and any extra artifact compatibility requirements"
+        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack shared-storage visibility confirmation, and any extra artifact compatibility requirements"
         in content
     )
     assert (
@@ -153,7 +153,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         in content
     )
     assert (
-        "adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split"
+        "adds the fresh healthy-at-probe refresh plus the current shared-storage visibility evidence"
         in content
     )
     assert (

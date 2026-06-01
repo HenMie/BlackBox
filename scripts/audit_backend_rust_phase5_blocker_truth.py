@@ -137,8 +137,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "The broad public `/api` blocker now also points back to executable",
             "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
-            "default public `/api` gateway surface still lands on Python",
-            "auth, the token usage public read/manual aggregate prefix, and the narrow backup public-read GET family remain route-family-specific hybrid exceptions only",
+            "the default public `/api` gateway surface still lands on Python",
+            "route-family-specific exceptions only, not broad public `/api` ownership",
         ),
         "indexes_auth_review_evidence": _has_all(
             auth_row["Exact repo evidence"],
@@ -208,9 +208,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "current API tail no longer showed",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
             "the current Python storage-visible services",
-            "still bind-mounting `/app/backend/storage`",
-            "the current Rust services",
-            "have no `/app/backend/storage` bind mount in `docker inspect`",
+            "plus current Rust services",
+            "all sharing the same `/app/backend/storage` bind mount source in `docker inspect`",
             "same-stack Python cleanup probe as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
@@ -333,11 +332,13 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | Python | production | Python | Python | "
             "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write "
-            "internal helpers | hybrid (Rust candidate_write MediaAsset upload/delete "
-            "helpers plus list/lookup truth; Python fallback/generated-image runtime) | Python | "
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
+            "GET/OPTIONS → Rust) | production metadata-list exception with candidate_write "
+            "internal helpers | hybrid (Rust metadata-list read plus candidate_write "
+            "MediaAsset upload/delete helpers and list/lookup truth; Python public "
+            "writes/file-serving/generated-image runtime) | Python | n/a | Python "
+            "(Rust candidate_write file write/delete/visibility prep only; no storage "
+            "handoff) | Python | Gateway:",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -366,7 +367,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
             "`audit_backend_rust_python_retirement_blocker_truth.py`",
-            "including the same-stack repaired cleanup live boot/repair operational context plus the fresh healthy-at-probe refresh and the current Python-vs-Rust storage visibility split that still sit beneath the storage/artifact blocker chain as operational context only rather than handoff proof",
+            "including the same-stack repaired cleanup live boot/repair operational context plus the fresh healthy-at-probe refresh and the current shared-storage visibility evidence that still sit beneath the storage/artifact blocker chain as operational context only rather than handoff proof",
         ),
         "keeps_phase5_index_truthful": _has_all(
             normalized,
@@ -406,7 +407,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_python_retirement_blocker_truth.py",
             "same-stack repaired cleanup live boot/repair operational context",
             "fresh healthy-at-probe refresh",
-            "Python-vs-Rust storage visibility split",
+            "shared-storage visibility evidence",
             "operational context only beneath the storage/artifact blocker chain",
             "job-runtime/scheduler blocker decomposition",
         ),

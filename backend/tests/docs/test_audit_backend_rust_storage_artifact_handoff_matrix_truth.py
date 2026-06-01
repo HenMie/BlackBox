@@ -112,7 +112,7 @@ def test_fixture_missing_restore_executor_stop_line_fails_audit():
     summary = _summary(
         module,
         storage_handoff_fixture=fixture.replace(
-            '"rust_restore_executor",',
+            '"restore_executor_live_handoff_evidence",',
             '"restore_executor_details_tracked_elsewhere",',
             1,
         ),

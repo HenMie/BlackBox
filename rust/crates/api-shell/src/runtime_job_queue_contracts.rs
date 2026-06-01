@@ -119,7 +119,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 dead_letter: "not proven in Rust runtime".to_string(),
                 rollback_target: "Python POST /api/v1/data/restore router and restore_user_task".to_string(),
                 in_flight_rollback_policy: "drain: already-enqueued Python restore_user_task jobs remain on Python; disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ".to_string(),
-                dual_completion_window: "forbidden: a future Rust restore executor must not run in parallel with Python restore_user_task for the same restore AsyncJob/filename".to_string(),
+                dual_completion_window: "forbidden: Rust restore executor and Python restore_user_task must not run in parallel for the same restore AsyncJob/filename".to_string(),
                 stop_line: "Default exact restore trigger ingress remains Python restore runtime unless RUST_RESTORE_EXECUTOR_ENABLED is explicitly enabled; trigger ingress alone is not storage/artifact rollback handoff or broad /api cutover.".to_string(),
             },
             RuntimeJobQueueContract {

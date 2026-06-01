@@ -139,12 +139,13 @@ use crate::{
     ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
-    RestoreErrorContracts, RestoreErrorDetailContract, RestoreRuntimeCloseoutPlan,
-    RestoreStartContracts, RestoreStartMaterializeRequest, RestoreUploadStageResult,
-    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeJobQueueMetric,
-    RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload,
-    RuntimeProductionConfigSummary, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
-    RuntimeStatePayload, SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
+    RestoreErrorContracts, RestoreErrorDetailContract, RestoreHandoffEvidenceDecision,
+    RestoreHandoffEvidenceInput, RestoreRuntimeCloseoutPlan, RestoreStartContracts,
+    RestoreStartMaterializeRequest, RestoreUploadStageResult, RuntimeDomainOwnershipContracts,
+    RuntimeJobQueueContracts, RuntimeJobQueueMetric, RuntimeJobQueueMetricNames,
+    RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
+    RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload, RuntimeStatePayload,
+    SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
     SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
     SettingsModelPresetValidationResponseContract, StickerContracts,
     StorageArtifactHandoffContracts, UserProfileContracts, WorkerHandoffEvidenceDecision,
@@ -161,9 +162,10 @@ use crate::{
     create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
     delete_media_upload, error_report_contracts, evaluate_cleanup_handoff_evidence,
     evaluate_error_log_cleanup_handoff_evidence,
-    evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_scheduler_handoff_evidence,
-    evaluate_worker_handoff_evidence, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_restore_handoff_evidence,
+    evaluate_scheduler_handoff_evidence, evaluate_worker_handoff_evidence,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -237,11 +239,13 @@ pub struct AppState {
     pub max_upload_size_mb: u32,
     pub provider_validation_public_https_only: bool,
     pub openai_compat_litellm_enabled: bool,
+    pub storage_cleanup_owner_enabled: bool,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub restore_queue_name: String,
     pub moments_queue_name: String,
     pub moments_dead_letter_queue_name: String,
     pub diary_queue_name: String,
@@ -538,6 +542,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/worker/handoff/evaluate",
             post(candidate_write_worker_handoff_evaluate),
+        )
+        .route(
+            "/_internal/candidate-write/restore/handoff/evaluate",
+            post(candidate_write_restore_handoff_evaluate),
         )
         .route(
             "/_internal/candidate-write/error-log-cleanup/handoff/evaluate",
@@ -1010,6 +1018,7 @@ fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
         storage_path: state.storage_path.clone(),
         cors_origins: state.cors_origins.clone(),
         max_upload_size_mb: state.max_upload_size_mb,
+        storage_cleanup_owner_enabled: state.storage_cleanup_owner_enabled,
         auth_secret_configured: state.auth_settings.is_some(),
         encryption_key_configured: state.encryption_key_b64.is_some(),
         provider_validation_public_https_only: state.provider_validation_public_https_only,
@@ -1040,6 +1049,7 @@ async fn runtime_job_queue_metrics_for_state(state: &AppState) -> RuntimeJobQueu
         memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
         export_queue_name: state.export_queue_name.clone(),
         backup_queue_name: state.backup_queue_name.clone(),
+        restore_queue_name: state.restore_queue_name.clone(),
         moments_queue_name: state.moments_queue_name.clone(),
         moments_dead_letter_queue_name: state.moments_dead_letter_queue_name.clone(),
         diary_queue_name: state.diary_queue_name.clone(),
@@ -1219,11 +1229,13 @@ pub fn build_app_state_from_config(
         max_upload_size_mb: config.max_upload_size_mb,
         provider_validation_public_https_only: true,
         openai_compat_litellm_enabled: config.openai_compat_litellm_enabled,
+        storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
         task_queue_name: config.task_queue_name.clone(),
         memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
         memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
         export_queue_name: config.export_queue_name.clone(),
         backup_queue_name: config.backup_queue_name.clone(),
+        restore_queue_name: config.restore_queue_name.clone(),
         moments_queue_name: config.moments_queue_name.clone(),
         moments_dead_letter_queue_name: config.moments_dead_letter_queue_name.clone(),
         diary_queue_name: config.diary_queue_name.clone(),
@@ -1604,6 +1616,20 @@ async fn candidate_write_worker_handoff_evaluate(
         ));
     }
     Ok(Json(evaluate_worker_handoff_evidence(request)))
+}
+
+async fn candidate_write_restore_handoff_evaluate(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreHandoffEvidenceInput>,
+) -> Result<Json<RestoreHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "restore handoff evaluation is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    Ok(Json(evaluate_restore_handoff_evidence(request)))
 }
 
 async fn candidate_write_error_log_cleanup_handoff_evaluate(
@@ -3322,11 +3348,13 @@ impl AppState {
             max_upload_size_mb: 50,
             provider_validation_public_https_only: true,
             openai_compat_litellm_enabled: false,
+            storage_cleanup_owner_enabled: false,
             task_queue_name: "taskiq".to_string(),
             memory_writeback_queue_name: "rust-memory-writeback".to_string(),
             memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
             export_queue_name: "rust-export-artifact".to_string(),
             backup_queue_name: "rust-backup-artifact".to_string(),
+            restore_queue_name: "rust-restore-artifact".to_string(),
             moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
             moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
                 .to_string(),
@@ -4089,6 +4117,7 @@ mod tests {
         assert_eq!(payload.runtime_mode, "shadow");
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
+        assert!(!payload.production_config.storage_cleanup_owner_enabled);
         assert_eq!(
             payload.candidate_domains,
             vec![
@@ -4128,6 +4157,7 @@ mod tests {
         assert_eq!(payload.runtime_mode, "candidate_write");
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
+        assert!(!payload.production_config.storage_cleanup_owner_enabled);
         let backup_restore_followup = payload
             .ownership_surfaces
             .iter()
@@ -4153,11 +4183,15 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
 
-        assert_eq!(contracts.len(), 15);
+        assert_eq!(contracts.len(), 16);
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
             .expect("restore_trigger_to_python_taskiq queue contract should exist");
+        let restore_artifact = contracts
+            .iter()
+            .find(|contract| contract.domain == "restore_artifact_execute")
+            .expect("restore_artifact_execute queue contract should exist");
         let scheduler = contracts
             .iter()
             .find(|contract| contract.domain == "python_scheduler_cron_domains")
@@ -4184,7 +4218,18 @@ mod tests {
             restore_trigger.consumer_owner,
             "python TaskIQ restore worker"
         );
-        assert!(restore_trigger.stop_line.contains("not restore runtime"));
+        assert!(
+            restore_trigger
+                .stop_line
+                .contains("RUST_RESTORE_EXECUTOR_ENABLED")
+        );
+        assert_eq!(restore_artifact.queue, "rust-restore-artifact");
+        assert_eq!(restore_artifact.task_name, "rust.restore.execute");
+        assert!(
+            restore_artifact
+                .stop_line
+                .contains("flag-gated Rust worker path")
+        );
         assert_eq!(scheduler.producer_owner, "python TaskIQ scheduler");
         assert!(
             scheduler
@@ -4497,6 +4542,10 @@ mod tests {
         assert_eq!(json["runtime_mode"], "read_only_parity");
         assert_eq!(json["write_owner"], "python");
         assert_eq!(json["production_write_allowed"], false);
+        assert_eq!(
+            json["production_config"]["storage_cleanup_owner_enabled"],
+            false
+        );
         assert_eq!(
             json["candidate_domains"],
             serde_json::json!([
@@ -6096,6 +6145,10 @@ mod tests {
             .iter()
             .find(|contract| contract["domain"] == "restore_trigger_to_python_taskiq")
             .expect("restore_trigger_to_python_taskiq queue contract should exist");
+        let restore_artifact_queue = runtime_queue_contracts
+            .iter()
+            .find(|contract| contract["domain"] == "restore_artifact_execute")
+            .expect("restore_artifact_execute queue contract should exist");
         let scheduler_queue = runtime_queue_contracts
             .iter()
             .find(|contract| contract["domain"] == "python_scheduler_cron_domains")
@@ -6116,6 +6169,8 @@ mod tests {
             restore_trigger_queue["consumer_owner"],
             "python TaskIQ restore worker"
         );
+        assert_eq!(restore_artifact_queue["queue"], "rust-restore-artifact");
+        assert_eq!(restore_artifact_queue["task_name"], "rust.restore.execute");
         assert_eq!(scheduler_queue["producer_owner"], "python TaskIQ scheduler");
         assert_eq!(
             scheduler_lock_queue["task_name"],
@@ -13134,6 +13189,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_evaluates_candidate_write_restore_handoff_evidence_with_stop_line() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "domain": "restore_artifact",
+            "worker_handoff_evidence": {
+                "domain": "restore_executor",
+                "rust_worker_runtime_evidence": "",
+                "reliable_queue_or_visibility_timeout_evidence": "",
+                "retry_dead_letter_policy_evidence": "",
+                "python_old_consumer_shutdown_evidence": "",
+                "queue_drain_observation": {
+                    "rust_ready_queue_name": "",
+                    "rust_ready_queue_depth": 1,
+                    "rust_processing_queue_name": "",
+                    "rust_processing_queue_depth": 1,
+                    "rust_dead_letter_queue_name": "",
+                    "rust_dead_letter_queue_depth_observed": false,
+                    "old_owner_queue_name": "",
+                    "old_owner_domain_depth": 1,
+                    "old_owner_domain_filter_evidence": ""
+                },
+                "no_dual_consumer_observation": {
+                    "rust_consumer_identity": "",
+                    "python_consumer_identity": "",
+                    "python_consumer_stopped": false,
+                    "rust_consumer_single_owner": false,
+                    "evidence_ref": ""
+                },
+                "status_closeout_parity_evidence": "",
+                "in_flight_rollback_policy_evidence": "",
+                "rollback_target_evidence": ""
+            },
+            "restore_specific_evidence": {
+                "stage_and_swap_parity_evidence": "",
+                "import_restore_closeout_handoff_evidence": "",
+                "uploads_extraction_owner_transfer_evidence": "",
+                "rollback_after_rust_restore_effects_evidence": "",
+                "external_storage_signoff_evidence": "",
+                "route_owner_manifest_storage_flip_evidence": ""
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/handoff/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["restore_handoff_evidence_ready"], false);
+        assert_eq!(json["worker_handoff_evidence_ready"], false);
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("restore_executor worker handoff evidence is missing")
+                })
+        );
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| value.as_str() == Some("stage-and-swap parity evidence is missing"))
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Phase 3 decision evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("does not stop Python workers")
+        );
+    }
+
+    #[tokio::test]
     async fn router_evaluates_candidate_write_error_log_cleanup_handoff_evidence_with_stop_line() {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
         let body = serde_json::json!({
@@ -13272,6 +13419,23 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["cleanup_handoff_evidence_ready"], false);
+        assert_eq!(
+            json["artifact_class_evidence"][0]["artifact_class"],
+            "backup_artifact"
+        );
+        assert_eq!(json["artifact_class_evidence"][0]["rust_write_ready"], true);
+        assert_eq!(
+            json["artifact_class_evidence"][0]["rust_discover_or_serve_ready"],
+            true
+        );
+        assert_eq!(
+            json["artifact_class_evidence"][0]["old_owner_stop_writing_ready"],
+            false
+        );
+        assert_eq!(
+            json["artifact_class_evidence"][0]["artifact_class_cleanup_handoff_ready"],
+            false
+        );
         assert!(
             json["missing_evidence"]
                 .as_array()

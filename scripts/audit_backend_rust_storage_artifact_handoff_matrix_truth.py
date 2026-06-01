@@ -163,7 +163,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
         ),
         "restore_keeps_executor_import_uploads_stop_lines": _has_all(
             json.dumps(restore, sort_keys=True),
-            "rust_restore_executor",
+            "restore_executor_live_handoff_evidence",
+            "python_old_restore_consumer_shutdown_proof",
+            "queue_drain_no_dual_consumer_observation",
             "stage_and_swap_parity",
             "import_restore_closeout_handoff",
             "uploads_extraction_owner_transfer",

@@ -38,7 +38,7 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "memory_chat_summaries",
     "memory_events",
     "memory_visibility_config",
-    "memory_audit_logs",
+    "memory_audit_log",
     "ai_diary_entries",
     "token_usage_ledger",
     "token_usage_daily",
@@ -52,6 +52,12 @@ const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreArchiveInspection {
     pub data_json_tables: Vec<String>,
+    pub upload_file_entries: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreArchivePayload {
+    pub data_json: Value,
     pub upload_file_entries: Vec<String>,
 }
 
@@ -347,6 +353,52 @@ pub fn inspect_restore_archive(
     })
 }
 
+pub fn read_restore_archive_payload(
+    archive_path: impl AsRef<Path>,
+) -> Result<RestoreArchivePayload, RestoreArchiveInspectionError> {
+    let mut archive = open_restore_archive(archive_path.as_ref())?;
+    let mut data_json: Option<Value> = None;
+    let mut upload_file_entries = Vec::new();
+
+    let entries = archive
+        .entries()
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let entry_path: PathBuf = entry
+            .path()
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
+            .into_owned();
+        let normalized_path = normalize_archive_path(&entry_path);
+
+        if normalized_path == "data.json" {
+            let mut body = String::new();
+            entry
+                .read_to_string(&mut body)
+                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            data_json = Some(
+                serde_json::from_str(&body)
+                    .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
+            );
+            continue;
+        }
+
+        if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
+            validate_upload_archive_path(&normalized_path)?;
+            upload_file_entries.push(normalized_path);
+        }
+    }
+
+    let data_json = data_json.ok_or(RestoreArchiveInspectionError::MissingDataJson)?;
+    parse_data_json_object(data_json.clone())?;
+    upload_file_entries.sort();
+
+    Ok(RestoreArchivePayload {
+        data_json,
+        upload_file_entries,
+    })
+}
+
 pub fn plan_restore_import_from_archive(
     archive_path: impl AsRef<Path>,
 ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
@@ -537,10 +589,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
-        RestoreImportNormalizationPlan, RestoreImportPlan, RestoreImportTableRows,
-        RestoreStickerTagMigrationPlan, RestoreUploadStageResult, inspect_restore_archive,
-        plan_restore_archive_preflight, plan_restore_import_from_archive,
+        RESTORE_IMPORT_TABLES, RestoreArchiveInspection, RestoreArchiveInspectionError,
+        RestoreArchivePreflight, RestoreImportNormalizationPlan, RestoreImportPlan,
+        RestoreImportTableRows, RestoreStickerTagMigrationPlan, RestoreUploadStageResult,
+        inspect_restore_archive, plan_restore_archive_preflight, plan_restore_import_from_archive,
         stage_restore_upload_files,
     };
 
@@ -800,6 +852,15 @@ mod tests {
             RestoreArchiveInspectionError::InvalidDataTableRows("messages".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn restore_import_table_names_use_current_python_schema_table_names() {
+        assert!(RESTORE_IMPORT_TABLES.contains(&"memory_audit_log"));
+        assert!(
+            !RESTORE_IMPORT_TABLES.contains(&"memory_audit_logs"),
+            "restore import table list should not include stale memory audit table name"
+        );
     }
 
     #[test]

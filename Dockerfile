@@ -116,6 +116,10 @@ FROM runtime-base AS rust-backup-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-backup-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-backup-worker
 
+FROM runtime-base AS rust-restore-worker-runtime
+LABEL io.blackbox.runtime-unit="rust-restore-worker"
+ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker
+
 FROM runtime-base AS rust-maintenance-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-maintenance-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-maintenance-worker

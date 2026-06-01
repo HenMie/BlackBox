@@ -3842,26 +3842,30 @@ pub struct RedisCandidateWriteQueue {
     rust_restore_executor_enabled: bool,
 }
 
+pub struct RedisCandidateWriteQueueNames {
+    pub task_queue_name: String,
+    pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
+    pub backup_queue_name: String,
+    pub restore_queue_name: String,
+}
+
 impl RedisCandidateWriteQueue {
     pub fn new(
         redis_url: &str,
-        task_queue_name: impl Into<String>,
-        memory_writeback_queue_name: impl Into<String>,
-        memory_rebuild_queue_name: impl Into<String>,
-        export_queue_name: impl Into<String>,
-        backup_queue_name: impl Into<String>,
-        restore_queue_name: impl Into<String>,
+        queue_names: RedisCandidateWriteQueueNames,
         rust_restore_executor_enabled: bool,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
             client,
-            task_queue_name: task_queue_name.into(),
-            memory_writeback_queue_name: memory_writeback_queue_name.into(),
-            memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
-            export_queue_name: export_queue_name.into(),
-            backup_queue_name: backup_queue_name.into(),
-            restore_queue_name: restore_queue_name.into(),
+            task_queue_name: queue_names.task_queue_name,
+            memory_writeback_queue_name: queue_names.memory_writeback_queue_name,
+            memory_rebuild_queue_name: queue_names.memory_rebuild_queue_name,
+            export_queue_name: queue_names.export_queue_name,
+            backup_queue_name: queue_names.backup_queue_name,
+            restore_queue_name: queue_names.restore_queue_name,
             rust_restore_executor_enabled,
         })
     }
@@ -5996,12 +6000,14 @@ pub fn build_live_candidate_write_service(
     let repo = SqlxCandidateWriteRepository::new(pool.clone());
     let queue = RedisCandidateWriteQueue::new(
         &config.redis_url,
-        config.task_queue_name.clone(),
-        config.memory_writeback_queue_name.clone(),
-        config.memory_rebuild_queue_name.clone(),
-        config.export_queue_name.clone(),
-        config.backup_queue_name.clone(),
-        config.restore_queue_name.clone(),
+        RedisCandidateWriteQueueNames {
+            task_queue_name: config.task_queue_name.clone(),
+            memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
+            memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
+            export_queue_name: config.export_queue_name.clone(),
+            backup_queue_name: config.backup_queue_name.clone(),
+            restore_queue_name: config.restore_queue_name.clone(),
+        },
         config.rust_restore_executor_enabled,
     )?;
     let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(

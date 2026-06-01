@@ -173,6 +173,81 @@ def _cleanup_summary_payload(**overrides: object) -> dict[str, object]:
     return payload
 
 
+def _cleanup_handoff_evidence_response(**overrides: object) -> dict[str, object]:
+    payload = {
+        "domain": "cleanup_authority",
+        "cleanup_handoff_evidence_ready": False,
+        "missing_evidence": [
+            "Rust write/discover proof for every artifact class is missing",
+            "old owner stop-writing proof for every artifact class is missing",
+            "old cleanup path disablement proof is missing",
+            "rollback discoverability after real handoff proof is missing",
+            "external storage sign-off verdict is missing",
+        ],
+        "required_artifact_classes": [
+            "backup_artifact",
+            "export_artifact",
+            "restore_artifact",
+            "upload_media_generated_image",
+        ],
+        "artifact_class_evidence": [
+            {
+                "artifact_class": "backup_artifact",
+                "rust_write_ready": True,
+                "rust_discover_or_serve_ready": True,
+                "old_owner_stop_writing_ready": False,
+                "old_cleanup_path_disabled_ready": False,
+                "no_duplicate_deletion_or_orphan_ready": False,
+                "artifact_class_cleanup_handoff_ready": False,
+            },
+            {
+                "artifact_class": "export_artifact",
+                "rust_write_ready": False,
+                "rust_discover_or_serve_ready": False,
+                "old_owner_stop_writing_ready": False,
+                "old_cleanup_path_disabled_ready": False,
+                "no_duplicate_deletion_or_orphan_ready": False,
+                "artifact_class_cleanup_handoff_ready": False,
+            },
+            {
+                "artifact_class": "restore_artifact",
+                "rust_write_ready": False,
+                "rust_discover_or_serve_ready": False,
+                "old_owner_stop_writing_ready": False,
+                "old_cleanup_path_disabled_ready": False,
+                "no_duplicate_deletion_or_orphan_ready": False,
+                "artifact_class_cleanup_handoff_ready": False,
+            },
+            {
+                "artifact_class": "upload_media_generated_image",
+                "rust_write_ready": False,
+                "rust_discover_or_serve_ready": False,
+                "old_owner_stop_writing_ready": False,
+                "old_cleanup_path_disabled_ready": False,
+                "no_duplicate_deletion_or_orphan_ready": False,
+                "artifact_class_cleanup_handoff_ready": False,
+            },
+        ],
+        "current_owner": "Python storage/artifact cleanup authority",
+        "required_rollback_policy": (
+            "prove Python rollback can list/read/serve the same Rust-produced "
+            "artifacts without duplicate deletion or orphaned metadata before cleanup "
+            "authority is transferred"
+        ),
+        "stop_line": (
+            "Cleanup handoff evidence is Phase 3 decision evidence only: it evaluates "
+            "Rust write/discover proof for every storage artifact class, old Python "
+            "owner stop-writing proof, old-cleaner disablement proof, rollback "
+            "discoverability after a real handoff, and external storage sign-off before "
+            "any cleanup authority transfer; it does not delete files, disable Python "
+            "cleanup, flip route-owner manifest storage fields, complete storage/artifact "
+            "handoff, broaden /api, or retire Python."
+        ),
+    }
+    payload.update(overrides)
+    return payload
+
+
 def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
     response = MagicMock()
     response.is_success = True
@@ -180,6 +255,21 @@ def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
 
     client = AsyncMock()
     client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    return client
+
+
+def _successful_async_client_sequence(payloads: list[dict[str, object]]) -> AsyncMock:
+    responses = []
+    for payload in payloads:
+        response = MagicMock()
+        response.is_success = True
+        response.json.return_value = payload
+        responses.append(response)
+
+    client = AsyncMock()
+    client.post = AsyncMock(side_effect=responses)
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
     return client
@@ -3661,11 +3751,17 @@ async def test_memory_table_fill_finalize_plan_posts_progress_shape_payload():
 
 @pytest.mark.asyncio
 async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
-    client = _successful_async_client(
-        {
-            "stop_line": "Phase 2 decision evidence only",
-            "owner_flip_decision": {"missing_evidence": []},
-        }
+    phase2_payload = {
+        "stop_line": "Phase 2 decision evidence only",
+        "owner_flip_decision": {"missing_evidence": []},
+    }
+    client = _successful_async_client_sequence(
+        [
+            phase2_payload,
+            phase2_payload,
+            phase2_payload,
+            _cleanup_handoff_evidence_response(),
+        ]
     )
 
     with patch(
@@ -3695,7 +3791,16 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
     assert memory_payload["stop_line"] == "Phase 2 decision evidence only"
     assert scheduler_payload["owner_flip_decision"]["missing_evidence"] == []
     assert worker_payload["stop_line"] == "Phase 2 decision evidence only"
-    assert cleanup_payload["stop_line"] == "Phase 2 decision evidence only"
+    assert "Phase 3 decision evidence only" in cleanup_payload["stop_line"]
+    assert cleanup_payload["artifact_class_evidence"][0] == {
+        "artifact_class": "backup_artifact",
+        "rust_write_ready": True,
+        "rust_discover_or_serve_ready": True,
+        "old_owner_stop_writing_ready": False,
+        "old_cleanup_path_disabled_ready": False,
+        "no_duplicate_deletion_or_orphan_ready": False,
+        "artifact_class_cleanup_handoff_ready": False,
+    }
     assert client.post.await_count == 4
     assert (
         client.post.await_args_list[0].args[0]
@@ -3726,6 +3831,150 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
     assert client.post.await_args_list[3].kwargs["json"] == {
         "domain": "cleanup_authority",
     }
+
+
+@pytest.mark.asyncio
+async def test_cleanup_handoff_evaluator_rejects_missing_artifact_matrix():
+    payload = _cleanup_handoff_evidence_response()
+    payload.pop("artifact_class_evidence")
+    client = _successful_async_client(payload)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust cleanup handoff evidence response validation failed",
+        ):
+            await evaluate_candidate_cleanup_handoff_evidence(
+                {"domain": "cleanup_authority"}
+            )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_handoff_evaluator_rejects_overclaiming_artifact_status():
+    payload = _cleanup_handoff_evidence_response()
+    artifact_rows = payload["artifact_class_evidence"]
+    assert isinstance(artifact_rows, list)
+    first = artifact_rows[0]
+    assert isinstance(first, dict)
+    first["artifact_class_cleanup_handoff_ready"] = True
+    client = _successful_async_client(payload)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust cleanup handoff evidence response validation failed",
+        ):
+            await evaluate_candidate_cleanup_handoff_evidence(
+                {"domain": "cleanup_authority"}
+            )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_handoff_evaluator_rejects_export_artifact_status_overclaim():
+    payload = _cleanup_handoff_evidence_response()
+    artifact_rows = payload["artifact_class_evidence"]
+    assert isinstance(artifact_rows, list)
+    export_row = artifact_rows[1]
+    assert isinstance(export_row, dict)
+    export_row.update(
+        {
+            "rust_write_ready": True,
+            "rust_discover_or_serve_ready": True,
+            "old_owner_stop_writing_ready": True,
+            "old_cleanup_path_disabled_ready": False,
+            "no_duplicate_deletion_or_orphan_ready": False,
+            "artifact_class_cleanup_handoff_ready": True,
+        }
+    )
+    client = _successful_async_client(payload)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust cleanup handoff evidence response validation failed",
+        ):
+            await evaluate_candidate_cleanup_handoff_evidence(
+                {"domain": "cleanup_authority"}
+            )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_handoff_evaluator_rejects_global_ready_with_export_row_incomplete():
+    payload = _cleanup_handoff_evidence_response(
+        cleanup_handoff_evidence_ready=True,
+        missing_evidence=[],
+    )
+    artifact_rows = payload["artifact_class_evidence"]
+    assert isinstance(artifact_rows, list)
+    export_row = artifact_rows[1]
+    assert isinstance(export_row, dict)
+    export_row.update(
+        {
+            "rust_write_ready": True,
+            "rust_discover_or_serve_ready": True,
+            "old_owner_stop_writing_ready": True,
+            "old_cleanup_path_disabled_ready": False,
+            "no_duplicate_deletion_or_orphan_ready": False,
+            "artifact_class_cleanup_handoff_ready": False,
+        }
+    )
+    client = _successful_async_client(payload)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust cleanup handoff evidence response validation failed",
+        ):
+            await evaluate_candidate_cleanup_handoff_evidence(
+                {"domain": "cleanup_authority"}
+            )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_handoff_evaluator_rejects_handoff_stop_line_without_nonclaims():
+    payload = _cleanup_handoff_evidence_response(
+        stop_line="Cleanup handoff evidence is ready for owner transfer."
+    )
+    client = _successful_async_client(payload)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust cleanup handoff evidence response validation failed",
+        ):
+            await evaluate_candidate_cleanup_handoff_evidence(
+                {"domain": "cleanup_authority"}
+            )
 
 
 @pytest.mark.asyncio

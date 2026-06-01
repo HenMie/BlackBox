@@ -87,6 +87,7 @@ pub struct RuntimeJobQueueMetricNames {
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
+    pub restore_queue_name: String,
     pub moments_queue_name: String,
     pub moments_dead_letter_queue_name: String,
     pub diary_queue_name: String,
@@ -137,6 +138,7 @@ pub struct RuntimeProductionConfigSummary {
     pub storage_path: String,
     pub cors_origins: Vec<String>,
     pub max_upload_size_mb: u32,
+    pub storage_cleanup_owner_enabled: bool,
     pub auth_secret_configured: bool,
     pub encryption_key_configured: bool,
     pub provider_validation_public_https_only: bool,
@@ -183,6 +185,7 @@ fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary
         storage_path: "/app/storage".to_string(),
         cors_origins: vec!["http://localhost:3000".to_string()],
         max_upload_size_mb: 50,
+        storage_cleanup_owner_enabled: false,
         auth_secret_configured: false,
         encryption_key_configured: false,
         provider_validation_public_https_only: true,
@@ -296,6 +299,7 @@ pub fn default_runtime_job_queue_metric_names() -> RuntimeJobQueueMetricNames {
         memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
         export_queue_name: "rust-export-artifact".to_string(),
         backup_queue_name: "rust-backup-artifact".to_string(),
+        restore_queue_name: "rust-restore-artifact".to_string(),
         moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
         moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
         diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
@@ -368,6 +372,16 @@ pub fn runtime_job_queue_metric_targets(
             queue_depth: None,
             dead_letter_depth: None,
             retry_policy: "3-attempt retry then backup dead-letter queue",
+            observation_status: "not_observed".to_string(),
+            error: None,
+        },
+        RuntimeJobQueueMetric {
+            domain: "restore_artifact_execute",
+            queue_name: names.restore_queue_name.clone(),
+            dead_letter_queue_name: Some(format!("{}-dead-letter", names.restore_queue_name)),
+            queue_depth: None,
+            dead_letter_depth: None,
+            retry_policy: "3-attempt retry then restore dead-letter queue; flag-gated candidate path",
             observation_status: "not_observed".to_string(),
             error: None,
         },
@@ -545,12 +559,12 @@ pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_RESTORE_WORKER_ENABLED",
-            domain: "restore_trigger_to_python_taskiq",
+            domain: "restore_artifact_execute",
             gate_type: "worker_stop_consuming",
             default_enabled: true,
             requested_enabled: true,
-            rust_replacement_surface: "no Rust restore executor; exact restore trigger still queues Python",
-            shutdown_proof_status: "requested-state only; restore runtime remains Python-owned",
+            rust_replacement_surface: "flag-gated rust restore-worker candidate path via RUST_RESTORE_EXECUTOR_ENABLED",
+            shutdown_proof_status: "requested-state only; no live drain or storage/artifact handoff proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED",
@@ -719,11 +733,20 @@ mod tests {
         assert!(metrics.route_family_counts.candidate_write > 0);
         assert!(metrics.route_family_counts.shadow > 0);
         assert!(metrics.route_family_counts.disabled > 0);
-        assert_eq!(metrics.job_queue_metrics.queues.len(), 9);
+        assert_eq!(metrics.job_queue_metrics.queues.len(), 10);
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "python_taskiq_shared"
                 && queue.queue_name == "taskiq"
                 && queue.observation_status == "redis_not_configured"
+        }));
+        assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
+            queue.domain == "restore_artifact_execute"
+                && queue.queue_name == "rust-restore-artifact"
+                && queue.dead_letter_queue_name.as_deref()
+                    == Some("rust-restore-artifact-dead-letter")
+                && queue
+                    .retry_policy
+                    .contains("3-attempt retry then restore dead-letter queue")
         }));
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "moments_publish_ai_reply"
@@ -769,11 +792,14 @@ mod tests {
         assert_eq!(metrics.python_runtime_gates.gates.len(), 15);
         assert!(metrics.python_runtime_gates.gates.iter().any(|gate| {
             gate.gate == "PYTHON_RESTORE_WORKER_ENABLED"
-                && gate.domain == "restore_trigger_to_python_taskiq"
+                && gate.domain == "restore_artifact_execute"
                 && gate.requested_enabled
                 && gate
+                    .rust_replacement_surface
+                    .contains("flag-gated rust restore-worker candidate path")
+                && gate
                     .shutdown_proof_status
-                    .contains("restore runtime remains Python-owned")
+                    .contains("no live drain or storage/artifact handoff proof")
         }));
         assert!(
             metrics

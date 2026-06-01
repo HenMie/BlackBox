@@ -175,15 +175,15 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "approval owner: external approver (name not yet recorded in repo)",
             "approval-ready draft for ownership mapping and compatibility rules",
             "cleaner-handoff / approver sign-off evidence still remain pending",
-            "sign-off record to capture: approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack Python-vs-Rust storage visibility confirmation, and any extra artifact compatibility requirements",
+            "sign-off record to capture: approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack shared-storage visibility confirmation, and any extra artifact compatibility requirements",
             "`scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the current present-state Python-owned cleanup stop line",
             "`blackbox-rust-drill-postgres-1` kept restarting",
             "`blackbox-rust-drill-blackbox-api-1` kept restarting",
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "`Running database migrations...` and `/health` 200.",
-            "adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split",
-            "the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`, `blackbox-rust-drill-blackbox-worker-1`, and `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted",
-            "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`, `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no",
+            "adds the fresh healthy-at-probe refresh plus the current shared-storage visibility evidence",
+            "the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`, `blackbox-rust-drill-blackbox-worker-1`, and `blackbox-rust-drill-blackbox-scheduler-1` plus the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`, `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1`",
+            "all share the same `/app/backend/storage` bind mount source in `docker inspect`",
         ),
         "storage_signoff_scope_stays_narrow": _has_all(
             scope,
@@ -245,8 +245,8 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             "later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only",
             "cleaner-handoff proof and final external verdict still pending",
             "fresh refresh now records postgres/api both healthy at probe time",
-            "the current Python storage-visible services still bind-mounting `/app/backend/storage`",
-            "the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "the current Python storage-visible services and the Rust services",
+            "all bind-mounting `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` in `docker inspect`",
         )
         and _has_all(
             storage_row["Sign-off record to capture"],
@@ -254,13 +254,13 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             "cleanup-authority stop-line confirmation",
             "same-stack degraded-service stop-line confirmation",
             "same-stack repaired boot/repair context confirmation",
-            "same-stack Python-vs-Rust storage visibility confirmation",
+            "same-stack shared-storage visibility confirmation",
         )
         and _has_all(
             storage_row["Exact next action"],
             "both cleanup-authority audits and the live field evidence",
             "keeps that live evidence scoped to the current `blackbox-rust-drill` tmp compose stack plus its degraded-at-probe truth and later same-stack repaired live boot/repair context",
-            "adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split",
+            "adds the fresh healthy-at-probe refresh plus the current shared-storage visibility evidence",
             "keeps the ADR pending until cleaner-handoff proof exists",
         ),
         "packet_keeps_phase_a_stop_line_truthful": _has_all(
@@ -284,7 +284,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`first-live-shadow-sample-set-packet-20260328.md`",
             "`job-semantics-adr-template.md`",
             "`storage-migration-adr-template.md`",
-            "packet, and job/storage ADRs — including the storage row’s cleanup-authority live field evidence, both cleanup-authority audits, the same-stack degraded-at-probe truth plus the later repaired live boot/repair context, the fresh healthy-at-probe refresh, the current Python-vs-Rust storage visibility split, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
+            "packet, and job/storage ADRs — including the storage row’s cleanup-authority live field evidence, both cleanup-authority audits, the same-stack degraded-at-probe truth plus the later repaired live boot/repair context, the fresh healthy-at-probe refresh, the current shared-storage visibility evidence, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
         ),
         "keeps_phase_a_signoff_index_truthful": _has_all(
             documents,
@@ -300,7 +300,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "packet, and job/storage ADRs — including the storage row’s",
             "cleanup-authority live field evidence, both cleanup-authority audits, the",
-            "the same-stack degraded-at-probe truth plus the later repaired live boot/repair context, the fresh healthy-at-probe refresh, the current Python-vs-Rust storage visibility split, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
+            "the same-stack degraded-at-probe truth plus the later repaired live boot/repair context, the fresh healthy-at-probe refresh, the current shared-storage visibility evidence, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
             "its current `blackbox-rust-drill` tmp compose-stack scope",
             "`storage-migration-adr-template.md` back to executable repo truth, including the storage sign-off row’s live cleanup evidence bundle, its current `blackbox-rust-drill` tmp compose-stack scope, same-stack degraded-at-probe truth plus the later repaired live boot/repair context, the fresh healthy-at-probe refresh, the current Python-vs-Rust storage visibility split, and cleaner-handoff pending action.",
         )
@@ -322,10 +322,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "including the storage sign-off row’s cleanup-authority live field evidence",
             "its current `blackbox-rust-drill` tmp compose-stack scope",
             "the same-stack degraded-at-probe truth plus the later repaired live boot/repair context",
-            "the fresh healthy-at- probe refresh",
-            "the current Python-vs-Rust storage visibility split",
-            "both cleanup-authority audits",
-            "the still-pending cleaner-handoff gating",
+            "the fresh healthy-at- probe refresh, the current shared-storage visibility evidence, both cleanup-authority audits, and the still-pending cleaner-handoff gating",
         ),
         "keeps_phase_a_signoff_stop_line_truthful": _has_all(
             phase_a,

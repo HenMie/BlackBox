@@ -338,6 +338,39 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  blackbox-rust-restore-worker:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_RESTORE_WORKER_BUILD_TARGET:-rust-restore-worker-runtime}
+    image: ${BLACKBOX_RUST_RESTORE_WORKER_IMAGE:-chouann/blackbox-rust-restore-worker:${BLACKBOX_VERSION:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-restore-worker
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      blackbox-rust-api:
+        condition: service_started
+    volumes:
+      - ./storage:/app/backend/storage
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=restore-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
   blackbox-rust-maintenance-worker:
     build:
       context: .
@@ -406,6 +439,8 @@ services:
       blackbox-rust-export-worker:
         condition: service_started
       blackbox-rust-backup-worker:
+        condition: service_started
+      blackbox-rust-restore-worker:
         condition: service_started
       blackbox-rust-maintenance-worker:
         condition: service_started

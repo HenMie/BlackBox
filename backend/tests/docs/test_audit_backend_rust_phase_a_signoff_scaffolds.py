@@ -401,7 +401,7 @@ def test_route_owner_packet_missing_storage_visibility_truth_on_storage_row_fail
 
     summary = module.build_summary(
         route_owner_approval_packet=packet.replace(
-            "that same refresh also records the current Python storage-visible services still bind-mounting `/app/backend/storage` while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`.",
+            "the refreshed live remount evidence also records the current Python storage-visible services and the Rust services all bind-mounting `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` in `docker inspect`.",
             "storage visibility details removed.",
             1,
         ),
@@ -530,7 +530,7 @@ def test_readme_missing_fresh_refresh_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "the fresh healthy-at-probe refresh, the current\n   Python-vs-Rust storage visibility split, and the still-pending\n   cleaner-handoff gating",
+            "the fresh healthy-at-probe refresh, the current\n   shared-storage visibility evidence, and the still-pending\n   cleaner-handoff gating",
             "the still-pending cleaner-handoff gating",
             1,
         ),
@@ -561,7 +561,7 @@ def test_readme_missing_storage_visibility_split_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "Python-vs-Rust storage visibility split",
+            "shared-storage visibility evidence",
             "storage visibility detail removed",
         ),
         verification_evidence=(
@@ -678,7 +678,7 @@ def test_verification_missing_fresh_refresh_reference_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "the fresh healthy-at-\nprobe refresh, the current Python-vs-Rust storage visibility split, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
+            "the fresh healthy-at-\nprobe refresh, the current shared-storage visibility evidence, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
             "both cleanup-authority audits, and the still-pending cleaner-handoff gating,",
             1,
         ),
@@ -707,7 +707,7 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "the current Python-vs-Rust storage visibility split, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
+            "the current shared-storage visibility evidence, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
             "both cleanup-authority audits, and the still-pending cleaner-handoff gating,",
             1,
         ),

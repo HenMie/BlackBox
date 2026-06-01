@@ -39,6 +39,16 @@ BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
 )
+EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
+)
+RESTORE_NO_DUAL_CONSUMER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+)
+RESTORE_HANDOFF_EVIDENCE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
+)
 
 
 def now_utc_compact() -> str:
@@ -160,6 +170,7 @@ def audit_live_field_evidence(content: str) -> dict[str, bool]:
             "This artifact records only the current Python worker-backed cleanup execution against mounted storage.",
             "cleanup-handoff / old-cleaner-disablement proof completion",
             "any Rust cleanup path",
+            "the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`, `blackbox-rust-drill-blackbox-worker-1`, and `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`",
             "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`, `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no `/app/backend/storage` bind mount in `docker inspect`",
         ),
     }
@@ -254,8 +265,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "cleaner-handoff proof is still missing",
             "The cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts, but that evidence proves present Python ownership only, not cleaner-handoff / old-cleaner-disablement proof completion or storage/artifact handoff.",
             "the current Python storage-visible services",
-            "the current Rust services",
-            "have no `/app/backend/storage` bind mount in `docker inspect`",
+            "plus current Rust services",
+            "all sharing the same `/app/backend/storage` bind mount source in `docker inspect`",
         ),
     }
 
@@ -277,13 +288,16 @@ def audit_tmp_drill_helper(content: str) -> dict[str, bool]:
             '--include-rust-cleanup-owner-candidate-mounts',
             '--include-rust-artifact-worker-mounts',
             '--emit-resolved-compose-storage-visibility',
+            '--emit-live-docker-inspect-storage-visibility',
             '"rust_cleanup_owner_candidate_scaffold"',
             '"enabled": include_rust_cleanup_owner_candidate_mounts',
             '"rust_artifact_worker_storage_scaffold"',
             '"enabled": include_rust_artifact_worker_mounts',
             '"resolved_compose_storage_visibility": resolved_compose_storage_visibility',
+            '"live_docker_inspect_storage_visibility": live_docker_inspect_storage_visibility',
+            'live docker inspect storage visibility only',
             'candidate Rust cleanup owner mount',
-            'isolated Rust export/backup artifact drills share one tmp storage',
+            'isolated Rust export/backup/restore artifact drills share one tmp storage',
             'Rust public artifact serving',
             'Rust artifact workers',
             'resolved storage-mount visibility',
@@ -318,6 +332,14 @@ def audit_cleanup_handoff_evidence_gate(
             "CLEANUP_HANDOFF_EVIDENCE_STOP_LINE",
             "CleanupHandoffEvidenceInput",
             "CleanupHandoffEvidenceDecision",
+            "CleanupArtifactClassEvidenceStatus",
+            "artifact_class_evidence",
+            "rust_write_ready",
+            "rust_discover_or_serve_ready",
+            "old_owner_stop_writing_ready",
+            "old_cleanup_path_disabled_ready",
+            "no_duplicate_deletion_or_orphan_ready",
+            "artifact_class_cleanup_handoff_ready",
             "CleanupOldCleanupDisablementObservation",
             "cleanup_handoff_evidence_ready",
             "backup_artifact",
@@ -347,6 +369,12 @@ def audit_cleanup_handoff_evidence_gate(
             "RuntimeMode::CandidateWrite",
             "evaluate_cleanup_handoff_evidence",
             "evaluate_candidate_cleanup_handoff_evidence",
+            "_CLEANUP_HANDOFF_EVIDENCE_VALIDATION_ERROR",
+            "_validate_candidate_cleanup_handoff_evidence_response",
+            "_validate_candidate_cleanup_handoff_artifact_status",
+            "artifact_class_cleanup_handoff_ready",
+            "Phase 3 decision evidence only",
+            "complete storage/artifact handoff",
             "BACKUP_READ_API_UPSTREAM",
         ),
     }
@@ -358,11 +386,16 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "`audit_backend_rust_cleanup_handoff_missing_primitives.py`",
             "cleanup-handoff proof runner",
-            "optional Rust cleanup-owner candidate mount scaffold, optional Rust artifact-worker storage scaffold, and optional resolved compose storage visibility",
-            "remain preparation-only context and scaffold-only compose shape rather than live owner-switch or docker inspect proof",
+            "optional Rust cleanup-owner candidate mount scaffold, optional Rust artifact-worker storage scaffold, optional resolved compose storage visibility, and optional live docker inspect storage visibility",
+            "remain preparation-only context / mount evidence rather than live owner-switch, artifact-write, Python stop-writing, or rollback proof",
             "exact five missing primitives",
             "ready-now next steps",
             "non-overclaiming",
+            "per-artifact `artifact_class_evidence` readiness matrix",
+            "partial evidence into a global cleanup-handoff claim",
+            "Python candidate_write client now validates that",
+            "future proof runner cannot silently accept a missing matrix",
+            "restore handoff evidence proof-gate is packet-only",
         ),
     }
 
@@ -377,11 +410,17 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "enabling the Rust cleanup-owner switch in `candidate_write` can only support future owner-switch evidence",
             "does not prove old-cleaner disablement or cleanup-handoff completion",
             "optional resolved compose storage visibility as preparation context rather than live docker inspect evidence or owner-switch proof",
-            "optional Rust export/backup artifact worker storage scaffold",
+            "optional live docker inspect storage visibility as mount evidence only rather than artifact-write proof, Python stop-writing proof, rollback proof, or owner-switch proof",
+            "optional Rust export/backup/restore artifact worker storage scaffold",
             "does **not** prove live shipped-worker artifact proof",
             "scaffold-only compose shape",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove external approver sign-off",
+            "`artifact_class_evidence` readiness matrix",
+            "without implying global cleanup-handoff readiness",
+            "Python candidate_write client now validates that",
+            "future proof runners from trusting malformed",
+            "restore handoff evidence proof-gate is packet-only",
         ),
     }
 
@@ -392,7 +431,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "new_owner_writes_every_artifact_class",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds and resolve that generated env/override pair into a scaffold-only compose shape, but no live docker inspect evidence, shipped-worker artifact proof, Python stop-writing proof, or owner-switch proof exists yet.",
+            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds, resolve that generated env/override pair into a scaffold-only compose shape, emit live docker inspect shared-storage mount evidence, and record a fresh cleanup-owner export artifact cleanup-disabled candidate. That candidate is export-only and not the published stop-writing acceptance artifact; restore/upload/media, every-class owner-write proof, and Python stop-writing proof remain missing, so this is still not storage/artifact owner-switch proof.",
         },
         {
             "id": "old_owner_stops_creating_new_artifacts",
@@ -404,7 +443,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "old_cleanup_path_disabled",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Backup cleanup-disabled-window evidence now exists and proves the accepted backup artifact survives PYTHON_STORAGE_CLEANUP_ENABLED=false without duplicate deletion, but the wider cleanup authority handoff still lacks global restore/upload/media rollback discoverability and external sign-off.",
+            "current_repo_truth": "Backup cleanup-disabled-window evidence now exists and proves the accepted backup artifact survives PYTHON_STORAGE_CLEANUP_ENABLED=false without duplicate deletion or orphaned visibility metadata, but the wider cleanup authority handoff still lacks global restore/upload/media rollback discoverability and external sign-off.",
         },
         {
             "id": "rollback_discoverability_after_real_handoff",
@@ -424,10 +463,11 @@ def build_missing_primitives() -> list[dict[str, Any]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
-        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, and optional resolved compose storage visibility only as preparation context; do not confuse that generated override shape or scaffold-only compose shape with live docker inspect evidence, shipped-worker artifact proof, Python stop-writing proof, or owner-switch proof.",
-        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape.",
+        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, and fresh cleanup-owner export cleanup-disabled candidate only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, rollback proof, or owner-switch proof.",
+        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape plus one export-only cleanup-disabled candidate.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
         "Treat the backup cleanup-disabled-window proof as per-artifact evidence only; the remaining work is broader cleanup authority, rollback discoverability across restore/upload/media, and external sign-off.",
+        "Record live old-cleaner disablement proof for the target class before any cleaner handoff is claimed.",
         "Record a real post-handoff rollback/discoverability drill proving Python can list, validate, and serve surviving artifacts without duplicate deletion or orphaned visibility metadata, then capture the external storage sign-off verdict.",
     ]
 
@@ -466,14 +506,109 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
             }
         )
 
+    export_evidence: dict[str, Any] = {
+        "artifact_class": "export_artifact",
+        "old_cleanup_path_disabled_ready": False,
+        "evidence": None,
+        "non_claim": (
+            "fresh export cleanup-disabled candidate evidence does not prove the "
+            "published accepted export artifact cleanup path, Python old-owner "
+            "stop-writing, global cleanup authority handoff, external storage sign-off, "
+            "route-owner manifest storage flip, or Python retirement"
+        ),
+    }
+    if EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE.exists():
+        payload = json.loads(EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE.read_text())
+        stop_line = payload.get("stop_line", {})
+        accepted = payload.get("accepted_export_artifact", {})
+        export_evidence.update(
+            {
+                "old_cleanup_path_disabled_ready": bool(
+                    stop_line.get(
+                        "fresh_local_export_cleanup_disabled_window_candidate_ready"
+                    )
+                    is True
+                    and stop_line.get("published_export_stop_writing_acceptance_ready")
+                    is False
+                    and stop_line.get(
+                        "same_accepted_export_cleanup_disabled_window_ready"
+                    )
+                    is False
+                    and stop_line.get("export_artifact_cleanup_path_packet_ready")
+                    is False
+                    and stop_line.get("phase_e_complete") is False
+                ),
+                "evidence": display_path(EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE),
+                "job_id": accepted.get("job_id"),
+                "filename": accepted.get("filename"),
+                "candidate_only": True,
+            }
+        )
+
+    restore_audit_source = (
+        RESTORE_NO_DUAL_CONSUMER_AUDIT.read_text()
+        if RESTORE_NO_DUAL_CONSUMER_AUDIT.exists()
+        else ""
+    )
+    restore_handoff_source = (
+        RESTORE_HANDOFF_EVIDENCE_AUDIT.read_text()
+        if RESTORE_HANDOFF_EVIDENCE_AUDIT.exists()
+        else ""
+    )
+    restore_evidence: dict[str, Any] = {
+        "artifact_class": "restore_artifact",
+        "restore_no_dual_consumer_guard_ready": (
+            "restore_no_dual_consumer_truth_ready" in restore_audit_source
+        ),
+        "python_old_restore_consumer_shutdown_guard_ready": (
+            "python_old_restore_consumer_shutdown_guard_ready" in restore_audit_source
+            and "python_old_restore_consumer_shutdown_proof_ready" in restore_audit_source
+        ),
+        "restore_handoff_evidence_packet_ready": (
+            "restore_handoff_evidence_truth_ready" in restore_handoff_source
+            and "restore_handoff_evidence_packet_ready" in restore_handoff_source
+            and "restore_runtime_handoff_ready" in restore_handoff_source
+        ),
+        "python_old_restore_consumer_shutdown_proof_ready": False,
+        "old_cleanup_path_disabled_ready": False,
+        "evidence": display_path(RESTORE_NO_DUAL_CONSUMER_AUDIT)
+        if RESTORE_NO_DUAL_CONSUMER_AUDIT.exists()
+        else None,
+        "handoff_evidence": display_path(RESTORE_HANDOFF_EVIDENCE_AUDIT)
+        if RESTORE_HANDOFF_EVIDENCE_AUDIT.exists()
+        else None,
+        "non_claim": (
+            "restore no-dual-consumer guard evidence proves only that restore owner "
+            "promotion has an explicit future queue-drain/old-consumer boundary and "
+            "unit-level old-consumer shutdown guard; restore handoff evidence "
+            "proof-gate is packet-only and does not prove live restore Python "
+            "old-consumer shutdown proof, restore Python stop-writing, "
+            "restore/import closeout handoff, old cleanup path disablement, rollback "
+            "discoverability after real handoff, storage/artifact ownership handoff, "
+            "or Python retirement"
+        ),
+        "required_next_evidence": [
+            "restore_executor_live_handoff_evidence",
+            "python_old_restore_consumer_shutdown_proof",
+            "queue_drain_no_dual_consumer_observation",
+            "rollback_after_rust_restore_effects",
+            "external_storage_signoff_verdict",
+            "route_owner_manifest_storage_flip",
+        ],
+    }
+
     return {
         "backup_artifact": backup_evidence,
+        "export_artifact": export_evidence,
+        "restore_artifact": restore_evidence,
         "global_cleanup_authority": {
             "old_cleanup_path_disabled_ready": False,
             "reason": (
-                "global cleanup authority remains blocked because restore, upload/media, "
-                "cleanup owner switch, rollback discoverability after a real handoff, "
-                "external sign-off, and route-owner manifest storage flip remain missing"
+                "global cleanup authority remains blocked because the restore "
+                "no-dual-consumer guard is guard-only while restore owner-write, "
+                "restore old-owner shutdown, upload/media, cleanup owner switch, "
+                "rollback discoverability after a real handoff, external sign-off, "
+                "and route-owner manifest storage flip remain missing"
             ),
         },
     }
@@ -569,6 +704,15 @@ def build_summary(
             "rust_candidate_write_py": display_path(RUST_CANDIDATE_WRITE_PY),
             "backup_cleanup_disabled_window_audit": display_path(
                 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
+            ),
+            "export_cleanup_disabled_window_fresh_candidate": display_path(
+                EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE
+            ),
+            "restore_no_dual_consumer_audit": display_path(
+                RESTORE_NO_DUAL_CONSUMER_AUDIT
+            ),
+            "restore_handoff_evidence_audit": display_path(
+                RESTORE_HANDOFF_EVIDENCE_AUDIT
             ),
         },
         "checks": {

@@ -322,8 +322,9 @@ remaining stop-line into a vague “approval pending” summary.
   evidence proves present Python ownership only, not cleaner-handoff /
   old-cleaner-disablement proof completion or storage/artifact handoff.
   That recorded probe is specific to the current `blackbox-rust-drill` tmp
-  compose stack, whose worker bind-mounts
-  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
+  compose stack, whose Python and Rust storage-visible services all
+  bind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage`
+  in `docker inspect`.
 - That same tmp stack previously recorded degraded siblings during the original
   probe:
   `blackbox-rust-drill-postgres-1` kept restarting with
@@ -356,12 +357,11 @@ remaining stop-line into a vague “approval pending” summary.
   That same refresh also records the current Python storage-visible services
   `blackbox-rust-drill-blackbox-api-1`,
   `blackbox-rust-drill-blackbox-worker-1`, and
-  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting
-  `/app/backend/storage`, while the current Rust services
+  `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services
   `blackbox-rust-drill-blackbox-rust-api-1`,
   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
-  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
-  `/app/backend/storage` bind mount in `docker inspect`.
+  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing
+  the same `/app/backend/storage` bind mount source in `docker inspect`.
 - Rust cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive
   selection and also covers restore staging scratch dirs plus generated-image
   upload candidates. Rust candidate backup/export/restore-stage/generated-image

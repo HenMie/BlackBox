@@ -28,6 +28,7 @@ EXPECTED_RUNTIME_SERVICES = [
     "blackbox-rust-memory-rebuild-worker",
     "blackbox-rust-export-worker",
     "blackbox-rust-backup-worker",
+    "blackbox-rust-restore-worker",
     "blackbox-gateway",
 ]
 RECORDED_PRE_ARTIFACT_DRILL_RUNTIME_SERVICES = [

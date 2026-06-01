@@ -404,7 +404,6 @@ def test_rust_restore_start_basename_guard_missing_fails_audit():
         rust_candidate_write_service=rust_candidate_write_service.replace(
             "validate_restore_archive_filename(&request.filename)?;",
             "// restore filename guard removed",
-            1,
         ),
     )
 

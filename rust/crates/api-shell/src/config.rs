@@ -31,6 +31,8 @@ pub struct ApiShellConfig {
     pub storage_path: String,
     pub cors_origins: Vec<String>,
     pub max_upload_size_mb: u32,
+    pub storage_cleanup_owner_enabled: bool,
+    pub rust_restore_executor_enabled: bool,
     pub provider: ApiShellProviderConfig,
 }
 
@@ -58,6 +60,8 @@ pub struct ApiShellConfigParts<'a> {
     pub storage_path: Option<&'a str>,
     pub cors_origins: Option<&'a str>,
     pub max_upload_size_mb: Option<&'a str>,
+    pub storage_cleanup_owner_enabled: Option<&'a str>,
+    pub rust_restore_executor_enabled: Option<&'a str>,
     pub secret_key: Option<&'a str>,
     pub jwt_algorithm: Option<&'a str>,
     pub jwt_access_ttl_minutes: Option<&'a str>,
@@ -117,6 +121,14 @@ impl ApiShellConfig {
             "MAX_UPLOAD_SIZE_MB",
             parts.max_upload_size_mb.unwrap_or("50"),
         )?;
+        let storage_cleanup_owner_enabled = parse_bool(
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED",
+            parts.storage_cleanup_owner_enabled.unwrap_or("false"),
+        )?;
+        let rust_restore_executor_enabled = parse_bool(
+            "RUST_RESTORE_EXECUTOR_ENABLED",
+            parts.rust_restore_executor_enabled.unwrap_or("false"),
+        )?;
         let secret_key = required_non_empty(
             "SECRET_KEY",
             parts.secret_key.unwrap_or("change-me-in-production"),
@@ -146,8 +158,10 @@ impl ApiShellConfig {
             }
             None => None,
         };
-        let openai_compat_litellm_enabled =
-            parse_bool(parts.openai_compat_litellm_enabled.unwrap_or("false"))?;
+        let openai_compat_litellm_enabled = parse_bool(
+            "OPENAI_COMPAT_LITELLM_ENABLED",
+            parts.openai_compat_litellm_enabled.unwrap_or("false"),
+        )?;
 
         Ok(Self {
             bind_addr,
@@ -165,6 +179,8 @@ impl ApiShellConfig {
             storage_path,
             cors_origins,
             max_upload_size_mb,
+            storage_cleanup_owner_enabled,
+            rust_restore_executor_enabled,
             provider: ApiShellProviderConfig {
                 openai_compat_litellm_enabled,
             },
@@ -179,6 +195,9 @@ impl ApiShellConfig {
         let storage_path = std::env::var("STORAGE_PATH").ok();
         let cors_origins = std::env::var("CORS_ORIGINS").ok();
         let max_upload_size_mb = std::env::var("MAX_UPLOAD_SIZE_MB").ok();
+        let storage_cleanup_owner_enabled =
+            std::env::var("RUST_STORAGE_CLEANUP_OWNER_ENABLED").ok();
+        let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED").ok();
         let secret_key = std::env::var("SECRET_KEY").ok();
         let jwt_algorithm = std::env::var("JWT_ALGORITHM").ok();
         let jwt_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES").ok();
@@ -194,6 +213,8 @@ impl ApiShellConfig {
             storage_path: storage_path.as_deref(),
             cors_origins: cors_origins.as_deref(),
             max_upload_size_mb: max_upload_size_mb.as_deref(),
+            storage_cleanup_owner_enabled: storage_cleanup_owner_enabled.as_deref(),
+            rust_restore_executor_enabled: rust_restore_executor_enabled.as_deref(),
             secret_key: secret_key.as_deref(),
             jwt_algorithm: jwt_algorithm.as_deref(),
             jwt_access_ttl_minutes: jwt_access_ttl_minutes.as_deref(),
@@ -298,13 +319,18 @@ fn parse_positive_u32(name: &'static str, raw: &str) -> Result<u32, ConfigError>
         }))
 }
 
-fn parse_bool(raw: &str) -> Result<bool, ConfigError> {
+fn parse_bool(name: &'static str, raw: &str) -> Result<bool, ConfigError> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Ok(true),
         "0" | "false" | "no" | "off" => Ok(false),
-        _ => Err(ConfigError::Invalid(
-            "OPENAI_COMPAT_LITELLM_ENABLED must be a boolean",
-        )),
+        _ => Err(ConfigError::Invalid(match name {
+            "OPENAI_COMPAT_LITELLM_ENABLED" => "OPENAI_COMPAT_LITELLM_ENABLED must be a boolean",
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED" => {
+                "RUST_STORAGE_CLEANUP_OWNER_ENABLED must be a boolean"
+            }
+            "RUST_RESTORE_EXECUTOR_ENABLED" => "RUST_RESTORE_EXECUTOR_ENABLED must be a boolean",
+            _ => "setting must be a boolean",
+        })),
     }
 }
 
@@ -333,6 +359,8 @@ mod tests {
         assert_eq!(config.auth.access_ttl_minutes, 15);
         assert_eq!(config.auth.refresh_ttl_days, 7);
         assert_eq!(config.auth.bcrypt_cost, 12);
+        assert!(!config.storage_cleanup_owner_enabled);
+        assert!(!config.rust_restore_executor_enabled);
         assert!(!config.provider.openai_compat_litellm_enabled);
     }
 
@@ -418,6 +446,28 @@ mod tests {
         .expect("config should load");
 
         assert!(config.provider.openai_compat_litellm_enabled);
+    }
+
+    #[test]
+    fn maps_storage_cleanup_owner_flag_from_python_env_semantics() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            storage_cleanup_owner_enabled: Some("true"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert!(config.storage_cleanup_owner_enabled);
+    }
+
+    #[test]
+    fn maps_restore_executor_flag_from_python_env_semantics() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            rust_restore_executor_enabled: Some("true"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert!(config.rust_restore_executor_enabled);
     }
 
     #[test]

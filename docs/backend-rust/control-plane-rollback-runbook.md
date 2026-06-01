@@ -217,6 +217,8 @@ and storage/artifact ownership framed as Python-owned throughout this rollback.
    ticket. This rollback is route-specific; it is not restore execution
    handoff, import/status closeout handoff, storage/artifact ownership handoff,
    broad public `/api` cutover, or Phase 5 proof.
+   Explicit nonclaim: this is not storage/artifact ownership handoff and does
+   not prove rollback-after-Rust-effects evidence.
 
 ## Minimum evidence bundle for each cutover
 

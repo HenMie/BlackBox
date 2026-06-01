@@ -36,6 +36,12 @@ BACKUP_CLEANUP_AUDIT = (
     REPO_ROOT
     / "scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py"
 )
+RESTORE_NO_DUAL_CONSUMER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+)
+RESTORE_HANDOFF_EVIDENCE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
+)
 MEDIA_OWNER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_media_owner_truth.py"
 CLEANUP_AUTHORITY_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
@@ -176,6 +182,28 @@ def build_split_gate_matrix(fixture_json: str) -> dict[str, dict[str, Any]]:
         },
         "restore_artifact": {
             "python_stop_writing_ready": restore["narrow_acceptance_closed"],
+            "restore_no_dual_consumer_guard_ready": (
+                "Python no-dual-consumer skip guard" in restore["rust_landed_scope"]
+                and "queue_drain_no_dual_consumer_observation"
+                in restore["required_missing_gates"]
+                and restore["narrow_acceptance_closed"] is False
+            ),
+            "python_old_restore_consumer_shutdown_guard_ready": (
+                "Python old-consumer shutdown guard" in restore["rust_landed_scope"]
+                and "python_old_restore_consumer_shutdown_proof"
+                in restore["required_missing_gates"]
+                and restore["narrow_acceptance_closed"] is False
+            ),
+            "restore_handoff_evidence_packet_ready": (
+                "restore handoff evidence proof-gate" in restore["rust_landed_scope"]
+                and "restore_executor_live_handoff_evidence"
+                in restore["required_missing_gates"]
+                and "python_old_restore_consumer_shutdown_proof"
+                in restore["required_missing_gates"]
+                and "queue_drain_no_dual_consumer_observation"
+                in restore["required_missing_gates"]
+                and restore["narrow_acceptance_closed"] is False
+            ),
             "same_artifact_rollback_discoverable": "rollback_after_rust_restore_effects" not in restore["required_missing_gates"],
             "cleanup_ownership_ready": False,
             "external_signoff_ready": "external_storage_signoff_verdict" not in restore["required_missing_gates"],
@@ -252,11 +280,23 @@ def audit_contract_fixture_and_split_gates(
         "restore_gate_split_keeps_python_runtime_stop_lines": (
             restore.get("narrow_acceptance_closed") is False
             and split_gates["restore_artifact"]["python_stop_writing_ready"] is False
+            and split_gates["restore_artifact"]["restore_no_dual_consumer_guard_ready"] is True
+            and split_gates["restore_artifact"][
+                "python_old_restore_consumer_shutdown_guard_ready"
+            ]
+            is True
+            and split_gates["restore_artifact"]["restore_handoff_evidence_packet_ready"]
+            is True
             and split_gates["restore_artifact"]["same_artifact_rollback_discoverable"] is False
             and split_gates["restore_artifact"]["external_signoff_ready"] is False
             and split_gates["restore_artifact"]["handoff_ready"] is False
             and _has_all(
                 json.dumps(restore, sort_keys=True),
+                "flag-gated Rust restore-worker candidate",
+                "Python no-dual-consumer skip guard",
+                "Python old-consumer shutdown guard",
+                "restore handoff evidence proof-gate",
+                "RUST_RESTORE_EXECUTOR_ENABLED",
                 "restore_user_task",
                 "restore_from_backup",
                 "import_user_data",
@@ -301,6 +341,8 @@ def audit_existing_audit_chain(
     export_rollback_audit: str,
     backup_stop_writing_audit: str,
     backup_cleanup_audit: str,
+    restore_no_dual_consumer_audit: str,
+    restore_handoff_evidence_audit: str,
     media_owner_audit: str,
     cleanup_authority_audit: str,
     cleanup_live_evidence_audit: str,
@@ -339,6 +381,32 @@ def audit_existing_audit_chain(
             "external_storage_signoff_for_backup_transfer",
             "phase_e_backup_cleanup_coupled_handoff_acceptance_ready",
             "backup_cleanup_coupled_handoff_acceptance_ready = False",
+        ),
+        "restore_audit_records_no_dual_guard_below_handoff": _has_all(
+            _normalize(restore_no_dual_consumer_audit),
+            "restore_no_dual_consumer_truth_ready",
+            "python_old_restore_consumer_shutdown_guard_ready",
+            "RUST_RESTORE_EXECUTOR_ENABLED=true + RUST_RUNTIME_MODE=candidate_write",
+            "Rust restore-start lane remains candidate-write emitter-only",
+            "unit-level guard evidence only",
+            "old-consumer shutdown proof",
+            "queue drain/no-dual-consumer observation",
+            "does **not** prove restore runtime handoff",
+            "does **not** prove storage/artifact ownership handoff",
+        ),
+        "restore_handoff_evidence_audit_records_packet_below_live_handoff": _has_all(
+            _normalize(restore_handoff_evidence_audit),
+            "restore_handoff_evidence_truth_ready",
+            "restore_handoff_evidence_packet_ready",
+            "restore_executor_live_handoff_ready",
+            "python_old_restore_consumer_shutdown_proof_ready",
+            "queue_drain_no_dual_consumer_observation_ready",
+            "restore_runtime_handoff_ready",
+            "storage_artifact_handoff_ready",
+            "python_retirement_ready",
+            "packet/gate",
+            "runnable ",
+            "restore worker unit evidence only",
         ),
         "media_audit_keeps_candidate_write_below_owner_transfer": _has_all(
             _normalize(media_owner_audit),
@@ -433,7 +501,10 @@ def audit_docs_index(
             "`audit_backend_rust_storage_artifact_split_gate_truth.py`",
             "G006 storage/artifact split-gate truth executable",
             "export and backup have only narrow stop-writing plus same-artifact rollback progress",
-            "restore and media remain blocked below Python-owned runtime/storage stop-lines",
+            "restore has a no-dual-consumer guard and old-consumer shutdown guard but remains blocked below Python-owned runtime/storage stop-lines",
+            "`audit_backend_rust_restore_no_dual_consumer_truth.py`",
+            "`audit_backend_rust_restore_handoff_evidence_truth.py`",
+            "restore handoff evidence proof-gate",
             "cleanup authority and external storage sign-off remain missing",
             "not storage/artifact ownership handoff",
             "not broad public `/api` cutover",
@@ -443,7 +514,8 @@ def audit_docs_index(
             verification_normalized,
             "python3 scripts/audit_backend_rust_storage_artifact_split_gate_truth.py --artifacts-dir .omx/artifacts/storage-artifact-split-gate-truth-audit",
             "export and backup have narrow stop-writing plus same-artifact rollback evidence below handoff",
-            "restore keeps restore worker/runtime/import closeout/uploads extraction Python-owned",
+            "restore records a no-dual-consumer guard but keeps restore worker/runtime/import closeout/uploads extraction Python-owned",
+            "restore handoff evidence proof-gate is packet-only and keeps live restore handoff false",
             "media keeps public upload/list/serve/delete and generated-image storage Python-owned",
             "cleanup authority and external storage sign-off remain missing",
         ),
@@ -472,6 +544,8 @@ def build_summary(
     export_rollback_audit: str,
     backup_stop_writing_audit: str,
     backup_cleanup_audit: str,
+    restore_no_dual_consumer_audit: str,
+    restore_handoff_evidence_audit: str,
     media_owner_audit: str,
     cleanup_authority_audit: str,
     cleanup_live_evidence_audit: str,
@@ -489,6 +563,8 @@ def build_summary(
         export_rollback_audit=export_rollback_audit,
         backup_stop_writing_audit=backup_stop_writing_audit,
         backup_cleanup_audit=backup_cleanup_audit,
+        restore_no_dual_consumer_audit=restore_no_dual_consumer_audit,
+        restore_handoff_evidence_audit=restore_handoff_evidence_audit,
         media_owner_audit=media_owner_audit,
         cleanup_authority_audit=cleanup_authority_audit,
         cleanup_live_evidence_audit=cleanup_live_evidence_audit,
@@ -545,6 +621,8 @@ def build_summary(
             "export_rollback_audit": display_path(EXPORT_ROLLBACK_AUDIT),
             "backup_stop_writing_audit": display_path(BACKUP_STOP_WRITING_AUDIT),
             "backup_cleanup_audit": display_path(BACKUP_CLEANUP_AUDIT),
+            "restore_no_dual_consumer_audit": display_path(RESTORE_NO_DUAL_CONSUMER_AUDIT),
+            "restore_handoff_evidence_audit": display_path(RESTORE_HANDOFF_EVIDENCE_AUDIT),
             "media_owner_audit": display_path(MEDIA_OWNER_AUDIT),
             "cleanup_authority_audit": display_path(CLEANUP_AUTHORITY_AUDIT),
             "cleanup_live_evidence_audit": display_path(CLEANUP_LIVE_EVIDENCE_AUDIT),
@@ -564,10 +642,12 @@ def build_summary(
         "conclusion": (
             "G006 storage/artifact split-gate truth is executable and still blocked: "
             "export and backup have narrow stop-writing plus same-artifact rollback "
-            "progress below handoff, restore and media remain Python-owned beyond "
-            "Rust prep/helper slices, cleanup authority is not handed off, external "
-            "storage sign-off is missing, and no broad /api cutover or Python "
-            "retirement is claimed."
+            "progress below handoff, restore has no-dual-consumer and old-consumer "
+            "shutdown guards plus a packet-only handoff evidence proof-gate but still "
+            "remains Python-owned beyond Rust prep/helper slices, media remains "
+            "Python-owned beyond Rust prep/helper slices, "
+            "cleanup authority is not handed off, external storage sign-off is "
+            "missing, and no broad /api cutover or Python retirement is claimed."
         ),
     }
 
@@ -600,6 +680,8 @@ def main() -> int:
         export_rollback_audit=_read(EXPORT_ROLLBACK_AUDIT),
         backup_stop_writing_audit=_read(BACKUP_STOP_WRITING_AUDIT),
         backup_cleanup_audit=_read(BACKUP_CLEANUP_AUDIT),
+        restore_no_dual_consumer_audit=_read(RESTORE_NO_DUAL_CONSUMER_AUDIT),
+        restore_handoff_evidence_audit=_read(RESTORE_HANDOFF_EVIDENCE_AUDIT),
         media_owner_audit=_read(MEDIA_OWNER_AUDIT),
         cleanup_authority_audit=_read(CLEANUP_AUTHORITY_AUDIT),
         cleanup_live_evidence_audit=_read(CLEANUP_LIVE_EVIDENCE_AUDIT),

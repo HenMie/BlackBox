@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_restore_handoff_evidence_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_restore_handoff_evidence_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "worker_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+        ).read_text(),
+        "worker_owner_flip_guard_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+        ).read_text(),
+        "restore_handoff_evidence_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+        ).read_text(),
+        "api_shell_main_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/main.rs"
+        ).read_text(),
+        "api_shell_app_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+        ).read_text(),
+        "api_shell_lib_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
+        ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "runtime_job_queue_contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
+        ).read_text(),
+        "storage_artifact_handoff_contracts_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs"
+        ).read_text(),
+        "storage_artifact_handoff_fixture": (
+            REPO_ROOT / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+        ).read_text(),
+        "restore_no_dual_consumer_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+        ).read_text(),
+        "restore_stage_swap_parity_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_restore_stage_swap_parity_truth.py"
+        ).read_text(),
+        "dockerfile": (REPO_ROOT / "Dockerfile").read_text(),
+        "docker_compose": (REPO_ROOT / "docker-compose.yml").read_text(),
+        "docker_entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_restore_handoff_evidence_truth_is_ready_but_live_handoff_false():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "worker_handoff_packet_source_ready": True,
+        "restore_specific_handoff_evaluator_ready": True,
+        "restore_runtime_unit_scaffold_ready": True,
+        "restore_runtime_storage_contract_ready": True,
+        "restore_guard_chain_ready": True,
+        "restore_stage_swap_parity_chain_ready": True,
+        "docs_index_ready": True,
+        "restore_handoff_evidence_truth_ready": True,
+    }
+    assert summary["restore_handoff_gates"] == {
+        "restore_handoff_evidence_packet_ready": True,
+        "restore_specific_handoff_evaluator_ready": True,
+        "restore_stage_swap_parity_truth_ready": True,
+        "stage_and_swap_parity_plan_ready": True,
+        "stage_and_swap_parity_ready": False,
+        "restore_worker_runtime_unit_ready": True,
+        "restore_executor_live_handoff_ready": False,
+        "python_old_restore_consumer_shutdown_proof_ready": False,
+        "queue_drain_no_dual_consumer_observation_ready": False,
+        "restore_status_closeout_parity_ready": False,
+        "restore_in_flight_rollback_policy_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "python_retirement_ready": False,
+    }
+    assert "proof-gate is explicit and executable" in summary["conclusion"]
+    assert "remain false" in summary["conclusion"]
+
+
+def test_restore_specific_evaluator_missing_route_gate_fails():
+    module = _load_module()
+    app_source = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        api_shell_app_rs=app_source.replace(
+            '"/_internal/candidate-write/restore/handoff/evaluate"',
+            '"/_internal/candidate-write/restore/handoff/removed"',
+        ),
+    )
+
+    assert summary["checks"]["restore_specific_handoff_evaluator"][
+        "candidate_write_route_exposes_restore_specific_evaluator_only_in_candidate_write"
+    ] is False
+    assert summary["stop_line"]["restore_specific_handoff_evaluator_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_restore_runtime_unit_missing_compose_service_fails():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            "blackbox-rust-restore-worker:",
+            "blackbox-rust-restore-worker-removed:",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_runtime_unit_scaffold"][
+        "compose_exposes_dedicated_restore_worker_service_with_candidate_mode"
+    ] is False
+    assert summary["stop_line"]["restore_runtime_unit_scaffold_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_worker_handoff_packet_without_restore_executor_support_fails():
+    module = _load_module()
+    owner_flip = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_owner_flip_guard.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_owner_flip_guard_rs=owner_flip.replace(
+            '"restore_executor"',
+            '"restore_executor_removed"',
+        ),
+    )
+
+    assert summary["checks"]["worker_handoff_packet"][
+        "owner_flip_guard_supports_restore_executor_but_requires_all_live_evidence"
+    ] is False
+    assert summary["stop_line"]["worker_handoff_packet_source_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_storage_contract_claiming_live_restore_handoff_fails():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_fixture=fixture.replace(
+            '"handoff_ready": false',
+            '"handoff_ready": true',
+            3,
+        ),
+    )
+
+    assert summary["checks"]["restore_runtime_storage_contracts"][
+        "restore_fixture_keeps_live_handoff_gates_missing"
+    ] is False
+    assert summary["stop_line"]["restore_runtime_storage_contract_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_removing_queue_drain_gate_fails_restore_handoff_truth():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_fixture=fixture.replace(
+            '"queue_drain_no_dual_consumer_observation",',
+            '"queue_observation_elsewhere",',
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_runtime_storage_contracts"][
+        "restore_fixture_keeps_live_handoff_gates_missing"
+    ] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_removing_stage_swap_false_live_gate_fails_restore_handoff_truth():
+    module = _load_module()
+    stage_swap_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_restore_stage_swap_parity_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_stage_swap_parity_audit=stage_swap_audit.replace(
+            '"stage_and_swap_parity_ready": False',
+            '"stage_and_swap_parity_ready": True',
+        ),
+    )
+
+    assert summary["checks"]["restore_stage_swap_parity_chain"][
+        "restore_stage_swap_audit_feeds_handoff_packet_without_claiming_live_handoff"
+    ] is False
+    assert summary["stop_line"]["restore_stage_swap_parity_chain_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
+def test_docs_missing_nonclaim_fails_restore_handoff_truth():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove restore runtime handoff",
+            "restore runtime handoff is documented elsewhere",
+        ),
+    )
+
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False

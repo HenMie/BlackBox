@@ -23,6 +23,8 @@ STORAGE_VISIBILITY_SERVICES = (
     "blackbox-rust-api",
     "blackbox-rust-memory-writeback-worker",
     "blackbox-rust-memory-rebuild-worker",
+    "blackbox-rust-export-worker",
+    "blackbox-rust-backup-worker",
 )
 
 PROBE_SCRIPT_TEMPLATE = r'''
@@ -66,8 +68,12 @@ try:
         (path.name for path in export_dir.glob("*.tar.gz")),
         key=lambda name: int(name[:-7]),
     )
-    removed_backups = backup_service.cleanup_old_backups(user_id, keep=keep_backups)
-    removed_exports = backup_service.cleanup_old_exports(user_id, keep=keep_exports)
+    removed_backups = backup_service.cleanup_old_backups_if_enabled(
+        user_id, keep=keep_backups
+    )
+    removed_exports = backup_service.cleanup_old_exports_if_enabled(
+        user_id, keep=keep_exports
+    )
     after_backups = sorted(path.name for path in backup_dir.glob("*.tar.gz"))
     after_exports = sorted(
         (path.name for path in export_dir.glob("*.tar.gz")),
@@ -79,6 +85,9 @@ try:
         "probe_user_id": str(user_id),
         "keep": {"backups": keep_backups, "exports": keep_exports},
         "seeded_counts": {"backups": backup_count, "exports": export_count},
+        "storage_cleanup_owner_enabled": os.environ.get(
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED", ""
+        ).strip().lower() in {"1", "true", "yes", "on"},
         "aliases": {
             "cleanup_old_backups_alias": backup_service.cleanup_old_backups is backup_catalog.cleanup_old_backups,
             "cleanup_old_exports_alias": backup_service.cleanup_old_exports is backup_catalog.cleanup_old_exports,
@@ -198,6 +207,9 @@ def inspect_container(container_name: str, *, log_path: Path) -> dict[str, Any]:
         if "=" in item:
             key, value = item.split("=", 1)
             env_map[key] = value
+    storage_cleanup_owner_enabled = env_map.get(
+        "RUST_STORAGE_CLEANUP_OWNER_ENABLED", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
     storage_mounts = [
         {
             "source": mount.get("Source"),
@@ -213,6 +225,7 @@ def inspect_container(container_name: str, *, log_path: Path) -> dict[str, Any]:
         "image": raw.get("Config", {}).get("Image"),
         "state": raw.get("State", {}).get("Status"),
         "runtime_role": env_map.get("BLACKBOX_RUNTIME_ROLE"),
+        "storage_cleanup_owner_enabled": storage_cleanup_owner_enabled,
         "compose_project": labels.get("com.docker.compose.project"),
         "compose_config_files": labels.get("com.docker.compose.project.config_files"),
         "compose_environment_file": labels.get("com.docker.compose.project.environment_file"),
@@ -263,6 +276,9 @@ def inspect_compose_service_container(container_name: str, *, log_path: Path) ->
         if "=" in item:
             key, value = item.split("=", 1)
             env_map[key] = value
+    storage_cleanup_owner_enabled = env_map.get(
+        "RUST_STORAGE_CLEANUP_OWNER_ENABLED", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
     return {
         "name": raw.get("Name", "").lstrip("/"),
         "state": raw.get("State", {}).get("Status"),
@@ -270,6 +286,7 @@ def inspect_compose_service_container(container_name: str, *, log_path: Path) ->
         "health_status": raw.get("State", {}).get("Health", {}).get("Status"),
         "exit_code": raw.get("State", {}).get("ExitCode"),
         "runtime_role": env_map.get("BLACKBOX_RUNTIME_ROLE"),
+        "storage_cleanup_owner_enabled": storage_cleanup_owner_enabled,
         "labels": raw.get("Config", {}).get("Labels", {}) or {},
         "mounts": raw.get("Mounts", []) or [],
     }
@@ -400,6 +417,9 @@ def capture_runtime_storage_visibility(
             "runtime_role": service.get("runtime_role"),
             "state": service.get("state"),
             "health_status": service.get("health_status"),
+            "storage_cleanup_owner_enabled": bool(
+                service.get("storage_cleanup_owner_enabled", False)
+            ),
             "storage_mount_present": bool(storage_mounts),
             "storage_mounts": storage_mounts,
         }
@@ -484,6 +504,46 @@ def build_summary(
     rust_without_storage_mount = runtime_storage_visibility.get(
         "rust_without_storage_mount_containers", []
     )
+    deleted_counts = probe.get("deleted_counts", {})
+    deleted_backups = int(deleted_counts.get("backups", 0) or 0)
+    deleted_exports = int(deleted_counts.get("exports", 0) or 0)
+    cleanup_executed = deleted_backups > 0 or deleted_exports > 0
+    rust_cleanup_owner_enabled = bool(
+        probe.get("storage_cleanup_owner_enabled", False)
+    )
+    if rust_cleanup_owner_enabled and not cleanup_executed:
+        cleanup_reason = (
+            "Current same-stack live evidence shows the Rust cleanup-owner switch "
+            "enabled: Python backup/export cleanup helpers are skipped, but this "
+            "runner still does not prove cleanup-handoff completion, "
+            "old-cleaner-disablement proof completion, storage/artifact handoff, "
+            "or rollback-capable control plane ownership."
+        )
+    elif rust_cleanup_owner_enabled and cleanup_executed:
+        cleanup_reason = (
+            "Current same-stack live evidence shows the Rust cleanup-owner switch "
+            "enabled, but the worker runtime here still executed Python cleanup "
+            f"helpers (deleted {deleted_backups} backup candidates and "
+            f"{deleted_exports} export candidates); old-cleaner disablement is "
+            "still unproven because this runtime is not candidate_write."
+        )
+    elif rust_storage_mounted:
+        cleanup_reason = (
+            "Current same-stack live evidence shows Python and Rust services now "
+            "share the `/app/backend/storage` bind mount, but the Rust "
+            "cleanup-owner switch is still disabled: Python backup/export cleanup "
+            "helpers still execute, and this runner still does not prove "
+            "cleanup-handoff completion, old-cleaner-disablement proof completion, "
+            "storage/artifact handoff, or rollback-capable control plane ownership."
+        )
+    else:
+        cleanup_reason = (
+            "Current same-stack live evidence still shows cleanup authority on the "
+            "Python side only: Python services keep the `/app/backend/storage` bind "
+            "mount, Rust services in this compose stack still lack that mount, and "
+            "this runner proves present-state cleanup execution rather than a "
+            "cleanup-handoff or rollback-capable control plane."
+        )
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "artifact_dir": display_path(artifact_dir),
@@ -494,13 +554,7 @@ def build_summary(
         "runtime_storage_visibility": runtime_storage_visibility,
         "rollback_support_assessment": {
             "truthful_same_stack_cleanup_rollback_supported": False,
-            "reason": (
-                "Current same-stack live evidence still shows cleanup authority on the "
-                "Python side only: Python services keep the `/app/backend/storage` bind "
-                "mount, Rust services in this compose stack still lack that mount, and "
-                "this runner proves present-state cleanup execution rather than a "
-                "cleanup-handoff or rollback-capable control plane."
-            ),
+            "reason": cleanup_reason,
             "supporting_facts": {
                 "python_storage_mounted_containers": python_storage_mounted,
                 "rust_storage_mounted_containers": rust_storage_mounted,
@@ -513,7 +567,7 @@ def build_summary(
             ],
         },
         "stop_line": {
-            "python_owned_cleanup_live": True,
+            "python_owned_cleanup_live": cleanup_executed,
             "same_stack_broad_health_proof": False,
             "cleanup_handoff_proof_completion": False,
             "old_cleaner_disablement_proof_completion": False,

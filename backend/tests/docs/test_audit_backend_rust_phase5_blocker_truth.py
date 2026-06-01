@@ -493,7 +493,7 @@ def test_phase5_blocker_missing_storage_visibility_truth_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n  `/app/backend/storage`, while the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing\n  the same `/app/backend/storage` bind mount source in `docker inspect`.\n",
             "",
             1,
         ),
@@ -827,7 +827,7 @@ def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"
-        "   Python-vs-Rust storage visibility split that still sit beneath the\n"
+        "   shared-storage visibility evidence that still sit beneath the\n"
         "   storage/artifact blocker chain as operational context only rather than\n"
         "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
         "   pending prose."
@@ -862,7 +862,7 @@ def test_readme_missing_phase5_storage_visibility_context_fails_audit():
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"
-        "   Python-vs-Rust storage visibility split that still sit beneath the\n"
+        "   shared-storage visibility evidence that still sit beneath the\n"
         "   storage/artifact blocker chain as operational context only rather than\n"
         "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
         "   pending prose."
@@ -873,7 +873,7 @@ def test_readme_missing_phase5_storage_visibility_context_fails_audit():
         backend_rust_readme=readme.replace(
             target,
             target.replace(
-                "Python-vs-Rust storage visibility split",
+                "shared-storage visibility evidence",
                 "storage visibility detail removed",
                 1,
             ),
@@ -933,8 +933,8 @@ def test_verification_missing_phase5_storage_visibility_context_fails_audit():
         verification_evidence=(
             verification[:section_start]
             + section.replace(
-                "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\n"
-                "split explicit as operational context only beneath the storage/artifact blocker\n"
+                "healthy-at-probe refresh plus the current shared-storage visibility\n"
+                "evidence explicit as operational context only beneath the storage/artifact blocker\n"
                 "chain, while also keeping export-first candidate-selection and live-writer-feasibility\n"
                 "truth explicit beneath that same storage/artifact blocker chain, and while keeping the\n"
                 "job-runtime/scheduler blocker decomposition explicit across the\n"

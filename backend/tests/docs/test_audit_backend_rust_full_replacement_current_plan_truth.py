@@ -150,8 +150,8 @@ def test_gateway_default_api_upstream_flip_fails_audit():
     summary = _summary(
         module,
         nginx_conf=nginx.replace(
-            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
-            "proxy_pass http://${RUST_API_UPSTREAM};",
+            "        location /api/ {\n            proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "        location /api/ {\n            proxy_pass http://${RUST_API_UPSTREAM};",
             1,
         ),
     )

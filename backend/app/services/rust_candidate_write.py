@@ -165,9 +165,18 @@ _BACKUP_ERROR_DETAIL_VALIDATION_ERROR = (
 _CLEANUP_RETENTION_PREVIEW_VALIDATION_ERROR = (
     "Rust cleanup retention preview response validation failed"
 )
+_CLEANUP_HANDOFF_EVIDENCE_VALIDATION_ERROR = (
+    "Rust cleanup handoff evidence response validation failed"
+)
 _ERROR_LOG_CLEANUP_TRIGGER_VALIDATION_ERROR = (
     "Rust error-log cleanup trigger response validation failed"
 )
+_CLEANUP_HANDOFF_ARTIFACT_CLASSES = [
+    "backup_artifact",
+    "export_artifact",
+    "restore_artifact",
+    "upload_media_generated_image",
+]
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -2971,6 +2980,127 @@ def _validate_candidate_cleanup_retention_execute(
     return payload
 
 
+def _cleanup_handoff_validation_error() -> CandidateWriteClientError:
+    return CandidateWriteClientError(
+        _CLEANUP_HANDOFF_EVIDENCE_VALIDATION_ERROR,
+        status_code=502,
+        body={"error": _CLEANUP_HANDOFF_EVIDENCE_VALIDATION_ERROR},
+    )
+
+
+def _validate_candidate_cleanup_handoff_artifact_status(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    expected_keys = {
+        "artifact_class",
+        "rust_write_ready",
+        "rust_discover_or_serve_ready",
+        "old_owner_stop_writing_ready",
+        "old_cleanup_path_disabled_ready",
+        "no_duplicate_deletion_or_orphan_ready",
+        "artifact_class_cleanup_handoff_ready",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise _cleanup_handoff_validation_error()
+
+    artifact_class = payload["artifact_class"]
+    if not isinstance(artifact_class, str) or artifact_class not in _CLEANUP_HANDOFF_ARTIFACT_CLASSES:
+        raise _cleanup_handoff_validation_error()
+
+    readiness_keys = [
+        "rust_write_ready",
+        "rust_discover_or_serve_ready",
+        "old_owner_stop_writing_ready",
+        "old_cleanup_path_disabled_ready",
+        "no_duplicate_deletion_or_orphan_ready",
+    ]
+    if not all(isinstance(payload[key], bool) for key in readiness_keys):
+        raise _cleanup_handoff_validation_error()
+    if not isinstance(payload["artifact_class_cleanup_handoff_ready"], bool):
+        raise _cleanup_handoff_validation_error()
+
+    expected_ready = all(bool(payload[key]) for key in readiness_keys)
+    if payload["artifact_class_cleanup_handoff_ready"] is not expected_ready:
+        raise _cleanup_handoff_validation_error()
+    return payload
+
+
+def _validate_candidate_cleanup_handoff_evidence_response(
+    payload: dict[str, object],
+    *,
+    expected_domain: str | None,
+) -> dict[str, object]:
+    expected_keys = {
+        "domain",
+        "cleanup_handoff_evidence_ready",
+        "missing_evidence",
+        "required_artifact_classes",
+        "artifact_class_evidence",
+        "current_owner",
+        "required_rollback_policy",
+        "stop_line",
+    }
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise _cleanup_handoff_validation_error()
+
+    domain = payload["domain"]
+    if not isinstance(domain, str) or (expected_domain is not None and domain != expected_domain):
+        raise _cleanup_handoff_validation_error()
+    if not isinstance(payload["cleanup_handoff_evidence_ready"], bool):
+        raise _cleanup_handoff_validation_error()
+
+    missing_evidence = payload["missing_evidence"]
+    if not isinstance(missing_evidence, list) or not all(
+        isinstance(item, str) for item in missing_evidence
+    ):
+        raise _cleanup_handoff_validation_error()
+
+    required_artifact_classes = payload["required_artifact_classes"]
+    if required_artifact_classes != _CLEANUP_HANDOFF_ARTIFACT_CLASSES:
+        raise _cleanup_handoff_validation_error()
+
+    artifact_statuses = payload["artifact_class_evidence"]
+    if not isinstance(artifact_statuses, list) or len(artifact_statuses) != len(
+        _CLEANUP_HANDOFF_ARTIFACT_CLASSES
+    ):
+        raise _cleanup_handoff_validation_error()
+    seen_classes: list[str] = []
+    for item in artifact_statuses:
+        if not isinstance(item, dict):
+            raise _cleanup_handoff_validation_error()
+        status = _validate_candidate_cleanup_handoff_artifact_status(item)
+        seen_classes.append(str(status["artifact_class"]))
+    if seen_classes != _CLEANUP_HANDOFF_ARTIFACT_CLASSES:
+        raise _cleanup_handoff_validation_error()
+
+    current_owner = payload["current_owner"]
+    rollback_policy = payload["required_rollback_policy"]
+    stop_line = payload["stop_line"]
+    if (
+        not isinstance(current_owner, str)
+        or "Python" not in current_owner
+        or not isinstance(rollback_policy, str)
+        or "Python rollback" not in rollback_policy
+        or not isinstance(stop_line, str)
+        or "Phase 3 decision evidence only" not in stop_line
+        or "does not delete files" not in stop_line
+        or "disable Python cleanup" not in stop_line
+        or "complete storage/artifact handoff" not in stop_line
+        or "retire Python" not in stop_line
+    ):
+        raise _cleanup_handoff_validation_error()
+
+    all_artifact_classes_ready = all(
+        bool(item["artifact_class_cleanup_handoff_ready"]) for item in artifact_statuses
+    )
+    if payload["cleanup_handoff_evidence_ready"]:
+        if missing_evidence or not all_artifact_classes_ready:
+            raise _cleanup_handoff_validation_error()
+    elif not missing_evidence:
+        raise _cleanup_handoff_validation_error()
+    return payload
+
+
 async def plan_candidate_restore_archive_preflight(
     *,
     user_id: uuid.UUID,
@@ -3539,9 +3669,14 @@ async def evaluate_candidate_worker_handoff_evidence(
 async def evaluate_candidate_cleanup_handoff_evidence(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/cleanup/handoff/evaluate",
-        _candidate_json_safe(payload),
+    safe_payload = _candidate_json_safe(payload)
+    expected_domain = safe_payload.get("domain") if isinstance(safe_payload, dict) else None
+    return _validate_candidate_cleanup_handoff_evidence_response(
+        await _post_candidate_write(
+            "/_internal/candidate-write/cleanup/handoff/evaluate",
+            safe_payload,
+        ),
+        expected_domain=expected_domain if isinstance(expected_domain, str) else None,
     )
 
 

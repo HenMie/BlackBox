@@ -99,6 +99,7 @@ pub mod reliable_queue;
 pub mod reliable_queue_redis;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
+pub mod restore_handoff_evidence;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod scheduler_handoff_evidence;
@@ -260,15 +261,16 @@ pub use candidate_write::{
     CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
     CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
     CandidateMessageContentResponse, CandidateMessageRecord, CandidateMessageStartRequest,
-    CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
-    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-    CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
-    CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
+    CandidateMessageStartResponse, CandidateRestoreExecuteRequest, CandidateRestoreExecuteResponse,
+    CandidateRestoreRuntimeImportOutcome, CandidateRestoreStartRequest,
+    CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+    CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError,
+    CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_error_log_cleanup_execute_payload, build_live_candidate_write_service,
     execute_error_log_cleanup_runtime, run_backup_worker, run_export_worker,
     run_maintenance_worker, run_memory_rebuild_worker, run_memory_writeback_worker,
-    write_storage_archive,
+    run_restore_worker, write_storage_archive,
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
@@ -311,10 +313,11 @@ pub use character_write_contracts::{
     character_write_contracts,
 };
 pub use cleanup_handoff_evidence::{
-    CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactWriteObservation,
-    CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceDecision,
-    CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
-    CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+    CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactClassEvidenceStatus,
+    CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
+    CleanupHandoffEvidenceDecision, CleanupHandoffEvidenceInput,
+    CleanupOldCleanupDisablementObservation, CleanupRollbackDiscoverabilityObservation,
+    evaluate_cleanup_handoff_evidence,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
@@ -705,6 +708,10 @@ pub use restore_archive::{
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
     plan_restore_runtime_closeout, plan_restore_runtime_closeout_for_task,
+};
+pub use restore_handoff_evidence::{
+    RESTORE_HANDOFF_EVIDENCE_STOP_LINE, RestoreHandoffEvidenceDecision,
+    RestoreHandoffEvidenceInput, RestoreSpecificHandoffEvidence, evaluate_restore_handoff_evidence,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,

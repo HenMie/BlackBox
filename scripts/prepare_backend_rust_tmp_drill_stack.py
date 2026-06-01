@@ -58,10 +58,20 @@ RUST_CLEANUP_OWNER_CANDIDATE_SERVICES = (
 RUST_ARTIFACT_WORKER_SERVICES = (
     "blackbox-rust-export-worker",
     "blackbox-rust-backup-worker",
+    "blackbox-rust-restore-worker",
 )
 RUST_ARTIFACT_STORAGE_SERVICES = (
     "blackbox-rust-api",
     *RUST_ARTIFACT_WORKER_SERVICES,
+)
+LIVE_STORAGE_VISIBILITY_SERVICES = tuple(
+    dict.fromkeys(
+        [
+            *STORAGE_MOUNT_SERVICES,
+            *RUST_CLEANUP_OWNER_CANDIDATE_SERVICES,
+            *RUST_ARTIFACT_STORAGE_SERVICES,
+        ]
+    )
 )
 
 
@@ -212,6 +222,145 @@ def build_resolved_compose_storage_visibility(*, env_path: Path, override_path: 
     }
 
 
+def build_live_docker_inspect_storage_visibility(
+    *,
+    project_name: str,
+    storage_mount_target: str = "/app/backend/storage",
+) -> dict[str, Any]:
+    expected_services = list(LIVE_STORAGE_VISIBILITY_SERVICES)
+    inspected_containers: dict[str, Any] = {}
+    storage_sources_by_service: dict[str, list[str]] = {}
+    missing_containers: list[str] = []
+    missing_storage_mount_services: list[str] = []
+
+    for service in expected_services:
+        container_name = f"{project_name}-{service}-1"
+        cmd = ["docker", "inspect", container_name]
+        try:
+            completed = subprocess.run(
+                cmd,
+                cwd=REPO_ROOT,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            return {
+                "docker_inspect_supported": False,
+                "error": str(exc),
+                "expected_storage_mount_services": expected_services,
+                "storage_mount_target": storage_mount_target,
+                "all_expected_services_have_storage_mount": False,
+                "all_expected_services_share_storage_source": False,
+                "all_expected_services_running": False,
+                "shared_storage_source": None,
+                "storage_sources_by_service": {},
+                "missing_containers": expected_services,
+                "missing_storage_mount_services": expected_services,
+                "inspected_containers": {},
+                "non_claim": (
+                    "live docker inspect storage visibility only; this does not prove "
+                    "artifact writes, Python stop-writing, rollback discoverability after "
+                    "a real handoff, cleanup handoff, storage/artifact ownership transfer, "
+                    "broad /api cutover, or Python retirement"
+                ),
+            }
+
+        if completed.returncode != 0:
+            missing_containers.append(service)
+            missing_storage_mount_services.append(service)
+            inspected_containers[service] = {
+                "container_name": container_name,
+                "container_found": False,
+                "inspect_command": cmd,
+                "error": completed.stderr.strip()
+                or completed.stdout.strip()
+                or str(completed.returncode),
+                "storage_mounts": [],
+            }
+            continue
+
+        payload = json.loads(completed.stdout)
+        container = payload[0] if payload else {}
+        state = container.get("State", {})
+        health = state.get("Health") or {}
+        storage_mounts = [
+            {
+                "type": mount.get("Type"),
+                "source": mount.get("Source"),
+                "destination": mount.get("Destination"),
+                "rw": mount.get("RW"),
+            }
+            for mount in container.get("Mounts", [])
+            if mount.get("Destination") == storage_mount_target
+        ]
+        sources = sorted(
+            {
+                mount["source"]
+                for mount in storage_mounts
+                if isinstance(mount.get("source"), str) and mount["source"]
+            }
+        )
+        if sources:
+            storage_sources_by_service[service] = sources
+        else:
+            missing_storage_mount_services.append(service)
+
+        inspected_containers[service] = {
+            "container_name": container_name,
+            "container_found": True,
+            "inspect_command": cmd,
+            "status": state.get("Status"),
+            "running": state.get("Running") is True,
+            "health_status": health.get("Status"),
+            "storage_mounts": storage_mounts,
+        }
+
+    all_sources = sorted(
+        {
+            source
+            for sources in storage_sources_by_service.values()
+            for source in sources
+        }
+    )
+    shared_storage_source = (
+        all_sources[0]
+        if len(all_sources) == 1
+        and len(storage_sources_by_service) == len(expected_services)
+        and all(len(sources) == 1 for sources in storage_sources_by_service.values())
+        else None
+    )
+    all_expected_services_running = all(
+        inspected_containers.get(service, {}).get("running") is True
+        for service in expected_services
+    )
+    all_expected_services_have_storage_mount = not missing_storage_mount_services
+
+    return {
+        "docker_inspect_supported": True,
+        "expected_storage_mount_services": expected_services,
+        "python_storage_mount_services": list(STORAGE_MOUNT_SERVICES),
+        "rust_storage_mount_services": list(RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+        "rust_artifact_worker_storage_mount_services": list(RUST_ARTIFACT_WORKER_SERVICES),
+        "rust_artifact_storage_mount_services": list(RUST_ARTIFACT_STORAGE_SERVICES),
+        "storage_mount_target": storage_mount_target,
+        "all_expected_services_running": all_expected_services_running,
+        "all_expected_services_have_storage_mount": all_expected_services_have_storage_mount,
+        "all_expected_services_share_storage_source": shared_storage_source is not None,
+        "shared_storage_source": shared_storage_source,
+        "storage_sources_by_service": storage_sources_by_service,
+        "missing_containers": missing_containers,
+        "missing_storage_mount_services": missing_storage_mount_services,
+        "inspected_containers": inspected_containers,
+        "non_claim": (
+            "live docker inspect storage visibility only; this does not prove "
+            "artifact writes, Python stop-writing, rollback discoverability after "
+            "a real handoff, cleanup handoff, storage/artifact ownership transfer, "
+            "broad /api cutover, or Python retirement"
+        ),
+    }
+
+
 def build_start_command(*, project_name: str, env_path: Path, override_path: Path) -> list[str]:
     return [
         "docker",
@@ -244,6 +393,7 @@ def build_summary(
     include_rust_cleanup_owner_candidate_mounts: bool,
     include_rust_artifact_worker_mounts: bool,
     resolved_compose_storage_visibility: dict[str, Any] | None,
+    live_docker_inspect_storage_visibility: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -264,6 +414,7 @@ def build_summary(
             "rust_artifact_worker_services": list(RUST_ARTIFACT_WORKER_SERVICES),
             "rust_artifact_storage_services": list(RUST_ARTIFACT_STORAGE_SERVICES),
         },
+        "live_docker_inspect_storage_visibility": live_docker_inspect_storage_visibility,
         "rust_cleanup_owner_candidate_scaffold": {
             "enabled": include_rust_cleanup_owner_candidate_mounts,
             "candidate_services": list(RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
@@ -283,7 +434,7 @@ def build_summary(
             "storage_mount_path": "/app/backend/storage",
             "meaning": (
                 "Repo-side tmp drill scaffold only: this optional override shape lets"
-                " isolated Rust export/backup artifact drills share one tmp storage"
+                " isolated Rust export/backup/restore artifact drills share one tmp storage"
                 " root across Rust public artifact serving, Rust artifact workers, and"
                 " Python rollback/discoverability services. It does not claim a live"
                 " shipped-worker artifact proof, Python stop-writing proof, rollback"
@@ -316,7 +467,12 @@ def prepare_tmp_drill_stack(
     override_output_path: Path,
     include_rust_cleanup_owner_candidate_mounts: bool,
     include_rust_artifact_worker_mounts: bool,
+    rust_runtime_mode: str | None = None,
     emit_resolved_compose_storage_visibility: bool,
+    enable_rust_storage_cleanup_owner: bool = False,
+    enable_rust_restore_executor: bool = False,
+    disable_python_restore_worker: bool = False,
+    emit_live_docker_inspect_storage_visibility: bool = False,
     service_image_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     created_dirs = ensure_tmp_drill_dirs(tmp_root)
@@ -333,6 +489,22 @@ def prepare_tmp_drill_stack(
             "COMPOSE_PROJECT_NAME": project_name,
             "FRONTEND_PORT": str(frontend_port),
             **image_env_overrides,
+            **({"RUST_RUNTIME_MODE": rust_runtime_mode} if rust_runtime_mode else {}),
+            **(
+                {"RUST_STORAGE_CLEANUP_OWNER_ENABLED": "true"}
+                if enable_rust_storage_cleanup_owner
+                else {}
+            ),
+            **(
+                {"RUST_RESTORE_EXECUTOR_ENABLED": "true"}
+                if enable_rust_restore_executor
+                else {}
+            ),
+            **(
+                {"PYTHON_RESTORE_WORKER_ENABLED": "false"}
+                if disable_python_restore_worker
+                else {}
+            ),
         },
         output_name=env_output_path.name,
     )
@@ -353,6 +525,11 @@ def prepare_tmp_drill_stack(
             env_path=effective_env.path,
             override_path=override_output_path,
         )
+    live_docker_inspect_storage_visibility = None
+    if emit_live_docker_inspect_storage_visibility:
+        live_docker_inspect_storage_visibility = build_live_docker_inspect_storage_visibility(
+            project_name=project_name,
+        )
     return build_summary(
         source_env_file=source_env_file,
         tmp_root=tmp_root,
@@ -366,6 +543,7 @@ def prepare_tmp_drill_stack(
         include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
         include_rust_artifact_worker_mounts=include_rust_artifact_worker_mounts,
         resolved_compose_storage_visibility=resolved_compose_storage_visibility,
+        live_docker_inspect_storage_visibility=live_docker_inspect_storage_visibility,
     )
 
 
@@ -380,6 +558,15 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", type=Path)
     parser.add_argument("--project-name", default=DEFAULT_PROJECT_NAME)
     parser.add_argument("--frontend-port", type=int, default=DEFAULT_FRONTEND_PORT)
+    parser.add_argument(
+        "--rust-runtime-mode",
+        choices=("disabled", "shadow", "read_only_parity", "candidate_write"),
+        help=(
+            "Optional RUST_RUNTIME_MODE override to inject into the generated env file."
+            " Use candidate_write for cleanup-owner drills that need the Python cleanup"
+            " helper to honor the Rust owner switch."
+        ),
+    )
     parser.add_argument("--tmp-root", type=Path, default=DEFAULT_TMP_ROOT)
     parser.add_argument("--env-output-path", type=Path, default=DEFAULT_ENV_OUTPUT_PATH)
     parser.add_argument(
@@ -401,9 +588,37 @@ def main() -> int:
         action="store_true",
         help=(
             "Extend the repo-side tmp drill override with storage mounts for the"
-            " Rust export/backup artifact workers so future isolated live-write drills"
+            " Rust export/backup/restore artifact workers so future isolated live-write drills"
             " can share the same tmp storage root as Python rollback/discoverability"
             " services; this does not claim shipped-worker proof or handoff completion."
+        ),
+    )
+    parser.add_argument(
+        "--enable-rust-storage-cleanup-owner",
+        action="store_true",
+        help=(
+            "Inject RUST_STORAGE_CLEANUP_OWNER_ENABLED=true into the generated env file"
+            " so a tmp drill can opt into the cleanup-owner switch. Pair it with"
+            " --include-rust-cleanup-owner-candidate-mounts for a cleanup-owner"
+            " candidate-mount drill; this still does not claim cleanup-handoff proof."
+        ),
+    )
+    parser.add_argument(
+        "--enable-rust-restore-executor",
+        action="store_true",
+        help=(
+            "Inject RUST_RESTORE_EXECUTOR_ENABLED=true into the generated env file"
+            " for a restore runtime handoff probe. This only prepares the probe env;"
+            " it does not claim restore executor live handoff."
+        ),
+    )
+    parser.add_argument(
+        "--disable-python-restore-worker",
+        action="store_true",
+        help=(
+            "Inject PYTHON_RESTORE_WORKER_ENABLED=false into the generated env file"
+            " for a no-dual-consumer restore handoff probe. This only prepares the"
+            " probe env; it does not prove the old Python restore consumer is shut down."
         ),
     )
     parser.add_argument(
@@ -413,6 +628,16 @@ def main() -> int:
             "Also render docker compose config for the generated env/override pair so the"
             " repo records resolved storage-mount visibility for Python and candidate Rust"
             " services as scaffold-only compose shape, not live runtime proof."
+        ),
+    )
+    parser.add_argument(
+        "--emit-live-docker-inspect-storage-visibility",
+        action="store_true",
+        help=(
+            "Also inspect the running compose containers for /app/backend/storage mounts."
+            " This records live mount visibility only; it does not claim artifact writes,"
+            " Python stop-writing, rollback discoverability, cleanup handoff, storage"
+            " owner transfer, broad /api cutover, or Python retirement."
         ),
     )
     parser.add_argument(
@@ -454,8 +679,15 @@ def main() -> int:
             args.include_rust_cleanup_owner_candidate_mounts
         ),
         include_rust_artifact_worker_mounts=args.include_rust_artifact_worker_mounts,
+        rust_runtime_mode=args.rust_runtime_mode,
+        enable_rust_storage_cleanup_owner=args.enable_rust_storage_cleanup_owner,
+        enable_rust_restore_executor=args.enable_rust_restore_executor,
+        disable_python_restore_worker=args.disable_python_restore_worker,
         emit_resolved_compose_storage_visibility=(
             args.emit_resolved_compose_storage_visibility
+        ),
+        emit_live_docker_inspect_storage_visibility=(
+            args.emit_live_docker_inspect_storage_visibility
         ),
         service_image_overrides=parse_service_image_overrides(args.service_image),
     )

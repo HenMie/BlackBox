@@ -510,8 +510,8 @@ def test_verification_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "The optional Rust cleanup-owner candidate scaffold\nremains preparation-only context rather\nthan live docker inspect evidence, and the optional resolved compose storage",
-            "The optional Rust cleanup-owner candidate scaffold exists, and the optional resolved compose storage",
+            "The optional Rust cleanup-owner candidate scaffold\nremains preparation-only context rather than live docker inspect evidence, the\noptional resolved compose storage",
+            "The optional Rust cleanup-owner candidate scaffold exists, the\noptional resolved compose storage",
             1,
         ),
     )
@@ -526,10 +526,11 @@ def test_verification_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional resolved compose storage\n"
-            "visibility remains scaffold-only compose shape rather than live docker inspect\n"
-            "evidence.",
-            "optional compose visibility exists",
+            "optional resolved compose storage visibility remains scaffold-only compose\n"
+            "shape rather than live docker inspect evidence, and the optional live docker\n"
+            "inspect shared-storage mount evidence is mount evidence only rather than",
+            "optional resolved compose storage visibility exists, and the optional live docker\n"
+            "inspect shared-storage mount evidence is mount evidence only rather than",
             1,
         ),
     )

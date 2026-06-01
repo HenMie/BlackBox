@@ -115,7 +115,7 @@ def test_packet_missing_storage_scope_capture_fails_audit():
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "same-stack Python-vs-Rust storage visibility confirmation",
+            "same-stack shared-storage visibility confirmation",
             "scope note",
         ),
     )
@@ -222,7 +222,7 @@ def test_storage_adr_missing_tmp_compose_scope_line_fails_audit():
     summary = _summary(
         module,
         storage_migration_adr=adr.replace(
-            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose worker bind-mounts\n`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose Python and Rust storage-visible services all\nbind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage`\nin `docker inspect`.\n",
             "",
             1,
         ),
@@ -319,7 +319,16 @@ def test_readme_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "That same refresh also records the current Python storage-visible services\n   `blackbox-rust-drill-blackbox-api-1`,\n   `blackbox-rust-drill-blackbox-worker-1`, and\n   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n   `/app/backend/storage`, while the current Rust services\n   `blackbox-rust-drill-blackbox-rust-api-1`,\n   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n   `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "That same refresh records the current Python storage-visible services\n"
+            "   `blackbox-rust-drill-blackbox-api-1`,\n"
+            "   `blackbox-rust-drill-blackbox-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n"
+            "   `blackbox-rust-drill-blackbox-rust-api-1`,\n"
+            "   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1`,\n"
+            "   `blackbox-rust-drill-blackbox-rust-export-worker-1`, and\n"
+            "   `blackbox-rust-drill-blackbox-rust-backup-worker-1` all sharing the same\n"
+            "   `/app/backend/storage` bind mount source in `docker inspect`.\n",
             "",
             1,
         ),
@@ -335,7 +344,7 @@ def test_storage_adr_missing_storage_visibility_capture_fails_audit():
     summary = _summary(
         module,
         storage_migration_adr=adr.replace(
-            "same-stack Python-vs-Rust storage visibility confirmation,",
+            "same-stack shared-storage visibility confirmation,",
             "",
             1,
         ),
@@ -353,7 +362,7 @@ def test_packet_missing_storage_visibility_split_fails_audit():
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "the current Python storage-visible services still bind-mounting `/app/backend/storage` while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "the refreshed live remount evidence also records the current Python storage-visible services and the Rust services all bind-mounting `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` in `docker inspect`",
             "storage visibility details removed",
             1,
         ),
@@ -442,7 +451,14 @@ def test_verification_missing_storage_visibility_split_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`. The current same-stack\nPython cleanup probe still remains present-state operational context only, not\nrollback discoverability after a real handoff or a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.\n",
+            "It also keeps the current shared-storage visibility\n"
+            "explicit: the Python storage-visible services and the current Rust services\n"
+            "all share `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` in\n"
+            "`docker inspect`. The current same-stack\n"
+            "Python cleanup probe still remains present-state operational context only, not\n"
+            "rollback discoverability after a real handoff or a rollback-capable\n"
+            "control plane; that future claim still requires a dedicated post-handoff\n"
+            "cleanup rollback drill artifact.\n",
             "",
             1,
         ),

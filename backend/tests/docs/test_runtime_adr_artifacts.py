@@ -85,7 +85,8 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     assert "cleanup-authority stop-line confirmation" in normalized_storage
     assert "keep cleanup authority excluded from any current sign-off" in normalized_storage
     assert "`PYTHON_STORAGE_CLEANUP_ENABLED`" in normalized_storage
-    assert "default-enabled operator scaffold for step 3" in normalized_storage
+    assert "`RUST_STORAGE_CLEANUP_OWNER_ENABLED`" in normalized_storage
+    assert "default-safe operator scaffolds for step 3" in normalized_storage
     assert (
         "`cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`"
         in normalized_storage
@@ -102,11 +103,18 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     assert "re-created the live `blackbox-rust-drill` Rust api and worker services" in normalized_storage
     assert "records a live worker-container probe proving that `cleanup_old_backups` and `cleanup_old_exports` still execute from Python `app.services.backup_catalog` against mounted storage" in normalized_storage
     assert (
-        "That recorded probe is specific to the current `blackbox-rust-drill` "
-        "tmp compose stack, whose worker bind-mounts "
-        "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
+        "That same refresh also now records that the current Python "
+        "storage-visible services `blackbox-rust-drill-blackbox-api-1`, "
+        "`blackbox-rust-drill-blackbox-worker-1`, and "
+        "`blackbox-rust-drill-blackbox-scheduler-1` plus the current Rust "
+        "services `blackbox-rust-drill-blackbox-rust-api-1`, "
+        "`blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and "
+        "`blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all "
+        "share the same `/app/backend/storage` bind mount source in "
+        "`docker inspect`."
         in normalized_storage
     )
+    assert "verified the Rust runtime shared `/app/backend/storage`" in normalized_storage
     assert (
         "`blackbox-rust-drill-postgres-1` kept restarting with "
         "`initdb: error: directory \"/var/lib/postgresql/data\" exists but is not empty`"

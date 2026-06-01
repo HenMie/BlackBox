@@ -42,6 +42,17 @@ pub struct CleanupExternalStorageSignoffVerdict {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactClassEvidenceStatus {
+    pub artifact_class: String,
+    pub rust_write_ready: bool,
+    pub rust_discover_or_serve_ready: bool,
+    pub old_owner_stop_writing_ready: bool,
+    pub old_cleanup_path_disabled_ready: bool,
+    pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub artifact_class_cleanup_handoff_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupHandoffEvidenceInput {
     pub domain: String,
     pub artifact_write_observations: Vec<CleanupArtifactWriteObservation>,
@@ -59,6 +70,7 @@ pub struct CleanupHandoffEvidenceDecision {
     pub cleanup_handoff_evidence_ready: bool,
     pub missing_evidence: Vec<&'static str>,
     pub required_artifact_classes: Vec<&'static str>,
+    pub artifact_class_evidence: Vec<CleanupArtifactClassEvidenceStatus>,
     pub current_owner: &'static str,
     pub required_rollback_policy: &'static str,
     pub stop_line: &'static str,
@@ -93,10 +105,62 @@ pub fn evaluate_cleanup_handoff_evidence(
         cleanup_handoff_evidence_ready: missing_evidence.is_empty(),
         missing_evidence,
         required_artifact_classes: REQUIRED_ARTIFACT_CLASSES.to_vec(),
+        artifact_class_evidence: artifact_class_evidence_status(
+            &input.artifact_write_observations,
+            &input.old_cleanup_path_disabled_observations,
+        ),
         current_owner: "Python storage/artifact cleanup authority",
         required_rollback_policy: "prove Python rollback can list/read/serve the same Rust-produced artifacts without duplicate deletion or orphaned metadata before cleanup authority is transferred",
         stop_line: CLEANUP_HANDOFF_EVIDENCE_STOP_LINE,
     }
+}
+
+fn artifact_class_evidence_status(
+    artifact_write_observations: &[CleanupArtifactWriteObservation],
+    old_cleanup_observations: &[CleanupOldCleanupDisablementObservation],
+) -> Vec<CleanupArtifactClassEvidenceStatus> {
+    REQUIRED_ARTIFACT_CLASSES
+        .iter()
+        .map(|artifact_class| {
+            let rust_write_ready = artifact_write_observations.iter().any(|observation| {
+                observation.artifact_class == *artifact_class
+                    && has_evidence(&observation.rust_write_evidence_ref)
+            });
+            let rust_discover_or_serve_ready =
+                artifact_write_observations.iter().any(|observation| {
+                    observation.artifact_class == *artifact_class
+                        && has_evidence(&observation.rust_discover_or_serve_evidence_ref)
+                });
+            let old_owner_stop_writing_ready =
+                artifact_write_observations.iter().any(|observation| {
+                    observation.artifact_class == *artifact_class
+                        && has_evidence(&observation.old_owner_stop_writing_evidence_ref)
+                });
+            let old_cleanup_path_disabled_ready =
+                old_cleanup_observations.iter().any(|observation| {
+                    observation.artifact_class == *artifact_class
+                        && has_evidence(&observation.old_cleanup_disabled_evidence_ref)
+                });
+            let no_duplicate_deletion_or_orphan_ready =
+                old_cleanup_observations.iter().any(|observation| {
+                    observation.artifact_class == *artifact_class
+                        && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
+                });
+            CleanupArtifactClassEvidenceStatus {
+                artifact_class: (*artifact_class).to_string(),
+                rust_write_ready,
+                rust_discover_or_serve_ready,
+                old_owner_stop_writing_ready,
+                old_cleanup_path_disabled_ready,
+                no_duplicate_deletion_or_orphan_ready,
+                artifact_class_cleanup_handoff_ready: rust_write_ready
+                    && rust_discover_or_serve_ready
+                    && old_owner_stop_writing_ready
+                    && old_cleanup_path_disabled_ready
+                    && no_duplicate_deletion_or_orphan_ready,
+            }
+        })
+        .collect()
 }
 
 fn artifact_write_observations_complete(observations: &[CleanupArtifactWriteObservation]) -> bool {
@@ -267,6 +331,14 @@ mod tests {
                 .contains(&"old owner stop-writing proof for every artifact class is missing")
         );
         assert!(decision.current_owner.contains("Python"));
+        let upload_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "upload_media_generated_image")
+            .expect("upload/generated-image status should be present");
+        assert!(!upload_status.rust_write_ready);
+        assert!(!upload_status.rust_discover_or_serve_ready);
+        assert!(!upload_status.old_owner_stop_writing_ready);
     }
 
     #[test]
@@ -297,6 +369,121 @@ mod tests {
             decision
                 .missing_evidence
                 .contains(&"external storage sign-off verdict is missing")
+        );
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(!backup_status.old_cleanup_path_disabled_ready);
+        assert!(backup_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(!backup_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_tracks_partial_backup_class_readiness_without_global_claim() {
+        let input = CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: vec![artifact_observation("backup_artifact")],
+            old_cleanup_path_disabled_observations: vec![old_cleanup_disablement_observation(
+                "backup_artifact",
+            )],
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: String::new(),
+                    python_rollback_read_or_serve_evidence_ref: String::new(),
+                    no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+                    same_artifacts_checked: false,
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        };
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(backup_status.rust_write_ready);
+        assert!(backup_status.rust_discover_or_serve_ready);
+        assert!(backup_status.old_owner_stop_writing_ready);
+        assert!(backup_status.old_cleanup_path_disabled_ready);
+        assert!(backup_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(backup_status.artifact_class_cleanup_handoff_ready);
+        let upload_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "upload_media_generated_image")
+            .expect("upload/generated-image status should be present");
+        assert!(!upload_status.artifact_class_cleanup_handoff_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Rust write/discover proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_tracks_export_write_and_rollback_without_cleanup_claim() {
+        let input = CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: vec![
+                artifact_observation("backup_artifact"),
+                artifact_observation("export_artifact"),
+            ],
+            old_cleanup_path_disabled_observations: vec![old_cleanup_disablement_observation(
+                "backup_artifact",
+            )],
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: String::new(),
+                    python_rollback_read_or_serve_evidence_ref: String::new(),
+                    no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+                    same_artifacts_checked: false,
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        };
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        let export_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "export_artifact")
+            .expect("export status should be present");
+        assert!(export_status.rust_write_ready);
+        assert!(export_status.rust_discover_or_serve_ready);
+        assert!(export_status.old_owner_stop_writing_ready);
+        assert!(!export_status.old_cleanup_path_disabled_ready);
+        assert!(!export_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(!export_status.artifact_class_cleanup_handoff_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
         );
     }
 
@@ -331,6 +518,13 @@ mod tests {
                 "restore_artifact",
                 "upload_media_generated_image"
             ]
+        );
+        assert_eq!(decision.artifact_class_evidence.len(), 4);
+        assert!(
+            decision
+                .artifact_class_evidence
+                .iter()
+                .all(|status| status.artifact_class_cleanup_handoff_ready)
         );
         assert_eq!(decision.stop_line, CLEANUP_HANDOFF_EVIDENCE_STOP_LINE);
     }

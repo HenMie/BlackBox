@@ -62,6 +62,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py"
         ).read_text(),
+        "restore_no_dual_consumer_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+        ).read_text(),
+        "restore_handoff_evidence_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
+        ).read_text(),
         "media_owner_audit": (
             REPO_ROOT / "scripts/audit_backend_rust_media_owner_truth.py"
         ).read_text(),
@@ -113,6 +121,24 @@ def test_repo_storage_artifact_split_gate_truth_audit_is_ready_but_handoff_block
         ),
     }
     assert summary["split_gates"]["restore_artifact"]["python_stop_writing_ready"] is False
+    assert (
+        summary["split_gates"]["restore_artifact"][
+            "restore_no_dual_consumer_guard_ready"
+        ]
+        is True
+    )
+    assert (
+        summary["split_gates"]["restore_artifact"][
+            "python_old_restore_consumer_shutdown_guard_ready"
+        ]
+        is True
+    )
+    assert (
+        summary["split_gates"]["restore_artifact"][
+            "restore_handoff_evidence_packet_ready"
+        ]
+        is True
+    )
     assert summary["split_gates"]["upload_media_generated_image"]["handoff_ready"] is False
     assert "still blocked" in summary["conclusion"]
 
@@ -153,6 +179,63 @@ def test_fixture_removing_restore_rollback_gate_fails_split_gate_audit():
         ),
     )
 
+    assert summary["stop_line"]["split_gate_contract_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_restore_audit_losing_no_dual_boundary_fails_split_gate_audit():
+    module = _load_module()
+    restore_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_no_dual_consumer_audit=restore_audit.replace(
+            "queue drain/no-dual-consumer observation",
+            "queue drain observation",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audit_chain_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_restore_handoff_evidence_audit_losing_packet_gate_fails_split_gate_audit():
+    module = _load_module()
+    restore_handoff_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_handoff_evidence_audit=restore_handoff_audit.replace(
+            "restore_handoff_evidence_packet_ready",
+            "restore_handoff_packet_ready",
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audit_chain_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_fixture_removing_restore_old_consumer_guard_fails_split_gate_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_fixture=fixture.replace(
+            "Python old-consumer shutdown guard, ",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["split_gates"]["restore_artifact"][
+        "python_old_restore_consumer_shutdown_guard_ready"
+    ] is False
     assert summary["stop_line"]["split_gate_contract_ready"] is False
     assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
 
