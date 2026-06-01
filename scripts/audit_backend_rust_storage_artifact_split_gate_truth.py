@@ -19,6 +19,9 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/storage-artifact-split-gate-current/summary.json"
+)
 
 STORAGE_HANDOFF_MATRIX_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py"
@@ -97,6 +100,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -533,6 +545,76 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def storage_artifact_split_gate_current_summary_gates(
+    split_gate_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not split_gate_summary:
+        return {
+            "storage_artifact_split_gate_current_ready": False,
+            "all_artifact_domain_handoffs_ready": False,
+            "cleanup_authority_handoff_ready": False,
+            "external_storage_signoff_ready": False,
+            "route_owner_manifest_storage_flip_ready": False,
+            "storage_artifact_split_gate_nonclaims_preserved": False,
+        }
+
+    stop_line = split_gate_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    artifact_domains_ready = (
+        stop_line.get("export_artifact_handoff_ready") is True
+        and stop_line.get("backup_artifact_handoff_ready") is True
+        and stop_line.get("restore_artifact_handoff_ready") is True
+        and stop_line.get("upload_media_generated_image_handoff_ready") is True
+    )
+    cleanup_ready = stop_line.get("cleanup_authority_handoff_ready") is True
+    manifest_flip_ready = (
+        stop_line.get("route_owner_manifest_storage_flip_ready") is True
+    )
+    signoff_ready = _approval_ref_ready(
+        split_gate_summary.get("external_storage_signoff")
+    )
+
+    non_claims = " ".join(split_gate_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove route-family owner transfer." in non_claims
+        and "It does not prove runtime/scheduler handoff." in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        artifact_domains_ready
+        and cleanup_ready
+        and signoff_ready
+        and manifest_flip_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "storage_artifact_split_gate_current_ready": current_ready,
+        "all_artifact_domain_handoffs_ready": artifact_domains_ready,
+        "cleanup_authority_handoff_ready": cleanup_ready,
+        "external_storage_signoff_ready": signoff_ready,
+        "route_owner_manifest_storage_flip_ready": manifest_flip_ready,
+        "storage_artifact_split_gate_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_handoff_contracts_rs: str,
@@ -552,6 +634,7 @@ def build_summary(
     storage_approval_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_artifact_split_gate_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_audit, split_gates = audit_contract_fixture_and_split_gates(
         fixture_json=storage_handoff_fixture,
@@ -575,6 +658,11 @@ def build_summary(
     docs_audit = audit_docs_index(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    storage_artifact_split_gate_current = (
+        storage_artifact_split_gate_current_summary_gates(
+            storage_artifact_split_gate_summary
+        )
     )
 
     artifact_handoff_ready = any(
@@ -629,6 +717,9 @@ def build_summary(
             "storage_approval_audit": display_path(STORAGE_APPROVAL_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_artifact_split_gate_current_summary": display_path(
+                STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "split_gate_contract": contract_audit,
@@ -636,8 +727,10 @@ def build_summary(
             "route_owner_manifest_boundary": manifest_audit,
             "phase5_blocker_boundary": phase5_audit,
             "docs_index": docs_audit,
+            "storage_artifact_split_gate_current": storage_artifact_split_gate_current,
         },
         "split_gates": split_gates,
+        "storage_artifact_split_gate_current": storage_artifact_split_gate_current,
         "stop_line": stop_line,
         "conclusion": (
             "G006 storage/artifact split-gate truth is executable and still blocked: "
@@ -688,6 +781,9 @@ def main() -> int:
         storage_approval_audit=_read(STORAGE_APPROVAL_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_artifact_split_gate_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "storage-artifact-split-gate-truth-summary.json").write_text(

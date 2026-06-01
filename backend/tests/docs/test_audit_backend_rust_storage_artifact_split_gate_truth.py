@@ -141,6 +141,133 @@ def test_repo_storage_artifact_split_gate_truth_audit_is_ready_but_handoff_block
     )
     assert summary["split_gates"]["upload_media_generated_image"]["handoff_ready"] is False
     assert "still blocked" in summary["conclusion"]
+    assert summary["storage_artifact_split_gate_current"] == {
+        "storage_artifact_split_gate_current_ready": False,
+        "all_artifact_domain_handoffs_ready": False,
+        "cleanup_authority_handoff_ready": False,
+        "external_storage_signoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_artifact_split_gate_nonclaims_preserved": False,
+    }
+
+
+def _storage_artifact_split_gate_summary(
+    *,
+    external_storage_signoff: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "external_storage_signoff": external_storage_signoff
+        or {
+            "ready": True,
+            "approver": "external-storage-reviewer",
+            "verdict": "approved",
+            "evidence_ref": "storage/split-gate-signoff.json",
+        },
+        "stop_line": stop_line
+        or {
+            "export_artifact_handoff_ready": True,
+            "backup_artifact_handoff_ready": True,
+            "restore_artifact_handoff_ready": True,
+            "upload_media_generated_image_handoff_ready": True,
+            "cleanup_authority_handoff_ready": True,
+            "route_owner_manifest_storage_flip_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove route-family owner transfer.",
+            "It does not prove runtime/scheduler handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_storage_artifact_split_gate_summary_can_satisfy_current_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_split_gate_summary=_storage_artifact_split_gate_summary(),
+    )
+
+    assert summary["storage_artifact_split_gate_current"] == {
+        "storage_artifact_split_gate_current_ready": True,
+        "all_artifact_domain_handoffs_ready": True,
+        "cleanup_authority_handoff_ready": True,
+        "external_storage_signoff_ready": True,
+        "route_owner_manifest_storage_flip_ready": True,
+        "storage_artifact_split_gate_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is True
+    assert summary["stop_line"]["storage_artifact_handoff_ready"] is False
+
+
+def test_storage_artifact_split_gate_summary_rejects_missing_restore_handoff():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_split_gate_summary=_storage_artifact_split_gate_summary(
+            stop_line={
+                "export_artifact_handoff_ready": True,
+                "backup_artifact_handoff_ready": True,
+                "restore_artifact_handoff_ready": False,
+                "upload_media_generated_image_handoff_ready": True,
+                "cleanup_authority_handoff_ready": True,
+                "route_owner_manifest_storage_flip_ready": True,
+            },
+        ),
+    )
+
+    assert summary["storage_artifact_split_gate_current"][
+        "all_artifact_domain_handoffs_ready"
+    ] is False
+    assert summary["storage_artifact_split_gate_current"][
+        "storage_artifact_split_gate_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is True
+
+
+def test_storage_artifact_split_gate_summary_rejects_missing_external_signoff():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_split_gate_summary=_storage_artifact_split_gate_summary(
+            external_storage_signoff={
+                "ready": True,
+                "approver": "",
+                "verdict": "approved",
+                "evidence_ref": "storage/split-gate-signoff.json",
+            },
+        ),
+    )
+
+    assert summary["storage_artifact_split_gate_current"][
+        "external_storage_signoff_ready"
+    ] is False
+    assert summary["storage_artifact_split_gate_current"][
+        "storage_artifact_split_gate_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is True
+
+
+def test_storage_artifact_split_gate_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_split_gate_summary=_storage_artifact_split_gate_summary(
+            non_claims=["Storage split gate proves Python retirement."],
+        ),
+    )
+
+    assert summary["storage_artifact_split_gate_current"][
+        "storage_artifact_split_gate_nonclaims_preserved"
+    ] is False
+    assert summary["storage_artifact_split_gate_current"][
+        "storage_artifact_split_gate_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is True
 
 
 def test_fixture_claiming_export_handoff_or_signoff_fails_split_gate_audit():
