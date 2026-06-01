@@ -402,10 +402,13 @@ work:
    restore row in `storage_artifact_handoff_contracts.json`,
    `restore_handoff_evidence.rs`, `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, the after-effects acceptance
-   audit, and the no-dual / duplicate-closeout proof shape into one future
-   approver-verdict contract: the sign-off must name the restore/upload
-   extraction transfer boundary, accepted artifact classes, rollback-after-
-   effects evidence, no-dual/duplicate-closeout evidence, remaining
+   audit, the restore execution effects packet, the same-effects Python
+   rollback visibility packet, and the no-dual / duplicate-closeout proof shape
+   into one future approver-verdict contract: the sign-off must name the
+   restore/upload extraction transfer boundary, accepted artifact classes,
+   accepted upload effect paths, restore execution effects packet ref,
+   same-effects Python rollback visibility packet ref, no-dual/duplicate-
+   closeout observation ref, fallback/orphan observations, remaining
    preconditions, and the route-owner manifest flip reference. This proves only
    `external_storage_signoff_for_restore_transfer_shape_ready=true`; it
    deliberately keeps

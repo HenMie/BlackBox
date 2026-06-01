@@ -17,6 +17,13 @@ ROUTE_OWNER_APPROVAL_PACKET = REPO_ROOT / "docs/backend-rust/route-owner-approva
 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
+RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+)
+RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT = (
+    REPO_ROOT
+    / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+)
 RESTORE_NO_DUAL_CLOSEOUT_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py"
 )
@@ -152,9 +159,15 @@ def audit_storage_approval_boundary(
 
 
 def audit_acceptance_and_dependency_shape(
-    *, acceptance_audit: str, no_dual_closeout_audit: str
+    *,
+    acceptance_audit: str,
+    restore_execution_effects_packet_audit: str,
+    same_effects_visibility_audit: str,
+    no_dual_closeout_audit: str,
 ) -> dict[str, bool]:
     acceptance = _normalize(acceptance_audit)
+    execution = _normalize(restore_execution_effects_packet_audit)
+    same_effects = _normalize(same_effects_visibility_audit)
     no_dual = _normalize(no_dual_closeout_audit)
     return {
         "after_effects_acceptance_requires_external_storage_signoff_for_restore_transfer": _has_all(
@@ -166,10 +179,40 @@ def audit_acceptance_and_dependency_shape(
             '"storage_artifact_handoff_ready": False',
             '"python_retirement_ready": False',
         ),
-        "signoff_shape_depends_on_no_dual_closeout_remaining_live_false": _has_all(
+        "signoff_shape_depends_on_restore_execution_effects_packet": _has_all(
+            execution,
+            "restore_execution_effects_packet_truth_ready",
+            "rust_restore_execution_effects_packet_shape_ready",
+            '"rust_restore_execution_effects_packet_ready": False',
+            '"user_id"',
+            '"job_id"',
+            '"filename"',
+            '"staged_upload_files"',
+            '"replaced_existing_uploads"',
+            '"queued_rebuild_jobs"',
+            '"closeout_result"',
+            '"closeout_error_message"',
+            "It does not prove live Rust restore execution.",
+        ),
+        "signoff_shape_depends_on_same_effects_visibility_packet": _has_all(
+            same_effects,
+            "restore_same_effects_python_rollback_visibility_truth_ready",
+            "same_effects_python_rollback_visibility_shape_ready",
+            '"same_effects_python_rollback_visibility_ready": False',
+            '"rust_restore_execution_effects_packet_ready": False',
+            '"python_visible_upload_paths"',
+            '"fallback_reextraction_observed"',
+            '"orphan_upload_paths_observed"',
+            "without fallback re-extraction or orphaned upload paths",
+            "It does not prove same-effects Python rollback visibility.",
+        ),
+        "signoff_shape_depends_on_no_dual_closeout_observation_remaining_live_false": _has_all(
             no_dual,
             "no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready",
             '"no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False',
+            "same_effects_visibility_packet_ref",
+            "python_visible_upload_paths",
+            "async_job_closeout_count",
             '"rollback_after_rust_restore_effects_ready": False',
             '"storage_artifact_handoff_ready": False',
             "does not prove storage/artifact ownership handoff",
@@ -194,6 +237,8 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             readme_section,
             "audit_backend_rust_restore_external_storage_signoff_truth.py",
             "external storage sign-off proof shape",
+            "restore execution effects packet",
+            "same-effects Python rollback visibility packet",
             "external_storage_signoff_for_restore_transfer_shape_ready=true",
             "external_storage_signoff_for_restore_transfer_ready=false",
             "external_storage_signoff_verdict_ready=false",
@@ -206,6 +251,10 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             command,
             "restore_external_storage_signoff_truth_ready=true",
             "external_storage_signoff_for_restore_transfer_shape_ready=true",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "accepted_upload_effect_paths",
             "external_storage_signoff_for_restore_transfer_ready=false",
             "external_storage_signoff_verdict_ready=false",
             "route_owner_manifest_restore_storage_flip_ready=false",
@@ -226,6 +275,8 @@ def build_summary(
     storage_migration_adr: str,
     route_owner_approval_packet: str,
     acceptance_audit: str,
+    restore_execution_effects_packet_audit: str,
+    same_effects_visibility_audit: str,
     no_dual_closeout_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -238,6 +289,8 @@ def build_summary(
     )
     acceptance = audit_acceptance_and_dependency_shape(
         acceptance_audit=acceptance_audit,
+        restore_execution_effects_packet_audit=restore_execution_effects_packet_audit,
+        same_effects_visibility_audit=same_effects_visibility_audit,
         no_dual_closeout_audit=no_dual_closeout_audit,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
@@ -246,7 +299,7 @@ def build_summary(
         "restore_storage_contract_signoff_gate_ready": all(restore_contract.values()),
         "restore_handoff_signoff_boundary_ready": all(restore_handoff.values()),
         "storage_approval_boundary_ready": all(approval_boundary.values()),
-        "after_effects_acceptance_links_restore_signoff_ready": all(acceptance.values()),
+        "restore_signoff_dependency_chain_ready": all(acceptance.values()),
         "docs_index_ready": all(docs.values()),
     }
     stop_line["restore_external_storage_signoff_truth_ready"] = all(stop_line.values())
@@ -259,6 +312,12 @@ def build_summary(
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "restore_after_effects_acceptance_audit": display_path(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
+            ),
+            "restore_execution_effects_packet_audit": display_path(
+                RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT
+            ),
+            "restore_same_effects_visibility_audit": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT
             ),
             "restore_no_dual_closeout_audit": display_path(RESTORE_NO_DUAL_CLOSEOUT_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -288,19 +347,26 @@ def build_summary(
             "python_retirement_ready": False,
         },
         "required_signoff_fields": [
-            "approver_name",
+            "external_storage_approver_identity",
             "verdict",
             "verdict_date",
             "approved_restore_transfer_boundary",
-            "accepted_artifact_classes",
-            "rollback_after_effects_evidence_ref",
-            "no_dual_closeout_evidence_ref",
+            "accepted_restore_artifact_classes",
+            "accepted_upload_effect_paths",
+            "restore_execution_effects_packet_ref",
+            "same_effects_visibility_packet_ref",
+            "no_dual_closeout_observation_ref",
+            "fallback_reextraction_observed",
+            "orphan_upload_paths_observed",
             "remaining_preconditions",
             "route_owner_manifest_restore_storage_flip_ref",
         ],
         "non_claims": [
             "This audit defines the restore external storage sign-off proof shape only.",
             "It does not prove external approver sign-off.",
+            "It does not prove a live restore execution effects packet.",
+            "It does not prove same-effects Python rollback visibility.",
+            "It does not prove no-dual-consumer or duplicate-closeout observation after rollback.",
             "It does not prove restore storage/artifact owner transfer.",
             "It does not prove rollback after Rust restore effects.",
             "It does not prove restore runtime handoff.",
@@ -310,9 +376,11 @@ def build_summary(
         "conclusion": (
             "Restore external storage sign-off proof shape is explicit: a future "
             "approver verdict must name the restore/upload extraction transfer boundary, "
-            "accepted artifact classes, rollback-after-effects evidence, no-dual/duplicate-"
-            "closeout evidence, remaining preconditions, and the route-owner manifest "
-            "flip reference. Current repo truth keeps external sign-off, restore storage "
+            "accepted artifact classes, accepted upload effect paths, restore execution "
+            "effects packet, same-effects Python rollback visibility packet, no-dual/"
+            "duplicate-closeout observation, fallback/orphan observations, remaining "
+            "preconditions, and the route-owner manifest flip reference. Current repo "
+            "truth keeps external sign-off, restore storage "
             "handoff, route-owner manifest flip, and Python retirement false."
         ),
     }
@@ -334,6 +402,10 @@ def main() -> int:
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        restore_execution_effects_packet_audit=_read(
+            RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT
+        ),
+        same_effects_visibility_audit=_read(RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT),
         no_dual_closeout_audit=_read(RESTORE_NO_DUAL_CLOSEOUT_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

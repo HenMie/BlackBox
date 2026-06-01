@@ -1243,11 +1243,19 @@ Result:
 
 - PASS: `restore_external_storage_signoff_truth_ready=true`.
 - PASS: `external_storage_signoff_for_restore_transfer_shape_ready=true`.
-- REQUIRED SIGN-OFF FIELDS: `approver_name`, `verdict`,
-  `verdict_date`, `approved_restore_transfer_boundary`,
-  `accepted_artifact_classes`, `rollback_after_effects_evidence_ref`,
-  `no_dual_closeout_evidence_ref`, `remaining_preconditions`, and
+- REQUIRED SIGN-OFF FIELDS: `external_storage_approver_identity`,
+  `verdict`, `verdict_date`, `approved_restore_transfer_boundary`,
+  `accepted_restore_artifact_classes`, `accepted_upload_effect_paths`,
+  `restore_execution_effects_packet_ref`,
+  `same_effects_visibility_packet_ref`,
+  `no_dual_closeout_observation_ref`,
+  `fallback_reextraction_observed`, `orphan_upload_paths_observed`,
+  `remaining_preconditions`, and
   `route_owner_manifest_restore_storage_flip_ref`.
+- REQUIRED DEPENDENCY CHAIN: the sign-off shape is bound to the same
+  restore execution effects packet, same-effects Python rollback visibility
+  packet, and no-dual / duplicate-closeout observation for the accepted upload
+  effect paths; it cannot be satisfied by a standalone approval note.
 - BLOCKED: `external_storage_signoff_for_restore_transfer_ready=false`.
 - BLOCKED: `external_storage_signoff_verdict_ready=false`.
 - BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.
@@ -1259,6 +1267,10 @@ This verification defines the restore external storage sign-off proof shape
 only:
 
 - it does **not** prove external approver sign-off
+- it does **not** prove a live restore execution effects packet
+- it does **not** prove same-effects Python rollback visibility
+- it does **not** prove no-dual-consumer or duplicate-closeout observation
+  after rollback
 - it does **not** prove restore storage/artifact owner transfer
 - it does **not** prove rollback after Rust restore effects
 - it does **not** prove restore runtime handoff

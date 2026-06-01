@@ -45,6 +45,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
         ).read_text(),
+        "restore_execution_effects_packet_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+        ).read_text(),
+        "same_effects_visibility_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+        ).read_text(),
         "no_dual_closeout_audit": (
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py"
@@ -66,7 +74,7 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "restore_storage_contract_signoff_gate_ready": True,
         "restore_handoff_signoff_boundary_ready": True,
         "storage_approval_boundary_ready": True,
-        "after_effects_acceptance_links_restore_signoff_ready": True,
+        "restore_signoff_dependency_chain_ready": True,
         "docs_index_ready": True,
         "restore_external_storage_signoff_truth_ready": True,
     }
@@ -81,7 +89,11 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
-    assert "approver_name" in summary["required_signoff_fields"]
+    assert "external_storage_approver_identity" in summary["required_signoff_fields"]
+    assert "restore_execution_effects_packet_ref" in summary["required_signoff_fields"]
+    assert "same_effects_visibility_packet_ref" in summary["required_signoff_fields"]
+    assert "no_dual_closeout_observation_ref" in summary["required_signoff_fields"]
+    assert "accepted_upload_effect_paths" in summary["required_signoff_fields"]
     assert any(
         "does not prove external approver sign-off" in claim
         for claim in summary["non_claims"]
@@ -161,9 +173,47 @@ def test_acceptance_shape_must_require_external_storage_signoff_item():
     assert summary["checks"]["acceptance_shape"][
         "after_effects_acceptance_requires_external_storage_signoff_for_restore_transfer"
     ] is False
-    assert summary["stop_line"][
-        "after_effects_acceptance_links_restore_signoff_ready"
+    assert summary["stop_line"]["restore_signoff_dependency_chain_ready"] is False
+
+
+def test_missing_restore_execution_effects_packet_dependency_fails_dependency_gate():
+    module = _load_module()
+    execution = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_execution_effects_packet_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_audit=execution.replace(
+            '"closeout_result"',
+            '"closeout_result_removed"',
+        ),
+    )
+
+    assert summary["checks"]["acceptance_shape"][
+        "signoff_shape_depends_on_restore_execution_effects_packet"
     ] is False
+    assert summary["stop_line"]["restore_signoff_dependency_chain_ready"] is False
+
+
+def test_missing_same_effects_visibility_dependency_fails_dependency_gate():
+    module = _load_module()
+    same_effects = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        same_effects_visibility_audit=same_effects.replace(
+            '"orphan_upload_paths_observed"',
+            '"orphan_upload_paths_removed"',
+        ),
+    )
+
+    assert summary["checks"]["acceptance_shape"][
+        "signoff_shape_depends_on_same_effects_visibility_packet"
+    ] is False
+    assert summary["stop_line"]["restore_signoff_dependency_chain_ready"] is False
 
 
 def test_missing_false_external_signoff_live_gate_fails_docs_index():
