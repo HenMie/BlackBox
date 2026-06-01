@@ -44,7 +44,7 @@ def test_storage_artifact_handoff_contract_keeps_restore_media_cleanup_stop_line
     media = _row("upload_media_generated_image")
     cleanup = _row("cleanup_authority")
 
-    assert "rust_restore_executor" in restore["required_missing_gates"]
+    assert "restore_executor_live_handoff_evidence" in restore["required_missing_gates"]
     assert "uploads extraction" in restore["python_owned_stop_line"]
     assert "public_media_route_owner_flip" in media["required_missing_gates"]
     assert "MIME/dangerous-extension gate" in media["python_owned_stop_line"]

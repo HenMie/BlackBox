@@ -30,11 +30,13 @@
     {
       "domain": "restore_artifact",
       "artifact_class": "restore/import/uploads extraction",
-      "current_owner": "Rust exact-match restore trigger ingress/job-emitter only; Python owns restore worker/runtime/import closeout/uploads extraction",
-      "rust_landed_scope": "restore-start job-emitter, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep only",
-      "python_owned_stop_line": "restore_user_task, restore_from_backup, import_user_data, archive/import closeout, uploads extraction, and storage/artifact rollback remain Python-owned",
+      "current_owner": "Rust exact-match restore trigger plus flag-gated Rust restore-worker candidate; Python remains default restore runtime until live handoff proof",
+      "rust_landed_scope": "restore-start job-emitter, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep, flag-gated Rust restore-worker candidate, Python no-dual-consumer skip guard, Python old-consumer shutdown guard, and restore handoff evidence proof-gate",
+      "python_owned_stop_line": "default restore_user_task, restore_from_backup, import_user_data, archive/import closeout, uploads extraction, and storage/artifact rollback remain Python-owned until RUST_RESTORE_EXECUTOR_ENABLED plus live drain/no-dual-consumer/rollback evidence closes the handoff gate",
       "required_missing_gates": [
-        "rust_restore_executor",
+        "restore_executor_live_handoff_evidence",
+        "python_old_restore_consumer_shutdown_proof",
+        "queue_drain_no_dual_consumer_observation",
         "stage_and_swap_parity",
         "import_restore_closeout_handoff",
         "uploads_extraction_owner_transfer",

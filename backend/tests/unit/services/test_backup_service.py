@@ -42,6 +42,7 @@ from app.services.backup import (
     python_storage_cleanup_enabled,
     public_job_error_message,
     public_job_result,
+    rust_restore_executor_enabled,
     rust_storage_cleanup_owner_enabled,
 )
 from app.services.backup_restore import (
@@ -664,11 +665,13 @@ class TestPythonCleanupDisablementScaffold:
         *,
         python_cleanup_enabled: bool = True,
         rust_cleanup_owner_enabled: bool = False,
+        rust_restore_executor_enabled: bool = False,
         rust_runtime_mode: str = "shadow",
     ):
         return SimpleNamespace(
             PYTHON_STORAGE_CLEANUP_ENABLED=python_cleanup_enabled,
             RUST_STORAGE_CLEANUP_OWNER_ENABLED=rust_cleanup_owner_enabled,
+            RUST_RESTORE_EXECUTOR_ENABLED=rust_restore_executor_enabled,
             RUST_RUNTIME_MODE=rust_runtime_mode,
         )
 
@@ -714,6 +717,30 @@ class TestPythonCleanupDisablementScaffold:
             )
 
             assert rust_storage_cleanup_owner_enabled() is True
+
+    def test_rust_restore_executor_defaults_false(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings()
+
+            assert rust_restore_executor_enabled() is False
+
+    def test_rust_restore_executor_requires_candidate_write_mode(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings(
+                rust_restore_executor_enabled=True,
+                rust_runtime_mode="shadow",
+            )
+
+            assert rust_restore_executor_enabled() is False
+
+    def test_rust_restore_executor_enabled_in_candidate_write_mode(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = self._settings(
+                rust_restore_executor_enabled=True,
+                rust_runtime_mode="candidate_write",
+            )
+
+            assert rust_restore_executor_enabled() is True
 
     def test_cleanup_old_backups_if_enabled_skips_when_disabled(self):
         with (
@@ -984,6 +1011,37 @@ class TestBackupExportRestoreWorkerGates:
         assert result == {
             "status": "skipped",
             "reason": "python_restore_worker_disabled",
+        }
+        mock_session.assert_not_called()
+        mock_restore.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_restore_worker_skips_when_rust_restore_executor_is_active(self):
+        from app.services import backup as backup_module
+
+        with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=MagicMock(
+                    PYTHON_RESTORE_WORKER_ENABLED=True,
+                    RUST_RESTORE_EXECUTOR_ENABLED=True,
+                    RUST_RUNTIME_MODE="candidate_write",
+                ),
+            ),
+            patch("app.services.backup.async_session") as mock_session,
+            patch(
+                "app.services.backup.restore_from_backup",
+                new_callable=AsyncMock,
+            ) as mock_restore,
+        ):
+            result = await backup_module.restore_user_task.original_func(
+                str(USER_ID),
+                "2026-04-18.tar.gz",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "rust_restore_executor_enabled",
         }
         mock_session.assert_not_called()
         mock_restore.assert_not_awaited()

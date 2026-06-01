@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True
     PYTHON_STORAGE_CLEANUP_ENABLED: bool = True
     RUST_STORAGE_CLEANUP_OWNER_ENABLED: bool = False
+    RUST_RESTORE_EXECUTOR_ENABLED: bool = False
 
     @field_validator("ENCRYPTION_KEY")
     @classmethod

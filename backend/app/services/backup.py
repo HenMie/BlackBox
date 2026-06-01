@@ -100,6 +100,7 @@ __all__ = [
     "public_job_result",
     "restore_from_backup",
     "restore_user_task",
+    "rust_restore_executor_enabled",
     "rust_storage_cleanup_owner_enabled",
 ]
 
@@ -114,6 +115,17 @@ def rust_storage_cleanup_owner_enabled() -> bool:
         settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED
         and settings.RUST_RUNTIME_MODE == "candidate_write"
     )
+
+
+def _rust_restore_executor_enabled_for_settings(settings: Any) -> bool:
+    return (
+        getattr(settings, "RUST_RESTORE_EXECUTOR_ENABLED", False) is True
+        and getattr(settings, "RUST_RUNTIME_MODE", "shadow") == "candidate_write"
+    )
+
+
+def rust_restore_executor_enabled() -> bool:
+    return _rust_restore_executor_enabled_for_settings(get_settings())
 
 
 def cleanup_old_backups_if_enabled(
@@ -396,6 +408,11 @@ async def restore_user_task(user_id: str, filename: str) -> dict:
         return {
             "status": "skipped",
             "reason": "python_restore_worker_disabled",
+        }
+    if _rust_restore_executor_enabled_for_settings(settings):
+        return {
+            "status": "skipped",
+            "reason": "rust_restore_executor_enabled",
         }
 
     uid = uuid.UUID(user_id)

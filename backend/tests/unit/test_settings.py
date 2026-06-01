@@ -15,6 +15,10 @@ def _base_env():
         "REDIS_URL": os.environ.get("REDIS_URL"),
         "SECRET_KEY": os.environ.get("SECRET_KEY"),
         "ENCRYPTION_KEY": os.environ.get("ENCRYPTION_KEY"),
+        "RUST_RUNTIME_MODE": os.environ.get("RUST_RUNTIME_MODE"),
+        "RUST_RESTORE_EXECUTOR_ENABLED": os.environ.get(
+            "RUST_RESTORE_EXECUTOR_ENABLED"
+        ),
         "PYTHON_BACKUP_CRON_ENABLED": os.environ.get("PYTHON_BACKUP_CRON_ENABLED"),
         "PYTHON_MOMENTS_CRON_ENABLED": os.environ.get("PYTHON_MOMENTS_CRON_ENABLED"),
         "PYTHON_DIARY_CRON_ENABLED": os.environ.get("PYTHON_DIARY_CRON_ENABLED"),
@@ -48,6 +52,8 @@ def _base_env():
     os.environ["DATABASE_URL"] = "postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"
     os.environ["REDIS_URL"] = "redis://localhost:6379/0"
     os.environ["SECRET_KEY"] = "test-secret"
+    os.environ.pop("RUST_RUNTIME_MODE", None)
+    os.environ.pop("RUST_RESTORE_EXECUTOR_ENABLED", None)
     yield
 
     for key, value in previous.items():
@@ -104,6 +110,17 @@ def test_settings_defaults_python_storage_cleanup_enabled_true():
 
     assert settings.PYTHON_STORAGE_CLEANUP_ENABLED is True
     assert settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED is False
+    assert settings.RUST_RESTORE_EXECUTOR_ENABLED is False
+
+
+def test_settings_can_enable_rust_restore_executor_explicitly():
+    """Rust restore executor 只能通过显式 env 开关进入候选执行路径。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    os.environ["RUST_RESTORE_EXECUTOR_ENABLED"] = "true"
+
+    settings = Settings(_env_file=None)
+
+    assert settings.RUST_RESTORE_EXECUTOR_ENABLED is True
 
 
 def test_settings_defaults_python_cron_emitters_enabled_true():

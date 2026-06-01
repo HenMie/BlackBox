@@ -21,13 +21,16 @@ def test_runtime_job_queue_contract_has_expected_domains():
         "export_artifact_execute",
         "backup_artifact_execute",
         "restore_trigger_to_python_taskiq",
+        "restore_artifact_execute",
         "python_scheduler_cron_domains",
         "moments_publish_ai_reply",
         "diary_generation",
         "memory_rebuild_table_fill_all",
+        "memory_rebuild_table_fill_handoff_evidence",
         "maintenance_error_log_cleanup",
         "reliable_queue_scaffold",
         "scheduler_lock_scaffold",
+        "scheduler_handoff_evidence",
     ]
 
 
@@ -56,10 +59,46 @@ def test_runtime_job_queue_contract_keeps_restore_trigger_python_runtime_explici
     assert restore["queue"] == "taskiq"
     assert restore["task_name"] == "app.services.backup:restore_user_task"
     assert restore["consumer_owner"] == "python TaskIQ restore worker"
-    assert "no Rust restore executor idempotency key" in restore["idempotency_key"]
+    assert restore["rollback_target"] == "Python POST /api/v1/data/restore router and restore_user_task"
     assert (
-        "Exact restore trigger ingress is not restore runtime" in restore["stop_line"]
+        "already-enqueued Python restore_user_task jobs remain on Python"
+        in restore["in_flight_rollback_policy"]
     )
+    assert (
+        "disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ"
+        in restore["in_flight_rollback_policy"]
+    )
+    assert "future Rust restore executor must not run in parallel" in restore["dual_completion_window"]
+    assert "Rust executor candidate uses job_id + filename" in restore["idempotency_key"]
+    assert (
+        "Default exact restore trigger ingress remains Python restore runtime"
+        in restore["stop_line"]
+    )
+
+
+def test_runtime_job_queue_contract_records_restore_executor_candidate_lane():
+    restore = _row("restore_artifact_execute")
+
+    assert restore["queue"] == "rust-restore-artifact"
+    assert restore["task_name"] == "rust.restore.execute"
+    assert restore["consumer_owner"] == "rust restore-worker candidate path"
+    assert restore["rollback_target"] == "Python restore_user_task and Python POST /api/v1/data/restore router"
+    assert (
+        "active Rust restore job_id finishes through Rust closeout or fails/dead-letters"
+        in restore["in_flight_rollback_policy"]
+    )
+    assert (
+        "Python restore_user_task rollback handles new restore jobs"
+        in restore["in_flight_rollback_policy"]
+    )
+    assert (
+        "Python restore_user_task and Rust restore-worker must not both import/close out"
+        in restore["dual_completion_window"]
+    )
+    assert "job_id + filename" in restore["idempotency_key"]
+    assert "rust-restore-artifact-dead-letter" in restore["dead_letter"]
+    assert "flag-gated Rust worker path" in restore["stop_line"]
+    assert "does not prove old Python restore stop-consuming" in restore["stop_line"]
 
 
 def test_runtime_job_queue_contract_keeps_scheduler_stop_line_explicit():
