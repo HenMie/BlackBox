@@ -71,6 +71,94 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
     ] == "Python via DEFAULT_API_UPSTREAM"
     assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
     assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+    assert summary["broad_public_api_cutover_current"] == {
+        "broad_public_api_cutover_current_ready": False,
+        "gateway_default_cutover_ready": False,
+        "route_family_owner_transfer_ready": False,
+        "cutover_dependency_chain_ready": False,
+        "broad_public_api_nonclaims_preserved": False,
+    }
+
+
+def _broad_api_cutover_summary(*, route_transfer=None, non_claims=None):
+    return {
+        "gateway_default_cutover": {
+            "default_api_upstream_flipped_to_rust": True,
+            "evidence_ref": "broad-api/gateway-default-cutover.json",
+        },
+        "route_family_owner_transfer": route_transfer
+        if route_transfer is not None
+        else {
+            "ready": True,
+            "evidence_ref": "broad-api/route-family-owner-transfer.json",
+        },
+        "stop_line": {
+            "broad_api_cutover_ready": True,
+            "route_family_owner_transfer_ready": True,
+            "storage_artifact_handoff_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "production_security_signoff_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_broad_public_api_cutover_summary_can_satisfy_current_cutover_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(),
+    )
+
+    assert summary["broad_public_api_cutover_current"] == {
+        "broad_public_api_cutover_current_ready": True,
+        "gateway_default_cutover_ready": True,
+        "route_family_owner_transfer_ready": True,
+        "cutover_dependency_chain_ready": True,
+        "broad_public_api_nonclaims_preserved": True,
+    }
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
+
+
+def test_broad_public_api_cutover_summary_rejects_missing_route_transfer_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(
+            route_transfer={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["broad_public_api_cutover_current"][
+        "route_family_owner_transfer_ready"
+    ] is False
+    assert summary["broad_public_api_cutover_current"][
+        "broad_public_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
+
+
+def test_broad_public_api_cutover_summary_rejects_python_retirement_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_api_cutover_summary=_broad_api_cutover_summary(
+            non_claims=["Broad API cutover proves Python retirement."],
+        ),
+    )
+
+    assert summary["broad_public_api_cutover_current"][
+        "broad_public_api_nonclaims_preserved"
+    ] is False
+    assert summary["broad_public_api_cutover_current"][
+        "broad_public_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 
 def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families():

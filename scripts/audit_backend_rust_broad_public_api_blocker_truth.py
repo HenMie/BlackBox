@@ -23,6 +23,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BROAD_API_CUTOVER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/broad-api-cutover-current/summary.json"
+)
 
 HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
@@ -239,6 +242,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -1477,6 +1489,80 @@ def phase_f_readiness() -> dict[str, Any]:
     }
 
 
+
+def _summary_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def _gateway_cutover_summary_ready(summary: dict[str, Any]) -> bool:
+    gateway = summary.get("gateway_default_cutover")
+    if not isinstance(gateway, dict):
+        gateway = summary.get("gateway")
+    if not isinstance(gateway, dict):
+        return False
+    default_points_to_rust = (
+        gateway.get("default_api_upstream_flipped_to_rust") is True
+        or gateway.get("default_api_upstream") == "RUST_API_UPSTREAM"
+        or gateway.get("default_api_upstream_points_to") == "RUST_API_UPSTREAM"
+        or gateway.get("default_api_upstream_points_to") == "rust"
+    )
+    return (
+        default_points_to_rust
+        and isinstance(gateway.get("evidence_ref"), str)
+        and bool(gateway.get("evidence_ref"))
+    )
+
+
+def broad_public_api_cutover_summary_gates(
+    broad_api_cutover_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not broad_api_cutover_summary:
+        return {
+            "broad_public_api_cutover_current_ready": False,
+            "gateway_default_cutover_ready": False,
+            "route_family_owner_transfer_ready": False,
+            "cutover_dependency_chain_ready": False,
+            "broad_public_api_nonclaims_preserved": False,
+        }
+
+    gateway_ready = _gateway_cutover_summary_ready(broad_api_cutover_summary)
+    route_family_transfer = broad_api_cutover_summary.get("route_family_owner_transfer")
+    route_family_transfer_ready = _summary_ref_ready(route_family_transfer)
+
+    stop_line = broad_api_cutover_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("broad_api_cutover_ready") is True
+        and stop_line.get("route_family_owner_transfer_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("production_security_signoff_ready") is True
+    )
+
+    non_claims = " ".join(broad_api_cutover_summary.get("non_claims", []))
+    nonclaims_preserved = "It does not prove Python retirement." in non_claims
+    current_ready = (
+        gateway_ready
+        and route_family_transfer_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "broad_public_api_cutover_current_ready": current_ready,
+        "gateway_default_cutover_ready": gateway_ready,
+        "route_family_owner_transfer_ready": route_family_transfer_ready,
+        "cutover_dependency_chain_ready": dependency_ready,
+        "broad_public_api_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     nginx_conf: str,
@@ -1488,6 +1574,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    broad_api_cutover_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     gateway = audit_gateway(nginx_conf)
     entrypoint_checks = audit_entrypoint(entrypoint)
@@ -1500,6 +1587,9 @@ def build_summary(
     blockers = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    broad_public_api_cutover_current = broad_public_api_cutover_summary_gates(
+        broad_api_cutover_summary
+    )
 
     stop_line = {
         "gateway_ready": all(gateway.values()),
@@ -1540,6 +1630,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "broad_api_cutover_current_summary": display_path(
+                BROAD_API_CUTOVER_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "gateway": gateway,
@@ -1550,8 +1643,10 @@ def build_summary(
             "phase5_blockers": blockers,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "broad_public_api_cutover_current": broad_public_api_cutover_current,
         },
         "phase_f_readiness": phase_f_readiness(),
+        "broad_public_api_cutover_current": broad_public_api_cutover_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -1580,6 +1675,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        broad_api_cutover_summary=_read_json_if_exists(
+            BROAD_API_CUTOVER_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
