@@ -2360,10 +2360,13 @@ to confirm `backend/app/services/moments.py`,
 `rust/crates/api-shell/src/public_api/moments.rs`,
 `rust/crates/api-shell/src/moments_diary_cron_schedule.rs`,
 `rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`,
+`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
 evaluation, auto-post/auto-generation semantics, diary generation, and moments
-like/comment/generate traffic grounded as Python-owned truth while Rust handles
+like/comment/generate traffic grounded as Python-owned truth while the
+`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=shadow` and `cutover_ready=false`
+with pending route-owner, job-semantics, and shadow-review approvals, while Rust handles
 GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
 exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs

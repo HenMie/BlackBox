@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "moments_diary_cron_schedule_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "public_handler_prep_ready": True,
+        "public_route_family_contract_ready": True,
         "route_owner_manifest_ready": True,
         "phase3_execution_plan_ready": True,
         "backend_rust_readme_ready": True,
@@ -94,6 +96,30 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["files"]["scheduler_owner_flip_guard"] == (
         "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
+
+
+def test_public_route_family_fixture_promoting_moments_diary_cutover_fails_audit():
+    module = _load_module()
+    fixture = json.loads(
+        (
+            REPO_ROOT
+            / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+        ).read_text()
+    )
+    for row in fixture["contracts"]:
+        if row["route_family"] == "/api/v1/moments + /api/v1/diary":
+            row["cutover_ready"] = True
+            row["scheduler_owner"] = "Rust"
+            row["job_semantics_approval"] = "approved"
+            break
+
+    summary = _summary(
+        module,
+        public_route_family_fixture=json.dumps(fixture),
+    )
+
+    assert summary["stop_line"]["public_route_family_contract_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
 def test_moments_service_missing_cron_disable_gate_fails_audit():

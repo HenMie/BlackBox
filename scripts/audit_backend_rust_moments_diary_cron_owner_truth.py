@@ -24,6 +24,10 @@ SCHEDULER_OWNER_FLIP_GUARD = (
 )
 PUBLIC_API_MOD_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
+PUBLIC_ROUTE_FAMILY_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+)
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
@@ -67,6 +71,10 @@ def _normalize(text: str) -> str:
 
 def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
+
+
+def _fixture_rows(fixture_json: str) -> list[dict[str, Any]]:
+    return json.loads(fixture_json)["contracts"]
 
 
 def _section(markdown: str, heading: str) -> str:
@@ -446,6 +454,56 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     }
 
 
+def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
+    rows = _fixture_rows(fixture_json)
+    row = next(
+        item
+        for item in rows
+        if item["route_family"] == "/api/v1/moments + /api/v1/diary"
+    )
+    row_context = json.dumps(row, sort_keys=True)
+    return {
+        "moments_diary_row_keeps_read_only_shadow_noncutover_contract": (
+            row["phase_f_batch"]
+            == "F-F moments/diary read-only exception; generation/cron writes stay Python"
+            and _has_all(
+                row["phase_gate"],
+                "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
+                "Phase 2 scheduler/runtime gate before moments/diary write or cron ownership",
+                "Phase 6 observability/security gate before cutover_ready may become true",
+            )
+            and row["readiness_mode"] == "shadow"
+            and row["cutover_ready"] is False
+            and row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["job_semantics_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
+            and row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
+        ),
+        "moments_diary_row_keeps_python_runtime_scheduler_and_rollback": _has_all(
+            row_context,
+            "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, /api/v1/moments/feed, and /api/v1/moments/{moment_id}/interactions read handlers",
+            "no Rust diary generation, moments like/comment, or moments generation route owner",
+            "diary generate, moments generate/like/comment, cron, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "Python for manual/cron generation",
+            '"scheduler_owner": "Python TaskIQ scheduler"',
+            "Python via removing the diary/moments read nginx exceptions",
+            "diary generation, moments like/comment/generate, cron/scheduler remain Python",
+        ),
+        "moments_diary_row_keeps_scheduler_stop_line": _has_all(
+            row["stop_line"],
+            "Diary/moments read-only hybrid is not diary generation ownership",
+            "not moments like/comment/generate ownership",
+            "not scheduler transfer",
+            "not Rust scheduler/cron duplicate-suppression proof",
+            "not broad /api cutover",
+            "not Python retirement",
+        ),
+    }
+
+
 def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -483,8 +541,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/taskiq_scheduler.py`",
             "`rust/crates/api-shell/src/moments_diary_cron_schedule.rs`",
             "`rust/crates/api-shell/src/scheduler_owner_flip_guard.rs`",
+            "`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
+            "`/api/v1/moments + /api/v1/diary` public route-family row stays `shadow` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, and shadow-review approvals",
             "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth",
             "`PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter stop-writing control surfaces",
             "the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims",
@@ -531,8 +592,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rust/crates/api-shell/src/public_api/moments.rs",
             "rust/crates/api-shell/src/moments_diary_cron_schedule.rs",
             "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs",
+            "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json",
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
+            "`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=shadow` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, and shadow-review approvals",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
             "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
@@ -575,6 +639,7 @@ def build_summary(
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    public_route_family_fixture: str | None = None,
 ) -> dict[str, Any]:
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
@@ -594,6 +659,9 @@ def build_summary(
         public_api_mod_rs=public_api_mod_rs,
         nginx_conf=nginx_conf,
     )
+    fixture_checks = audit_public_route_family_contract(
+        public_route_family_fixture or _read(PUBLIC_ROUTE_FAMILY_FIXTURE)
+    )
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
     phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
     readme_checks = audit_readme(backend_rust_readme)
@@ -611,6 +679,7 @@ def build_summary(
             scheduler_owner_flip_guard_checks.values()
         ),
         "public_handler_prep_ready": all(public_handler_checks.values()),
+        "public_route_family_contract_ready": all(fixture_checks.values()),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
         "backend_rust_readme_ready": all(readme_checks.values()),
@@ -628,7 +697,7 @@ def build_summary(
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
             "diary/moments read-only registration, Rust moments/diary cron schedule "
-            "prep plan, scheduler owner-flip guard, route-owner manifest, Phase 3 "
+            "prep plan, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
@@ -669,6 +738,7 @@ def build_summary(
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
             "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
             "nginx_conf": display_path(NGINX_CONF),
+            "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -682,6 +752,7 @@ def build_summary(
             "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "public_handler_prep": public_handler_checks,
+            "public_route_family_contract": fixture_checks,
             "route_owner_manifest": manifest_checks,
             "phase3_execution_plan": phase3_checks,
             "backend_rust_readme": readme_checks,
@@ -716,6 +787,7 @@ def main() -> int:
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
         public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
         nginx_conf=_read(NGINX_CONF),
+        public_route_family_fixture=_read(PUBLIC_ROUTE_FAMILY_FIXTURE),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
