@@ -86,6 +86,153 @@ def test_repo_cleanup_authority_truth_audit_is_ready():
         "cleanup-authority truth is now explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["cleanup_authority_current"] == {
+        "cleanup_authority_current_ready": False,
+        "old_python_cleaner_disabled_ready": False,
+        "rust_cleanup_execution_ready": False,
+        "path_and_same_user_confinement_ready": False,
+        "rollback_discoverability_ready": False,
+        "cleanup_authority_dependency_chain_ready": False,
+        "cleanup_authority_nonclaims_preserved": False,
+    }
+
+
+def _cleanup_authority_summary(
+    *,
+    old_python_cleaner_disabled: dict | None = None,
+    rust_cleanup_execution: dict | None = None,
+    path_and_same_user_confinement: dict | None = None,
+    rollback_discoverability: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "cleanup-authority/evidence.json",
+    }
+    return {
+        "old_python_cleaner_disabled": old_python_cleaner_disabled or dict(evidence),
+        "rust_cleanup_execution": rust_cleanup_execution or dict(evidence),
+        "path_and_same_user_confinement": path_and_same_user_confinement
+        or dict(evidence),
+        "rollback_discoverability": rollback_discoverability or dict(evidence),
+        "stop_line": stop_line
+        or {
+            "cleanup_authority_truth_ready": True,
+            "storage_compatibility_current_ready": True,
+            "storage_approval_current_ready": True,
+            "route_owner_manifest_storage_flip_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff by itself.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_cleanup_authority_summary_can_satisfy_cleanup_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_summary(),
+    )
+
+    assert summary["cleanup_authority_current"] == {
+        "cleanup_authority_current_ready": True,
+        "old_python_cleaner_disabled_ready": True,
+        "rust_cleanup_execution_ready": True,
+        "path_and_same_user_confinement_ready": True,
+        "rollback_discoverability_ready": True,
+        "cleanup_authority_dependency_chain_ready": True,
+        "cleanup_authority_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is True
+
+
+def test_cleanup_authority_summary_rejects_missing_old_cleaner_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_summary(
+            old_python_cleaner_disabled={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["cleanup_authority_current"][
+        "old_python_cleaner_disabled_ready"
+    ] is False
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_current_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is True
+
+
+def test_cleanup_authority_summary_rejects_missing_confinement_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_summary(
+            path_and_same_user_confinement={
+                "ready": False,
+                "evidence_ref": "cleanup-authority/confinement.json",
+            },
+        ),
+    )
+
+    assert summary["cleanup_authority_current"][
+        "path_and_same_user_confinement_ready"
+    ] is False
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_current_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is True
+
+
+def test_cleanup_authority_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_summary(
+            stop_line={
+                "cleanup_authority_truth_ready": True,
+                "storage_compatibility_current_ready": True,
+                "storage_approval_current_ready": False,
+                "route_owner_manifest_storage_flip_ready": True,
+            },
+        ),
+    )
+
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_dependency_chain_ready"
+    ] is False
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_current_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is True
+
+
+def test_cleanup_authority_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_summary(
+            non_claims=["Cleanup authority proves Python retirement."],
+        ),
+    )
+
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_nonclaims_preserved"
+    ] is False
+    assert summary["cleanup_authority_current"][
+        "cleanup_authority_current_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is True
 
 
 def test_backup_service_missing_cleanup_call_fails_audit():

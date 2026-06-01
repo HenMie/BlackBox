@@ -31,6 +31,9 @@ ROLLBACK_DRY_RUN_TEMPLATE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CLEANUP_AUTHORITY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/cleanup-authority-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -62,6 +65,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -385,6 +397,81 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def cleanup_authority_current_summary_gates(
+    cleanup_authority_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not cleanup_authority_summary:
+        return {
+            "cleanup_authority_current_ready": False,
+            "old_python_cleaner_disabled_ready": False,
+            "rust_cleanup_execution_ready": False,
+            "path_and_same_user_confinement_ready": False,
+            "rollback_discoverability_ready": False,
+            "cleanup_authority_dependency_chain_ready": False,
+            "cleanup_authority_nonclaims_preserved": False,
+        }
+
+    old_cleaner_ready = _evidence_ref_ready(
+        cleanup_authority_summary.get("old_python_cleaner_disabled")
+    )
+    rust_execution_ready = _evidence_ref_ready(
+        cleanup_authority_summary.get("rust_cleanup_execution")
+    )
+    confinement_ready = _evidence_ref_ready(
+        cleanup_authority_summary.get("path_and_same_user_confinement")
+    )
+    rollback_ready = _evidence_ref_ready(
+        cleanup_authority_summary.get("rollback_discoverability")
+    )
+
+    stop_line = cleanup_authority_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("cleanup_authority_truth_ready") is True
+        and stop_line.get("storage_compatibility_current_ready") is True
+        and stop_line.get("storage_approval_current_ready") is True
+        and stop_line.get("route_owner_manifest_storage_flip_ready") is True
+    )
+
+    non_claims = " ".join(cleanup_authority_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove storage/artifact ownership handoff by itself."
+        in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        old_cleaner_ready
+        and rust_execution_ready
+        and confinement_ready
+        and rollback_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "cleanup_authority_current_ready": current_ready,
+        "old_python_cleaner_disabled_ready": old_cleaner_ready,
+        "rust_cleanup_execution_ready": rust_execution_ready,
+        "path_and_same_user_confinement_ready": confinement_ready,
+        "rollback_discoverability_ready": rollback_ready,
+        "cleanup_authority_dependency_chain_ready": dependency_ready,
+        "cleanup_authority_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_service: str,
@@ -400,6 +487,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     rust_candidate_write: str,
+    cleanup_authority_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_sources = audit_python_cleanup_sources(
         backup_service, backup_catalog, backup_service_tests, rust_candidate_write
@@ -412,6 +500,9 @@ def build_summary(
     rollback = audit_rollback_artifacts(rollback_runbook, rollback_dry_run_template)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    cleanup_authority_current = cleanup_authority_current_summary_gates(
+        cleanup_authority_summary
+    )
     stop_line = {
         "python_cleanup_sources_ready": all(python_sources.values()),
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -462,6 +553,9 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "rust_candidate_write": display_path(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
+            "cleanup_authority_current_summary": display_path(
+                CLEANUP_AUTHORITY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "python_cleanup_sources": python_sources,
@@ -473,7 +567,9 @@ def build_summary(
             "rollback_artifacts": rollback,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "cleanup_authority_current": cleanup_authority_current,
         },
+        "cleanup_authority_current": cleanup_authority_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -504,6 +600,9 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         rust_candidate_write=_read(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
+        cleanup_authority_summary=_read_json_if_exists(
+            CLEANUP_AUTHORITY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
