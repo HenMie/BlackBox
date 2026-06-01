@@ -1136,6 +1136,9 @@ Result:
 
 - PASS: `restore_execution_effects_packet_truth_ready=true`.
 - PASS: `rust_restore_execution_effects_packet_shape_ready=true`.
+- PASS: Rust restore execute response now carries `user_id` and `filename`
+  directly alongside `job_id`, so the closeout/result payload can identify the
+  same restore execution without relying only on the queue envelope.
 - REQUIRED LIVE PACKET FIELDS: `user_id`, `job_id`, `filename`, `status`,
   `staged_upload_files`, `replaced_existing_uploads`, `queued_rebuild_jobs`,
   `warnings`, `error`, `closeout_result`, and `closeout_error_message`.

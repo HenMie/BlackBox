@@ -207,7 +207,9 @@ pub struct CandidateRestoreExecuteRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateRestoreExecuteResponse {
+    pub user_id: String,
     pub job_id: String,
+    pub filename: String,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -5356,7 +5358,9 @@ where
         }
 
         let response = CandidateRestoreExecuteResponse {
+            user_id: request.user_id.to_string(),
             job_id: outcome.job_id.to_string(),
+            filename: request.filename.clone(),
             status: outcome.status,
             message: outcome.message,
             staged_upload_files: outcome.staged_upload_files,
@@ -7565,7 +7569,9 @@ mod tests {
             .await
             .expect("restore execute should succeed");
 
+        assert_eq!(response.user_id, request.user_id.to_string());
         assert_eq!(response.job_id, request.job_id.to_string());
+        assert_eq!(response.filename, request.filename);
         assert_eq!(response.status, "ok");
         assert_eq!(
             response.message.as_deref(),

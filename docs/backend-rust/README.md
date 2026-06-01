@@ -354,10 +354,11 @@ work:
 3i. `audit_backend_rust_restore_execution_effects_packet_truth.py` now makes
    the restore execution effects packet proof shape explicit before the live
    drill exists. It verifies that the restore worker envelope carries
-   `user_id/job_id/filename`, the Rust execute response carries
-   `staged_upload_files`, `replaced_existing_uploads`, `queued_rebuild_jobs`,
-   warnings, and error/status fields, and the closeout path serializes the same
-   execution result/error payload. This proves only
+   `user_id/job_id/filename`, the Rust execute response now also carries
+   `user_id`, `filename`, `staged_upload_files`,
+   `replaced_existing_uploads`, `queued_rebuild_jobs`, warnings, and
+   error/status fields, and the closeout path serializes the same execution
+   result/error payload. This proves only
    `rust_restore_execution_effects_packet_shape_ready=true`; it deliberately
    keeps `rust_restore_execution_effects_packet_ready=false` and remains not
    live Rust restore execution, not rollback-after-effects evidence, not

@@ -126,6 +126,23 @@ def test_missing_staged_upload_files_fails_effect_result_gate():
     assert summary["stop_line"]["restore_execution_effect_result_shape_ready"] is False
 
 
+def test_missing_response_user_identity_fails_effect_result_gate():
+    module = _load_module()
+    candidate = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate.replace(
+            "pub user_id: String",
+            "pub response_user_id_removed: String",
+        ),
+    )
+
+    assert summary["checks"]["effect_result_packet"][
+        "restore_execute_response_carries_runtime_effect_fields"
+    ] is False
+    assert summary["stop_line"]["restore_execution_effect_result_shape_ready"] is False
+
+
 def test_missing_closeout_result_serialization_fails_closeout_packet_gate():
     module = _load_module()
     candidate = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
