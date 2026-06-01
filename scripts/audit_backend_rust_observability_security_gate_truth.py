@@ -43,6 +43,9 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PRODUCTION_SECURITY_SIGNOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/production-security-signoff-current/summary.json"
+)
 
 OBSERVABILITY_ROUTE_FAMILIES = {
     "/api/v1/auth",
@@ -85,6 +88,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -560,6 +572,86 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _approval_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("approver"), str)
+        and bool(status.get("approver"))
+        and isinstance(status.get("verdict"), str)
+        and status.get("verdict") == "approved"
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def observability_security_signoff_current_summary_gates(
+    signoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not signoff_summary:
+        return {
+            "observability_security_signoff_current_ready": False,
+            "approved_security_signoff_ready": False,
+            "reviewed_gate_domains_ready": False,
+            "observability_security_dependency_chain_ready": False,
+            "observability_security_nonclaims_preserved": False,
+        }
+
+    signoff_ready = _approval_ref_ready(signoff_summary.get("security_signoff"))
+
+    required_domains = {
+        "request_id_error_logging",
+        "admin_audit_error_log_surface",
+        "provider_base_url_security",
+        "credential_crypto_parity",
+        "route_owner_observability_security_boundaries",
+    }
+    reviewed_domains = signoff_summary.get("reviewed_gate_domains")
+    domains_ready = (
+        isinstance(reviewed_domains, list)
+        and required_domains.issubset(
+            {domain for domain in reviewed_domains if isinstance(domain, str)}
+        )
+    )
+
+    stop_line = signoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("request_id_error_logging_ready") is True
+        and stop_line.get("admin_audit_error_log_surface_ready") is True
+        and stop_line.get("provider_base_url_security_ready") is True
+        and stop_line.get("credential_crypto_parity_ready") is True
+        and stop_line.get("route_owner_observability_security_boundaries_ready") is True
+        and stop_line.get("existing_audit_chain_ready") is True
+        and stop_line.get("docs_index_ready") is True
+        and stop_line.get("observability_security_gate_truth_ready") is True
+    )
+
+    non_claims = " ".join(signoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove full provider/model/prompt/settings cutover." in non_claims
+        and "It does not prove admin/error-log cleanup runtime transfer." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        signoff_ready
+        and domains_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "observability_security_signoff_current_ready": current_ready,
+        "approved_security_signoff_ready": signoff_ready,
+        "reviewed_gate_domains_ready": domains_ready,
+        "observability_security_dependency_chain_ready": dependency_ready,
+        "observability_security_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     middleware: str,
@@ -590,6 +682,7 @@ def build_summary(
     public_route_family_fixture: dict[str, Any],
     backend_rust_readme: str,
     verification_evidence: str,
+    production_security_signoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     request_id_error_logging = audit_request_id_error_logging(
         middleware=middleware,
@@ -635,6 +728,11 @@ def build_summary(
     docs_index = audit_docs_index(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
+    )
+    production_security_signoff_current = (
+        observability_security_signoff_current_summary_gates(
+            production_security_signoff_summary
+        )
     )
 
     stop_line = {
@@ -696,6 +794,9 @@ def build_summary(
             "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "production_security_signoff_current_summary": display_path(
+                PRODUCTION_SECURITY_SIGNOFF_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "request_id_error_logging": request_id_error_logging,
@@ -705,7 +806,9 @@ def build_summary(
             "route_owner_observability_security_boundaries": route_boundaries,
             "existing_audit_chain": existing_chain,
             "docs_index": docs_index,
+            "production_security_signoff_current": production_security_signoff_current,
         },
+        "production_security_signoff_current": production_security_signoff_current,
         "stop_line": stop_line,
         "conclusion": (
             "G007 observability/security gate truth is executable: request-id "
@@ -766,6 +869,9 @@ def main() -> int:
         public_route_family_fixture=_read_json(PUBLIC_ROUTE_FAMILY_FIXTURE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        production_security_signoff_summary=_read_json_if_exists(
+            PRODUCTION_SECURITY_SIGNOFF_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "observability-security-gate-truth-summary.json").write_text(
