@@ -620,6 +620,64 @@ def _candidate_upload_stage_files_are_visible(
     return True
 
 
+def _candidate_restore_same_effects_python_rollback_visibility_matches_packet(
+    payload: dict[str, object],
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID | str,
+    filename: str,
+    staged_upload_files: list[str],
+    replaced_existing_uploads: bool,
+    queued_rebuild_jobs: list[dict[str, object]],
+) -> bool:
+    expected_keys = {
+        "user_id",
+        "job_id",
+        "filename",
+        "staged_upload_files",
+        "replaced_existing_uploads",
+        "queued_rebuild_jobs",
+        "python_rollback_route_target",
+        "python_visible_upload_paths",
+        "fallback_reextraction_observed",
+        "orphan_upload_paths_observed",
+    }
+    expected_route_target = "POST /api/v1/data/restore -> Python API rollback"
+    if set(payload.keys()) != expected_keys:
+        logger.warning(
+            "Rust restore same-effects rollback visibility packet had unexpected shape; "
+            "not treating Python rollback visibility as proven"
+        )
+        return False
+    if payload != {
+        "user_id": str(user_id),
+        "job_id": str(job_id),
+        "filename": filename,
+        "staged_upload_files": staged_upload_files,
+        "replaced_existing_uploads": replaced_existing_uploads,
+        "queued_rebuild_jobs": queued_rebuild_jobs,
+        "python_rollback_route_target": expected_route_target,
+        "python_visible_upload_paths": staged_upload_files,
+        "fallback_reextraction_observed": False,
+        "orphan_upload_paths_observed": False,
+    }:
+        logger.warning(
+            "Rust restore same-effects rollback visibility packet drifted from restore execution effects; "
+            "not treating Python rollback visibility as proven"
+        )
+        return False
+    if not _candidate_upload_stage_files_are_visible(
+        user_id=user_id,
+        upload_file_entries=staged_upload_files,
+    ):
+        logger.warning(
+            "Rust restore same-effects rollback visibility packet matched execution effects but staged files "
+            "were not visible under the Python uploads directory; not treating Python rollback visibility as proven"
+        )
+        return False
+    return True
+
+
 async def _candidate_restore_upload_stage_or_false(
     *,
     user_id: uuid.UUID,

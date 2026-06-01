@@ -1170,6 +1170,7 @@ Result:
 - PASS: `same_effects_python_rollback_visibility_shape_ready=true`.
 - REQUIRED LIVE VISIBILITY FIELDS: `user_id`, `job_id`, `filename`,
   `staged_upload_files`, `replaced_existing_uploads`,
+  `queued_rebuild_jobs`,
   `python_rollback_route_target`, `python_visible_upload_paths`,
   `fallback_reextraction_observed`, and `orphan_upload_paths_observed`.
 - BLOCKED: `same_effects_python_rollback_visibility_ready=false`.

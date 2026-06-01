@@ -89,6 +89,7 @@ def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false
         "filename",
         "staged_upload_files",
         "replaced_existing_uploads",
+        "queued_rebuild_jobs",
         "python_rollback_route_target",
         "python_visible_upload_paths",
         "fallback_reextraction_observed",
@@ -113,6 +114,23 @@ def test_missing_python_visibility_path_confinement_fails_visibility_gate():
 
     assert summary["checks"]["python_visibility"][
         "python_visibility_helper_reuses_same_user_upload_root_and_rejects_escapes"
+    ] is False
+    assert summary["stop_line"]["python_same_upload_visibility_helper_shape_ready"] is False
+
+
+def test_missing_same_effects_packet_consumption_fails_visibility_gate():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        python_backup_restore_service=service.replace(
+            '"queued_rebuild_jobs"',
+            '"queued_rebuild_jobs_removed"',
+        ),
+    )
+
+    assert summary["checks"]["python_visibility"][
+        "python_same_effects_visibility_packet_consumes_execute_identity_and_effects"
     ] is False
     assert summary["stop_line"]["python_same_upload_visibility_helper_shape_ready"] is False
 

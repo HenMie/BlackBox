@@ -367,7 +367,12 @@ work:
 3j. `audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py`
    now makes the same-effects Python rollback visibility proof shape explicit.
    It verifies that Python visibility checks re-use the same user upload root,
-   reject path escapes, require the same staged file set, and keep the
+   reject path escapes, require the same staged file set, and consume the future
+   visibility packet against the same `user_id`, `job_id`, `filename`,
+   `staged_upload_files`, `replaced_existing_uploads`, and
+   `queued_rebuild_jobs` recorded by restore execution. The future packet must
+   also report `python_visible_upload_paths` matching those staged files with no
+   fallback re-extraction or orphan upload observation, while keeping the
    route-specific restore-trigger rollback framed as Python runtime/storage
    ownership. This proves only
    `same_effects_python_rollback_visibility_shape_ready=true`; it deliberately
