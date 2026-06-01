@@ -33,6 +33,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "repo_target_live_probe_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -55,6 +56,68 @@ def test_restore_worker_repo_target_probe_truth_ready_but_build_false():
         "python_retirement_ready": False,
     }
     assert "blocked before Docker build" in summary["conclusion"]
+
+
+def test_current_live_probe_summary_can_satisfy_official_image_proof_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        repo_target_live_probe_summary={
+            "stop_line": {
+                "rust_builder_registry_metadata_ready": True,
+                "repo_target_build_ready": True,
+                "repo_target_live_probe_ready": True,
+                "official_restore_worker_image_proof_ready": True,
+                "restore_runtime_handoff_ready": False,
+                "storage_artifact_handoff_ready": False,
+                "python_retirement_ready": False,
+            },
+            "non_claims": [
+                "This runner proves only repo-target image build plus selected compose-stack observation.",
+                "It does not execute restore/import work.",
+                "It does not prove restore/import status closeout handoff.",
+                "It does not prove rollback after Rust restore effects.",
+                "It does not prove storage/artifact ownership handoff.",
+                "It does not prove broad public /api cutover.",
+                "It does not prove Python retirement.",
+            ],
+        },
+    )
+
+    assert summary["checks"]["repo_target_live_probe"] == {
+        "rust_builder_registry_metadata_ready": True,
+        "repo_target_build_ready": True,
+        "repo_target_live_handoff_ready": True,
+        "official_restore_worker_image_proof_ready": True,
+        "repo_target_live_probe_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["official_restore_worker_image_proof_ready"] is True
+    assert summary["stop_line"]["restore_runtime_handoff_ready"] is False
+    assert summary["stop_line"]["storage_artifact_handoff_ready"] is False
+    assert summary["stop_line"]["python_retirement_ready"] is False
+    assert "closes only the official restore-worker image proof" in summary["conclusion"]
+
+
+def test_current_live_probe_summary_without_nonclaims_does_not_satisfy_image_proof():
+    module = _load_module()
+    summary = _summary(
+        module,
+        repo_target_live_probe_summary={
+            "stop_line": {
+                "rust_builder_registry_metadata_ready": True,
+                "repo_target_build_ready": True,
+                "repo_target_live_probe_ready": True,
+                "official_restore_worker_image_proof_ready": True,
+            },
+            "non_claims": ["Restore runtime handoff is ready."],
+        },
+    )
+
+    assert summary["checks"]["repo_target_live_probe"][
+        "repo_target_live_probe_nonclaims_preserved"
+    ] is False
+    assert summary["stop_line"]["official_restore_worker_image_proof_ready"] is False
+    assert summary["stop_line"]["restore_runtime_handoff_ready"] is False
 
 
 def test_missing_dockerfile_restore_target_fails_runtime_shape():

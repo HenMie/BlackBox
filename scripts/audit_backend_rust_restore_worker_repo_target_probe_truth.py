@@ -14,6 +14,9 @@ DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RESTORE_WORKER_REPO_TARGET_LIVE_PROBE = (
+    REPO_ROOT / ".omx/artifacts/restore-worker-repo-target-live-probe/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -45,6 +48,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -181,6 +190,47 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def repo_target_live_probe_gates(
+    repo_target_live_probe_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not repo_target_live_probe_summary:
+        return {
+            "rust_builder_registry_metadata_ready": False,
+            "repo_target_build_ready": False,
+            "repo_target_live_handoff_ready": False,
+            "official_restore_worker_image_proof_ready": False,
+            "repo_target_live_probe_nonclaims_preserved": False,
+        }
+
+    stop_line = repo_target_live_probe_summary.get("stop_line", {})
+    non_claims = " ".join(repo_target_live_probe_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not execute restore/import work." in non_claims
+        and "It does not prove restore/import status closeout handoff." in non_claims
+        and "It does not prove rollback after Rust restore effects." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    return {
+        "rust_builder_registry_metadata_ready": bool(
+            stop_line.get("rust_builder_registry_metadata_ready") is True
+            and nonclaims_preserved
+        ),
+        "repo_target_build_ready": bool(
+            stop_line.get("repo_target_build_ready") is True and nonclaims_preserved
+        ),
+        "repo_target_live_handoff_ready": bool(
+            stop_line.get("repo_target_live_probe_ready") is True
+            and nonclaims_preserved
+        ),
+        "official_restore_worker_image_proof_ready": bool(
+            stop_line.get("official_restore_worker_image_proof_ready") is True
+            and nonclaims_preserved
+        ),
+        "repo_target_live_probe_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     dockerfile: str,
@@ -188,6 +238,7 @@ def build_summary(
     docker_entrypoint: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    repo_target_live_probe_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime_shape = audit_repo_target_runtime_shape(
         dockerfile=dockerfile,
@@ -195,6 +246,7 @@ def build_summary(
         docker_entrypoint=docker_entrypoint,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    live_probe = repo_target_live_probe_gates(repo_target_live_probe_summary)
 
     repo_target_runtime_shape_ready = all(runtime_shape.values())
     repo_target_build_probe_recorded = all(docs.values())
@@ -204,16 +256,32 @@ def build_summary(
         "restore_worker_repo_target_probe_truth_ready": (
             repo_target_runtime_shape_ready and repo_target_build_probe_recorded
         ),
-        "rust_builder_registry_metadata_ready": False,
-        "repo_target_build_ready": False,
-        "repo_target_live_handoff_ready": False,
-        "official_restore_worker_image_proof_ready": False,
+        "rust_builder_registry_metadata_ready": live_probe[
+            "rust_builder_registry_metadata_ready"
+        ],
+        "repo_target_build_ready": live_probe["repo_target_build_ready"],
+        "repo_target_live_handoff_ready": live_probe["repo_target_live_handoff_ready"],
+        "official_restore_worker_image_proof_ready": live_probe[
+            "official_restore_worker_image_proof_ready"
+        ],
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
 
-    if stop_line["restore_worker_repo_target_probe_truth_ready"]:
+    if stop_line["official_restore_worker_image_proof_ready"]:
+        conclusion = (
+            "Restore worker repo-target probe truth is explicit and the current "
+            "repo-target live probe summary satisfies the official restore-worker "
+            "image proof: Docker resolved the Rust builder metadata, built the "
+            "rust-restore-worker-runtime target, selected that image in the tmp "
+            "drill stack, and observed the restore handoff runtime probe. This "
+            "closes only the official restore-worker image proof; restore runtime "
+            "handoff, storage/artifact handoff, broad public /api cutover, and "
+            "Python retirement remain false until restore execution, status "
+            "closeout, rollback-after-effects, and storage sign-off evidence exist."
+        )
+    elif stop_line["restore_worker_repo_target_probe_truth_ready"]:
         conclusion = (
             "Restore worker repo-target probe truth is explicit: the repo declares "
             "a rust-restore-worker-runtime Docker target and compose/entrypoint "
@@ -244,11 +312,15 @@ def build_summary(
             "dockerfile": display_path(DOCKERFILE),
             "docker_compose": display_path(DOCKER_COMPOSE),
             "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "restore_worker_repo_target_live_probe": display_path(
+                RESTORE_WORKER_REPO_TARGET_LIVE_PROBE
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "repo_target_runtime_shape": runtime_shape,
+            "repo_target_live_probe": live_probe,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -273,6 +345,9 @@ def main() -> int:
         docker_entrypoint=_read(DOCKER_ENTRYPOINT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        repo_target_live_probe_summary=_read_json_if_exists(
+            RESTORE_WORKER_REPO_TARGET_LIVE_PROBE
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
