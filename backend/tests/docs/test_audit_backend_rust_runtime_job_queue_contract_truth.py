@@ -138,6 +138,147 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "runtime job queue contract truth is now explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["runtime_job_queue_handoff_current"] == {
+        "runtime_job_queue_handoff_current_ready": False,
+        "all_runtime_domains_handoff_ready": False,
+        "reliable_queue_production_ready": False,
+        "scheduler_handoff_current_ready": False,
+        "runtime_job_queue_dependency_chain_ready": False,
+        "runtime_job_queue_nonclaims_preserved": False,
+    }
+
+
+def _runtime_job_queue_handoff_summary(
+    module,
+    *,
+    domain_overrides: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    runtime_domains = {
+        domain: {
+            "ready": True,
+            "evidence_ref": f"runtime-job-queue/{idx}.json",
+        }
+        for idx, domain in enumerate(module.EXPECTED_DOMAINS)
+    }
+    if domain_overrides:
+        for domain, overrides in domain_overrides.items():
+            runtime_domains[domain].update(overrides)
+    return {
+        "runtime_domains": runtime_domains,
+        "reliable_queue_production_integration": {
+            "ready": True,
+            "evidence_ref": "runtime-job-queue/reliable-queue-production.json",
+        },
+        "scheduler_handoff": {
+            "ready": True,
+            "evidence_ref": "runtime-job-queue/scheduler-handoff.json",
+        },
+        "stop_line": stop_line
+        or {
+            "runtime_job_queue_contract_truth_ready": True,
+            "python_old_consumers_shutdown_ready": True,
+            "queue_drain_observed": True,
+            "no_dual_consumer_ready": True,
+            "in_flight_rollback_policy_ready": True,
+            "rollback_target_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove route-family owner transfer.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_runtime_job_queue_handoff_summary_can_satisfy_handoff_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_job_queue_handoff_summary=_runtime_job_queue_handoff_summary(module),
+    )
+
+    assert summary["runtime_job_queue_handoff_current"] == {
+        "runtime_job_queue_handoff_current_ready": True,
+        "all_runtime_domains_handoff_ready": True,
+        "reliable_queue_production_ready": True,
+        "scheduler_handoff_current_ready": True,
+        "runtime_job_queue_dependency_chain_ready": True,
+        "runtime_job_queue_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is True
+    assert "does not prove runtime/scheduler handoff" in summary["conclusion"]
+
+
+def test_runtime_job_queue_handoff_summary_rejects_missing_domain_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_job_queue_handoff_summary=_runtime_job_queue_handoff_summary(
+            module,
+            domain_overrides={
+                "restore_artifact_execute": {"ready": True, "evidence_ref": ""}
+            },
+        ),
+    )
+
+    assert summary["runtime_job_queue_handoff_current"][
+        "all_runtime_domains_handoff_ready"
+    ] is False
+    assert summary["runtime_job_queue_handoff_current"][
+        "runtime_job_queue_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is True
+
+
+def test_runtime_job_queue_handoff_summary_rejects_missing_no_dual_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_job_queue_handoff_summary=_runtime_job_queue_handoff_summary(
+            module,
+            stop_line={
+                "runtime_job_queue_contract_truth_ready": True,
+                "python_old_consumers_shutdown_ready": True,
+                "queue_drain_observed": True,
+                "no_dual_consumer_ready": False,
+                "in_flight_rollback_policy_ready": True,
+                "rollback_target_ready": True,
+            },
+        ),
+    )
+
+    assert summary["runtime_job_queue_handoff_current"][
+        "runtime_job_queue_dependency_chain_ready"
+    ] is False
+    assert summary["runtime_job_queue_handoff_current"][
+        "runtime_job_queue_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is True
+
+
+def test_runtime_job_queue_handoff_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_job_queue_handoff_summary=_runtime_job_queue_handoff_summary(
+            module,
+            non_claims=[
+                "Runtime job queue handoff proves broad public /api cutover."
+            ],
+        ),
+    )
+
+    assert summary["runtime_job_queue_handoff_current"][
+        "runtime_job_queue_nonclaims_preserved"
+    ] is False
+    assert summary["runtime_job_queue_handoff_current"][
+        "runtime_job_queue_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is True
 
 
 def test_fixture_missing_in_flight_policy_fails_audit():

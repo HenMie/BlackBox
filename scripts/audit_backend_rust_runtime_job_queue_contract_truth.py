@@ -66,6 +66,9 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
+RUNTIME_JOB_QUEUE_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/runtime-job-queue-handoff-current/summary.json"
+)
 
 EXPECTED_DOMAINS = [
     "memory_writeback_execute",
@@ -116,6 +119,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -1576,6 +1588,81 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def runtime_job_queue_handoff_current_summary_gates(
+    handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not handoff_summary:
+        return {
+            "runtime_job_queue_handoff_current_ready": False,
+            "all_runtime_domains_handoff_ready": False,
+            "reliable_queue_production_ready": False,
+            "scheduler_handoff_current_ready": False,
+            "runtime_job_queue_dependency_chain_ready": False,
+            "runtime_job_queue_nonclaims_preserved": False,
+        }
+
+    domains = handoff_summary.get("runtime_domains")
+    if not isinstance(domains, dict):
+        domains = handoff_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = {}
+    all_domains_ready = all(
+        _evidence_ref_ready(domains.get(domain)) for domain in EXPECTED_DOMAINS
+    )
+    reliable_queue_ready = _evidence_ref_ready(
+        handoff_summary.get("reliable_queue_production_integration")
+    )
+    scheduler_handoff_ready = _evidence_ref_ready(
+        handoff_summary.get("scheduler_handoff")
+    )
+
+    stop_line = handoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("runtime_job_queue_contract_truth_ready") is True
+        and stop_line.get("python_old_consumers_shutdown_ready") is True
+        and stop_line.get("queue_drain_observed") is True
+        and stop_line.get("no_dual_consumer_ready") is True
+        and stop_line.get("in_flight_rollback_policy_ready") is True
+        and stop_line.get("rollback_target_ready") is True
+    )
+
+    non_claims = " ".join(handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove route-family owner transfer." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        all_domains_ready
+        and reliable_queue_ready
+        and scheduler_handoff_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "runtime_job_queue_handoff_current_ready": current_ready,
+        "all_runtime_domains_handoff_ready": all_domains_ready,
+        "reliable_queue_production_ready": reliable_queue_ready,
+        "scheduler_handoff_current_ready": scheduler_handoff_ready,
+        "runtime_job_queue_dependency_chain_ready": dependency_ready,
+        "runtime_job_queue_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
@@ -1613,6 +1700,7 @@ def build_summary(
     verification_evidence: str,
     env_example: str,
     env_dev_example: str,
+    runtime_job_queue_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime_contract_audit = audit_runtime_job_queue_contract_catalog(
         runtime_job_queue_contracts_rs,
@@ -1673,6 +1761,11 @@ def build_summary(
     env_examples_audit = audit_env_examples(env_example, env_dev_example)
     readme_audit = audit_readme(backend_rust_readme)
     verification_audit = audit_verification_evidence(verification_evidence)
+    runtime_job_queue_handoff_current = (
+        runtime_job_queue_handoff_current_summary_gates(
+            runtime_job_queue_handoff_summary
+        )
+    )
 
     stop_line = {
         "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
@@ -1745,6 +1838,9 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "env_example": display_path(ENV_EXAMPLE),
             "env_dev_example": display_path(ENV_DEV_EXAMPLE),
+            "runtime_job_queue_handoff_current_summary": display_path(
+                RUNTIME_JOB_QUEUE_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
@@ -1765,7 +1861,9 @@ def build_summary(
             "env_examples": env_examples_audit,
             "readme": readme_audit,
             "verification_evidence": verification_audit,
+            "runtime_job_queue_handoff_current": runtime_job_queue_handoff_current,
         },
+        "runtime_job_queue_handoff_current": runtime_job_queue_handoff_current,
         "stop_line": stop_line,
         "conclusion": (
             "Runtime job queue contract truth is now explicit and executable for "
@@ -1837,6 +1935,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         env_example=_read(ENV_EXAMPLE),
         env_dev_example=_read(ENV_DEV_EXAMPLE),
+        runtime_job_queue_handoff_summary=_read_json_if_exists(
+            RUNTIME_JOB_QUEUE_HANDOFF_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "runtime-job-queue-contract-truth-summary.json").write_text(
