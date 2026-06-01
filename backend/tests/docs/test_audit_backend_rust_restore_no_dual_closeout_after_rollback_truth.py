@@ -65,6 +65,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "no_dual_closeout_observation_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -99,6 +100,105 @@ def test_no_dual_closeout_after_rollback_shape_ready_but_live_gate_false():
         "does not prove duplicate-closeout absence after rollback" in claim
         for claim in summary["non_claims"]
     )
+
+
+def _observation_summary(*, non_claims: list[str] | None = None, observation: dict | None = None):
+    observation = observation or {
+        "user_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "rollback_event_id": "rollback-1",
+        "rust_consumer_identity": "rust-restore-worker",
+        "python_consumer_identity": "python-restore-worker",
+        "python_consumer_stopped": True,
+        "rust_consumer_single_owner": True,
+        "old_owner_queue_name": "taskiq",
+        "old_owner_domain_depth": 0,
+        "rust_ready_queue_depth": 0,
+        "rust_processing_queue_depth": 0,
+        "same_effects_visibility_packet_ref": "restore-same-effects/summary.json",
+        "python_visible_upload_paths": ["uploads/images/rust-restored.png"],
+        "async_job_closeout_writer": "rust",
+        "async_job_closeout_count": 1,
+        "pre_rollback_async_job_status": "running",
+        "post_rollback_async_job_status": "completed",
+    }
+    return {
+        "stop_line": {
+            "queue_drain_no_dual_consumer_observation_ready": True,
+            "restore_executor_live_handoff_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        },
+        "observation": observation,
+        "non_claims": non_claims
+        or [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_live_observation_can_satisfy_no_dual_duplicate_closeout_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        no_dual_closeout_observation_summary=_observation_summary(),
+    )
+
+    assert summary["checks"]["no_dual_closeout_live_observation"] == {
+        "queue_drain_no_dual_consumer_observation_ready": True,
+        "restore_executor_live_handoff_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "live_observation_field_shape_ready": True,
+        "live_observation_nonclaims_preserved": True,
+    }
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+    ] is True
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_live_observation_with_python_closeout_writer_does_not_satisfy_gate():
+    module = _load_module()
+    observation = _observation_summary()["observation"]
+    observation["async_job_closeout_writer"] = "python"
+    summary = _summary(
+        module,
+        no_dual_closeout_observation_summary=_observation_summary(
+            observation=observation
+        ),
+    )
+
+    assert summary["checks"]["no_dual_closeout_live_observation"][
+        "live_observation_field_shape_ready"
+    ] is False
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+    ] is False
+
+
+def test_live_observation_without_nonclaims_does_not_satisfy_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        no_dual_closeout_observation_summary=_observation_summary(
+            non_claims=["Storage handoff is complete."]
+        ),
+    )
+
+    assert summary["checks"]["no_dual_closeout_live_observation"][
+        "live_observation_nonclaims_preserved"
+    ] is False
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+    ] is False
 
 
 def test_missing_no_dual_consumer_source_fails_queue_no_dual_gate():

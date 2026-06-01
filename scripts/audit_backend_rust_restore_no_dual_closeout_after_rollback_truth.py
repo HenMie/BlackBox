@@ -29,6 +29,10 @@ RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT = (
 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
+RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -62,6 +66,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -303,6 +313,113 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def required_live_observation_fields() -> list[str]:
+    return [
+        "user_id",
+        "job_id",
+        "rollback_event_id",
+        "rust_consumer_identity",
+        "python_consumer_identity",
+        "python_consumer_stopped",
+        "rust_consumer_single_owner",
+        "old_owner_queue_name",
+        "old_owner_domain_depth",
+        "rust_ready_queue_depth",
+        "rust_processing_queue_depth",
+        "same_effects_visibility_packet_ref",
+        "python_visible_upload_paths",
+        "async_job_closeout_writer",
+        "async_job_closeout_count",
+        "pre_rollback_async_job_status",
+        "post_rollback_async_job_status",
+    ]
+
+
+def _observation_field_shape_ready(observation: dict[str, Any]) -> bool:
+    return (
+        all(field in observation for field in required_live_observation_fields())
+        and isinstance(observation.get("user_id"), str)
+        and bool(observation.get("user_id"))
+        and isinstance(observation.get("job_id"), str)
+        and bool(observation.get("job_id"))
+        and isinstance(observation.get("rollback_event_id"), str)
+        and bool(observation.get("rollback_event_id"))
+        and isinstance(observation.get("rust_consumer_identity"), str)
+        and bool(observation.get("rust_consumer_identity"))
+        and isinstance(observation.get("python_consumer_identity"), str)
+        and bool(observation.get("python_consumer_identity"))
+        and observation.get("python_consumer_stopped") is True
+        and observation.get("rust_consumer_single_owner") is True
+        and isinstance(observation.get("old_owner_queue_name"), str)
+        and observation.get("old_owner_domain_depth") == 0
+        and observation.get("rust_ready_queue_depth") == 0
+        and observation.get("rust_processing_queue_depth") == 0
+        and isinstance(observation.get("same_effects_visibility_packet_ref"), str)
+        and bool(observation.get("same_effects_visibility_packet_ref"))
+        and isinstance(observation.get("python_visible_upload_paths"), list)
+        and len(observation.get("python_visible_upload_paths", [])) > 0
+        and observation.get("async_job_closeout_writer") == "rust"
+        and observation.get("async_job_closeout_count") == 1
+        and observation.get("pre_rollback_async_job_status") in {"running", "completed"}
+        and observation.get("post_rollback_async_job_status")
+        in {"completed", "failed"}
+    )
+
+
+def no_dual_closeout_live_observation_gates(
+    no_dual_closeout_observation_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not no_dual_closeout_observation_summary:
+        return {
+            "queue_drain_no_dual_consumer_observation_ready": False,
+            "restore_executor_live_handoff_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "live_observation_field_shape_ready": False,
+            "live_observation_nonclaims_preserved": False,
+        }
+
+    stop_line = no_dual_closeout_observation_summary.get("stop_line", {})
+    observation = no_dual_closeout_observation_summary.get("observation")
+    if not isinstance(observation, dict):
+        observation = no_dual_closeout_observation_summary.get(
+            "no_dual_closeout_after_rollback_observation"
+        )
+    if not isinstance(observation, dict):
+        observation = {}
+    non_claims = " ".join(no_dual_closeout_observation_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove rollback after Rust restore effects." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
+        and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    queue_ready = (
+        stop_line.get("queue_drain_no_dual_consumer_observation_ready") is True
+        and nonclaims_preserved
+    )
+    executor_ready = (
+        queue_ready and stop_line.get("restore_executor_live_handoff_ready") is True
+    )
+    observation_ready = (
+        executor_ready
+        and stop_line.get("same_effects_python_rollback_visibility_ready") is True
+        and stop_line.get(
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+        )
+        is True
+        and _observation_field_shape_ready(observation)
+    )
+    return {
+        "queue_drain_no_dual_consumer_observation_ready": queue_ready,
+        "restore_executor_live_handoff_ready": executor_ready,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": observation_ready,
+        "live_observation_field_shape_ready": _observation_field_shape_ready(
+            observation
+        ),
+        "live_observation_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     worker_owner_flip_guard_rs: str,
@@ -317,6 +434,7 @@ def build_summary(
     acceptance_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    no_dual_closeout_observation_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     queue_no_dual = audit_queue_no_dual_sources(
         worker_owner_flip_guard_rs=worker_owner_flip_guard_rs,
@@ -335,6 +453,9 @@ def build_summary(
         same_effects_visibility_audit
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    live_observation = no_dual_closeout_live_observation_gates(
+        no_dual_closeout_observation_summary
+    )
 
     stop_line = {
         "queue_no_dual_sources_ready": all(queue_no_dual.values()),
@@ -367,6 +488,9 @@ def build_summary(
             "restore_after_effects_acceptance_audit": display_path(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
             ),
+            "restore_no_dual_closeout_observation": display_path(
+                RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -375,6 +499,7 @@ def build_summary(
             "duplicate_closeout_sources": duplicate_closeout,
             "same_effects_visibility_dependency": same_effects_visibility,
             "acceptance_shape": acceptance_shape,
+            "no_dual_closeout_live_observation": live_observation,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -385,33 +510,25 @@ def build_summary(
             "no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready": stop_line[
                 "restore_no_dual_closeout_after_rollback_truth_ready"
             ],
-            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
-            "queue_drain_no_dual_consumer_observation_ready": False,
-            "restore_executor_live_handoff_ready": False,
+            # Default is
+            # `"no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False`;
+            # a live observation can flip this observation gate only, not the
+            # broader rollback-after-effects/storage handoff gates.
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": live_observation[
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+            ],
+            "queue_drain_no_dual_consumer_observation_ready": live_observation[
+                "queue_drain_no_dual_consumer_observation_ready"
+            ],
+            "restore_executor_live_handoff_ready": live_observation[
+                "restore_executor_live_handoff_ready"
+            ],
             "rollback_after_rust_restore_effects_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
             "python_retirement_ready": False,
         },
-        "required_live_observation_fields": [
-            "user_id",
-            "job_id",
-            "rollback_event_id",
-            "rust_consumer_identity",
-            "python_consumer_identity",
-            "python_consumer_stopped",
-            "rust_consumer_single_owner",
-            "old_owner_queue_name",
-            "old_owner_domain_depth",
-            "rust_ready_queue_depth",
-            "rust_processing_queue_depth",
-            "same_effects_visibility_packet_ref",
-            "python_visible_upload_paths",
-            "async_job_closeout_writer",
-            "async_job_closeout_count",
-            "pre_rollback_async_job_status",
-            "post_rollback_async_job_status",
-        ],
+        "required_live_observation_fields": required_live_observation_fields(),
         "non_claims": [
             "This audit defines the no-dual / duplicate-closeout after rollback proof shape only.",
             "It does not prove no-dual-consumer observation through rollback.",
@@ -428,9 +545,9 @@ def build_summary(
             "restore identity plus same-effects visibility packet through "
             "queue-drain/no-dual-consumer observation and "
             "show exactly one AsyncJob closeout writer/count for the same job_id. "
-            "Current repo truth defines and indexes that shape only; live rollback, "
-            "restore executor handoff, storage/artifact handoff, and Python retirement "
-            "remain false."
+            "Current repo truth defines and indexes that shape and can bind a valid "
+            "live observation summary, but rollback-after-Rust-effects, restore "
+            "runtime handoff, storage/artifact handoff, and Python retirement remain false."
         ),
     }
 
@@ -458,6 +575,9 @@ def main() -> int:
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        no_dual_closeout_observation_summary=_read_json_if_exists(
+            RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
