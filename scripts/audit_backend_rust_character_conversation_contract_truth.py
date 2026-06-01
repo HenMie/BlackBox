@@ -65,6 +65,9 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PHASE_C_RECORD = REPO_ROOT / "docs/backend-rust/phase-c-read-internalization-20260411.md"
+CHARACTER_CONVERSATION_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/character-conversation-current/summary.json"
+)
 
 EXPECTED_ROUTE_FAMILIES = [
     "/api/v1/characters memory-toggle writes",
@@ -367,6 +370,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 
@@ -3553,6 +3565,80 @@ def audit_phase_c_and_docs(
 
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def character_conversation_current_summary_gates(
+    character_conversation_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not character_conversation_summary:
+        return {
+            "character_conversation_current_ready": False,
+            "character_gateway_boundary_ready": False,
+            "conversation_read_boundary_ready": False,
+            "conversation_write_sse_boundary_ready": False,
+            "character_conversation_dependency_chain_ready": False,
+            "character_conversation_nonclaims_preserved": False,
+        }
+
+    character_gateway_ready = _evidence_ref_ready(
+        character_conversation_summary.get("character_gateway_boundary")
+    )
+    conversation_read_ready = _evidence_ref_ready(
+        character_conversation_summary.get("conversation_read_boundary")
+    )
+    conversation_write_sse_ready = _evidence_ref_ready(
+        character_conversation_summary.get("conversation_write_sse_boundary")
+    )
+
+    stop_line = character_conversation_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("character_conversation_contract_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+    )
+
+    non_claims = " ".join(character_conversation_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not full public /api/v1/characters cutover" in non_claims
+        and "not character create/update ownership transfer beyond memory toggles and exact DELETE"
+        in non_claims
+        and "not full public /api/v1/conversations cutover" in non_claims
+        and "not gateway-routed chat import ownership transfer" in non_claims
+        and "not conversation/message send/write/regeneration or SSE ownership transfer"
+        in non_claims
+        and "not broad public /api cutover" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        character_gateway_ready
+        and conversation_read_ready
+        and conversation_write_sse_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "character_conversation_current_ready": current_ready,
+        "character_gateway_boundary_ready": character_gateway_ready,
+        "conversation_read_boundary_ready": conversation_read_ready,
+        "conversation_write_sse_boundary_ready": conversation_write_sse_ready,
+        "character_conversation_dependency_chain_ready": dependency_ready,
+        "character_conversation_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     fixture: dict[str, Any],
@@ -3587,6 +3673,7 @@ def build_summary(
     verification_evidence: str,
     app_models: dict[str, str],
     alembic_versions: dict[str, str],
+    character_conversation_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_checks = audit_contract_fixture(fixture)
     rust_checks = audit_rust_contract_surface(
@@ -3701,6 +3788,9 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    character_conversation_current = character_conversation_current_summary_gates(
+        character_conversation_summary
+    )
 
     stop_line = {
         "contract_fixture_ready": all(contract_checks.values()),
@@ -3789,6 +3879,9 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "app_models": sorted(app_models),
             "alembic_versions": sorted(alembic_versions),
+            "character_conversation_current_summary": display_path(
+                CHARACTER_CONVERSATION_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "contract_fixture": contract_checks,
@@ -3808,7 +3901,9 @@ def build_summary(
             "helper_truth": helper_checks,
             "route_matrix_manifest": route_matrix_checks,
             "docs_index": docs_checks,
+            "character_conversation_current": character_conversation_current,
         },
+        "character_conversation_current": character_conversation_current,
         "stop_line": stop_line,
         "non_claims": EXPECTED_NON_CLAIMS,
         "conclusion": conclusion,
@@ -3866,6 +3961,9 @@ def main() -> int:
             display_path(path): _read(path)
             for path in sorted((REPO_ROOT / "backend/alembic/versions").glob("*.py"))
         },
+        character_conversation_summary=_read_json_if_exists(
+            CHARACTER_CONVERSATION_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

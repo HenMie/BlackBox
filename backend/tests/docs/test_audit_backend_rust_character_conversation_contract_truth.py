@@ -246,6 +246,137 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["checks"]["conversation_message_edit_boundary"][
         "gateway_conversation_message_patch_still_falls_back_to_python_default_lane"
     ] is True
+    assert summary["character_conversation_current"] == {
+        "character_conversation_current_ready": False,
+        "character_gateway_boundary_ready": False,
+        "conversation_read_boundary_ready": False,
+        "conversation_write_sse_boundary_ready": False,
+        "character_conversation_dependency_chain_ready": False,
+        "character_conversation_nonclaims_preserved": False,
+    }
+
+
+def _character_conversation_summary(
+    *,
+    character_gateway_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "character_gateway_boundary": character_gateway_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "character-conversation/character-gateway.json",
+        },
+        "conversation_read_boundary": {
+            "ready": True,
+            "evidence_ref": "character-conversation/conversation-read.json",
+        },
+        "conversation_write_sse_boundary": {
+            "ready": True,
+            "evidence_ref": "character-conversation/write-sse-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "character_conversation_contract_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "broad_api_default_unchanged": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not full public /api/v1/characters cutover",
+            (
+                "not character create/update ownership transfer beyond memory "
+                "toggles and exact DELETE"
+            ),
+            "not full public /api/v1/conversations cutover",
+            "not gateway-routed chat import ownership transfer",
+            "not conversation/message send/write/regeneration or SSE ownership transfer",
+            "not broad public /api cutover",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_character_conversation_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_conversation_summary=_character_conversation_summary(),
+    )
+
+    assert summary["character_conversation_current"] == {
+        "character_conversation_current_ready": True,
+        "character_gateway_boundary_ready": True,
+        "conversation_read_boundary_ready": True,
+        "conversation_write_sse_boundary_ready": True,
+        "character_conversation_dependency_chain_ready": True,
+        "character_conversation_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["character_conversation_contract_truth_ready"] is True
+
+
+def test_character_conversation_summary_rejects_missing_character_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_conversation_summary=_character_conversation_summary(
+            character_gateway_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["character_conversation_current"][
+        "character_gateway_boundary_ready"
+    ] is False
+    assert summary["character_conversation_current"][
+        "character_conversation_current_ready"
+    ] is False
+    assert summary["stop_line"]["character_conversation_contract_truth_ready"] is True
+
+
+def test_character_conversation_summary_rejects_missing_route_matrix_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_conversation_summary=_character_conversation_summary(
+            stop_line={
+                "character_conversation_contract_truth_ready": True,
+                "public_route_family_matrix_truth_ready": False,
+                "route_owner_manifest_schema_truth_ready": True,
+                "broad_api_default_unchanged": True,
+            },
+        ),
+    )
+
+    assert summary["character_conversation_current"][
+        "character_conversation_dependency_chain_ready"
+    ] is False
+    assert summary["character_conversation_current"][
+        "character_conversation_current_ready"
+    ] is False
+    assert summary["stop_line"]["character_conversation_contract_truth_ready"] is True
+
+
+def test_character_conversation_summary_rejects_sse_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        character_conversation_summary=_character_conversation_summary(
+            non_claims=[
+                "Character/conversation evidence proves conversation/message send/write/regeneration or SSE ownership transfer."
+            ],
+        ),
+    )
+
+    assert summary["character_conversation_current"][
+        "character_conversation_nonclaims_preserved"
+    ] is False
+    assert summary["character_conversation_current"][
+        "character_conversation_current_ready"
+    ] is False
+    assert summary["stop_line"]["character_conversation_contract_truth_ready"] is True
 
 
 def test_character_conversation_contract_truth_rejects_conversation_public_router_claim():
