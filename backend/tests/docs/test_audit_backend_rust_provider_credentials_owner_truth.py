@@ -78,6 +78,136 @@ def test_repo_provider_credentials_owner_truth_audit_is_ready():
         "provider credentials / validation owner-boundary truth is explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["provider_credentials_current"] == {
+        "provider_credentials_current_ready": False,
+        "provider_gateway_exception_ready": False,
+        "stored_validation_boundary_ready": False,
+        "custom_base_url_security_boundary_ready": False,
+        "provider_credentials_dependency_chain_ready": False,
+        "provider_credentials_nonclaims_preserved": False,
+    }
+
+
+def _provider_credentials_summary(
+    *,
+    provider_gateway_exception: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "provider_gateway_exception": provider_gateway_exception
+        or {
+            "ready": True,
+            "evidence_ref": "provider-credentials/gateway-exception.json",
+        },
+        "stored_validation_boundary": {
+            "ready": True,
+            "evidence_ref": "provider-credentials/stored-validation-boundary.json",
+        },
+        "custom_base_url_security_boundary": {
+            "ready": True,
+            "evidence_ref": "provider-credentials/custom-base-url-security.json",
+        },
+        "stop_line": stop_line
+        or {
+            "provider_credentials_owner_truth_ready": True,
+            "provider_model_prompt_contract_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "residual_prompt_model_writes_python_owned": True,
+        },
+        "non_claims": non_claims
+        or [
+            (
+                "It does not prove provider credential CRUD/official-validation "
+                "exception into full provider runtime migration."
+            ),
+            "It does not prove Rust provider runtime migration.",
+            "It does not prove provider/auth boundary merge.",
+            "It does not prove broader remaining-domain migration claim.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_provider_credentials_summary_can_satisfy_current_exception_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_credentials_summary=_provider_credentials_summary(),
+    )
+
+    assert summary["provider_credentials_current"] == {
+        "provider_credentials_current_ready": True,
+        "provider_gateway_exception_ready": True,
+        "stored_validation_boundary_ready": True,
+        "custom_base_url_security_boundary_ready": True,
+        "provider_credentials_dependency_chain_ready": True,
+        "provider_credentials_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is True
+    assert "custom base_url probing" in summary["conclusion"]
+
+
+def test_provider_credentials_summary_rejects_missing_gateway_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_credentials_summary=_provider_credentials_summary(
+            provider_gateway_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["provider_credentials_current"][
+        "provider_gateway_exception_ready"
+    ] is False
+    assert summary["provider_credentials_current"][
+        "provider_credentials_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is True
+
+
+def test_provider_credentials_summary_rejects_missing_prompt_model_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_credentials_summary=_provider_credentials_summary(
+            stop_line={
+                "provider_credentials_owner_truth_ready": True,
+                "provider_model_prompt_contract_truth_ready": False,
+                "broad_api_default_unchanged": True,
+                "residual_prompt_model_writes_python_owned": True,
+            },
+        ),
+    )
+
+    assert summary["provider_credentials_current"][
+        "provider_credentials_dependency_chain_ready"
+    ] is False
+    assert summary["provider_credentials_current"][
+        "provider_credentials_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is True
+
+
+def test_provider_credentials_summary_rejects_runtime_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        provider_credentials_summary=_provider_credentials_summary(
+            non_claims=[
+                "Provider credential evidence proves full provider runtime migration."
+            ],
+        ),
+    )
+
+    assert summary["provider_credentials_current"][
+        "provider_credentials_nonclaims_preserved"
+    ] is False
+    assert summary["provider_credentials_current"][
+        "provider_credentials_current_ready"
+    ] is False
+    assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is True
 
 
 def test_main_app_missing_providers_router_mount_fails_audit():
