@@ -1806,9 +1806,12 @@ work:
    rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid for
    pack/sticker/search/match handlers. This records pack and sticker response
    shapes, search/match result shape, max-size and locale constraints, nullable
-   cover-url patch behavior, and the explicit Vision owner guard while auto-tag
-   Vision generation, MediaAsset storage ownership, broad public `/api`, and
-   Python retirement remain Python-owned or blocked.
+   cover-url patch behavior, and the explicit Vision owner guard. The
+   `/api/v1/stickers` public route-family row stays `candidate_write` and
+   `cutover_ready=false` with pending route-owner, job-semantics,
+   storage-migration, and shadow-review approvals while auto-tag Vision
+   generation, MediaAsset storage ownership, broad public `/api`, and Python
+   retirement remain Python-owned or blocked.
 39c2a. `rust/crates/api-shell/src/public_api/diary.rs`,
    `rust/crates/api-shell/src/public_api/mod.rs`, and
    `audit_backend_rust_moments_diary_cron_owner_truth.py` now make the diary read-only hybrid executable through GET/OPTIONS `/api/v1/diary`, `/api/v1/diary/list`, and `/api/v1/diary/dates` nginx exceptions.

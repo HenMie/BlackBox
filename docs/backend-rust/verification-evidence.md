@@ -1591,9 +1591,12 @@ to confirm `sticker_contracts.json`,
 `backend/app/services/sticker.py`, `route-owner-manifest-v0.md`, and the public
 route-family matrix expose a rollback-scoped `/api/v1/stickers`
 CRUD/search/match hybrid for pack/sticker/search/match handlers, while exact
-`/api/v1/stickers/auto-tag` stays on Python. Sticker CRUD/search/match gateway
-exceptions do not transfer MediaAsset storage/artifact ownership, Vision
-auto-tag runtime, broad public `/api`, or Python retirement.
+`/api/v1/stickers/auto-tag` stays on Python. The `/api/v1/stickers` row
+remains `readiness_mode=candidate_write` and `cutover_ready=false` with pending
+route-owner, job-semantics, storage-migration, and shadow-review approvals.
+Sticker CRUD/search/match gateway exceptions do not transfer MediaAsset
+storage/artifact ownership, Vision auto-tag runtime, broad public `/api`, or
+Python retirement.
 
 This verification maps sticker contract prep truth only:
 

@@ -116,6 +116,25 @@ def test_sticker_contract_prep_rejects_missing_autotag_boundary_in_matrix():
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
 
+
+def test_sticker_contract_prep_rejects_sticker_cutover_or_approval_in_matrix():
+    module = _load_module()
+    matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
+    for row in matrix["contracts"]:
+        if row["route_family"] == "/api/v1/stickers":
+            row["cutover_ready"] = True
+            row["route_owner_approval"] = "approved"
+            row["job_semantics_approval"] = "approved"
+            row["storage_migration_approval"] = "approved"
+            row["shadow_review_approval"] = "approved"
+            break
+    summary = _summary(module, public_route_family_fixture=matrix)
+
+    assert summary["checks"]["route_family_matrix"][
+        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary"
+    ] is False
+    assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
+
 def test_sticker_contract_prep_requires_docs_nonclaim_index():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()

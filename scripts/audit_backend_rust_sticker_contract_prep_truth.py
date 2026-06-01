@@ -258,8 +258,24 @@ def audit_route_family_matrix(
             and "RUST_API_UPSTREAM" in stickers_row["gateway_surface"]
             and "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
             and stickers_row["cutover_ready"] is False
+            and stickers_row["readiness_mode"] == "candidate_write"
+            and "Phase 6 observability/security gate before cutover_ready may become true"
+            in stickers_row["phase_gate"]
+            and "Phase 4 sticker route-family rollback gate"
+            in stickers_row["phase_gate"]
+            and "Phase 5 media auto-tag/storage gate" in stickers_row["phase_gate"]
+            and stickers_row["route_owner_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and stickers_row["job_semantics_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and stickers_row["storage_migration_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and stickers_row["shadow_review_approval"]
+            == "pending_external_approval_no_owner_movement"
+            and stickers_row["storage_artifact_owner"] == "Python"
             and "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers_row["parity_status"]
             and "/api/v1/stickers/auto-tag remains Python-owned" in stickers_row["stop_line"]
+            and "MediaAsset storage/artifact ownership transfer" in stickers_row["stop_line"]
         ),
         "matrix_keeps_calendar_anniversary_exception_separate_from_stickers": (
             calendar_anniversary_row is not None
@@ -291,6 +307,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             command,
             "sticker pack/response/search/match Rust contract prep",
             "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
+            "`/api/v1/stickers` public route-family row stays `candidate_write` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "auto-tag Vision generation, MediaAsset storage ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
@@ -301,6 +319,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "rust/crates/api-shell/src/public_api/stickers.rs",
             "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
             "exact `/api/v1/stickers/auto-tag` stays on Python",
+            "`/api/v1/stickers` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
+            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "does **not** prove Vision auto-tag runtime transfer",
             "does **not** prove MediaAsset storage/artifact ownership transfer",
             "does **not** prove broad public `/api` cutover",
