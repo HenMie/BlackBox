@@ -31,6 +31,7 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+MEDIA_CURRENT_SUMMARY = REPO_ROOT / ".omx/artifacts/media-current/summary.json"
 
 
 def now_utc_compact() -> str:
@@ -62,6 +63,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -784,6 +794,77 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def media_current_summary_gates(media_summary: dict[str, Any] | None) -> dict[str, bool]:
+    if not media_summary:
+        return {
+            "media_current_ready": False,
+            "metadata_list_exception_ready": False,
+            "candidate_write_helper_boundary_ready": False,
+            "route_family_storage_boundary_ready": False,
+            "media_dependency_chain_ready": False,
+            "media_nonclaims_preserved": False,
+        }
+
+    metadata_list_ready = _evidence_ref_ready(
+        media_summary.get("metadata_list_exception")
+    )
+    helper_boundary_ready = _evidence_ref_ready(
+        media_summary.get("candidate_write_helper_boundary")
+    )
+    storage_boundary_ready = _evidence_ref_ready(
+        media_summary.get("route_family_storage_boundary")
+    )
+
+    stop_line = media_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("media_owner_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("route_family_cutover_blocked") is True
+        and stop_line.get("storage_artifact_handoff_blocked") is True
+    )
+
+    non_claims = " ".join(media_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove image job runtime ownership handoff." in non_claims
+        and "It does not prove generated-image MediaAsset / MessageMedia ownership handoff."
+        in non_claims
+        and "It does not prove media upload/delete/file-serving ownership handoff."
+        in non_claims
+        and "It does not prove route-family-complete public media cutover."
+        in non_claims
+        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    current_ready = (
+        metadata_list_ready
+        and helper_boundary_ready
+        and storage_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "media_current_ready": current_ready,
+        "metadata_list_exception_ready": metadata_list_ready,
+        "candidate_write_helper_boundary_ready": helper_boundary_ready,
+        "route_family_storage_boundary_ready": storage_boundary_ready,
+        "media_dependency_chain_ready": dependency_ready,
+        "media_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     chat_service: str,
@@ -804,6 +885,7 @@ def build_summary(
     verification_evidence: str,
     public_route_family_fixture: str | None = None,
     media_service_tests: str | None = None,
+    media_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime = audit_chat_and_image_runtime(chat_service, image_gen_service)
     route_sources = audit_media_route_sources(
@@ -826,6 +908,7 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    media_current = media_current_summary_gates(media_summary)
     stop_line = {
         "runtime_sources_ready": all(runtime.values()),
         "media_route_sources_ready": all(route_sources.values()),
@@ -883,6 +966,7 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "media_current_summary": display_path(MEDIA_CURRENT_SUMMARY),
         },
         "checks": {
             "runtime_sources": runtime,
@@ -892,7 +976,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "media_current": media_current,
         },
+        "media_current": media_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -928,6 +1014,7 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        media_summary=_read_json_if_exists(MEDIA_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

@@ -122,6 +122,121 @@ def test_repo_media_owner_truth_audit_is_ready():
         "conclusion"
     ].lower()
     assert "MP4/WebM/Ogg/MP3/WAV signatures" in summary["conclusion"]
+    assert summary["media_current"] == {
+        "media_current_ready": False,
+        "metadata_list_exception_ready": False,
+        "candidate_write_helper_boundary_ready": False,
+        "route_family_storage_boundary_ready": False,
+        "media_dependency_chain_ready": False,
+        "media_nonclaims_preserved": False,
+    }
+
+
+def _media_summary(
+    *,
+    metadata_list_exception: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "metadata_list_exception": metadata_list_exception
+        or {
+            "ready": True,
+            "evidence_ref": "media/metadata-list-exception.json",
+        },
+        "candidate_write_helper_boundary": {
+            "ready": True,
+            "evidence_ref": "media/candidate-write-helper-boundary.json",
+        },
+        "route_family_storage_boundary": {
+            "ready": True,
+            "evidence_ref": "media/route-family-storage-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "media_owner_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "route_family_cutover_blocked": True,
+            "storage_artifact_handoff_blocked": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove image job runtime ownership handoff.",
+            (
+                "It does not prove generated-image MediaAsset / MessageMedia "
+                "ownership handoff."
+            ),
+            "It does not prove media upload/delete/file-serving ownership handoff.",
+            "It does not prove route-family-complete public media cutover.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_media_summary_can_satisfy_current_metadata_exception_only():
+    module = _load_module()
+    summary = _build_summary(module, media_summary=_media_summary())
+
+    assert summary["media_current"] == {
+        "media_current_ready": True,
+        "metadata_list_exception_ready": True,
+        "candidate_write_helper_boundary_ready": True,
+        "route_family_storage_boundary_ready": True,
+        "media_dependency_chain_ready": True,
+        "media_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["media_owner_truth_ready"] is True
+    assert "upload/delete/file-serving" in summary["conclusion"]
+
+
+def test_media_summary_rejects_missing_metadata_exception_evidence():
+    module = _load_module()
+    summary = _build_summary(
+        module,
+        media_summary=_media_summary(
+            metadata_list_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["media_current"]["metadata_list_exception_ready"] is False
+    assert summary["media_current"]["media_current_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is True
+
+
+def test_media_summary_rejects_missing_storage_blocker_dependency():
+    module = _load_module()
+    summary = _build_summary(
+        module,
+        media_summary=_media_summary(
+            stop_line={
+                "media_owner_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "route_family_cutover_blocked": True,
+                "storage_artifact_handoff_blocked": False,
+            },
+        ),
+    )
+
+    assert summary["media_current"]["media_dependency_chain_ready"] is False
+    assert summary["media_current"]["media_current_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is True
+
+
+def test_media_summary_rejects_file_serving_overclaim():
+    module = _load_module()
+    summary = _build_summary(
+        module,
+        media_summary=_media_summary(
+            non_claims=[
+                "Media metadata-list evidence proves media file-serving ownership handoff."
+            ],
+        ),
+    )
+
+    assert summary["media_current"]["media_nonclaims_preserved"] is False
+    assert summary["media_current"]["media_current_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is True
 
 
 def test_chat_service_missing_candidate_write_stop_line_fails_audit():
