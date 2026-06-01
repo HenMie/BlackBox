@@ -86,6 +86,126 @@ def test_repo_table_fill_auto_fill_owner_truth_audit_is_ready():
         "table-fill / auto-fill orchestration owner-boundary truth is explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["table_fill_auto_fill_current"] == {
+        "table_fill_auto_fill_current_ready": False,
+        "rust_text_generate_current_ready": False,
+        "python_apply_owner_current_ready": False,
+        "python_auto_fill_followup_current_ready": False,
+        "table_fill_auto_fill_dependency_chain_ready": False,
+        "table_fill_auto_fill_nonclaims_preserved": False,
+    }
+
+
+def _table_fill_summary(
+    *,
+    rust_text_generate: dict | None = None,
+    python_apply_owner: dict | None = None,
+    python_auto_fill_followup: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    evidence = {
+        "ready": True,
+        "evidence_ref": "table-fill-auto-fill/evidence.json",
+    }
+    return {
+        "rust_text_generate": rust_text_generate or dict(evidence),
+        "python_apply_owner": python_apply_owner or dict(evidence),
+        "python_auto_fill_followup": python_auto_fill_followup or dict(evidence),
+        "stop_line": stop_line
+        or {
+            "table_fill_auto_fill_owner_truth_ready": True,
+            "route_owner_manifest_ready": True,
+            "memory_rebuild_phase_c_blockers_ready": True,
+            "phase5_blockers_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not prove Rust table-fill application migration.",
+            "It does not prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration.",
+            "It does not prove public table-fill / auto-fill route cutover.",
+            "It does not prove scheduler, schema, or storage owner handoff.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_table_fill_summary_can_satisfy_text_generate_boundary_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(),
+    )
+
+    assert summary["table_fill_auto_fill_current"] == {
+        "table_fill_auto_fill_current_ready": True,
+        "rust_text_generate_current_ready": True,
+        "python_apply_owner_current_ready": True,
+        "python_auto_fill_followup_current_ready": True,
+        "table_fill_auto_fill_dependency_chain_ready": True,
+        "table_fill_auto_fill_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is True
+
+
+def test_table_fill_summary_rejects_missing_text_generate_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            rust_text_generate={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["table_fill_auto_fill_current"][
+        "rust_text_generate_current_ready"
+    ] is False
+    assert summary["table_fill_auto_fill_current"][
+        "table_fill_auto_fill_current_ready"
+    ] is False
+
+
+def test_table_fill_summary_rejects_missing_phase5_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            stop_line={
+                "table_fill_auto_fill_owner_truth_ready": True,
+                "route_owner_manifest_ready": True,
+                "memory_rebuild_phase_c_blockers_ready": True,
+                "phase5_blockers_ready": False,
+            },
+        ),
+    )
+
+    assert summary["table_fill_auto_fill_current"][
+        "table_fill_auto_fill_dependency_chain_ready"
+    ] is False
+    assert summary["table_fill_auto_fill_current"][
+        "table_fill_auto_fill_current_ready"
+    ] is False
+
+
+def test_table_fill_summary_rejects_auto_fill_migration_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            non_claims=["Full auto-fill orchestration migration is complete."],
+        ),
+    )
+
+    assert summary["table_fill_auto_fill_current"][
+        "table_fill_auto_fill_nonclaims_preserved"
+    ] is False
+    assert summary["table_fill_auto_fill_current"][
+        "table_fill_auto_fill_current_ready"
+    ] is False
 
 
 def test_table_fill_service_missing_apply_call_in_fails_audit():
