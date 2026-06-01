@@ -34,6 +34,9 @@ CLEANUP_MISSING_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/storage-artifact-handoff-current/summary.json"
+)
 
 EXPECTED_DOMAINS = [
     "export_artifact",
@@ -73,6 +76,12 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def _normalize(text: str) -> str:
@@ -351,6 +360,65 @@ def _ready(results: dict[str, bool]) -> bool:
     return all(results.values())
 
 
+def _artifact_domain_handoff_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("handoff_ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def storage_artifact_handoff_summary_gates(
+    storage_artifact_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not storage_artifact_handoff_summary:
+        return {
+            "storage_artifact_handoff_current_ready": False,
+            "all_storage_domains_handoff_ready": False,
+            "handoff_dependency_chain_ready": False,
+            "storage_artifact_handoff_nonclaims_preserved": False,
+        }
+
+    stop_line = storage_artifact_handoff_summary.get("stop_line", {})
+    domains = storage_artifact_handoff_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = storage_artifact_handoff_summary.get("artifact_domains")
+    if not isinstance(domains, dict):
+        domains = {}
+    all_domains_ready = all(
+        _artifact_domain_handoff_ready(domains.get(domain))
+        for domain in EXPECTED_DOMAINS
+    )
+    dependency_ready = (
+        stop_line.get("storage_approval_verdict_ready") is True
+        and stop_line.get("cleanup_handoff_evidence_summary_ready") is True
+        and stop_line.get("route_owner_manifest_storage_flip_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+    )
+    non_claims = " ".join(storage_artifact_handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove Python retirement." in non_claims
+    )
+    handoff_ready = (
+        all_domains_ready
+        and dependency_ready
+        and nonclaims_preserved
+        and isinstance(storage_artifact_handoff_summary.get("approval_ref"), str)
+        and bool(storage_artifact_handoff_summary.get("approval_ref"))
+        and isinstance(storage_artifact_handoff_summary.get("manifest_ref"), str)
+        and bool(storage_artifact_handoff_summary.get("manifest_ref"))
+    )
+    return {
+        "storage_artifact_handoff_current_ready": handoff_ready,
+        "all_storage_domains_handoff_ready": all_domains_ready,
+        "handoff_dependency_chain_ready": dependency_ready,
+        "storage_artifact_handoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_handoff_contracts_rs: str,
@@ -365,6 +433,7 @@ def build_summary(
     cleanup_missing_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_artifact_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_audit = audit_contract_catalog(
         storage_handoff_contracts_rs,
@@ -381,6 +450,9 @@ def build_summary(
     )
     readme_audit = audit_readme(backend_rust_readme)
     verification_audit = audit_verification_evidence(verification_evidence)
+    storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
+        storage_artifact_handoff_summary
+    )
 
     stop_line = {
         "storage_artifact_handoff_contract_catalog_ready": _ready(contract_audit),
@@ -390,6 +462,22 @@ def build_summary(
         "verification_evidence_ready": _ready(verification_audit),
     }
     stop_line["storage_artifact_handoff_matrix_truth_ready"] = all(stop_line.values())
+
+    if storage_artifact_handoff_current["storage_artifact_handoff_current_ready"]:
+        conclusion = (
+            "Storage/artifact handoff matrix truth is explicit and a current "
+            "storage/artifact handoff summary is bound. This still does not prove "
+            "broad /api cutover or Python retirement."
+        )
+    else:
+        conclusion = (
+            "Storage/artifact handoff matrix truth is explicit and executable for "
+            "Phase E prep only: export/backup narrow acceptance progress remains "
+            "below storage/artifact handoff, restore/media/cleanup remain "
+            "Python-owned beyond prep helpers, and this does not prove Phase E "
+            "completion, route-owner manifest storage flip, broad /api cutover, or "
+            "Python retirement."
+        )
 
     return {
         "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -406,6 +494,9 @@ def build_summary(
             "cleanup_missing_audit": display_path(CLEANUP_MISSING_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_artifact_handoff_current_summary": display_path(
+                STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "details": {
             "storage_artifact_handoff_contract_catalog": contract_audit,
@@ -413,16 +504,11 @@ def build_summary(
             "storage_truth_documents": storage_truth_audit,
             "readme": readme_audit,
             "verification_evidence": verification_audit,
+            "storage_artifact_handoff_current": storage_artifact_handoff_current,
         },
         "stop_line": stop_line,
-        "conclusion": (
-            "Storage/artifact handoff matrix truth is explicit and executable for "
-            "Phase E prep only: export/backup narrow acceptance progress remains "
-            "below storage/artifact handoff, restore/media/cleanup remain "
-            "Python-owned beyond prep helpers, and this does not prove Phase E "
-            "completion, route-owner manifest storage flip, broad /api cutover, or "
-            "Python retirement."
-        ),
+        "storage_artifact_handoff_current": storage_artifact_handoff_current,
+        "conclusion": conclusion,
     }
 
 
@@ -457,6 +543,9 @@ def main() -> int:
         cleanup_missing_audit=_read(CLEANUP_MISSING_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_artifact_handoff_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+        ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "storage-artifact-handoff-matrix-truth-summary.json").write_text(
