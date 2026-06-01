@@ -43,6 +43,9 @@ STORAGE_APPROVAL_READINESS_AUDIT = Path(
 ROUTE_OWNER_READINESS_AUDIT = Path(
     "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
 )
+PHASE_E_G_CLOSURE_CURRENT_SUMMARY = Path(
+    ".omx/artifacts/phase-e-g-closure-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -81,6 +84,15 @@ def resolve_repo_overlay(path: Path) -> Path:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -153,7 +165,9 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "old_cleanup_path_disabled",
             "rollback_discoverability_after_real_handoff",
             "external_storage_signoff_verdict",
-            "proof_runner_supported = False",
+            "cleanup_handoff_current_summary",
+            "proof_runner_supported = cleanup_handoff_current_summary",
+            "satisfied_by_cleanup_handoff_current_summary",
             "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
         ) and _has_all(
             feasibility,
@@ -325,7 +339,68 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
-def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remaining_flow_test_spec: str, phase5_blockers: str, route_owner_manifest: str, storage_migration_adr: str, storage_mixed_drill: str, route_owner_packet: str, backend_rust_readme: str, verification_evidence: str, cleanup_missing_primitives_audit: str, cleanup_feasibility_audit: str, remaining_flow_plan_audit: str, phase5_blocker_audit: str, storage_artifact_blocker_audit: str, storage_approval_readiness_audit: str, route_owner_readiness_audit: str) -> dict[str, Any]:
+def _summary_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_e_g_gap_closure_summary_gates(
+    phase_e_g_closure_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not phase_e_g_closure_summary:
+        return {
+            "phase_e_g_gap_closure_current_ready": False,
+            "phase_e_gap_closure_ready": False,
+            "phase_g_gap_closure_ready": False,
+            "phase_e_g_dependency_chain_ready": False,
+            "phase_e_g_nonclaims_preserved": False,
+        }
+
+    phase_e_ready = _summary_ref_ready(
+        phase_e_g_closure_summary.get("phase_e_gap_closure")
+    )
+    phase_g_ready = _summary_ref_ready(
+        phase_e_g_closure_summary.get("phase_g_gap_closure")
+    )
+
+    stop_line = phase_e_g_closure_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_e_storage_handoff_ready") is True
+        and stop_line.get("phase_e_cleanup_authority_ready") is True
+        and stop_line.get("phase_e_rollback_discoverability_ready") is True
+        and stop_line.get("external_storage_signoff_ready") is True
+        and stop_line.get("phase_g_broad_api_cutover_ready") is True
+        and stop_line.get("phase_g_runtime_scheduler_handoff_ready") is True
+        and stop_line.get("phase_g_python_retirement_ready") is True
+        and stop_line.get("approval_review_closure_ready") is True
+    )
+
+    non_claims = " ".join(phase_e_g_closure_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not bypass Phase 5 final readiness." in non_claims
+        and "It does not erase rollback evidence requirements." in non_claims
+    )
+    current_ready = (
+        phase_e_ready and phase_g_ready and dependency_ready and nonclaims_preserved
+    )
+
+    return {
+        "phase_e_g_gap_closure_current_ready": current_ready,
+        "phase_e_gap_closure_ready": phase_e_ready,
+        "phase_g_gap_closure_ready": phase_g_ready,
+        "phase_e_g_dependency_chain_ready": dependency_ready,
+        "phase_e_g_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
+def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remaining_flow_test_spec: str, phase5_blockers: str, route_owner_manifest: str, storage_migration_adr: str, storage_mixed_drill: str, route_owner_packet: str, backend_rust_readme: str, verification_evidence: str, cleanup_missing_primitives_audit: str, cleanup_feasibility_audit: str, remaining_flow_plan_audit: str, phase5_blocker_audit: str, storage_artifact_blocker_audit: str, storage_approval_readiness_audit: str, route_owner_readiness_audit: str, phase_e_g_closure_summary: dict[str, Any] | None = None) -> dict[str, Any]:
     phase_e = audit_phase_e_gap_truth(
         remaining_flow_ralplan=remaining_flow_ralplan,
         phase5_blockers=phase5_blockers,
@@ -350,6 +425,9 @@ def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remai
     )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase_e_g_gap_closure_current = phase_e_g_gap_closure_summary_gates(
+        phase_e_g_closure_summary
+    )
     stop_line = {
         "phase_e_gap_ready": all(phase_e.values()),
         "phase_g_gap_ready": all(phase_g.values()),
@@ -388,13 +466,18 @@ def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remai
             "route_owner_readiness_audit": display_path(
                 repo_path(ROUTE_OWNER_READINESS_AUDIT)
             ),
+            "phase_e_g_closure_current_summary": display_path(
+                repo_path(PHASE_E_G_CLOSURE_CURRENT_SUMMARY)
+            ),
         },
         "checks": {
             "phase_e_gap": phase_e,
             "phase_g_gap": phase_g,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "phase_e_g_gap_closure_current": phase_e_g_gap_closure_current,
         },
+        "phase_e_g_gap_closure_current": phase_e_g_gap_closure_current,
         "stop_line": stop_line,
         "phase_e_missing_gaps": [
             "python_storage_owner_still_active",
@@ -438,6 +521,9 @@ def main() -> int:
         storage_artifact_blocker_audit=_read(repo_path(STORAGE_ARTIFACT_BLOCKER_AUDIT)),
         storage_approval_readiness_audit=_read(repo_path(STORAGE_APPROVAL_READINESS_AUDIT)),
         route_owner_readiness_audit=_read(repo_path(ROUTE_OWNER_READINESS_AUDIT)),
+        phase_e_g_closure_summary=_read_json_if_exists(
+            repo_path(PHASE_E_G_CLOSURE_CURRENT_SUMMARY)
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

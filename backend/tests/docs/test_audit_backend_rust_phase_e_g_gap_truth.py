@@ -117,6 +117,132 @@ def test_repo_phase_e_g_gap_truth_audit_is_ready():
     assert summary["phase_e_missing_gaps"][0] == "python_storage_owner_still_active"
     assert summary["phase_g_missing_gaps"][-1] == "python_retirement_truth_not_ready"
     assert "phase e/g gap truth is now explicit and executable" in summary["conclusion"].lower()
+    assert summary["phase_e_g_gap_closure_current"] == {
+        "phase_e_g_gap_closure_current_ready": False,
+        "phase_e_gap_closure_ready": False,
+        "phase_g_gap_closure_ready": False,
+        "phase_e_g_dependency_chain_ready": False,
+        "phase_e_g_nonclaims_preserved": False,
+    }
+
+
+def _phase_e_g_closure_summary(
+    *,
+    phase_e_gap_closure: dict | None = None,
+    phase_g_gap_closure: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "phase_e_gap_closure": phase_e_gap_closure
+        or {
+            "ready": True,
+            "evidence_ref": "phase-e-g/phase-e-gap-closure.json",
+        },
+        "phase_g_gap_closure": phase_g_gap_closure
+        or {
+            "ready": True,
+            "evidence_ref": "phase-e-g/phase-g-gap-closure.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase_e_storage_handoff_ready": True,
+            "phase_e_cleanup_authority_ready": True,
+            "phase_e_rollback_discoverability_ready": True,
+            "external_storage_signoff_ready": True,
+            "phase_g_broad_api_cutover_ready": True,
+            "phase_g_runtime_scheduler_handoff_ready": True,
+            "phase_g_python_retirement_ready": True,
+            "approval_review_closure_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not bypass Phase 5 final readiness.",
+            "It does not erase rollback evidence requirements.",
+        ],
+    }
+
+
+def test_phase_e_g_closure_summary_can_satisfy_future_closure_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_g_closure_summary=_phase_e_g_closure_summary(),
+    )
+
+    assert summary["phase_e_g_gap_closure_current"] == {
+        "phase_e_g_gap_closure_current_ready": True,
+        "phase_e_gap_closure_ready": True,
+        "phase_g_gap_closure_ready": True,
+        "phase_e_g_dependency_chain_ready": True,
+        "phase_e_g_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is True
+    assert summary["phase_e_missing_gaps"][0] == "python_storage_owner_still_active"
+    assert summary["phase_g_missing_gaps"][-1] == "python_retirement_truth_not_ready"
+
+
+def test_phase_e_g_closure_summary_rejects_missing_phase_e_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_g_closure_summary=_phase_e_g_closure_summary(
+            phase_e_gap_closure={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_gap_closure_ready"
+    ] is False
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_g_gap_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is True
+
+
+def test_phase_e_g_closure_summary_rejects_missing_runtime_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_g_closure_summary=_phase_e_g_closure_summary(
+            stop_line={
+                "phase_e_storage_handoff_ready": True,
+                "phase_e_cleanup_authority_ready": True,
+                "phase_e_rollback_discoverability_ready": True,
+                "external_storage_signoff_ready": True,
+                "phase_g_broad_api_cutover_ready": True,
+                "phase_g_runtime_scheduler_handoff_ready": False,
+                "phase_g_python_retirement_ready": True,
+                "approval_review_closure_ready": True,
+            },
+        ),
+    )
+
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_g_dependency_chain_ready"
+    ] is False
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_g_gap_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is True
+
+
+def test_phase_e_g_closure_summary_rejects_phase5_bypass_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_g_closure_summary=_phase_e_g_closure_summary(
+            non_claims=["Phase E/G closure bypasses Phase 5 final readiness."]
+        ),
+    )
+
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_g_nonclaims_preserved"
+    ] is False
+    assert summary["phase_e_g_gap_closure_current"][
+        "phase_e_g_gap_closure_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is True
 
 
 def test_verification_missing_tracked_remaining_flow_ralplan_reference_fails_audit():
