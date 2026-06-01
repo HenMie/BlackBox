@@ -22,6 +22,10 @@ RESTORE_ROLLBACK_POLICY_AUDIT = (
 RESTORE_CLOSEOUT_PLAN_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_closeout_plan_parity_truth.py"
 )
+RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT = (
+    REPO_ROOT
+    / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+)
 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
 )
@@ -233,6 +237,26 @@ def audit_acceptance_shape(acceptance_audit: str) -> dict[str, bool]:
     }
 
 
+def audit_same_effects_visibility_dependency(same_effects_visibility_audit: str) -> dict[str, bool]:
+    source = _normalize(same_effects_visibility_audit)
+    return {
+        "same_effects_visibility_packet_is_available_before_no_dual_claims": _has_all(
+            source,
+            "def _candidate_restore_same_effects_python_rollback_visibility_packet(",
+            "def _candidate_restore_same_effects_python_rollback_visibility_matches_packet(",
+            '"job_id"',
+            '"staged_upload_files"',
+            '"queued_rebuild_jobs"',
+            '"python_visible_upload_paths"',
+            '"fallback_reextraction_observed"',
+            '"orphan_upload_paths_observed"',
+            '"same_effects_python_rollback_visibility_ready": False',
+            '"rollback_after_rust_restore_effects_ready": False',
+            "It does not prove same-effects Python rollback visibility.",
+        ),
+    }
+
+
 def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     evidence_section = _normalize(
@@ -254,6 +278,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false",
             "queue_drain_no_dual_consumer_observation_ready=false",
             "restore_executor_live_handoff_ready=false",
+            "same-effects Python rollback visibility packet",
             "not live rollback-after-effects evidence",
             "not restore runtime handoff",
             "not storage/artifact handoff",
@@ -266,6 +291,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false",
             "queue_drain_no_dual_consumer_observation_ready=false",
             "restore_executor_live_handoff_ready=false",
+            "same_effects_visibility_packet_ref",
             "rollback_after_rust_restore_effects_ready=false",
             "restore_runtime_handoff_ready=false",
             "storage_artifact_handoff_ready=false",
@@ -287,6 +313,7 @@ def build_summary(
     restore_no_dual_consumer_audit: str,
     restore_rollback_policy_audit: str,
     restore_closeout_plan_audit: str,
+    same_effects_visibility_audit: str,
     acceptance_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -304,11 +331,17 @@ def build_summary(
         restore_closeout_plan_audit=restore_closeout_plan_audit,
     )
     acceptance_shape = audit_acceptance_shape(acceptance_audit)
+    same_effects_visibility = audit_same_effects_visibility_dependency(
+        same_effects_visibility_audit
+    )
     docs = audit_docs(backend_rust_readme, verification_evidence)
 
     stop_line = {
         "queue_no_dual_sources_ready": all(queue_no_dual.values()),
         "duplicate_closeout_sources_ready": all(duplicate_closeout.values()),
+        "same_effects_visibility_dependency_ready": all(
+            same_effects_visibility.values()
+        ),
         "after_effects_acceptance_links_no_dual_closeout_ready": all(
             acceptance_shape.values()
         ),
@@ -328,6 +361,9 @@ def build_summary(
             "restore_no_dual_consumer_audit": display_path(RESTORE_NO_DUAL_CONSUMER_AUDIT),
             "restore_rollback_policy_audit": display_path(RESTORE_ROLLBACK_POLICY_AUDIT),
             "restore_closeout_plan_audit": display_path(RESTORE_CLOSEOUT_PLAN_AUDIT),
+            "restore_same_effects_visibility_audit": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT
+            ),
             "restore_after_effects_acceptance_audit": display_path(
                 RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT
             ),
@@ -337,6 +373,7 @@ def build_summary(
         "checks": {
             "queue_no_dual_sources": queue_no_dual,
             "duplicate_closeout_sources": duplicate_closeout,
+            "same_effects_visibility_dependency": same_effects_visibility,
             "acceptance_shape": acceptance_shape,
             "docs": docs,
         },
@@ -368,6 +405,8 @@ def build_summary(
             "old_owner_domain_depth",
             "rust_ready_queue_depth",
             "rust_processing_queue_depth",
+            "same_effects_visibility_packet_ref",
+            "python_visible_upload_paths",
             "async_job_closeout_writer",
             "async_job_closeout_count",
             "pre_rollback_async_job_status",
@@ -386,7 +425,8 @@ def build_summary(
         "conclusion": (
             "No-dual / duplicate-closeout after rollback proof shape is explicit: "
             "future live rollback-after-effects evidence must carry the same "
-            "restore identity through queue-drain/no-dual-consumer observation and "
+            "restore identity plus same-effects visibility packet through "
+            "queue-drain/no-dual-consumer observation and "
             "show exactly one AsyncJob closeout writer/count for the same job_id. "
             "Current repo truth defines and indexes that shape only; live rollback, "
             "restore executor handoff, storage/artifact handoff, and Python retirement "
@@ -414,6 +454,7 @@ def main() -> int:
         restore_no_dual_consumer_audit=_read(RESTORE_NO_DUAL_CONSUMER_AUDIT),
         restore_rollback_policy_audit=_read(RESTORE_ROLLBACK_POLICY_AUDIT),
         restore_closeout_plan_audit=_read(RESTORE_CLOSEOUT_PLAN_AUDIT),
+        same_effects_visibility_audit=_read(RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT),
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

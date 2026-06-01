@@ -385,10 +385,11 @@ work:
    It ties `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
    `restore_handoff_evidence.rs`, `candidate_write.rs`,
    `restore_closeout_plan.rs`, the no-dual guard audit, the rollback-policy
-   audit, and the after-effects acceptance shape into one future live
-   observation contract: queue drain/no-dual-consumer observation must survive
-   rollback for the same restore identity, and exactly one AsyncJob closeout
-   writer/count must be proven for that `job_id`. This proves only
+   audit, the same-effects Python rollback visibility packet, and the
+   after-effects acceptance shape into one future live observation contract:
+   queue drain/no-dual-consumer observation must survive rollback for the same
+   restore identity and same visible upload effects, and exactly one AsyncJob
+   closeout writer/count must be proven for that `job_id`. This proves only
    `no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready=true`;
    it deliberately keeps
    `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false`,

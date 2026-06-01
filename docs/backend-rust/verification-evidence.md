@@ -1210,7 +1210,8 @@ Result:
   `python_consumer_identity`, `python_consumer_stopped`,
   `rust_consumer_single_owner`, `old_owner_queue_name`,
   `old_owner_domain_depth`, `rust_ready_queue_depth`,
-  `rust_processing_queue_depth`, `async_job_closeout_writer`,
+  `rust_processing_queue_depth`, `same_effects_visibility_packet_ref`,
+  `python_visible_upload_paths`, `async_job_closeout_writer`,
   `async_job_closeout_count`, `pre_rollback_async_job_status`, and
   `post_rollback_async_job_status`.
 - BLOCKED:

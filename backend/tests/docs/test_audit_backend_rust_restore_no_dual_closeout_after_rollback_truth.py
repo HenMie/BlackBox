@@ -53,6 +53,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_closeout_plan_parity_truth.py"
         ).read_text(),
+        "same_effects_visibility_audit": (
+            REPO_ROOT
+            / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+        ).read_text(),
         "acceptance_audit": (
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
@@ -73,6 +77,7 @@ def test_no_dual_closeout_after_rollback_shape_ready_but_live_gate_false():
     assert summary["stop_line"] == {
         "queue_no_dual_sources_ready": True,
         "duplicate_closeout_sources_ready": True,
+        "same_effects_visibility_dependency_ready": True,
         "after_effects_acceptance_links_no_dual_closeout_ready": True,
         "docs_index_ready": True,
         "restore_no_dual_closeout_after_rollback_truth_ready": True,
@@ -89,6 +94,7 @@ def test_no_dual_closeout_after_rollback_shape_ready_but_live_gate_false():
         "python_retirement_ready": False,
     }
     assert "async_job_closeout_count" in summary["required_live_observation_fields"]
+    assert "same_effects_visibility_packet_ref" in summary["required_live_observation_fields"]
     assert any(
         "does not prove duplicate-closeout absence after rollback" in claim
         for claim in summary["non_claims"]
@@ -153,6 +159,26 @@ def test_acceptance_shape_must_require_no_dual_duplicate_closeout_item():
     assert summary["stop_line"][
         "after_effects_acceptance_links_no_dual_closeout_ready"
     ] is False
+
+
+def test_missing_same_effects_visibility_dependency_fails_dependency_gate():
+    module = _load_module()
+    same_effects = (
+        REPO_ROOT
+        / "scripts/audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        same_effects_visibility_audit=same_effects.replace(
+            '"python_visible_upload_paths"',
+            '"python_visible_upload_paths_removed"',
+        ),
+    )
+
+    assert summary["checks"]["same_effects_visibility_dependency"][
+        "same_effects_visibility_packet_is_available_before_no_dual_claims"
+    ] is False
+    assert summary["stop_line"]["same_effects_visibility_dependency_ready"] is False
 
 
 def test_missing_false_live_gate_fails_docs_index():
