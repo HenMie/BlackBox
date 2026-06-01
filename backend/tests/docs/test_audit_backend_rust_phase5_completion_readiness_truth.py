@@ -74,7 +74,116 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "approval_review_closure_ready",
         "python_retirement_ready",
     ]
+    assert summary["phase5_completion_current"] == {
+        "phase5_completion_current_ready": False,
+        "all_completion_domains_ready": False,
+        "completion_dependency_chain_ready": False,
+        "python_retirement_proof_ready": False,
+        "phase5_completion_nonclaims_preserved": False,
+    }
     assert "truthful no" in summary["conclusion"].lower()
+
+
+def _phase5_completion_summary(module, *, domain_overrides=None, non_claims=None):
+    domains = {
+        domain: {
+            "ready": True,
+            "evidence_ref": f"phase5-completion/{idx}.json",
+        }
+        for idx, domain in enumerate(module.EXPECTED_COMPLETION_DOMAINS)
+    }
+    if domain_overrides:
+        for domain, override in domain_overrides.items():
+            domains[domain].update(override)
+    return {
+        "completion_domains": domains,
+        "python_retirement": {
+            "ready": True,
+            "evidence_ref": "phase5-completion/python-retirement.json",
+        },
+        "stop_line": {
+            "broad_public_api_cutover_ready": True,
+            "auth_retirement_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "storage_artifact_handoff_ready": True,
+            "approval_review_closure_ready": True,
+            "python_retirement_ready": True,
+            "rust_only_production_verification_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "It does not bypass Rust-only production verification.",
+            "It does not authorize deleting historical Python migration artifacts.",
+        ],
+    }
+
+
+def test_phase5_completion_summary_can_satisfy_current_completion_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_completion_summary=_phase5_completion_summary(module),
+    )
+
+    assert summary["phase5_completion_current"] == {
+        "phase5_completion_current_ready": True,
+        "all_completion_domains_ready": True,
+        "completion_dependency_chain_ready": True,
+        "python_retirement_proof_ready": True,
+        "phase5_completion_nonclaims_preserved": True,
+    }
+    assert summary["phase5_completion_ready"] is False
+    assert summary["blocked_by"] == [
+        "broad_public_api_cutover_ready",
+        "auth_retirement_ready",
+        "runtime_scheduler_handoff_ready",
+        "storage_artifact_handoff_ready",
+        "approval_review_closure_ready",
+        "python_retirement_ready",
+    ]
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is True
+
+
+def test_phase5_completion_summary_rejects_missing_domain_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_completion_summary=_phase5_completion_summary(
+            module,
+            domain_overrides={
+                "runtime_scheduler_handoff_ready": {"evidence_ref": ""},
+            },
+        ),
+    )
+
+    assert summary["phase5_completion_current"][
+        "all_completion_domains_ready"
+    ] is False
+    assert summary["phase5_completion_current"][
+        "phase5_completion_current_ready"
+    ] is False
+    assert summary["phase5_completion_ready"] is False
+
+
+def test_phase5_completion_summary_rejects_nonclaim_overreach():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_completion_summary=_phase5_completion_summary(
+            module,
+            non_claims=[
+                "Phase 5 completion bypasses Rust-only production verification.",
+            ],
+        ),
+    )
+
+    assert summary["phase5_completion_current"][
+        "phase5_completion_nonclaims_preserved"
+    ] is False
+    assert summary["phase5_completion_current"][
+        "phase5_completion_current_ready"
+    ] is False
+    assert summary["phase5_completion_ready"] is False
 
 
 def test_phase5_blocker_missing_auth_completion_boundary_fails_audit():

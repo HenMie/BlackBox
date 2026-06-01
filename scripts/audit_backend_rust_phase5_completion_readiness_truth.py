@@ -19,6 +19,9 @@ ROUTE_OWNER_READINESS_AUDIT = (
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PHASE5_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
+PHASE5_COMPLETION_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase5-completion-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -50,6 +53,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -296,6 +308,84 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+EXPECTED_COMPLETION_DOMAINS = (
+    "broad_public_api_cutover_ready",
+    "auth_retirement_ready",
+    "runtime_scheduler_handoff_ready",
+    "storage_artifact_handoff_ready",
+    "approval_review_closure_ready",
+)
+
+
+def _completion_domain_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase5_completion_summary_gates(
+    phase5_completion_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not phase5_completion_summary:
+        return {
+            "phase5_completion_current_ready": False,
+            "all_completion_domains_ready": False,
+            "completion_dependency_chain_ready": False,
+            "python_retirement_proof_ready": False,
+            "phase5_completion_nonclaims_preserved": False,
+        }
+
+    domains = phase5_completion_summary.get("completion_domains")
+    if not isinstance(domains, dict):
+        domains = phase5_completion_summary.get("domains")
+    if not isinstance(domains, dict):
+        domains = {}
+
+    all_domains_ready = all(
+        _completion_domain_ready(domains.get(domain))
+        for domain in EXPECTED_COMPLETION_DOMAINS
+    )
+    python_retirement = phase5_completion_summary.get("python_retirement")
+    python_retirement_ready = _completion_domain_ready(python_retirement)
+
+    stop_line = phase5_completion_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("broad_public_api_cutover_ready") is True
+        and stop_line.get("auth_retirement_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is True
+        and stop_line.get("approval_review_closure_ready") is True
+        and stop_line.get("python_retirement_ready") is True
+        and stop_line.get("rust_only_production_verification_ready") is True
+    )
+
+    non_claims = " ".join(phase5_completion_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "It does not bypass Rust-only production verification." in non_claims
+        and "It does not authorize deleting historical Python migration artifacts."
+        in non_claims
+    )
+    current_ready = (
+        all_domains_ready
+        and python_retirement_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "phase5_completion_current_ready": current_ready,
+        "all_completion_domains_ready": all_domains_ready,
+        "completion_dependency_chain_ready": dependency_ready,
+        "python_retirement_proof_ready": python_retirement_ready,
+        "phase5_completion_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -305,6 +395,7 @@ def build_summary(
     phase5_blocker_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    phase5_completion_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     manifest = audit_route_owner_manifest(route_owner_manifest)
@@ -313,6 +404,9 @@ def build_summary(
     blocker_audit = audit_phase5_blocker_audit(phase5_blocker_audit)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase5_completion_current = phase5_completion_summary_gates(
+        phase5_completion_summary
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -395,6 +489,9 @@ def build_summary(
             "phase5_blocker_audit": display_path(PHASE5_BLOCKER_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "phase5_completion_current_summary": display_path(
+                PHASE5_COMPLETION_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -404,8 +501,10 @@ def build_summary(
             "phase5_blocker_audit": blocker_audit,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "phase5_completion_current": phase5_completion_current,
         },
         "phase5_completion_ready": all(readiness.values()),
+        "phase5_completion_current": phase5_completion_current,
         "readiness": readiness,
         "blocked_by": blocked_by,
         "stop_line": stop_line,
@@ -436,6 +535,9 @@ def main() -> int:
         phase5_blocker_audit=_read(PHASE5_BLOCKER_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase5_completion_summary=_read_json_if_exists(
+            PHASE5_COMPLETION_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
