@@ -24,6 +24,9 @@ LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STICKER_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/sticker-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -59,6 +62,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -329,6 +341,75 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def sticker_current_summary_gates(
+    sticker_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not sticker_summary:
+        return {
+            "sticker_current_ready": False,
+            "crud_search_match_boundary_ready": False,
+            "autotag_python_boundary_ready": False,
+            "storage_approval_boundary_ready": False,
+            "sticker_dependency_chain_ready": False,
+            "sticker_nonclaims_preserved": False,
+        }
+
+    crud_boundary_ready = _evidence_ref_ready(
+        sticker_summary.get("crud_search_match_boundary")
+    )
+    autotag_boundary_ready = _evidence_ref_ready(
+        sticker_summary.get("autotag_python_boundary")
+    )
+    storage_approval_ready = _evidence_ref_ready(
+        sticker_summary.get("storage_approval_boundary")
+    )
+
+    stop_line = sticker_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("sticker_contract_prep_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("broad_api_default_unchanged") is True
+        and stop_line.get("route_owner_job_storage_shadow_review_pending") is True
+    )
+
+    non_claims = " ".join(sticker_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not Vision auto-tag runtime transfer" in non_claims
+        and "not MediaAsset storage/artifact ownership transfer" in non_claims
+        and "not broad public /api cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        crud_boundary_ready
+        and autotag_boundary_ready
+        and storage_approval_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "sticker_current_ready": current_ready,
+        "crud_search_match_boundary_ready": crud_boundary_ready,
+        "autotag_python_boundary_ready": autotag_boundary_ready,
+        "storage_approval_boundary_ready": storage_approval_ready,
+        "sticker_dependency_chain_ready": dependency_ready,
+        "sticker_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     stickers_router: str,
@@ -345,6 +426,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    sticker_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_checks = audit_python_stickers_router(
         stickers_router=stickers_router,
@@ -368,6 +450,7 @@ def build_summary(
         backend_rust_readme=backend_rust_readme,
         verification_evidence=verification_evidence,
     )
+    sticker_current = sticker_current_summary_gates(sticker_summary)
     stop_line = {
         "python_stickers_owner_truth_ready": all(python_checks.values()),
         "rust_sticker_contract_prep_ready": all(rust_checks.values()),
@@ -391,13 +474,16 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "sticker_current_summary": display_path(STICKER_CURRENT_SUMMARY),
         },
         "checks": {
             "python_stickers_router": python_checks,
             "rust_sticker_contracts": rust_checks,
             "route_family_matrix": matrix_checks,
             "docs_index": docs_checks,
+            "sticker_current": sticker_current,
         },
+        "sticker_current": sticker_current,
         "stop_line": stop_line,
         "non_claims": [
             "not Vision auto-tag runtime transfer",
@@ -436,6 +522,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        sticker_summary=_read_json_if_exists(STICKER_CURRENT_SUMMARY),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     (artifact_dir / "summary.json").write_text(

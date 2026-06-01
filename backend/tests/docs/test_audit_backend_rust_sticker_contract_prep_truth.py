@@ -58,6 +58,115 @@ def test_sticker_contract_prep_truth_audit_is_ready_and_nonclaim():
     assert "not MediaAsset storage/artifact ownership transfer" in summary["non_claims"]
     assert "Rust now owns the gateway-routed pack/sticker/search/match exceptions" in summary["conclusion"]
     assert "Python still owns /api/v1/stickers/auto-tag" in summary["conclusion"]
+    assert summary["sticker_current"] == {
+        "sticker_current_ready": False,
+        "crud_search_match_boundary_ready": False,
+        "autotag_python_boundary_ready": False,
+        "storage_approval_boundary_ready": False,
+        "sticker_dependency_chain_ready": False,
+        "sticker_nonclaims_preserved": False,
+    }
+
+
+def _sticker_summary(
+    *,
+    crud_search_match_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "crud_search_match_boundary": crud_search_match_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "sticker/crud-search-match-boundary.json",
+        },
+        "autotag_python_boundary": {
+            "ready": True,
+            "evidence_ref": "sticker/autotag-python-boundary.json",
+        },
+        "storage_approval_boundary": {
+            "ready": True,
+            "evidence_ref": "sticker/storage-approval-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "sticker_contract_prep_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "broad_api_default_unchanged": True,
+            "route_owner_job_storage_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not Vision auto-tag runtime transfer",
+            "not MediaAsset storage/artifact ownership transfer",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_sticker_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(module, sticker_summary=_sticker_summary())
+
+    assert summary["sticker_current"] == {
+        "sticker_current_ready": True,
+        "crud_search_match_boundary_ready": True,
+        "autotag_python_boundary_ready": True,
+        "storage_approval_boundary_ready": True,
+        "sticker_dependency_chain_ready": True,
+        "sticker_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["sticker_contract_prep_truth_ready"] is True
+
+
+def test_sticker_summary_rejects_missing_crud_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        sticker_summary=_sticker_summary(
+            crud_search_match_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["sticker_current"]["crud_search_match_boundary_ready"] is False
+    assert summary["sticker_current"]["sticker_current_ready"] is False
+    assert summary["stop_line"]["sticker_contract_prep_truth_ready"] is True
+
+
+def test_sticker_summary_rejects_missing_storage_approval_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        sticker_summary=_sticker_summary(
+            stop_line={
+                "sticker_contract_prep_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "broad_api_default_unchanged": True,
+                "route_owner_job_storage_shadow_review_pending": False,
+            },
+        ),
+    )
+
+    assert summary["sticker_current"]["sticker_dependency_chain_ready"] is False
+    assert summary["sticker_current"]["sticker_current_ready"] is False
+    assert summary["stop_line"]["sticker_contract_prep_truth_ready"] is True
+
+
+def test_sticker_summary_rejects_autotag_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        sticker_summary=_sticker_summary(
+            non_claims=["Sticker evidence proves Vision auto-tag runtime transfer."],
+        ),
+    )
+
+    assert summary["sticker_current"]["sticker_nonclaims_preserved"] is False
+    assert summary["sticker_current"]["sticker_current_ready"] is False
+    assert summary["stop_line"]["sticker_contract_prep_truth_ready"] is True
 
 
 def test_sticker_contract_prep_rejects_missing_size_limit_truth():
