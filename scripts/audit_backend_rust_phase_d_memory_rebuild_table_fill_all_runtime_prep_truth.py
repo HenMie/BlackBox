@@ -55,6 +55,9 @@ PHASE_C_BLOCKERS = (
 PHASE_D_PREP_DOC = (
     REPO_ROOT / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
 )
+PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-d-table-fill-all-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -86,6 +89,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -764,6 +776,83 @@ def build_ready_now_next_steps() -> list[str]:
     ]
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_d_table_fill_all_current_gates(
+    table_fill_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not table_fill_summary:
+        return {
+            "phase_d_table_fill_all_current_ready": False,
+            "table_fill_runtime_design_evidence_ready": False,
+            "table_mutation_audit_evidence_ready": False,
+            "all_dependency_evidence_ready": False,
+            "queue_shutdown_rollback_evidence_ready": False,
+            "table_fill_all_dependency_chain_ready": False,
+            "table_fill_all_nonclaims_preserved": False,
+        }
+
+    runtime_design_ready = _evidence_ref_ready(
+        table_fill_summary.get("table_fill_runtime_design_evidence")
+    )
+    mutation_audit_ready = _evidence_ref_ready(
+        table_fill_summary.get("table_mutation_audit_evidence")
+    )
+    all_dependency_ready = _evidence_ref_ready(
+        table_fill_summary.get("all_dependency_evidence")
+    )
+    queue_rollback_ready = _evidence_ref_ready(
+        table_fill_summary.get("queue_shutdown_rollback_evidence")
+    )
+
+    stop_line = table_fill_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_d_table_fill_all_prep_truth_ready") is True
+        and stop_line.get("memory_rebuild_phase_c_truth_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is False
+        and stop_line.get("table_fill_all_runtime_handoff_ready") is False
+        and stop_line.get("broad_public_memory_cutover_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(table_fill_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not Rust `table_fill` runtime ownership" in non_claims
+        and "not Rust `all` runtime ownership" in non_claims
+        and "not broad public `/api/v1/memory` cutover" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        runtime_design_ready
+        and mutation_audit_ready
+        and all_dependency_ready
+        and queue_rollback_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_d_table_fill_all_current_ready": current_ready,
+        "table_fill_runtime_design_evidence_ready": runtime_design_ready,
+        "table_mutation_audit_evidence_ready": mutation_audit_ready,
+        "all_dependency_evidence_ready": all_dependency_ready,
+        "queue_shutdown_rollback_evidence_ready": queue_rollback_ready,
+        "table_fill_all_dependency_chain_ready": dependency_ready,
+        "table_fill_all_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase_d_plan: str,
@@ -787,6 +876,7 @@ def build_summary(
     table_fill_finalize_plan_rs: str,
     candidate_write_rs: str,
     app_rs: str,
+    table_fill_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     plan_checks = audit_phase_d_plan(phase_d_plan)
     table_fill_checks = audit_table_fill_service(table_fill_service)
@@ -825,6 +915,7 @@ def build_summary(
         job_semantics_adr,
     )
     doc_checks = audit_phase_d_prep_doc(phase_d_prep_doc)
+    table_fill_current = phase_d_table_fill_all_current_gates(table_fill_summary)
 
     stop_line = {
         "phase_d_plan_ready": all(plan_checks.values()),
@@ -896,6 +987,9 @@ def build_summary(
             "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
             "phase_c_blockers": display_path(PHASE_C_BLOCKERS),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
+            "phase_d_table_fill_all_current_summary": display_path(
+                PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase_d_plan": plan_checks,
@@ -917,7 +1011,9 @@ def build_summary(
             "writeback_service": writeback_checks,
             "runtime_truth": runtime_checks,
             "phase_d_prep_doc": doc_checks,
+            "phase_d_table_fill_all_current": table_fill_current,
         },
+        "phase_d_table_fill_all_current": table_fill_current,
         "stop_line": stop_line,
         "missing_primitives": build_missing_primitives(),
         "ready_now_next_steps": build_ready_now_next_steps(),
@@ -958,6 +1054,7 @@ def main() -> int:
         table_fill_finalize_plan_rs=_read(TABLE_FILL_FINALIZE_PLAN_RS),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         app_rs=_read(APP_RS),
+        table_fill_summary=_read_json_if_exists(PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
