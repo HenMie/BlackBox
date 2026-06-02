@@ -25,7 +25,7 @@ PHASE5_COMPLETION_CURRENT_SUMMARY = (
 PHASE_E_G_GAP_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "phase-e-g-after-remaining-flow-blocker-fields-v2"
+    / "phase-e-g-after-remaining-flow-blocker-fields-v3"
     / "summary.json"
 )
 STORAGE_ARTIFACT_BLOCKER_RESTORE_PREREQS_SUMMARY = (
