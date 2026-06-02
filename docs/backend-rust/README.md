@@ -504,7 +504,14 @@ work:
    family, all owner dimensions, rollback target, accepted evidence refs,
    those proof refs/observations, approval ref, audit command, and stop line. This
    proves only `route_owner_manifest_restore_storage_flip_shape_ready=true`;
-   it deliberately keeps `route_owner_manifest_restore_storage_flip_ready=false`,
+   it can also report partial current dependency rows ready from the same
+   current packets:
+   `partial_restore_signoff_dependency_rows_ready=true` with
+   `rust_restore_execution_effects_packet_ready=true`,
+   `same_effects_python_rollback_visibility_ready=true`, and
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`. These
+   rows are partial prerequisites only and deliberately keep
+   `route_owner_manifest_restore_storage_flip_ready=false`,
    `storage_artifact_handoff_ready=false`, and
    `broad_public_api_cutover_ready=false`. This is not route-owner manifest
    storage flip, not storage/artifact handoff, not broad `/api` cutover, and
