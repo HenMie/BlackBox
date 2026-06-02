@@ -1656,12 +1656,17 @@ work:
    question with executable blocker truth only: no. Broad public `/api`, auth
    retirement, runtime/scheduler ownership, storage/artifact ownership,
    `storage_artifact_partial_progress`, including
-   `restore_artifact_partial_prerequisites_ready=true`, now remains visible as
-   partial blocker burn-down evidence only,
-   approval/review closure, and Python retirement still blocked. The Phase 5
-   completion readiness truth audit is **not** Phase 5 decommission, **not**
-   broad public `/api` cutover, **not** auth retirement, **not**
-   storage/artifact ownership handoff, and **not** Python retirement.
+   `restore_artifact_partial_prerequisites_ready=true`, plus
+   `remaining_flow_plan_current_partial_progress`,
+   `remaining_flow_plan_truth_ready=true`, and
+   `full_replacement_current_plan_partial_progress_ready=true`, now remain
+   visible as approval-first planning truth only plus bounded
+   runtime/storage/route-family prep context only; they are partial blocker
+   burn-down evidence only while approval/review closure and Python retirement
+   still blocked. The Phase 5 completion readiness truth audit is **not**
+   Phase 5 decommission, **not** broad public `/api` cutover, **not** auth
+   retirement, **not** storage/artifact ownership handoff, and **not** Python
+   retirement.
 37u. `audit_backend_rust_python_retirement_blocker_truth.py` now audits the
    top-level Python-retirement blocker across the Phase 5 blocker matrix, the
    broad public `/api`, auth-retirement, runtime/scheduler, storage/artifact,

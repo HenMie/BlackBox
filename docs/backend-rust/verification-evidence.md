@@ -3359,8 +3359,12 @@ answer executable: broad public `/api`, auth retirement, runtime/scheduler
 ownership, storage/artifact ownership, approval/review closure, and Python
 retirement are all still blocked by current repo truth. The audit can also
 surface `storage_artifact_partial_progress` with
-`restore_artifact_partial_prerequisites_ready=true` as partial blocker
-burn-down evidence only while storage/artifact ownership handoff remains false.
+`restore_artifact_partial_prerequisites_ready=true`, plus
+`remaining_flow_plan_current_partial_progress`,
+`remaining_flow_plan_truth_ready=true`, and
+`full_replacement_current_plan_partial_progress_ready=true`, as approval-first
+planning truth only plus bounded runtime/storage/route-family prep context
+only while storage/artifact ownership handoff remains false.
 
 This verification maps Phase 5 completion readiness truth only:
 

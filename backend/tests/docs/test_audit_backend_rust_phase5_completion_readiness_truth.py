@@ -82,6 +82,20 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "python_retirement_proof_ready": False,
         "phase5_completion_nonclaims_preserved": False,
     }
+    assert summary["phase_e_g_current_partial_progress"] == {
+        "phase_e_g_current_partial_progress_ready": False,
+        "phase_e_g_gap_truth_ready": False,
+        "remaining_flow_plan_current_partial_progress_ready": False,
+        "remaining_flow_plan_truth_ready": False,
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+        "remaining_flow_plan_still_approval_first_only": False,
+        "phase_e_g_gap_closure_still_blocked": False,
+    }
     assert summary["storage_artifact_partial_progress"] == {
         "storage_artifact_partial_progress_ready": False,
         "restore_artifact_partial_prerequisites_ready": False,
@@ -143,6 +157,45 @@ def _storage_artifact_blocker_summary():
     }
 
 
+def _phase_e_g_gap_partial_progress_summary():
+    return {
+        "remaining_flow_plan_current_partial_progress": {
+            "remaining_flow_plan_current_partial_progress_ready": True,
+            "remaining_flow_plan_truth_ready": True,
+            "full_replacement_current_plan_partial_progress_ready": True,
+            "full_replacement_current_plan_truth_ready": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+            "remaining_flow_plan_still_approval_first_only": True,
+        },
+        "phase_e_g_gap_closure_current": {
+            "phase_e_g_gap_closure_current_ready": False,
+            "phase_e_gap_closure_ready": False,
+            "phase_g_gap_closure_ready": False,
+            "phase_e_g_dependency_chain_ready": False,
+            "phase_e_g_nonclaims_preserved": False,
+        },
+        "stop_line": {
+            "phase_e_g_gap_truth_ready": True,
+        },
+        "conclusion": (
+            "Phase E/G gap truth is now explicit and executable across the "
+            "remaining-flow plan, Phase 5 blocker matrix, storage ADR/drill, "
+            "route-owner packet, README index, and verification map. The repo "
+            "keeps both phases grounded as blocker-burn-down truth only: "
+            "Phase E still lacks old-cleaner disablement, rollback "
+            "discoverability after a real handoff, cleanup authority "
+            "single-chain transfer, and external storage sign-off, while "
+            "Phase G still lacks broad public `/api` cutover, full "
+            "runtime/storage owner migration, approval closure, and Python "
+            "retirement proof."
+        ),
+    }
+
+
 def test_phase5_completion_summary_can_satisfy_current_completion_only():
     module = _load_module()
     summary = _summary(
@@ -167,6 +220,60 @@ def test_phase5_completion_summary_can_satisfy_current_completion_only():
         "python_retirement_ready",
     ]
     assert summary["stop_line"]["phase5_completion_truth_ready"] is True
+
+
+def test_phase_e_g_current_partial_progress_is_phase5_context_only():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "this blocks truthful Phase 5 completion",
+            "this is tracked elsewhere",
+            1,
+        ),
+        phase_e_g_gap_partial_progress_summary=(
+            _phase_e_g_gap_partial_progress_summary()
+        ),
+    )
+
+    assert summary["phase_e_g_current_partial_progress"] == {
+        "phase_e_g_current_partial_progress_ready": True,
+        "phase_e_g_gap_truth_ready": True,
+        "remaining_flow_plan_current_partial_progress_ready": True,
+        "remaining_flow_plan_truth_ready": True,
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+        "remaining_flow_plan_still_approval_first_only": True,
+        "phase_e_g_gap_closure_still_blocked": True,
+    }
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is False
+
+
+def test_phase_e_g_current_partial_progress_rejects_broad_cutover_overclaim():
+    module = _load_module()
+    phase_e_g_summary = _phase_e_g_gap_partial_progress_summary()
+    phase_e_g_summary["remaining_flow_plan_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        phase_e_g_gap_partial_progress_summary=phase_e_g_summary,
+    )
+
+    assert summary["phase_e_g_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["phase_e_g_current_partial_progress"][
+        "phase_e_g_current_partial_progress_ready"
+    ] is False
 
 
 def test_storage_artifact_partial_progress_does_not_satisfy_phase5_completion():
