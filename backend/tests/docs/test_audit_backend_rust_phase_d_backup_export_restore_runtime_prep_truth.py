@@ -68,6 +68,154 @@ def test_repo_phase_d_backup_export_restore_runtime_prep_truth_is_ready():
     assert "export remains the first truthful d2 runtime candidate" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase_d_backup_export_restore_current"] == {
+        "phase_d_backup_export_restore_current_ready": False,
+        "export_runtime_evidence_ready": False,
+        "restore_runtime_evidence_ready": False,
+        "backup_creation_transfer_evidence_ready": False,
+        "import_closeout_boundary_evidence_ready": False,
+        "backup_export_restore_dependency_chain_ready": False,
+        "backup_export_restore_nonclaims_preserved": False,
+    }
+
+
+def _runtime_summary(
+    *,
+    export_runtime_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "export_runtime_evidence": export_runtime_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "phase-d-data-runtime/export.json",
+        },
+        "restore_runtime_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-data-runtime/restore.json",
+        },
+        "backup_creation_transfer_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-data-runtime/backup-creation.json",
+        },
+        "import_closeout_boundary_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-data-runtime/import-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "backup_export_restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "public_data_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not backup/export/restore runtime ownership handoff",
+            "not archive/storage ownership handoff",
+            "not public `/api/v1/data` cutover",
+            "not global backup storage/artifact owner flip",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_runtime_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, runtime_summary=_runtime_summary())
+
+    assert summary["phase_d_backup_export_restore_current"] == {
+        "phase_d_backup_export_restore_current_ready": True,
+        "export_runtime_evidence_ready": True,
+        "restore_runtime_evidence_ready": True,
+        "backup_creation_transfer_evidence_ready": True,
+        "import_closeout_boundary_evidence_ready": True,
+        "backup_export_restore_dependency_chain_ready": True,
+        "backup_export_restore_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"][
+        "phase_d_backup_export_restore_runtime_prep_truth_ready"
+    ] is True
+
+
+def test_runtime_summary_rejects_missing_export_runtime_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_summary=_runtime_summary(
+            export_runtime_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["phase_d_backup_export_restore_current"][
+        "export_runtime_evidence_ready"
+    ] is False
+    assert summary["phase_d_backup_export_restore_current"][
+        "phase_d_backup_export_restore_current_ready"
+    ] is False
+    assert summary["stop_line"][
+        "phase_d_backup_export_restore_runtime_prep_truth_ready"
+    ] is True
+
+
+def test_runtime_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_summary=_runtime_summary(
+            stop_line={
+                "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "backup_export_restore_runtime_handoff_ready": True,
+                "storage_artifact_handoff_ready": False,
+                "public_data_cutover_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["phase_d_backup_export_restore_current"][
+        "backup_export_restore_dependency_chain_ready"
+    ] is False
+    assert summary["phase_d_backup_export_restore_current"][
+        "phase_d_backup_export_restore_current_ready"
+    ] is False
+    assert summary["stop_line"][
+        "phase_d_backup_export_restore_runtime_prep_truth_ready"
+    ] is True
+
+
+def test_runtime_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_summary=_runtime_summary(
+            non_claims=[
+                "backup/export/restore runtime ownership handoff complete",
+                "not archive/storage ownership handoff",
+                "not public `/api/v1/data` cutover",
+                "not global backup storage/artifact owner flip",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["phase_d_backup_export_restore_current"][
+        "backup_export_restore_nonclaims_preserved"
+    ] is False
+    assert summary["phase_d_backup_export_restore_current"][
+        "phase_d_backup_export_restore_current_ready"
+    ] is False
+    assert summary["stop_line"][
+        "phase_d_backup_export_restore_runtime_prep_truth_ready"
+    ] is True
 
 
 def test_repo_phase_d_backup_export_restore_runtime_prep_truth_file_map_is_explicit():
@@ -82,6 +230,7 @@ def test_repo_phase_d_backup_export_restore_runtime_prep_truth_file_map_is_expli
         "rust_candidate_write": "backend/app/services/rust_candidate_write.py",
         "runtime_domain_ownership": "rust/crates/api-shell/src/runtime_domain_ownership.rs",
         "phase_d_prep_doc": "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md",
+        "phase_d_backup_export_restore_current_summary": ".omx/artifacts/phase-d-backup-export-restore-current/summary.json",
     }
 
 

@@ -19,6 +19,9 @@ RUNTIME_DOMAIN_OWNERSHIP = (
 PHASE_D_PREP_DOC = (
     REPO_ROOT / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
 )
+PHASE_D_BACKUP_EXPORT_RESTORE_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-d-backup-export-restore-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -50,6 +53,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -227,6 +239,85 @@ def audit_doc(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_d_backup_export_restore_current_gates(
+    runtime_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not runtime_summary:
+        return {
+            "phase_d_backup_export_restore_current_ready": False,
+            "export_runtime_evidence_ready": False,
+            "restore_runtime_evidence_ready": False,
+            "backup_creation_transfer_evidence_ready": False,
+            "import_closeout_boundary_evidence_ready": False,
+            "backup_export_restore_dependency_chain_ready": False,
+            "backup_export_restore_nonclaims_preserved": False,
+        }
+
+    export_ready = _evidence_ref_ready(
+        runtime_summary.get("export_runtime_evidence")
+    )
+    restore_ready = _evidence_ref_ready(
+        runtime_summary.get("restore_runtime_evidence")
+    )
+    backup_creation_ready = _evidence_ref_ready(
+        runtime_summary.get("backup_creation_transfer_evidence")
+    )
+    import_boundary_ready = _evidence_ref_ready(
+        runtime_summary.get("import_closeout_boundary_evidence")
+    )
+
+    stop_line = runtime_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_d_backup_export_restore_runtime_prep_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("backup_export_restore_runtime_handoff_ready") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("public_data_cutover_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(runtime_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not backup/export/restore runtime ownership handoff" in non_claims
+        and "not archive/storage ownership handoff" in non_claims
+        and "not public `/api/v1/data` cutover" in non_claims
+        and "not global backup storage/artifact owner flip" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        export_ready
+        and restore_ready
+        and backup_creation_ready
+        and import_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_d_backup_export_restore_current_ready": current_ready,
+        "export_runtime_evidence_ready": export_ready,
+        "restore_runtime_evidence_ready": restore_ready,
+        "backup_creation_transfer_evidence_ready": backup_creation_ready,
+        "import_closeout_boundary_evidence_ready": import_boundary_ready,
+        "backup_export_restore_dependency_chain_ready": dependency_ready,
+        "backup_export_restore_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_router: str,
@@ -236,6 +327,7 @@ def build_summary(
     rust_candidate_write: str,
     runtime_domain_ownership: str,
     phase_d_prep_doc: str,
+    runtime_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     source_checks = audit_sources(
         backup_router=backup_router,
@@ -246,6 +338,7 @@ def build_summary(
         runtime_domain_ownership=runtime_domain_ownership,
     )
     doc_checks = audit_doc(phase_d_prep_doc)
+    runtime_current = phase_d_backup_export_restore_current_gates(runtime_summary)
 
     stop_line = {
         "sources_ready": all(source_checks.values()),
@@ -284,11 +377,16 @@ def build_summary(
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
+            "phase_d_backup_export_restore_current_summary": display_path(
+                PHASE_D_BACKUP_EXPORT_RESTORE_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "sources": source_checks,
             "doc": doc_checks,
+            "phase_d_backup_export_restore_current": runtime_current,
         },
+        "phase_d_backup_export_restore_current": runtime_current,
         "candidate_ordering": [
             "export_execution_runtime",
             "restore_execution_runtime",
@@ -321,6 +419,9 @@ def main() -> int:
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
+        runtime_summary=_read_json_if_exists(
+            PHASE_D_BACKUP_EXPORT_RESTORE_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
