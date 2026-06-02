@@ -39,6 +39,9 @@ EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
 )
+EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-e-export-cleanup-disabled-window-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 CLEANUP_HANDOFF_BACKUP_EXPORT_PACKET_CURRENT_SUMMARY = (
@@ -521,6 +524,71 @@ def backup_export_packet_current_summary_gates(
     }
 
 
+def export_cleanup_disabled_window_current_summary_gates(
+    export_cleanup_disabled_window_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not export_cleanup_disabled_window_summary:
+        return {
+            "export_cleanup_disabled_window_current_summary_ready": False,
+            "fresh_candidate_ready": False,
+            "published_vs_fresh_boundary_ready": False,
+            "packet_boundary_preserved": False,
+        }
+
+    stop_line = export_cleanup_disabled_window_summary.get("stop_line", {})
+    checks = export_cleanup_disabled_window_summary.get("checks", {})
+    evidence_boundary = export_cleanup_disabled_window_summary.get(
+        "evidence_boundary", {}
+    )
+    non_claims = " ".join(export_cleanup_disabled_window_summary.get("non_claims", []))
+
+    fresh_candidate_ready = (
+        isinstance(stop_line, dict)
+        and stop_line.get("fresh_local_export_cleanup_disabled_window_candidate_ready")
+        is True
+        and isinstance(checks, dict)
+        and bool(checks)
+        and all(checks.values())
+    )
+    published_vs_fresh_boundary_ready = (
+        isinstance(evidence_boundary, dict)
+        and evidence_boundary.get("published_acceptance_ready") is True
+        and evidence_boundary.get("fresh_candidate_matches_published_acceptance")
+        is False
+        and evidence_boundary.get("fresh_candidate_is_distinct_from_published_acceptance")
+        is True
+        and isinstance(evidence_boundary.get("fresh_candidate_job_id"), str)
+        and isinstance(evidence_boundary.get("published_accepted_job_id"), str)
+        and evidence_boundary.get("fresh_candidate_job_id")
+        != evidence_boundary.get("published_accepted_job_id")
+        and "cannot populate the published accepted export artifact cleanup-path row"
+        in str(evidence_boundary.get("packet_boundary", ""))
+    )
+    packet_boundary_preserved = (
+        isinstance(stop_line, dict)
+        and stop_line.get("published_export_stop_writing_acceptance_ready") is False
+        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is False
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
+        and stop_line.get("cleanup_handoff_evaluator_packet_ready") is False
+        and stop_line.get("phase_e_complete") is False
+        and stop_line.get("python_retirement") is False
+        and "not the published accepted export artifact cleanup-disabled-window proof"
+        in non_claims
+        and "not global cleanup-handoff readiness" in non_claims
+    )
+    current_ready = (
+        fresh_candidate_ready
+        and published_vs_fresh_boundary_ready
+        and packet_boundary_preserved
+    )
+    return {
+        "export_cleanup_disabled_window_current_summary_ready": current_ready,
+        "fresh_candidate_ready": fresh_candidate_ready,
+        "published_vs_fresh_boundary_ready": published_vs_fresh_boundary_ready,
+        "packet_boundary_preserved": packet_boundary_preserved,
+    }
+
+
 def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme = _normalize(backend_rust_readme)
     verification = _normalize(verification_evidence)
@@ -563,6 +631,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     backup_export_packet_summary: dict[str, Any] | None = None,
+    export_cleanup_disabled_window_current_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     evidence_alignment = audit_backup_evidence_alignment(
         acceptance_gap_summary=acceptance_gap_summary,
@@ -594,6 +663,11 @@ def build_summary(
     expected_matrix = build_expected_artifact_class_evidence()
     backup_export_packet_current = backup_export_packet_current_summary_gates(
         backup_export_packet_summary
+    )
+    export_cleanup_disabled_window_current = (
+        export_cleanup_disabled_window_current_summary_gates(
+            export_cleanup_disabled_window_current_summary
+        )
     )
     stop_line = {
         "backup_evidence_alignment_ready": all(evidence_alignment.values()),
@@ -650,6 +724,9 @@ def build_summary(
             "export_cleanup_disabled_window_fresh_candidate": display_path(
                 EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE
             ),
+            "export_cleanup_disabled_window_current_summary": display_path(
+                EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "cleanup_handoff_backup_export_packet_current_summary": display_path(
@@ -663,8 +740,14 @@ def build_summary(
             "export_cleanup_disabled_window_candidate": export_cleanup_disabled_window_candidate,
             "docs_index": docs_index,
             "backup_export_packet_current": backup_export_packet_current,
+            "export_cleanup_disabled_window_current": (
+                export_cleanup_disabled_window_current
+            ),
         },
         "backup_export_packet_current": backup_export_packet_current,
+        "export_cleanup_disabled_window_current": (
+            export_cleanup_disabled_window_current
+        ),
         "cleanup_handoff_evidence_input": packet,
         "expected_artifact_class_evidence": expected_matrix,
         "still_missing_for_global_cleanup_handoff": [
@@ -743,6 +826,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         backup_export_packet_summary=_read_json_if_exists(
             CLEANUP_HANDOFF_BACKUP_EXPORT_PACKET_CURRENT_SUMMARY
+        ),
+        export_cleanup_disabled_window_current_summary=_read_json_if_exists(
+            EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

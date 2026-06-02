@@ -52,6 +52,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "export_cleanup_disabled_window_current_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -241,6 +242,12 @@ def test_repo_cleanup_handoff_backup_packet_truth_is_ready():
         "artifact_matrix_boundary_preserved": False,
         "packet_nonclaims_preserved": False,
     }
+    assert summary["export_cleanup_disabled_window_current"] == {
+        "export_cleanup_disabled_window_current_summary_ready": False,
+        "fresh_candidate_ready": False,
+        "published_vs_fresh_boundary_ready": False,
+        "packet_boundary_preserved": False,
+    }
 
 
 def test_backup_export_packet_current_summary_is_evidence_only_not_base_stop_line():
@@ -318,6 +325,136 @@ def test_backup_export_packet_current_summary_rejects_overclaiming_nonclaims():
     ] is False
     assert summary["backup_export_packet_current"][
         "backup_export_packet_current_summary_ready"
+    ] is False
+
+
+def _export_cleanup_disabled_window_current_summary(
+    *,
+    stop_line_overrides: dict | None = None,
+    evidence_boundary_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+) -> dict:
+    stop_line = {
+        "fresh_local_export_cleanup_disabled_window_candidate_ready": True,
+        "published_export_stop_writing_acceptance_ready": False,
+        "same_accepted_export_cleanup_disabled_window_ready": False,
+        "export_artifact_cleanup_path_packet_ready": False,
+        "cleanup_handoff_evaluator_packet_ready": False,
+        "phase_e_complete": False,
+        "python_retirement": False,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    evidence_boundary = {
+        "fresh_candidate_role": "fresh_local_export_cleanup_disabled_window_candidate",
+        "fresh_candidate_job_id": "decabf85-7335-4b38-be0a-cfaefeb9fe49",
+        "fresh_candidate_filename": "decabf85-7335-4b38-be0a-cfaefeb9fe49.tar.gz",
+        "fresh_candidate_size_bytes": 746,
+        "published_acceptance_role": (
+            "published rust-only exact-match export stop-writing acceptance"
+        ),
+        "published_acceptance_ready": True,
+        "published_accepted_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+        "published_accepted_filename": (
+            "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+        ),
+        "published_accepted_size_bytes": 747,
+        "fresh_candidate_matches_published_acceptance": False,
+        "fresh_candidate_is_distinct_from_published_acceptance": True,
+        "packet_boundary": (
+            "A fresh candidate can prove only the fresh cleanup-disabled path. It "
+            "cannot populate the published accepted export artifact cleanup-path row "
+            "unless it matches the published accepted job, filename, and size."
+        ),
+    }
+    if evidence_boundary_overrides:
+        evidence_boundary.update(evidence_boundary_overrides)
+    return {
+        "checks": {
+            "fresh_local_smoke_export_completed": True,
+            "same_export_artifact_found_on_shared_storage": True,
+            "process_level_cleanup_owner_switch_enabled": True,
+            "accepted_export_existed_before_cleanup_window": True,
+            "cleanup_owner_skip_deleted_zero_with_keep_zero": True,
+            "accepted_export_remained_after_cleanup_window": True,
+            "accepted_export_size_unchanged": True,
+            "export_list_entry_preserved_after_cleanup_window": True,
+            "export_download_preserved_after_cleanup_window": True,
+        },
+        "evidence_boundary": evidence_boundary,
+        "stop_line": stop_line,
+        "non_claims": non_claims
+        or [
+            "not published export stop-writing acceptance",
+            "not the published accepted export artifact cleanup-disabled-window proof",
+            "not Python old-owner stop-writing proof",
+            "not global cleanup-handoff readiness",
+            "not storage/artifact ownership handoff",
+            "not external storage sign-off",
+            "not route-owner manifest storage flip",
+            "not Phase E completion",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_export_cleanup_disabled_current_boundary_is_evidence_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_current_summary=(
+            _export_cleanup_disabled_window_current_summary()
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current"] == {
+        "export_cleanup_disabled_window_current_summary_ready": True,
+        "fresh_candidate_ready": True,
+        "published_vs_fresh_boundary_ready": True,
+        "packet_boundary_preserved": True,
+    }
+    assert summary["stop_line"]["export_artifact_cleanup_path_packet_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_backup_export_packet_truth_ready"] is True
+
+
+def test_export_cleanup_disabled_current_boundary_rejects_matching_published_claim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_current_summary=(
+            _export_cleanup_disabled_window_current_summary(
+                evidence_boundary_overrides={
+                    "fresh_candidate_matches_published_acceptance": True,
+                    "fresh_candidate_is_distinct_from_published_acceptance": False,
+                }
+            )
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current"][
+        "published_vs_fresh_boundary_ready"
+    ] is False
+    assert summary["export_cleanup_disabled_window_current"][
+        "export_cleanup_disabled_window_current_summary_ready"
+    ] is False
+
+
+def test_export_cleanup_disabled_current_boundary_rejects_packet_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_current_summary=(
+            _export_cleanup_disabled_window_current_summary(
+                stop_line_overrides={"export_artifact_cleanup_path_packet_ready": True}
+            )
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current"][
+        "packet_boundary_preserved"
+    ] is False
+    assert summary["export_cleanup_disabled_window_current"][
+        "export_cleanup_disabled_window_current_summary_ready"
     ] is False
 
 
