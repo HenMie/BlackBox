@@ -151,7 +151,7 @@ def test_remaining_flow_partial_progress_artifact_tracks_blocker_fields():
 
     assert str(module.REMAINING_FLOW_PLAN_CURRENT_PARTIAL_PROGRESS_SUMMARY) == (
         ".omx/artifacts/"
-        "remaining-flow-after-full-replacement-blocker-fields-v2/summary.json"
+        "remaining-flow-after-full-replacement-blocker-fields-v3/summary.json"
     )
 
 
