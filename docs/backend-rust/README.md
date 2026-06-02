@@ -1728,7 +1728,17 @@ work:
    than approved-state narration, and the Phase 5 storage/artifact blocker
    still grounded beneath the executable storage/artifact blocker decomposition
    rather than broad cutover, implied handoff readiness, or
-   Python-retirement progress. That tmp drill helper remains repo-side tmp
+   Python-retirement progress. It can also surface
+   `phase5_blocker_current_partial_progress` with
+   `phase5_blocker_truth_ready=true`,
+   `python_retirement_blocker_truth_ready=true`,
+   `phase5_completion_truth_ready=true`,
+   `remaining_flow_plan_current_partial_progress_ready=true`, and
+   `full_replacement_current_plan_partial_progress_ready=true` as
+   approval-first planning truth only plus bounded
+   runtime/storage/route-family prep context only while broad public `/api`,
+   storage/artifact ownership handoff, and Python retirement remain blocked.
+   That tmp drill helper remains repo-side tmp
    drill env/override entrypoint only for repo-local recovery setup attempts,
    not same-stack recovery, not cleanup-handoff proof, not storage/artifact
    handoff, not Phase 5 decommission, and not Python retirement.

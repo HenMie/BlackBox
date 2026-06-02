@@ -48,6 +48,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "phase5_blocker_partial_progress_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -88,6 +89,27 @@ def test_repo_p0_p3_status_truth_audit_is_ready():
         "phase5_blocker_evidence_ready": False,
         "p0_p3_dependency_chain_ready": False,
         "p0_p3_nonclaims_preserved": False,
+    }
+    assert summary["phase5_blocker_current_partial_progress"] == {
+        "phase5_blocker_current_partial_progress_ready": False,
+        "phase5_blocker_truth_ready": False,
+        "python_retirement_current_partial_progress_ready": False,
+        "python_retirement_blocker_truth_ready": False,
+        "phase5_current_partial_progress_ready": False,
+        "phase5_completion_truth_ready": False,
+        "phase5_completion_still_blocked": False,
+        "phase_e_g_current_partial_progress_ready": False,
+        "phase_e_g_gap_truth_ready": False,
+        "remaining_flow_plan_current_partial_progress_ready": False,
+        "remaining_flow_plan_truth_ready": False,
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+        "remaining_flow_plan_still_approval_first_only": False,
+        "phase_e_g_gap_closure_still_blocked": False,
     }
 
 
@@ -140,6 +162,33 @@ def _status_summary(
     }
 
 
+def _phase5_blocker_partial_progress_summary():
+    return {
+        "stop_line": {
+            "phase5_blocker_truth_ready": True,
+        },
+        "python_retirement_current_partial_progress": {
+            "python_retirement_current_partial_progress_ready": True,
+            "python_retirement_blocker_truth_ready": True,
+            "phase5_current_partial_progress_ready": True,
+            "phase5_completion_truth_ready": True,
+            "phase5_completion_still_blocked": True,
+            "phase_e_g_current_partial_progress_ready": True,
+            "phase_e_g_gap_truth_ready": True,
+            "remaining_flow_plan_current_partial_progress_ready": True,
+            "remaining_flow_plan_truth_ready": True,
+            "full_replacement_current_plan_partial_progress_ready": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+            "remaining_flow_plan_still_approval_first_only": True,
+            "phase_e_g_gap_closure_still_blocked": True,
+        },
+    }
+
+
 def test_status_summary_can_satisfy_current_evidence_only():
     module = _load_module()
     summary = _summary(module, status_summary=_status_summary())
@@ -155,6 +204,67 @@ def test_status_summary_can_satisfy_current_evidence_only():
         "p0_p3_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is True
+
+
+def test_phase5_blocker_current_partial_progress_is_p0_p3_context_only():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "Status: approval-ready packet (external sign-off pending)",
+            "Status: approved packet",
+            1,
+        ),
+        phase5_blocker_partial_progress_summary=(
+            _phase5_blocker_partial_progress_summary()
+        ),
+    )
+
+    assert summary["phase5_blocker_current_partial_progress"] == {
+        "phase5_blocker_current_partial_progress_ready": True,
+        "phase5_blocker_truth_ready": True,
+        "python_retirement_current_partial_progress_ready": True,
+        "python_retirement_blocker_truth_ready": True,
+        "phase5_current_partial_progress_ready": True,
+        "phase5_completion_truth_ready": True,
+        "phase5_completion_still_blocked": True,
+        "phase_e_g_current_partial_progress_ready": True,
+        "phase_e_g_gap_truth_ready": True,
+        "remaining_flow_plan_current_partial_progress_ready": True,
+        "remaining_flow_plan_truth_ready": True,
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+        "remaining_flow_plan_still_approval_first_only": True,
+        "phase_e_g_gap_closure_still_blocked": True,
+    }
+    assert summary["stop_line"]["phase_a_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_phase5_blocker_current_partial_progress_rejects_broad_cutover_overclaim():
+    module = _load_module()
+    progress_summary = _phase5_blocker_partial_progress_summary()
+    progress_summary["python_retirement_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        phase5_blocker_partial_progress_summary=progress_summary,
+    )
+
+    assert summary["phase5_blocker_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["phase5_blocker_current_partial_progress"][
+        "phase5_blocker_current_partial_progress_ready"
+    ] is False
 
 
 def test_status_summary_rejects_missing_phase_a_evidence():

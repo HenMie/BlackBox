@@ -3660,7 +3660,16 @@ storage/artifact blocker decomposition while the repaired storage context
 stays confined to the still-pending route-owner / storage sign-off row and the
 tmp drill helper stays framed as repo-side tmp drill entrypoint materialization
 for recovery setup reproducibility only, not cleanup-handoff proof, and not
-Phase 5 decommission.
+Phase 5 decommission. The audit can also surface
+`phase5_blocker_current_partial_progress` with
+`phase5_blocker_truth_ready=true`,
+`python_retirement_blocker_truth_ready=true`,
+`phase5_completion_truth_ready=true`,
+`remaining_flow_plan_current_partial_progress_ready=true`, and
+`full_replacement_current_plan_partial_progress_ready=true` as
+approval-first planning truth only plus bounded
+runtime/storage/route-family prep context only while broad public `/api`,
+storage/artifact ownership handoff, and Python retirement remain blocked.
 
 This verification maps P0-P3 repo-side status truth only:
 
