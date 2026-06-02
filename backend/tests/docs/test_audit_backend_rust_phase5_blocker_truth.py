@@ -55,6 +55,156 @@ def test_repo_phase5_blocker_truth_audit_is_ready():
         "phase 5 blocker truth is now explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["phase5_blocker_current"] == {
+        "phase5_blocker_current_evidence_ready": False,
+        "broad_api_blocker_evidence_ready": False,
+        "runtime_scheduler_blocker_evidence_ready": False,
+        "storage_artifact_blocker_evidence_ready": False,
+        "approval_review_blocker_evidence_ready": False,
+        "python_retirement_blocker_evidence_ready": False,
+        "phase5_blocker_dependency_chain_ready": False,
+        "phase5_blocker_nonclaims_preserved": False,
+    }
+
+
+def _phase5_summary(
+    *,
+    broad_api_blocker_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "broad_api_blocker_evidence": broad_api_blocker_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "phase5/broad-api-blocker.json",
+        },
+        "runtime_scheduler_blocker_evidence": {
+            "ready": True,
+            "evidence_ref": "phase5/runtime-scheduler-blocker.json",
+        },
+        "storage_artifact_blocker_evidence": {
+            "ready": True,
+            "evidence_ref": "phase5/storage-artifact-blocker.json",
+        },
+        "approval_review_blocker_evidence": {
+            "ready": True,
+            "evidence_ref": "phase5/approval-review-blocker.json",
+        },
+        "python_retirement_blocker_evidence": {
+            "ready": True,
+            "evidence_ref": "phase5/python-retirement-blocker.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase5_blocker_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_public_api_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not Phase 5 decommission",
+            "not broad public `/api` cutover",
+            "not runtime/scheduler handoff",
+            "not external approver sign-off",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_phase5_summary_can_satisfy_current_blocker_evidence_only():
+    module = _load_module()
+    summary = _summary(module, phase5_summary=_phase5_summary())
+
+    assert summary["phase5_blocker_current"] == {
+        "phase5_blocker_current_evidence_ready": True,
+        "broad_api_blocker_evidence_ready": True,
+        "runtime_scheduler_blocker_evidence_ready": True,
+        "storage_artifact_blocker_evidence_ready": True,
+        "approval_review_blocker_evidence_ready": True,
+        "python_retirement_blocker_evidence_ready": True,
+        "phase5_blocker_dependency_chain_ready": True,
+        "phase5_blocker_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
+
+
+def test_phase5_summary_rejects_missing_broad_api_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_summary=_phase5_summary(
+            broad_api_blocker_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["phase5_blocker_current"]["broad_api_blocker_evidence_ready"]
+        is False
+    )
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_current_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
+
+
+def test_phase5_summary_rejects_premature_cutover_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_summary=_phase5_summary(
+            stop_line={
+                "phase5_blocker_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": True,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_dependency_chain_ready"]
+        is False
+    )
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_current_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
+
+
+def test_phase5_summary_rejects_decommission_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_summary=_phase5_summary(
+            non_claims=[
+                "Phase 5 decommission is complete.",
+                "not broad public `/api` cutover",
+                "not runtime/scheduler handoff",
+                "not external approver sign-off",
+                "not storage/artifact ownership handoff",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_nonclaims_preserved"]
+        is False
+    )
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_current_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
 
 
 def test_phase5_blocker_missing_phase_a_audit_reference_fails_audit():
