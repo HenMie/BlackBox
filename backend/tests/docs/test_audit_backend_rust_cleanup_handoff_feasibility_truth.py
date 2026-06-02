@@ -60,6 +60,71 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _cleanup_handoff_summary(
+    *,
+    non_claims: list[str] | None = None,
+    stop_line: dict | None = None,
+    artifact_overrides: dict | None = None,
+    old_cleanup_path_disabled_observations: list[dict] | None = None,
+):
+    artifact_status = {
+        "rust_write_ready": True,
+        "rust_discover_or_serve_ready": True,
+        "old_owner_stop_writing_ready": True,
+        "old_cleanup_path_disabled_ready": True,
+        "no_duplicate_deletion_or_orphan_ready": True,
+        "artifact_class_cleanup_handoff_ready": True,
+        "evidence_ref": "cleanup-handoff/artifact-class-summary.json",
+    }
+    artifact_class_evidence = {
+        "backup_artifact": dict(artifact_status),
+        "export_artifact": dict(artifact_status),
+        "restore_artifact": dict(artifact_status),
+        "upload_media_generated_image": dict(artifact_status),
+    }
+    if artifact_overrides:
+        for artifact_class, overrides in artifact_overrides.items():
+            artifact_class_evidence[artifact_class].update(overrides)
+    return {
+        "artifact_class_evidence": artifact_class_evidence,
+        "old_cleanup_path_disabled_observations": (
+            old_cleanup_path_disabled_observations
+            if old_cleanup_path_disabled_observations is not None
+            else [
+                {"artifact_class": artifact_class, "old_cleanup_disabled": True}
+                for artifact_class in artifact_class_evidence
+            ]
+        ),
+        "rollback_discoverability_after_real_handoff_ref": (
+            "cleanup-handoff/rollback-discoverability.json"
+        ),
+        "external_storage_signoff_verdict_ref": "cleanup-handoff/signoff.json",
+        "route_owner_manifest_storage_flip_ref": (
+            "docs/backend-rust/route-owner-manifest-v0.md"
+        ),
+        "storage_migration_adr_approval_ref": (
+            "docs/backend-rust/storage-migration-adr-template.md"
+        ),
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove restore/runtime scheduler handoff.",
+            "It does not prove storage/artifact handoff.",
+            "It does not prove Phase 5 completion.",
+            "It does not prove Python retirement.",
+        ],
+        "stop_line": stop_line
+        or {
+            "cleanup_handoff_evidence_ready": True,
+            "old_cleanup_path_disabled_ready": True,
+            "rollback_discoverability_after_real_handoff_ready": True,
+            "external_storage_signoff_verdict_ready": True,
+            "route_owner_manifest_storage_flip_ready": True,
+            "storage_migration_adr_approval_ready": True,
+        },
+    }
+
+
 def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -79,6 +144,137 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     assert "cleanup-handoff feasibility truth is now explicit and executable" in (
         summary["conclusion"].lower()
     )
+    assert summary["cleanup_handoff_current"] == {
+        "cleanup_handoff_current_evidence_ready": False,
+        "all_artifact_classes_cleanup_handoff_ready": False,
+        "old_cleanup_path_disabled_observations_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_migration_adr_approval_ready": False,
+        "cleanup_handoff_nonclaims_preserved": False,
+    }
+
+
+def test_cleanup_handoff_current_summary_is_evidence_only_not_base_stop_line():
+    module = _load_module()
+    planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
+    summary = _summary(
+        module,
+        rust_cleanup_planner=planner.replace(
+            "CLEANUP_RETENTION_PREVIEW_STOP_LINE",
+            "CLEANUP_RETENTION_PREVIEW_BOUNDARY_REMOVED",
+        ),
+        cleanup_handoff_summary=_cleanup_handoff_summary(),
+    )
+
+    assert summary["cleanup_handoff_current"] == {
+        "cleanup_handoff_current_evidence_ready": True,
+        "all_artifact_classes_cleanup_handoff_ready": True,
+        "old_cleanup_path_disabled_observations_ready": True,
+        "rollback_discoverability_after_real_handoff_ready": True,
+        "external_storage_signoff_verdict_ready": True,
+        "route_owner_manifest_storage_flip_ready": True,
+        "storage_migration_adr_approval_ready": True,
+        "cleanup_handoff_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_cleanup_handoff_current_summary_rejects_missing_artifact_class_ready_flag():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_handoff_summary=_cleanup_handoff_summary(
+            artifact_overrides={
+                "restore_artifact": {"old_cleanup_path_disabled_ready": False}
+            }
+        ),
+    )
+
+    assert summary["cleanup_handoff_current"][
+        "all_artifact_classes_cleanup_handoff_ready"
+    ] is False
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_current_evidence_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is True
+
+
+def test_cleanup_handoff_current_summary_rejects_missing_downstream_evidence():
+    module = _load_module()
+    stop_line_cases = [
+        (
+            "old_cleanup_path_disabled_ready",
+            "old_cleanup_path_disabled_observations_ready",
+        ),
+        (
+            "rollback_discoverability_after_real_handoff_ready",
+            "rollback_discoverability_after_real_handoff_ready",
+        ),
+        (
+            "external_storage_signoff_verdict_ready",
+            "external_storage_signoff_verdict_ready",
+        ),
+        (
+            "route_owner_manifest_storage_flip_ready",
+            "route_owner_manifest_storage_flip_ready",
+        ),
+        (
+            "storage_migration_adr_approval_ready",
+            "storage_migration_adr_approval_ready",
+        ),
+    ]
+    base_stop_line = _cleanup_handoff_summary()["stop_line"]
+    for source_gate, current_gate in stop_line_cases:
+        stop_line = {**base_stop_line, source_gate: False}
+        summary = _summary(
+            module,
+            cleanup_handoff_summary=_cleanup_handoff_summary(stop_line=stop_line),
+        )
+
+        assert summary["cleanup_handoff_current"][current_gate] is False
+        assert summary["cleanup_handoff_current"][
+            "cleanup_handoff_current_evidence_ready"
+        ] is False
+        assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is True
+
+
+def test_cleanup_handoff_current_summary_rejects_incomplete_old_cleaner_observations():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_handoff_summary=_cleanup_handoff_summary(
+            old_cleanup_path_disabled_observations=[
+                {"artifact_class": "backup_artifact", "old_cleanup_disabled": True}
+            ],
+        ),
+    )
+
+    assert summary["cleanup_handoff_current"][
+        "old_cleanup_path_disabled_observations_ready"
+    ] is False
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_current_evidence_ready"
+    ] is False
+
+
+def test_cleanup_handoff_current_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_handoff_summary=_cleanup_handoff_summary(
+            non_claims=["Cleanup handoff proves Python retirement."]
+        ),
+    )
+
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_nonclaims_preserved"
+    ] is False
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_current_evidence_ready"
+    ] is False
 
 
 def test_rust_cleanup_preview_stop_line_missing_fails_audit():
