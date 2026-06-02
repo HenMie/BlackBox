@@ -1685,9 +1685,13 @@ work:
    `remaining_flow_plan_current_partial_progress`,
    `phase5_completion_truth_ready=true`,
    `phase_e_g_current_partial_progress_ready=true`,
-   `remaining_flow_plan_truth_ready=true`, and
-   `full_replacement_current_plan_partial_progress_ready=true`, now remain
-   `full_replacement_current_plan_truth_ready=true`, and
+   `remaining_flow_plan_truth_ready=true`,
+   `full_replacement_current_plan_partial_progress_ready=true`,
+   `full_replacement_current_plan_truth_ready=true`,
+   `broad_api_readiness_current_partial_progress_ready=true`,
+   `broad_api_readiness_gate_truth_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`,
+   `leader_only_f3_cutover_still_blocked=true`, and
    `phase_e_g_gap_closure_still_blocked=true`, now remain visible as
    approval-first planning truth only plus bounded
    runtime/storage/route-family prep context only; they are partial blocker

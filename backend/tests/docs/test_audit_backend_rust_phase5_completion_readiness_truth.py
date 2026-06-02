@@ -90,6 +90,10 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "full_replacement_current_plan_partial_progress_ready": False,
         "full_replacement_current_plan_truth_ready": False,
         "phase5_completion_truth_ready": False,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
         "storage_artifact_partial_progress_ready": False,
         "storage_artifact_handoff_still_blocked": False,
         "broad_public_api_cutover_still_blocked": False,
@@ -167,6 +171,10 @@ def _phase_e_g_gap_partial_progress_summary():
             "full_replacement_current_plan_partial_progress_ready": True,
             "full_replacement_current_plan_truth_ready": True,
             "phase5_completion_truth_ready": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
             "phase_e_g_current_partial_progress_ready": True,
             "phase_e_g_gap_truth_ready": True,
             "storage_artifact_partial_progress_ready": True,
@@ -252,6 +260,10 @@ def test_phase_e_g_current_partial_progress_is_phase5_context_only():
         "full_replacement_current_plan_partial_progress_ready": True,
         "full_replacement_current_plan_truth_ready": True,
         "phase5_completion_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
         "storage_artifact_partial_progress_ready": True,
         "storage_artifact_handoff_still_blocked": True,
         "broad_public_api_cutover_still_blocked": True,
@@ -277,6 +289,25 @@ def test_phase_e_g_current_partial_progress_rejects_broad_cutover_overclaim():
 
     assert summary["phase_e_g_current_partial_progress"][
         "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["phase_e_g_current_partial_progress"][
+        "phase_e_g_current_partial_progress_ready"
+    ] is False
+
+
+def test_phase_e_g_current_partial_progress_rejects_f3_overclaim():
+    module = _load_module()
+    phase_e_g_summary = _phase_e_g_gap_partial_progress_summary()
+    phase_e_g_summary["remaining_flow_plan_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        phase_e_g_gap_partial_progress_summary=phase_e_g_summary,
+    )
+
+    assert summary["phase_e_g_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
     ] is False
     assert summary["phase_e_g_current_partial_progress"][
         "phase_e_g_current_partial_progress_ready"
