@@ -106,7 +106,11 @@ def env_map(env_items: list[str]) -> dict[str, str]:
     return result
 
 
-def container_summary_from_inspect(raw: dict[str, Any] | None) -> dict[str, Any]:
+def container_summary_from_inspect(
+    raw: dict[str, Any] | None,
+    *,
+    process_env: dict[str, str] | None = None,
+) -> dict[str, Any]:
     if not raw:
         return {
             "present": False,
@@ -124,6 +128,11 @@ def container_summary_from_inspect(raw: dict[str, Any] | None) -> dict[str, Any]
     config = raw.get("Config", {})
     labels = config.get("Labels", {}) or {}
     env = env_map(config.get("Env", []) or [])
+    if process_env:
+        # Docker inspect only reports Config.Env. Runtime roles exported by the
+        # entrypoint before exec, such as BLACKBOX_RUST_ROLE=restore-worker, are
+        # visible in /proc/1/environ but not necessarily in Config.Env.
+        env.update(process_env)
     health = (state.get("Health") or {}).get("Status")
     return {
         "present": True,
@@ -172,8 +181,29 @@ def inspect_container(container_name: str | None, *, log_path: Path) -> dict[str
     completed = run_command(["docker", "inspect", container_name], log_path=log_path)
     if completed.returncode != 0:
         return container_summary_from_inspect(None)
+    process_env = read_container_process_env(container_name, log_path=log_path)
     payload = json.loads(completed.stdout)
-    return container_summary_from_inspect(payload[0] if payload else None)
+    return container_summary_from_inspect(
+        payload[0] if payload else None,
+        process_env=process_env,
+    )
+
+
+def read_container_process_env(container_name: str, *, log_path: Path) -> dict[str, str]:
+    completed = run_command(
+        [
+            "docker",
+            "exec",
+            container_name,
+            "sh",
+            "-c",
+            "tr '\\0' '\\n' < /proc/1/environ",
+        ],
+        log_path=log_path,
+    )
+    if completed.returncode != 0:
+        return {}
+    return env_map(completed.stdout.splitlines())
 
 
 def redis_llen(
