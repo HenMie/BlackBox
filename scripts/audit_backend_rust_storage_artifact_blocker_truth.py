@@ -17,6 +17,12 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/storage-artifact-handoff-current/summary.json"
 )
+STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
+    REPO_ROOT
+    / ".omx/artifacts"
+    / "storage-artifact-handoff-matrix-current-restore-prereqs"
+    / "storage-artifact-handoff-matrix-truth-summary.json"
+)
 EXPECTED_STORAGE_ARTIFACT_DOMAINS = (
     "export_artifact",
     "backup_artifact",
@@ -263,6 +269,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "not restore runtime ownership handoff",
             "not restore/import status closeout handoff",
             "not upload/media runtime or storage ownership handoff",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "partial restore prerequisites only",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -326,6 +334,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "It also keeps the current shared-storage visibility explicit: earlier live-field evidence recorded Python-visible storage mounts, and the tmp-drill helper can now materialize the optional Rust cleanup-owner / artifact-worker mount shape, emit resolved compose storage visibility, and emit live docker inspect shared-storage mount evidence after the tmp stack is recreated with that override.",
             "That live mount evidence remains mount visibility only, not live shipped-worker artifact proof, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact handoff, or owner-switch proof.",
             "The fresh healthy-at-probe refresh remains operational context only.",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "partial restore prerequisites only",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,
@@ -418,6 +428,80 @@ def storage_artifact_handoff_summary_gates(
     }
 
 
+def restore_partial_prerequisites_from_handoff_matrix(
+    handoff_matrix_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(handoff_matrix_summary, dict):
+        return {
+            "restore_artifact_partial_prerequisites_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "same_effects_python_rollback_visibility_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "restore_partial_prereq_nonclaims_preserved": False,
+        }
+
+    partial = handoff_matrix_summary.get("restore_artifact_partial_prerequisites")
+    if not isinstance(partial, dict):
+        partial = {}
+    rows = partial.get("rows")
+    if not isinstance(rows, dict):
+        rows = {}
+
+    def row_ready(name: str, ready_key: str) -> bool:
+        row = rows.get(name)
+        return (
+            isinstance(row, dict)
+            and row.get("ready") is True
+            and row.get("status") == "ready"
+            and row.get("ready_key") == ready_key
+        )
+
+    rust_execution_ready = row_ready(
+        "rust_restore_execution_effects_packet",
+        "rust_restore_execution_effects_packet_ready",
+    )
+    same_effects_ready = row_ready(
+        "same_effects_python_rollback_visibility",
+        "same_effects_python_rollback_visibility_ready",
+    )
+    no_dual_closeout_ready = row_ready(
+        "no_dual_consumer_or_duplicate_closeout_after_rollback",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+    )
+    handoff_current = handoff_matrix_summary.get("storage_artifact_handoff_current")
+    storage_handoff_blocked = (
+        isinstance(handoff_current, dict)
+        and handoff_current.get("storage_artifact_handoff_current_ready") is False
+    )
+    non_claims = " ".join(partial.get("non_claims", []))
+    nonclaims_preserved = (
+        "Partial restore prerequisites do not prove storage/artifact handoff."
+        in non_claims
+        and "Partial restore prerequisites do not prove route-owner manifest storage flip."
+        in non_claims
+        and "Partial restore prerequisites do not prove Python retirement."
+        in non_claims
+    )
+    partial_ready = (
+        partial.get("restore_artifact_partial_prerequisites_ready") is True
+        and rust_execution_ready
+        and same_effects_ready
+        and no_dual_closeout_ready
+        and storage_handoff_blocked
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_artifact_partial_prerequisites_ready": partial_ready,
+        "rust_restore_execution_effects_packet_ready": rust_execution_ready,
+        "same_effects_python_rollback_visibility_ready": same_effects_ready,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": no_dual_closeout_ready,
+        "storage_artifact_handoff_still_blocked": storage_handoff_blocked,
+        "restore_partial_prereq_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -425,6 +509,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     storage_artifact_handoff_summary: dict[str, Any] | None = None,
+    handoff_matrix_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     manifest = audit_route_owner_manifest(route_owner_manifest)
@@ -432,6 +517,9 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
         storage_artifact_handoff_summary
+    )
+    restore_partial_prerequisites_current = (
+        restore_partial_prerequisites_from_handoff_matrix(handoff_matrix_summary)
     )
 
     stop_line = {
@@ -472,6 +560,9 @@ def build_summary(
             "storage_artifact_handoff_current_summary": display_path(
                 STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
             ),
+            "storage_artifact_handoff_matrix_current_restore_prereqs": display_path(
+                STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -479,8 +570,10 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "storage_artifact_handoff_current": storage_artifact_handoff_current,
+            "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         },
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
+        "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -509,6 +602,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+        ),
+        handoff_matrix_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
         ),
     )
 

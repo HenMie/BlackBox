@@ -3220,6 +3220,13 @@ live mount evidence remains mount visibility only, not live shipped-worker
 artifact proof, Python stop-writing proof, rollback discoverability after a real
 handoff, storage/artifact handoff, or owner-switch proof.
 The fresh healthy-at-probe refresh remains operational context only.
+The current handoff-matrix restore partial prerequisite rows may now surface as
+`restore_artifact_partial_prerequisites_ready=true`,
+`rust_restore_execution_effects_packet_ready=true`,
+`same_effects_python_rollback_visibility_ready=true`, and
+`no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
+partial restore prerequisites only, not storage/artifact handoff, not
+route-owner manifest storage flip, and not Python retirement.
 
 This verification maps storage/artifact blocker truth only:
 

@@ -2271,6 +2271,14 @@ work:
   of a public trigger. It also keeps
   `audit_backend_rust_phase_e_batch_b_prep_truth.py` as the Batch B
   restore/upload Python-owner stop-line, not runtime or storage handoff proof.
+  The same blocker chain can surface the current handoff-matrix restore partial
+  prerequisite rows as
+  `restore_artifact_partial_prerequisites_ready=true`,
+  `rust_restore_execution_effects_packet_ready=true`,
+  `same_effects_python_rollback_visibility_ready=true`, and
+  `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these
+  remain partial restore prerequisites only, not storage/artifact handoff or
+  Phase 5 blocker closure.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not

@@ -36,6 +36,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "handoff_matrix_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -61,6 +62,14 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "handoff_dependency_chain_ready": False,
         "rollback_discoverability_ready": False,
         "storage_artifact_nonclaims_preserved": False,
+    }
+    assert summary["restore_artifact_partial_prerequisites_current"] == {
+        "restore_artifact_partial_prerequisites_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "restore_partial_prereq_nonclaims_preserved": False,
     }
 
 
@@ -99,6 +108,41 @@ def _storage_artifact_handoff_summary(
     }
 
 
+def _handoff_matrix_summary():
+    return {
+        "storage_artifact_handoff_current": {
+            "storage_artifact_handoff_current_ready": False,
+        },
+        "restore_artifact_partial_prerequisites": {
+            "restore_artifact_partial_prerequisites_ready": True,
+            "rows": {
+                "rust_restore_execution_effects_packet": {
+                    "ready": True,
+                    "status": "ready",
+                    "ready_key": "rust_restore_execution_effects_packet_ready",
+                },
+                "same_effects_python_rollback_visibility": {
+                    "ready": True,
+                    "status": "ready",
+                    "ready_key": "same_effects_python_rollback_visibility_ready",
+                },
+                "no_dual_consumer_or_duplicate_closeout_after_rollback": {
+                    "ready": True,
+                    "status": "ready",
+                    "ready_key": (
+                        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+                    ),
+                },
+            },
+            "non_claims": [
+                "Partial restore prerequisites do not prove storage/artifact handoff.",
+                "Partial restore prerequisites do not prove route-owner manifest storage flip.",
+                "Partial restore prerequisites do not prove Python retirement.",
+            ],
+        },
+    }
+
+
 def test_storage_artifact_handoff_summary_can_satisfy_current_handoff_only():
     module = _load_module()
     summary = _summary(
@@ -114,6 +158,46 @@ def test_storage_artifact_handoff_summary_can_satisfy_current_handoff_only():
         "storage_artifact_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_restore_partial_prereqs_surface_without_closing_storage_blocker():
+    module = _load_module()
+    summary = _summary(
+        module,
+        handoff_matrix_summary=_handoff_matrix_summary(),
+    )
+
+    assert summary["restore_artifact_partial_prerequisites_current"] == {
+        "restore_artifact_partial_prerequisites_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "restore_partial_prereq_nonclaims_preserved": True,
+    }
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_restore_partial_prereqs_reject_missing_nonclaims():
+    module = _load_module()
+    matrix = _handoff_matrix_summary()
+    matrix["restore_artifact_partial_prerequisites"]["non_claims"] = [
+        "Partial restore prerequisites prove handoff.",
+    ]
+    summary = _summary(
+        module,
+        handoff_matrix_summary=matrix,
+    )
+
+    assert summary["restore_artifact_partial_prerequisites_current"][
+        "restore_artifact_partial_prerequisites_ready"
+    ] is False
+    assert summary["restore_artifact_partial_prerequisites_current"][
+        "restore_partial_prereq_nonclaims_preserved"
+    ] is False
 
 
 def test_storage_artifact_handoff_summary_rejects_missing_domain_evidence():
