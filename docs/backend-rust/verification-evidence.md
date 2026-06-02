@@ -709,9 +709,12 @@ vectors-only memory rebuild lane plus the still-Python backup cron,
 moments/diary cron, and table-fill / auto-fill follow-up lanes. The audit can
 also surface `phase5_current_partial_progress` with
 `phase5_completion_truth_ready=true`,
+`phase_e_g_current_partial_progress_ready=true`,
 `remaining_flow_plan_current_partial_progress_ready=true`, and
-`full_replacement_current_plan_partial_progress_ready=true` as
-approval-first planning truth only plus bounded
+`full_replacement_current_plan_partial_progress_ready=true`,
+`full_replacement_current_plan_truth_ready=true`, and
+`phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth
+only plus bounded
 runtime/storage/route-family prep context only while broad public `/api`
 cutover, storage/artifact ownership handoff, and Python retirement still
 blocked.

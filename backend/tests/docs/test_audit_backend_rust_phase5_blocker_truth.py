@@ -77,6 +77,7 @@ def test_repo_phase5_blocker_truth_audit_is_ready():
         "remaining_flow_plan_current_partial_progress_ready": False,
         "remaining_flow_plan_truth_ready": False,
         "full_replacement_current_plan_partial_progress_ready": False,
+        "full_replacement_current_plan_truth_ready": False,
         "storage_artifact_partial_progress_ready": False,
         "storage_artifact_handoff_still_blocked": False,
         "broad_public_api_cutover_still_blocked": False,
@@ -150,6 +151,7 @@ def _python_retirement_blocker_summary():
             "remaining_flow_plan_current_partial_progress_ready": True,
             "remaining_flow_plan_truth_ready": True,
             "full_replacement_current_plan_partial_progress_ready": True,
+            "full_replacement_current_plan_truth_ready": True,
             "storage_artifact_partial_progress_ready": True,
             "storage_artifact_handoff_still_blocked": True,
             "broad_public_api_cutover_still_blocked": True,
@@ -205,6 +207,7 @@ def test_python_retirement_current_partial_progress_is_phase5_blocker_context_on
         "remaining_flow_plan_current_partial_progress_ready": True,
         "remaining_flow_plan_truth_ready": True,
         "full_replacement_current_plan_partial_progress_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
         "storage_artifact_partial_progress_ready": True,
         "storage_artifact_handoff_still_blocked": True,
         "broad_public_api_cutover_still_blocked": True,
@@ -1081,9 +1084,12 @@ def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   and can also surface `phase5_current_partial_progress` with\n"
         "   `phase5_completion_truth_ready=true`,\n"
+        "   `phase_e_g_current_partial_progress_ready=true`,\n"
         "   `remaining_flow_plan_current_partial_progress_ready=true`, and\n"
-        "   `full_replacement_current_plan_partial_progress_ready=true` as\n"
-        "   approval-first planning truth only plus bounded\n"
+        "   `full_replacement_current_plan_partial_progress_ready=true`,\n"
+        "   `full_replacement_current_plan_truth_ready=true`, and\n"
+        "   `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth\n"
+        "   only plus bounded\n"
         "   runtime/storage/route-family prep context only,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"
@@ -1123,9 +1129,12 @@ def test_readme_missing_phase5_storage_visibility_context_fails_audit():
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   and can also surface `phase5_current_partial_progress` with\n"
         "   `phase5_completion_truth_ready=true`,\n"
+        "   `phase_e_g_current_partial_progress_ready=true`,\n"
         "   `remaining_flow_plan_current_partial_progress_ready=true`, and\n"
-        "   `full_replacement_current_plan_partial_progress_ready=true` as\n"
-        "   approval-first planning truth only plus bounded\n"
+        "   `full_replacement_current_plan_partial_progress_ready=true`,\n"
+        "   `full_replacement_current_plan_truth_ready=true`, and\n"
+        "   `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth\n"
+        "   only plus bounded\n"
         "   runtime/storage/route-family prep context only,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"

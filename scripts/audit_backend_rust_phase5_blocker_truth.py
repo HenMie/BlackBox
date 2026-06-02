@@ -387,8 +387,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_python_retirement_blocker_truth.py`",
             "`phase5_current_partial_progress`",
             "`phase5_completion_truth_ready=true`",
+            "`phase_e_g_current_partial_progress_ready=true`",
             "`remaining_flow_plan_current_partial_progress_ready=true`",
             "`full_replacement_current_plan_partial_progress_ready=true`",
+            "`full_replacement_current_plan_truth_ready=true`",
+            "`phase_e_g_gap_closure_still_blocked=true`",
             "approval-first planning truth only",
             "bounded runtime/storage/route-family prep context only",
             "including the same-stack repaired cleanup live boot/repair operational context plus the fresh healthy-at-probe refresh and the current shared-storage visibility evidence that still sit beneath the storage/artifact blocker chain as operational context only rather than handoff proof",
@@ -431,8 +434,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_python_retirement_blocker_truth.py",
             "phase5_current_partial_progress",
             "phase5_completion_truth_ready=true",
+            "phase_e_g_current_partial_progress_ready=true",
             "remaining_flow_plan_current_partial_progress_ready=true",
             "full_replacement_current_plan_partial_progress_ready=true",
+            "full_replacement_current_plan_truth_ready=true",
+            "phase_e_g_gap_closure_still_blocked=true",
             "approval-first planning truth only",
             "bounded runtime/storage/route-family prep context only",
             "same-stack repaired cleanup live boot/repair operational context",
@@ -551,6 +557,7 @@ def python_retirement_current_partial_progress_from_summary(
             "remaining_flow_plan_current_partial_progress_ready": False,
             "remaining_flow_plan_truth_ready": False,
             "full_replacement_current_plan_partial_progress_ready": False,
+            "full_replacement_current_plan_truth_ready": False,
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
             "broad_public_api_cutover_still_blocked": False,
@@ -592,6 +599,9 @@ def python_retirement_current_partial_progress_from_summary(
     current_plan_partial_ready = (
         progress.get("full_replacement_current_plan_partial_progress_ready") is True
     )
+    current_plan_truth_ready = (
+        progress.get("full_replacement_current_plan_truth_ready") is True
+    )
     storage_partial_ready = (
         progress.get("storage_artifact_partial_progress_ready") is True
     )
@@ -622,6 +632,7 @@ def python_retirement_current_partial_progress_from_summary(
         and remaining_flow_partial_ready
         and remaining_flow_truth_ready
         and current_plan_partial_ready
+        and current_plan_truth_ready
         and storage_partial_ready
         and storage_still_blocked
         and broad_api_still_blocked
@@ -645,6 +656,7 @@ def python_retirement_current_partial_progress_from_summary(
         "full_replacement_current_plan_partial_progress_ready": (
             current_plan_partial_ready
         ),
+        "full_replacement_current_plan_truth_ready": current_plan_truth_ready,
         "storage_artifact_partial_progress_ready": storage_partial_ready,
         "storage_artifact_handoff_still_blocked": storage_still_blocked,
         "broad_public_api_cutover_still_blocked": broad_api_still_blocked,
