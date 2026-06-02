@@ -73,8 +73,155 @@ def test_restore_closeout_plan_parity_truth_ready_but_live_handoff_false():
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["restore_closeout_current"] == {
+        "restore_closeout_current_ready": False,
+        "closeout_plan_parity_evidence_ready": False,
+        "restore_status_closeout_parity_evidence_ready": False,
+        "restore_executor_live_handoff_evidence_ready": False,
+        "queue_drain_no_dual_consumer_evidence_ready": False,
+        "restore_closeout_dependency_chain_ready": False,
+        "restore_closeout_nonclaims_preserved": False,
+    }
     assert "plan/parity evidence only" in summary["conclusion"]
     assert "remain false" in summary["conclusion"]
+
+
+def _restore_handoff_summary(
+    *,
+    restore_status_closeout_parity_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "closeout_plan_parity_evidence": {
+            "ready": True,
+            "evidence_ref": "restore-closeout/plan-parity.json",
+        },
+        "restore_status_closeout_parity_evidence": (
+            restore_status_closeout_parity_evidence
+            or {
+                "ready": True,
+                "evidence_ref": "restore-closeout/live-status-closeout.json",
+            }
+        ),
+        "restore_executor_live_handoff_evidence": {
+            "ready": True,
+            "evidence_ref": "restore-closeout/executor-live-handoff.json",
+        },
+        "queue_drain_no_dual_consumer_evidence": {
+            "ready": True,
+            "evidence_ref": "restore-closeout/no-dual-consumer.json",
+        },
+        "stop_line": stop_line
+        or {
+            "restore_closeout_plan_parity_truth_ready": True,
+            "restore_handoff_evidence_truth_ready": True,
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not restore/import status closeout handoff",
+            "not restore runtime handoff",
+            "not storage/artifact ownership handoff",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_restore_handoff_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(),
+    )
+
+    assert summary["restore_closeout_current"] == {
+        "restore_closeout_current_ready": True,
+        "closeout_plan_parity_evidence_ready": True,
+        "restore_status_closeout_parity_evidence_ready": True,
+        "restore_executor_live_handoff_evidence_ready": True,
+        "queue_drain_no_dual_consumer_evidence_ready": True,
+        "restore_closeout_dependency_chain_ready": True,
+        "restore_closeout_nonclaims_preserved": True,
+    }
+    assert summary["restore_closeout_plan_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+    assert summary["restore_closeout_plan_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_closeout_plan_gates"]["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_closeout_plan_parity_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_missing_status_closeout_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            restore_status_closeout_parity_evidence={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["restore_closeout_current"][
+        "restore_status_closeout_parity_evidence_ready"
+    ] is False
+    assert summary["restore_closeout_current"][
+        "restore_closeout_current_ready"
+    ] is False
+    assert summary["stop_line"]["restore_closeout_plan_parity_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            stop_line={
+                "restore_closeout_plan_parity_truth_ready": True,
+                "restore_handoff_evidence_truth_ready": True,
+                "restore_runtime_handoff_ready": True,
+                "storage_artifact_handoff_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["restore_closeout_current"][
+        "restore_closeout_dependency_chain_ready"
+    ] is False
+    assert summary["restore_closeout_current"][
+        "restore_closeout_current_ready"
+    ] is False
+    assert summary["stop_line"]["restore_closeout_plan_parity_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            non_claims=[
+                "restore/import status closeout handoff complete",
+                "not restore runtime handoff",
+                "not storage/artifact ownership handoff",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["restore_closeout_current"][
+        "restore_closeout_nonclaims_preserved"
+    ] is False
+    assert summary["restore_closeout_current"][
+        "restore_closeout_current_ready"
+    ] is False
+    assert summary["stop_line"]["restore_closeout_plan_parity_truth_ready"] is True
 
 
 def test_missing_rust_error_truncation_fails_closeout_plan_shape():

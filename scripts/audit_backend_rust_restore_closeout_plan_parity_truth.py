@@ -16,6 +16,9 @@ PYTHON_RUST_CANDIDATE_WRITE_TESTS = REPO_ROOT / "backend/tests/unit/services/tes
 PYTHON_BACKUP_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RESTORE_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-handoff-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -47,6 +50,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -284,6 +296,81 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_closeout_current_gates(
+    restore_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_handoff_summary:
+        return {
+            "restore_closeout_current_ready": False,
+            "closeout_plan_parity_evidence_ready": False,
+            "restore_status_closeout_parity_evidence_ready": False,
+            "restore_executor_live_handoff_evidence_ready": False,
+            "queue_drain_no_dual_consumer_evidence_ready": False,
+            "restore_closeout_dependency_chain_ready": False,
+            "restore_closeout_nonclaims_preserved": False,
+        }
+
+    closeout_plan_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("closeout_plan_parity_evidence")
+    )
+    status_closeout_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_status_closeout_parity_evidence")
+    )
+    executor_handoff_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_executor_live_handoff_evidence")
+    )
+    no_dual_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("queue_drain_no_dual_consumer_evidence")
+    )
+
+    stop_line = restore_handoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_closeout_plan_parity_truth_ready") is True
+        and stop_line.get("restore_handoff_evidence_truth_ready") is True
+        and stop_line.get("restore_runtime_handoff_ready") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(restore_handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not restore/import status closeout handoff" in non_claims
+        and "not restore runtime handoff" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        closeout_plan_ready
+        and status_closeout_ready
+        and executor_handoff_ready
+        and no_dual_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_closeout_current_ready": current_ready,
+        "closeout_plan_parity_evidence_ready": closeout_plan_ready,
+        "restore_status_closeout_parity_evidence_ready": status_closeout_ready,
+        "restore_executor_live_handoff_evidence_ready": executor_handoff_ready,
+        "queue_drain_no_dual_consumer_evidence_ready": no_dual_ready,
+        "restore_closeout_dependency_chain_ready": dependency_ready,
+        "restore_closeout_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     rust_restore_closeout_plan: str,
@@ -294,6 +381,7 @@ def build_summary(
     python_backup_service_tests: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rust_plan = audit_rust_closeout_plan(rust_restore_closeout_plan)
     rust_route = audit_rust_route(api_shell_app_rs)
@@ -304,6 +392,7 @@ def build_summary(
         python_backup_service_tests=python_backup_service_tests,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
+    restore_closeout_current = restore_closeout_current_gates(restore_handoff_summary)
 
     stop_line = {
         "rust_closeout_plan_shape_ready": all(rust_plan.values()),
@@ -367,6 +456,9 @@ def build_summary(
             "python_backup_service_tests": display_path(PYTHON_BACKUP_SERVICE_TESTS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "restore_handoff_current_summary": display_path(
+                RESTORE_HANDOFF_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "rust_closeout_plan": rust_plan,
@@ -375,7 +467,9 @@ def build_summary(
             "python_closeout_plan_guard": python_guard,
             "tests": tests,
             "docs": docs,
+            "restore_closeout_current": restore_closeout_current,
         },
+        "restore_closeout_current": restore_closeout_current,
         "stop_line": stop_line,
         "restore_closeout_plan_gates": gates,
         "conclusion": conclusion,
@@ -402,6 +496,7 @@ def main() -> int:
         python_backup_service_tests=_read(PYTHON_BACKUP_SERVICE_TESTS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_handoff_summary=_read_json_if_exists(RESTORE_HANDOFF_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
