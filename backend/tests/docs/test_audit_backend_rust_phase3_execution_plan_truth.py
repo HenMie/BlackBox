@@ -120,7 +120,7 @@ def test_full_replacement_partial_progress_artifact_tracks_blocker_fields():
     assert module.FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "full-replacement-after-broad-readiness-blocker-fields-v2"
+        / "full-replacement-after-blocker-fields-v3"
         / "summary.json"
     )
 
