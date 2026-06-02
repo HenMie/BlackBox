@@ -118,6 +118,17 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
     assert "readiness gate proof only" in summary["conclusion"]
 
 
+def test_broad_public_api_blocker_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.BROAD_PUBLIC_API_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "broad-public-api-after-p0-p3-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _broad_public_api_blocker_partial_progress_summary():
     return {
         "stop_line": {
