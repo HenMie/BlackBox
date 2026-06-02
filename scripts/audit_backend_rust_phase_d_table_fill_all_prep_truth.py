@@ -36,6 +36,9 @@ WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
 ASYNC_JOB_ACTIVE_CONTRACTS = (
     REPO_ROOT / "rust/crates/api-shell/src/async_job_memory_rebuild_active.rs"
 )
+PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-d-table-fill-all-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -67,6 +70,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -218,6 +230,83 @@ def audit_async_job_active_contracts(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_d_table_fill_all_current_gates(
+    table_fill_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not table_fill_summary:
+        return {
+            "phase_d_table_fill_all_current_ready": False,
+            "table_fill_runtime_design_evidence_ready": False,
+            "table_mutation_audit_evidence_ready": False,
+            "all_dependency_evidence_ready": False,
+            "queue_shutdown_rollback_evidence_ready": False,
+            "table_fill_all_dependency_chain_ready": False,
+            "table_fill_all_nonclaims_preserved": False,
+        }
+
+    runtime_design_ready = _evidence_ref_ready(
+        table_fill_summary.get("table_fill_runtime_design_evidence")
+    )
+    mutation_audit_ready = _evidence_ref_ready(
+        table_fill_summary.get("table_mutation_audit_evidence")
+    )
+    all_dependency_ready = _evidence_ref_ready(
+        table_fill_summary.get("all_dependency_evidence")
+    )
+    queue_rollback_ready = _evidence_ref_ready(
+        table_fill_summary.get("queue_shutdown_rollback_evidence")
+    )
+
+    stop_line = table_fill_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_d_table_fill_all_prep_truth_ready") is True
+        and stop_line.get("memory_rebuild_phase_c_truth_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is False
+        and stop_line.get("table_fill_all_runtime_handoff_ready") is False
+        and stop_line.get("broad_public_memory_cutover_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(table_fill_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not Rust `table_fill` runtime ownership" in non_claims
+        and "not Rust `all` runtime ownership" in non_claims
+        and "not broad public `/api/v1/memory` cutover" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        runtime_design_ready
+        and mutation_audit_ready
+        and all_dependency_ready
+        and queue_rollback_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_d_table_fill_all_current_ready": current_ready,
+        "table_fill_runtime_design_evidence_ready": runtime_design_ready,
+        "table_mutation_audit_evidence_ready": mutation_audit_ready,
+        "all_dependency_evidence_ready": all_dependency_ready,
+        "queue_shutdown_rollback_evidence_ready": queue_rollback_ready,
+        "table_fill_all_dependency_chain_ready": dependency_ready,
+        "table_fill_all_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     prep_doc: str,
@@ -228,6 +317,7 @@ def build_summary(
     table_fill_service: str,
     writeback_service: str,
     async_job_active_contracts: str,
+    table_fill_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     prep = audit_prep_doc(prep_doc)
     phase_c = audit_phase_c_blockers(phase_c_blockers)
@@ -237,6 +327,7 @@ def build_summary(
     table_fill = audit_table_fill_service(table_fill_service)
     writeback = audit_writeback_service(writeback_service)
     contracts = audit_async_job_active_contracts(async_job_active_contracts)
+    table_fill_current = phase_d_table_fill_all_current_gates(table_fill_summary)
 
     stop_line = {
         "prep_doc_ready": all(prep.values()),
@@ -280,6 +371,9 @@ def build_summary(
             "table_fill_service": display_path(TABLE_FILL_SERVICE),
             "writeback_service": display_path(WRITEBACK_SERVICE),
             "async_job_active_contracts": display_path(ASYNC_JOB_ACTIVE_CONTRACTS),
+            "phase_d_table_fill_all_current_summary": display_path(
+                PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "prep_doc": prep,
@@ -290,7 +384,9 @@ def build_summary(
             "table_fill_service": table_fill,
             "writeback_service": writeback,
             "async_job_active_contracts": contracts,
+            "phase_d_table_fill_all_current": table_fill_current,
         },
+        "phase_d_table_fill_all_current": table_fill_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -316,6 +412,7 @@ def main() -> int:
         table_fill_service=_read(TABLE_FILL_SERVICE),
         writeback_service=_read(WRITEBACK_SERVICE),
         async_job_active_contracts=_read(ASYNC_JOB_ACTIVE_CONTRACTS),
+        table_fill_summary=_read_json_if_exists(PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

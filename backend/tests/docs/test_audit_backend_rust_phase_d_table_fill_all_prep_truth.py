@@ -71,6 +71,142 @@ def test_repo_phase_d_table_fill_all_prep_truth_audit_is_ready():
     assert "phase d table_fill/all prep truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase_d_table_fill_all_current"] == {
+        "phase_d_table_fill_all_current_ready": False,
+        "table_fill_runtime_design_evidence_ready": False,
+        "table_mutation_audit_evidence_ready": False,
+        "all_dependency_evidence_ready": False,
+        "queue_shutdown_rollback_evidence_ready": False,
+        "table_fill_all_dependency_chain_ready": False,
+        "table_fill_all_nonclaims_preserved": False,
+    }
+
+
+def _table_fill_summary(
+    *,
+    table_fill_runtime_design_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "table_fill_runtime_design_evidence": table_fill_runtime_design_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "phase-d-table-fill/runtime-design.json",
+        },
+        "table_mutation_audit_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-table-fill/mutation-audit.json",
+        },
+        "all_dependency_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-table-fill/all-dependency.json",
+        },
+        "queue_shutdown_rollback_evidence": {
+            "ready": True,
+            "evidence_ref": "phase-d-table-fill/queue-shutdown-rollback.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase_d_table_fill_all_prep_truth_ready": True,
+            "memory_rebuild_phase_c_truth_ready": True,
+            "runtime_scheduler_handoff_ready": False,
+            "table_fill_all_runtime_handoff_ready": False,
+            "broad_public_memory_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not Rust `table_fill` runtime ownership",
+            "not Rust `all` runtime ownership",
+            "not broad public `/api/v1/memory` cutover",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_table_fill_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, table_fill_summary=_table_fill_summary())
+
+    assert summary["phase_d_table_fill_all_current"] == {
+        "phase_d_table_fill_all_current_ready": True,
+        "table_fill_runtime_design_evidence_ready": True,
+        "table_mutation_audit_evidence_ready": True,
+        "all_dependency_evidence_ready": True,
+        "queue_shutdown_rollback_evidence_ready": True,
+        "table_fill_all_dependency_chain_ready": True,
+        "table_fill_all_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase_d_table_fill_all_prep_truth_ready"] is True
+
+
+def test_table_fill_summary_rejects_missing_runtime_design_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            table_fill_runtime_design_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["phase_d_table_fill_all_current"][
+        "table_fill_runtime_design_evidence_ready"
+    ] is False
+    assert summary["phase_d_table_fill_all_current"][
+        "phase_d_table_fill_all_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_d_table_fill_all_prep_truth_ready"] is True
+
+
+def test_table_fill_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            stop_line={
+                "phase_d_table_fill_all_prep_truth_ready": True,
+                "memory_rebuild_phase_c_truth_ready": True,
+                "runtime_scheduler_handoff_ready": False,
+                "table_fill_all_runtime_handoff_ready": True,
+                "broad_public_memory_cutover_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["phase_d_table_fill_all_current"][
+        "table_fill_all_dependency_chain_ready"
+    ] is False
+    assert summary["phase_d_table_fill_all_current"][
+        "phase_d_table_fill_all_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_d_table_fill_all_prep_truth_ready"] is True
+
+
+def test_table_fill_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        table_fill_summary=_table_fill_summary(
+            non_claims=[
+                "Rust `table_fill` runtime ownership complete",
+                "not Rust `all` runtime ownership",
+                "not broad public `/api/v1/memory` cutover",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["phase_d_table_fill_all_current"][
+        "table_fill_all_nonclaims_preserved"
+    ] is False
+    assert summary["phase_d_table_fill_all_current"][
+        "phase_d_table_fill_all_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_d_table_fill_all_prep_truth_ready"] is True
 
 
 def test_prep_doc_missing_missing_primitives_fails_audit():
