@@ -37,7 +37,7 @@ PYTHON_RETIREMENT_CURRENT_SUMMARY = (
 PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "phase5-completion-after-phase-e-g-broad-readiness-fields"
+    / "phase5-completion-after-phase-e-g-blocker-fields-v2"
     / "summary.json"
 )
 

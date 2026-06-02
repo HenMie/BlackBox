@@ -114,6 +114,17 @@ def test_repo_python_retirement_blocker_truth_audit_is_ready():
     ].lower()
 
 
+def test_phase5_completion_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "phase5-completion-after-phase-e-g-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _python_retirement_summary(module, *, domain_overrides=None, non_claims=None):
     domains = {
         domain: {
