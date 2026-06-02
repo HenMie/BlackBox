@@ -57,6 +57,75 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _backup_export_packet_current_summary(
+    *,
+    stop_line_overrides: dict | None = None,
+    matrix_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+    conclusion: str | None = None,
+) -> dict:
+    stop_line = {
+        "backup_evidence_alignment_ready": True,
+        "export_evidence_alignment_ready": True,
+        "export_cleanup_disabled_window_gap_ready": True,
+        "fresh_export_cleanup_disabled_candidate_ready": True,
+        "docs_index_ready": True,
+        "backup_artifact_packet_ready": True,
+        "export_artifact_write_rollback_packet_ready": True,
+        "export_artifact_cleanup_path_packet_ready": False,
+        "cleanup_handoff_evaluator_packet_ready": False,
+        "phase_e_complete": False,
+        "python_retirement": False,
+        "cleanup_handoff_backup_export_packet_truth_ready": True,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+
+    def artifact_row(artifact_class: str) -> dict:
+        backup_ready = artifact_class == "backup_artifact"
+        export_partial_ready = artifact_class == "export_artifact"
+        return {
+            "artifact_class": artifact_class,
+            "rust_write_ready": backup_ready or export_partial_ready,
+            "rust_discover_or_serve_ready": backup_ready or export_partial_ready,
+            "old_owner_stop_writing_ready": backup_ready or export_partial_ready,
+            "old_cleanup_path_disabled_ready": backup_ready,
+            "no_duplicate_deletion_or_orphan_ready": backup_ready,
+            "artifact_class_cleanup_handoff_ready": backup_ready,
+        }
+
+    matrix = [
+        artifact_row("backup_artifact"),
+        artifact_row("export_artifact"),
+        artifact_row("restore_artifact"),
+        artifact_row("upload_media_generated_image"),
+    ]
+    if matrix_overrides:
+        for row in matrix:
+            row.update(matrix_overrides.get(row["artifact_class"], {}))
+    return {
+        "stop_line": stop_line,
+        "expected_artifact_class_evidence": matrix,
+        "non_claims": non_claims
+        or [
+            "not global cleanup-handoff readiness",
+            "not storage/artifact ownership handoff",
+            "not external storage sign-off",
+            "not route-owner manifest storage flip",
+            "not Phase E completion",
+            "not Python retirement",
+        ],
+        "conclusion": conclusion
+        or (
+            "Backup/export cleanup handoff evidence packet truth is executable. "
+            "This remains a partial packet only; global cleanup handoff still "
+            "requires export cleanup disablement, restore/upload rows, real "
+            "post-handoff rollback discoverability, external sign-off, route-owner "
+            "manifest storage flip, and Phase E completion."
+        ),
+    }
+
+
 def test_repo_cleanup_handoff_backup_packet_truth_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -165,6 +234,91 @@ def test_repo_cleanup_handoff_backup_packet_truth_is_ready():
         "candidate_keeps_published_acceptance_boundary_unready": True,
         "candidate_nonclaims_preserve_export_packet_boundary": True,
     }
+    assert summary["backup_export_packet_current"] == {
+        "backup_export_packet_current_summary_ready": False,
+        "current_stop_line_ready": False,
+        "partial_packet_boundary_preserved": False,
+        "artifact_matrix_boundary_preserved": False,
+        "packet_nonclaims_preserved": False,
+    }
+
+
+def test_backup_export_packet_current_summary_is_evidence_only_not_base_stop_line():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_cleanup_handoff_backup_packet_truth.py`",
+            "`removed_cleanup_handoff_backup_packet_truth.py`",
+            1,
+        ),
+        backup_export_packet_summary=_backup_export_packet_current_summary(),
+    )
+
+    assert summary["backup_export_packet_current"] == {
+        "backup_export_packet_current_summary_ready": True,
+        "current_stop_line_ready": True,
+        "partial_packet_boundary_preserved": True,
+        "artifact_matrix_boundary_preserved": True,
+        "packet_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_backup_export_packet_truth_ready"] is False
+
+
+def test_backup_export_packet_current_summary_rejects_export_cleanup_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_export_packet_summary=_backup_export_packet_current_summary(
+            stop_line_overrides={"export_artifact_cleanup_path_packet_ready": True}
+        ),
+    )
+
+    assert summary["backup_export_packet_current"][
+        "partial_packet_boundary_preserved"
+    ] is False
+    assert summary["backup_export_packet_current"][
+        "backup_export_packet_current_summary_ready"
+    ] is False
+
+
+def test_backup_export_packet_current_summary_rejects_matrix_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_export_packet_summary=_backup_export_packet_current_summary(
+            matrix_overrides={
+                "export_artifact": {"artifact_class_cleanup_handoff_ready": True}
+            }
+        ),
+    )
+
+    assert summary["backup_export_packet_current"][
+        "artifact_matrix_boundary_preserved"
+    ] is False
+    assert summary["backup_export_packet_current"][
+        "backup_export_packet_current_summary_ready"
+    ] is False
+
+
+def test_backup_export_packet_current_summary_rejects_overclaiming_nonclaims():
+    module = _load_module()
+    summary = _summary(
+        module,
+        backup_export_packet_summary=_backup_export_packet_current_summary(
+            non_claims=["global cleanup-handoff readiness"],
+            conclusion="Backup/export packet completes global cleanup handoff.",
+        ),
+    )
+
+    assert summary["backup_export_packet_current"][
+        "packet_nonclaims_preserved"
+    ] is False
+    assert summary["backup_export_packet_current"][
+        "backup_export_packet_current_summary_ready"
+    ] is False
 
 
 def test_backup_packet_truth_fails_when_stop_writing_scope_does_not_match_rollback():

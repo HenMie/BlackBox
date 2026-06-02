@@ -41,6 +41,10 @@ EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CLEANUP_HANDOFF_BACKUP_EXPORT_PACKET_CURRENT_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts/cleanup-handoff-backup-export-packet-current/summary.json"
+)
 
 REQUIRED_ARTIFACT_CLASSES = [
     "backup_artifact",
@@ -83,6 +87,15 @@ def _read(path: Path) -> str:
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -427,6 +440,87 @@ def build_expected_artifact_class_evidence() -> list[dict[str, Any]]:
     return rows
 
 
+def _artifact_row_by_class(rows: Any, artifact_class: str) -> dict[str, Any]:
+    if not isinstance(rows, list):
+        return {}
+    for row in rows:
+        if isinstance(row, dict) and row.get("artifact_class") == artifact_class:
+            return row
+    return {}
+
+
+def backup_export_packet_current_summary_gates(
+    packet_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not packet_summary:
+        return {
+            "backup_export_packet_current_summary_ready": False,
+            "current_stop_line_ready": False,
+            "partial_packet_boundary_preserved": False,
+            "artifact_matrix_boundary_preserved": False,
+            "packet_nonclaims_preserved": False,
+        }
+
+    stop_line = packet_summary.get("stop_line", {})
+    matrix = packet_summary.get("expected_artifact_class_evidence", [])
+    non_claims = " ".join(packet_summary.get("non_claims", []))
+    conclusion = packet_summary.get("conclusion", "")
+
+    backup_row = _artifact_row_by_class(matrix, "backup_artifact")
+    export_row = _artifact_row_by_class(matrix, "export_artifact")
+    restore_row = _artifact_row_by_class(matrix, "restore_artifact")
+    upload_row = _artifact_row_by_class(matrix, "upload_media_generated_image")
+
+    current_stop_line_ready = (
+        isinstance(stop_line, dict)
+        and stop_line.get("cleanup_handoff_backup_export_packet_truth_ready") is True
+    )
+    partial_packet_boundary_preserved = (
+        isinstance(stop_line, dict)
+        and stop_line.get("backup_artifact_packet_ready") is True
+        and stop_line.get("export_artifact_write_rollback_packet_ready") is True
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
+        and stop_line.get("cleanup_handoff_evaluator_packet_ready") is False
+        and stop_line.get("phase_e_complete") is False
+        and stop_line.get("python_retirement") is False
+    )
+    artifact_matrix_boundary_preserved = (
+        backup_row.get("artifact_class_cleanup_handoff_ready") is True
+        and backup_row.get("old_cleanup_path_disabled_ready") is True
+        and backup_row.get("no_duplicate_deletion_or_orphan_ready") is True
+        and export_row.get("rust_write_ready") is True
+        and export_row.get("rust_discover_or_serve_ready") is True
+        and export_row.get("old_owner_stop_writing_ready") is True
+        and export_row.get("old_cleanup_path_disabled_ready") is False
+        and export_row.get("no_duplicate_deletion_or_orphan_ready") is False
+        and export_row.get("artifact_class_cleanup_handoff_ready") is False
+        and restore_row.get("artifact_class_cleanup_handoff_ready") is False
+        and upload_row.get("artifact_class_cleanup_handoff_ready") is False
+    )
+    packet_nonclaims_preserved = (
+        "not global cleanup-handoff readiness" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Phase E completion" in non_claims
+        and "not Python retirement" in non_claims
+        and isinstance(conclusion, str)
+        and "partial packet only" in conclusion
+        and "global cleanup handoff still requires" in conclusion
+    )
+    current_ready = (
+        current_stop_line_ready
+        and partial_packet_boundary_preserved
+        and artifact_matrix_boundary_preserved
+        and packet_nonclaims_preserved
+    )
+    return {
+        "backup_export_packet_current_summary_ready": current_ready,
+        "current_stop_line_ready": current_stop_line_ready,
+        "partial_packet_boundary_preserved": partial_packet_boundary_preserved,
+        "artifact_matrix_boundary_preserved": artifact_matrix_boundary_preserved,
+        "packet_nonclaims_preserved": packet_nonclaims_preserved,
+    }
+
+
 def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme = _normalize(backend_rust_readme)
     verification = _normalize(verification_evidence)
@@ -468,6 +562,7 @@ def build_summary(
     export_cleanup_disabled_window_fresh_candidate_summary: dict[str, Any],
     backend_rust_readme: str,
     verification_evidence: str,
+    backup_export_packet_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     evidence_alignment = audit_backup_evidence_alignment(
         acceptance_gap_summary=acceptance_gap_summary,
@@ -497,6 +592,9 @@ def build_summary(
         export_stop_writing_summary=export_stop_writing_summary,
     )
     expected_matrix = build_expected_artifact_class_evidence()
+    backup_export_packet_current = backup_export_packet_current_summary_gates(
+        backup_export_packet_summary
+    )
     stop_line = {
         "backup_evidence_alignment_ready": all(evidence_alignment.values()),
         "export_evidence_alignment_ready": all(export_evidence_alignment.values()),
@@ -554,6 +652,9 @@ def build_summary(
             ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "cleanup_handoff_backup_export_packet_current_summary": display_path(
+                CLEANUP_HANDOFF_BACKUP_EXPORT_PACKET_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "backup_evidence_alignment": evidence_alignment,
@@ -561,7 +662,9 @@ def build_summary(
             "export_cleanup_disabled_window_gap": export_cleanup_disabled_window_gap,
             "export_cleanup_disabled_window_candidate": export_cleanup_disabled_window_candidate,
             "docs_index": docs_index,
+            "backup_export_packet_current": backup_export_packet_current,
         },
+        "backup_export_packet_current": backup_export_packet_current,
         "cleanup_handoff_evidence_input": packet,
         "expected_artifact_class_evidence": expected_matrix,
         "still_missing_for_global_cleanup_handoff": [
@@ -638,6 +741,9 @@ def main() -> int:
         ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        backup_export_packet_summary=_read_json_if_exists(
+            CLEANUP_HANDOFF_BACKUP_EXPORT_PACKET_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
