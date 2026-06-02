@@ -95,7 +95,103 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
         "cutover_dependency_chain_ready": False,
         "broad_api_cutover_nonclaims_preserved": False,
     }
+    assert summary["broad_public_api_blocker_current_partial_progress"] == {
+        "broad_public_api_blocker_current_partial_progress_ready": False,
+        "broad_public_api_blocker_truth_ready": False,
+        "p0_p3_status_current_partial_progress_ready": False,
+        "p0_p3_status_truth_ready": False,
+        "phase5_blocker_current_partial_progress_ready": False,
+        "phase5_blocker_truth_ready": False,
+        "phase5_completion_still_blocked": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+        "remaining_flow_plan_still_approval_first_only": False,
+        "phase_e_g_gap_closure_still_blocked": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
+    }
     assert "readiness gate proof only" in summary["conclusion"]
+
+
+def _broad_public_api_blocker_partial_progress_summary():
+    return {
+        "stop_line": {
+            "broad_public_api_blocker_truth_ready": True,
+        },
+        "phase_f_readiness": {
+            "phase_f_broad_cutover_ready": False,
+            "leader_only_f3_cutover_allowed_now": False,
+        },
+        "p0_p3_status_current_partial_progress": {
+            "p0_p3_status_current_partial_progress_ready": True,
+            "p0_p3_status_truth_ready": True,
+            "phase5_blocker_current_partial_progress_ready": True,
+            "phase5_blocker_truth_ready": True,
+            "phase5_completion_still_blocked": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+            "remaining_flow_plan_still_approval_first_only": True,
+            "phase_e_g_gap_closure_still_blocked": True,
+        },
+    }
+
+
+def test_broad_public_api_blocker_partial_progress_is_gate_context_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        broad_public_api_blocker_partial_progress_summary=(
+            _broad_public_api_blocker_partial_progress_summary()
+        ),
+    )
+
+    assert summary["broad_public_api_blocker_current_partial_progress"] == {
+        "broad_public_api_blocker_current_partial_progress_ready": True,
+        "broad_public_api_blocker_truth_ready": True,
+        "p0_p3_status_current_partial_progress_ready": True,
+        "p0_p3_status_truth_ready": True,
+        "phase5_blocker_current_partial_progress_ready": True,
+        "phase5_blocker_truth_ready": True,
+        "phase5_completion_still_blocked": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+        "remaining_flow_plan_still_approval_first_only": True,
+        "phase_e_g_gap_closure_still_blocked": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
+    }
+    assert summary["broad_api_cutover_current"][
+        "broad_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is True
+
+
+def test_broad_public_api_blocker_partial_progress_rejects_f3_overclaim():
+    module = _load_module()
+    blocker_summary = _broad_public_api_blocker_partial_progress_summary()
+    blocker_summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] = True
+
+    summary = _summary(
+        module,
+        broad_public_api_blocker_partial_progress_summary=blocker_summary,
+    )
+
+    assert summary["broad_public_api_blocker_current_partial_progress"][
+        "phase_f_broad_cutover_still_blocked"
+    ] is False
+    assert summary["broad_public_api_blocker_current_partial_progress"][
+        "broad_public_api_blocker_current_partial_progress_ready"
+    ] is False
+    assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is True
 
 
 def _broad_api_cutover_summary(module, *, route_overrides=None, non_claims=None):

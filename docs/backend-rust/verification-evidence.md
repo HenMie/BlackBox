@@ -1876,7 +1876,10 @@ to confirm G008 broad `/api` readiness remains a gate proof rather than a
 traffic flip: Phase 1-6 prerequisite gate artifacts are present and
 machine-verifiable; all route-family rows keep rollback evidence, audit
 commands, stop-lines, and `cutover_ready=false`; the route-family matrix still
-passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` / Python.
+passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` / Python. It
+can also surface broad public API blocker current partial-progress context
+through `p0_p3_status_current_partial_progress` while broad public `/api`,
+storage/artifact ownership handoff, and Python retirement remain blocked.
 
 This verification maps broad API readiness gate truth only:
 
