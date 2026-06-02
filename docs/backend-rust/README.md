@@ -1275,8 +1275,8 @@ work:
    README/verification summary layers so the full replacement remaining-flow
    plan stays grounded as approval-first planning truth only, with the
    route-owner / storage sign-off row still pending. It can surface
-   `full_replacement_current_plan_truth_ready=true` and
-   `storage_artifact_partial_progress` as bounded
+   `full_replacement_current_plan_partial_progress` and
+   `full_replacement_current_plan_partial_progress_ready=true` as bounded
    runtime/storage/route-family prep context only, rather than drifting into
    completed Phase A/B gates, Gate B.5 closure, broad `/api` cutover,
    storage/artifact handoff, or Python-retirement claims.
