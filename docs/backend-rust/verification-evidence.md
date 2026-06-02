@@ -1596,8 +1596,11 @@ matrix must keep `phase_f_broad_cutover_ready=false` and
 remaining public route-family matrix and parity/rollback prep, not F3 broad
 `/api` owner flip. It can also surface P0-P3 status current partial-progress
 context through `phase5_blocker_current_partial_progress` as blocker burn-down
-context only while broad public `/api`, storage/artifact ownership handoff,
-and Python retirement remain blocked.
+context only with `broad_api_readiness_current_partial_progress_ready=true`,
+`broad_api_readiness_gate_truth_ready=true`,
+`phase_f_broad_cutover_still_blocked=true`, and
+`leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
+storage/artifact ownership handoff, and Python retirement remain blocked.
 
 This verification maps broad public `/api` blocker truth only:
 

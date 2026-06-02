@@ -1741,8 +1741,11 @@ work:
    runtime/scheduler, storage/artifact, and rollback gates close. It can also
    surface P0-P3 status current partial-progress context through
    `phase5_blocker_current_partial_progress` as blocker burn-down context only
-   while broad public `/api`, storage/artifact ownership handoff, and Python
-   retirement remain blocked.
+   with `broad_api_readiness_current_partial_progress_ready=true`,
+   `broad_api_readiness_gate_truth_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`, and
+   `leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
+   storage/artifact ownership handoff, and Python retirement remain blocked.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

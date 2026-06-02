@@ -94,6 +94,10 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
         "remaining_flow_plan_truth_ready": False,
         "full_replacement_current_plan_partial_progress_ready": False,
         "full_replacement_current_plan_truth_ready": False,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
         "storage_artifact_partial_progress_ready": False,
         "storage_artifact_handoff_still_blocked": False,
         "broad_public_api_cutover_still_blocked": False,
@@ -123,6 +127,10 @@ def _p0_p3_status_partial_progress_summary():
             "remaining_flow_plan_truth_ready": True,
             "full_replacement_current_plan_partial_progress_ready": True,
             "full_replacement_current_plan_truth_ready": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
             "storage_artifact_partial_progress_ready": True,
             "storage_artifact_handoff_still_blocked": True,
             "broad_public_api_cutover_still_blocked": True,
@@ -159,6 +167,10 @@ def test_p0_p3_status_partial_progress_is_blocker_context_only():
         "remaining_flow_plan_truth_ready": True,
         "full_replacement_current_plan_partial_progress_ready": True,
         "full_replacement_current_plan_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
         "storage_artifact_partial_progress_ready": True,
         "storage_artifact_handoff_still_blocked": True,
         "broad_public_api_cutover_still_blocked": True,
@@ -189,6 +201,25 @@ def test_p0_p3_status_partial_progress_rejects_cutover_overclaim():
     assert summary["p0_p3_status_current_partial_progress"][
         "p0_p3_status_current_partial_progress_ready"
     ] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
+
+
+def test_p0_p3_status_partial_progress_rejects_f3_cutover_overclaim():
+    module = _load_module()
+    p0_summary = _p0_p3_status_partial_progress_summary()
+    p0_summary["phase5_blocker_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
+    ] = False
+
+    summary = _summary(module, p0_p3_status_partial_progress_summary=p0_summary)
+
+    assert summary["p0_p3_status_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
+    ] is False
+    assert summary["p0_p3_status_current_partial_progress"][
+        "p0_p3_status_current_partial_progress_ready"
+    ] is False
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 

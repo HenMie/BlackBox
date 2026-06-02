@@ -29,7 +29,7 @@ BROAD_API_CUTOVER_CURRENT_SUMMARY = (
 P0_P3_STATUS_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "p0-p3-status-after-phase5-current-partial-progress"
+    / "p0-p3-after-phase5-blocker-broad-readiness-fields-v2"
     / "summary.json"
 )
 
@@ -1439,6 +1439,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Remaining public route-family work should stay in matrix/parity/rollback prep",
             "P0-P3 status current partial-progress context",
             "phase5_blocker_current_partial_progress",
+            "broad_api_readiness_current_partial_progress_ready=true",
+            "broad_api_readiness_gate_truth_ready=true",
+            "phase_f_broad_cutover_still_blocked=true",
+            "leader_only_f3_cutover_still_blocked=true",
             "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
         ),
     }
@@ -1470,6 +1474,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "remaining public route-family matrix and parity/rollback prep",
             "P0-P3 status current partial-progress context",
             "phase5_blocker_current_partial_progress",
+            "broad_api_readiness_current_partial_progress_ready=true",
+            "broad_api_readiness_gate_truth_ready=true",
+            "phase_f_broad_cutover_still_blocked=true",
+            "leader_only_f3_cutover_still_blocked=true",
             "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
         ),
         "keeps_broad_public_api_verification_nonclaims_explicit": _has_all(
@@ -1595,6 +1603,10 @@ def p0_p3_status_current_partial_progress_from_summary(
             "remaining_flow_plan_truth_ready": False,
             "full_replacement_current_plan_partial_progress_ready": False,
             "full_replacement_current_plan_truth_ready": False,
+            "broad_api_readiness_current_partial_progress_ready": False,
+            "broad_api_readiness_gate_truth_ready": False,
+            "phase_f_broad_cutover_still_blocked": False,
+            "leader_only_f3_cutover_still_blocked": False,
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
             "broad_public_api_cutover_still_blocked": False,
@@ -1643,6 +1655,18 @@ def p0_p3_status_current_partial_progress_from_summary(
     full_replacement_current_plan_truth_ready = (
         progress.get("full_replacement_current_plan_truth_ready") is True
     )
+    broad_api_readiness_current_partial_progress_ready = (
+        progress.get("broad_api_readiness_current_partial_progress_ready") is True
+    )
+    broad_api_readiness_gate_truth_ready = (
+        progress.get("broad_api_readiness_gate_truth_ready") is True
+    )
+    phase_f_broad_cutover_still_blocked = (
+        progress.get("phase_f_broad_cutover_still_blocked") is True
+    )
+    leader_only_f3_cutover_still_blocked = (
+        progress.get("leader_only_f3_cutover_still_blocked") is True
+    )
     storage_artifact_partial_progress_ready = (
         progress.get("storage_artifact_partial_progress_ready") is True
     )
@@ -1680,6 +1704,10 @@ def p0_p3_status_current_partial_progress_from_summary(
         and remaining_flow_plan_truth_ready
         and full_replacement_current_plan_partial_progress_ready
         and full_replacement_current_plan_truth_ready
+        and broad_api_readiness_current_partial_progress_ready
+        and broad_api_readiness_gate_truth_ready
+        and phase_f_broad_cutover_still_blocked
+        and leader_only_f3_cutover_still_blocked
         and storage_artifact_partial_progress_ready
         and storage_artifact_handoff_still_blocked
         and broad_public_api_cutover_still_blocked
@@ -1717,6 +1745,14 @@ def p0_p3_status_current_partial_progress_from_summary(
         ),
         "full_replacement_current_plan_truth_ready": (
             full_replacement_current_plan_truth_ready
+        ),
+        "broad_api_readiness_current_partial_progress_ready": (
+            broad_api_readiness_current_partial_progress_ready
+        ),
+        "broad_api_readiness_gate_truth_ready": broad_api_readiness_gate_truth_ready,
+        "phase_f_broad_cutover_still_blocked": phase_f_broad_cutover_still_blocked,
+        "leader_only_f3_cutover_still_blocked": (
+            leader_only_f3_cutover_still_blocked
         ),
         "storage_artifact_partial_progress_ready": storage_artifact_partial_progress_ready,
         "storage_artifact_handoff_still_blocked": storage_artifact_handoff_still_blocked,
