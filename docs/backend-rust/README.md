@@ -1254,11 +1254,16 @@ work:
    `remaining-flow-prd-execution.md`, and
    `remaining-flow-test-spec-execution.md`
    plus `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
-   `audit_backend_rust_phase5_completion_readiness_truth.py`, and the
+   `audit_backend_rust_phase5_completion_readiness_truth.py`,
+   `audit_backend_rust_full_replacement_current_plan_truth.py`, and the
    README/verification summary layers so the full replacement remaining-flow
    plan stays grounded as approval-first planning truth only, with the
-   route-owner / storage sign-off row still pending, rather than drifting into
-   completed Phase A/B gates, Gate B.5 closure, or Python-retirement claims.
+   route-owner / storage sign-off row still pending. It can surface
+   `full_replacement_current_plan_truth_ready=true` and
+   `storage_artifact_partial_progress` as bounded
+   runtime/storage/route-family prep context only, rather than drifting into
+   completed Phase A/B gates, Gate B.5 closure, broad `/api` cutover,
+   storage/artifact handoff, or Python-retirement claims.
 37b. `docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md`
    now turns the current Phase E blocker truth into an executable implementation
    board: per-artifact owner freeze first, then Rust write proof, old-owner

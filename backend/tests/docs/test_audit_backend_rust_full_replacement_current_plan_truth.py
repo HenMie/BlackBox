@@ -425,8 +425,8 @@ def test_readme_missing_current_plan_truth_index_fails_audit():
         backend_rust_readme=_replace_in_section(
             readme,
             "## Current execution addendum",
-            "`audit_backend_rust_full_replacement_current_plan_truth.py`",
-            "`removed_full_replacement_current_plan_truth.py`",
+            "39a. `audit_backend_rust_full_replacement_current_plan_truth.py` now audits",
+            "39a. `removed_full_replacement_current_plan_truth.py` now audits",
         ),
     )
 

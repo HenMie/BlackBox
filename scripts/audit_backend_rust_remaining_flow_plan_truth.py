@@ -40,6 +40,9 @@ BATCH_A_PACKET_HELPER = Path(
 REMAINING_FLOW_PLAN_CURRENT_SUMMARY = Path(
     ".omx/artifacts/remaining-flow-plan-truth-current/summary.json"
 )
+FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY = Path(
+    ".omx/artifacts/full-replacement-current-plan-status-after-current-plan-partial-progress/summary.json"
+)
 
 REMAINING_FLOW_STOP_LINE_KEYS = [
     "remaining_flow_ralplan_ready",
@@ -277,8 +280,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`remaining-flow-prd-execution.md`",
             "`remaining-flow-test-spec-execution.md`",
             "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
+            "`audit_backend_rust_full_replacement_current_plan_truth.py`",
             "approval-first planning truth only",
             "pending route-owner / storage sign-off row",
+            "full_replacement_current_plan_truth_ready=true",
+            "storage_artifact_partial_progress",
+            "bounded runtime/storage/route-family prep",
             "completed Phase A/B gates",
             "Gate B.5 closure",
             "Python-retirement claims",
@@ -323,8 +330,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "remaining-flow-prd-execution.md",
             "remaining-flow-test-spec-execution.md",
             "audit_backend_rust_route_owner_artifact_readiness_truth.py",
+            "audit_backend_rust_full_replacement_current_plan_truth.py",
             "approval-first planning truth only",
             "route-owner / storage sign-off row remains pending-state repo truth",
+            "full_replacement_current_plan_truth_ready=true",
+            "storage_artifact_partial_progress",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
         )
@@ -585,6 +595,74 @@ def remaining_flow_current_summary_gates(
     }
 
 
+def full_replacement_current_plan_partial_progress_from_summary(
+    full_replacement_current_plan_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(full_replacement_current_plan_summary, dict):
+        return {
+            "full_replacement_current_plan_partial_progress_ready": False,
+            "full_replacement_current_plan_truth_ready": False,
+            "storage_artifact_partial_progress_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "broad_public_api_cutover_still_blocked": False,
+            "python_retirement_still_blocked": False,
+            "safe_current_lane_still_bounded_prep": False,
+        }
+
+    stop_line = full_replacement_current_plan_summary.get("stop_line")
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    progress = full_replacement_current_plan_summary.get(
+        "storage_artifact_partial_progress"
+    )
+    if not isinstance(progress, dict):
+        progress = {}
+    conclusion = full_replacement_current_plan_summary.get("conclusion", "")
+    if not isinstance(conclusion, str):
+        conclusion = ""
+
+    current_plan_truth_ready = (
+        stop_line.get("full_replacement_current_plan_truth_ready") is True
+    )
+    storage_partial_ready = (
+        progress.get("storage_artifact_partial_progress_ready") is True
+    )
+    storage_still_blocked = (
+        progress.get("storage_artifact_handoff_still_blocked") is True
+    )
+    broad_api_still_blocked = (
+        progress.get("broad_public_api_cutover_still_blocked") is True
+    )
+    python_retirement_still_blocked = (
+        progress.get("python_retirement_still_blocked") is True
+    )
+    safe_current_lane = (
+        "Phase 0 truth freeze plus bounded runtime/storage/route-family prep"
+        in conclusion
+        and "not broad /api cutover" in conclusion
+    )
+
+    partial_progress_ready = (
+        current_plan_truth_ready
+        and storage_partial_ready
+        and storage_still_blocked
+        and broad_api_still_blocked
+        and python_retirement_still_blocked
+        and safe_current_lane
+    )
+    return {
+        "full_replacement_current_plan_partial_progress_ready": (
+            partial_progress_ready
+        ),
+        "full_replacement_current_plan_truth_ready": current_plan_truth_ready,
+        "storage_artifact_partial_progress_ready": storage_partial_ready,
+        "storage_artifact_handoff_still_blocked": storage_still_blocked,
+        "broad_public_api_cutover_still_blocked": broad_api_still_blocked,
+        "python_retirement_still_blocked": python_retirement_still_blocked,
+        "safe_current_lane_still_bounded_prep": safe_current_lane,
+    }
+
+
 def build_summary(
     *,
     remaining_flow_ralplan: str,
@@ -599,6 +677,7 @@ def build_summary(
     packet_examples: str,
     batch_a_packet_helper_script: str,
     remaining_flow_summary: dict[str, Any] | None = None,
+    full_replacement_current_plan_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
@@ -617,6 +696,11 @@ def build_summary(
     batch_a_packet_helper = audit_batch_a_packet_helper(batch_a_packet_helper_script)
     remaining_flow_current = remaining_flow_current_summary_gates(
         remaining_flow_summary
+    )
+    full_replacement_current_plan_partial_progress = (
+        full_replacement_current_plan_partial_progress_from_summary(
+            full_replacement_current_plan_summary
+        )
     )
 
     stop_line = {
@@ -678,6 +762,9 @@ def build_summary(
             "remaining_flow_plan_current_summary": display_path(
                 repo_path(REMAINING_FLOW_PLAN_CURRENT_SUMMARY)
             ),
+            "full_replacement_current_plan_partial_progress_summary": display_path(
+                repo_path(FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY)
+            ),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -692,8 +779,14 @@ def build_summary(
             "packet_examples": packet_examples_checks,
             "batch_a_packet_helper": batch_a_packet_helper,
             "remaining_flow_current": remaining_flow_current,
+            "full_replacement_current_plan_partial_progress": (
+                full_replacement_current_plan_partial_progress
+            ),
         },
         "remaining_flow_current": remaining_flow_current,
+        "full_replacement_current_plan_partial_progress": (
+            full_replacement_current_plan_partial_progress
+        ),
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -728,6 +821,9 @@ def main() -> int:
         batch_a_packet_helper_script=_read(repo_path(BATCH_A_PACKET_HELPER)),
         remaining_flow_summary=_read_json_if_exists(
             repo_path(REMAINING_FLOW_PLAN_CURRENT_SUMMARY)
+        ),
+        full_replacement_current_plan_summary=_read_json_if_exists(
+            repo_path(FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY)
         ),
     )
     summary_path = artifact_dir / "summary.json"

@@ -347,6 +347,7 @@ def audit_readme(content: str) -> dict[str, bool]:
     return {
         "readme_indexes_current_plan_truth_audit": _has_all(
             execution_addendum,
+            "39a. `audit_backend_rust_full_replacement_current_plan_truth.py` now audits",
             "`audit_backend_rust_full_replacement_current_plan_truth.py`",
             "`backend-full-rust-replacement-current-plan-20260505.md`",
             "`route-owner-manifest-v0.md`",

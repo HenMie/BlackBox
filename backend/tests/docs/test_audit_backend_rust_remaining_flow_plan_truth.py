@@ -134,6 +134,25 @@ def _remaining_flow_current_summary(
     }
 
 
+def _full_replacement_current_plan_summary() -> dict:
+    return {
+        "storage_artifact_partial_progress": {
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+        },
+        "stop_line": {
+            "full_replacement_current_plan_truth_ready": True,
+        },
+        "conclusion": (
+            "Full replacement current-plan truth is explicit and executable. "
+            "The safe current lane is Phase 0 truth freeze plus bounded "
+            "runtime/storage/route-family prep, not broad /api cutover."
+        ),
+    }
+
+
 def test_repo_remaining_flow_plan_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -161,6 +180,64 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "current_source_gates_preserved": False,
         "current_nonclaims_preserved": False,
     }
+    assert summary["full_replacement_current_plan_partial_progress"] == {
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "full_replacement_current_plan_truth_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+    }
+
+
+def test_full_replacement_current_plan_partial_progress_is_evidence_only():
+    module = _load_module()
+    ralplan = _read_repo_overlay(
+        Path("docs/backend-rust/remaining-flow-ralplan-20260331.md")
+    )
+    summary = _summary(
+        module,
+        remaining_flow_ralplan=ralplan.replace(
+            "采用 **approval-first + auth-aware domain-batched replacement**。",
+            "domain batching",
+            1,
+        ),
+        full_replacement_current_plan_summary=(
+            _full_replacement_current_plan_summary()
+        ),
+    )
+
+    assert summary["full_replacement_current_plan_partial_progress"] == {
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+    }
+    assert summary["stop_line"]["remaining_flow_ralplan_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_full_replacement_current_plan_partial_progress_rejects_broad_cutover_overclaim():
+    module = _load_module()
+    current_plan_summary = _full_replacement_current_plan_summary()
+    current_plan_summary["storage_artifact_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        full_replacement_current_plan_summary=current_plan_summary,
+    )
+
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "full_replacement_current_plan_partial_progress_ready"
+    ] is False
 
 
 def test_remaining_flow_current_summary_is_evidence_only_not_base_stop_line():
