@@ -1365,6 +1365,12 @@ Result:
   restore execution effects packet, same-effects Python rollback visibility
   packet, and no-dual / duplicate-closeout observation for the accepted upload
   effect paths; it cannot be satisfied by a standalone approval note.
+- PARTIAL CURRENT DEPENDENCY ROWS:
+  `partial_restore_signoff_dependency_rows_ready=true`,
+  `rust_restore_execution_effects_packet_ready=true`,
+  `same_effects_python_rollback_visibility_ready=true`, and
+  `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`.
+  These are partial prerequisites only, not external approver sign-off.
 - BLOCKED: `external_storage_signoff_for_restore_transfer_ready=false`.
 - BLOCKED: `external_storage_signoff_verdict_ready=false`.
 - BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.

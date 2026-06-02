@@ -62,9 +62,60 @@ def _summary(module, **overrides):
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
         "external_storage_signoff_summary": None,
+        "restore_execution_effects_packet_summary": None,
+        "same_effects_visibility_packet_summary": None,
+        "no_dual_closeout_observation_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
+
+
+def _common_nonclaims():
+    return [
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    ]
+
+
+def _execution_effects_summary():
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+        },
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _same_effects_visibility_summary():
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+        },
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _no_dual_closeout_summary():
+    return {
+        "stop_line": {
+            "queue_drain_no_dual_consumer_observation_ready": True,
+            "restore_executor_live_handoff_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        },
+        "non_claims": [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
 
 
 def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
@@ -84,6 +135,11 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "external_storage_signoff_for_restore_transfer_shape_ready": True,
         "external_storage_signoff_for_restore_transfer_ready": False,
         "external_storage_signoff_verdict_ready": False,
+        "partial_restore_signoff_dependency_rows_ready": False,
+        "official_restore_worker_image_proof_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
         "route_owner_manifest_restore_storage_flip_ready": False,
         "rollback_after_rust_restore_effects_ready": False,
         "restore_runtime_handoff_ready": False,
@@ -99,6 +155,61 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "does not prove external approver sign-off" in claim
         for claim in summary["non_claims"]
     )
+
+
+def test_current_packets_mark_partial_dependency_rows_without_signoff_claim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_execution_effects_summary(),
+        same_effects_visibility_packet_summary=_same_effects_visibility_summary(),
+        no_dual_closeout_observation_summary=_no_dual_closeout_summary(),
+    )
+
+    rows = summary["current_signoff_dependency_rows"]
+    assert {key: row["status"] for key, row in rows.items()} == {
+        "official_restore_worker_image_proof": "ready",
+        "rust_restore_execution_effects_packet": "ready",
+        "same_effects_python_rollback_visibility": "ready",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": "ready",
+    }
+    gates = summary["restore_external_storage_signoff_gates"]
+    assert gates["partial_restore_signoff_dependency_rows_ready"] is True
+    assert gates["official_restore_worker_image_proof_ready"] is True
+    assert gates["rust_restore_execution_effects_packet_ready"] is True
+    assert gates["same_effects_python_rollback_visibility_ready"] is True
+    assert (
+        gates["no_dual_consumer_or_duplicate_closeout_after_rollback_ready"] is True
+    )
+    assert gates["external_storage_signoff_for_restore_transfer_ready"] is False
+    assert gates["external_storage_signoff_verdict_ready"] is False
+    assert gates["route_owner_manifest_restore_storage_flip_ready"] is False
+    assert gates["rollback_after_rust_restore_effects_ready"] is False
+    assert gates["restore_runtime_handoff_ready"] is False
+    assert gates["storage_artifact_handoff_ready"] is False
+    assert gates["python_retirement_ready"] is False
+    assert rows["official_restore_worker_image_proof"]["evidence_scope"].endswith(
+        "not repo-target build/registry proof"
+    )
+
+
+def test_current_dependency_without_nonclaims_stays_missing():
+    module = _load_module()
+    execution_summary = _execution_effects_summary()
+    execution_summary["non_claims"] = [
+        "It does not prove rollback after Rust restore effects.",
+    ]
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=execution_summary,
+    )
+
+    rows = summary["current_signoff_dependency_rows"]
+    assert rows["official_restore_worker_image_proof"]["status"] == "missing"
+    assert rows["rust_restore_execution_effects_packet"]["status"] == "missing"
+    assert summary["restore_external_storage_signoff_gates"][
+        "partial_restore_signoff_dependency_rows_ready"
+    ] is False
 
 
 def _signoff_summary(*, non_claims: list[str] | None = None, verdict: dict | None = None):

@@ -478,7 +478,13 @@ work:
    closeout observation ref, fallback/orphan observations, remaining
    preconditions, and the route-owner manifest flip reference. This proves only
    `external_storage_signoff_for_restore_transfer_shape_ready=true`; it
-   deliberately keeps
+   can also report partial current dependency rows ready from the current
+   execution-effects, same-effects visibility, and no-dual closeout packets:
+   `partial_restore_signoff_dependency_rows_ready=true` with
+   `rust_restore_execution_effects_packet_ready=true`,
+   `same_effects_python_rollback_visibility_ready=true`, and
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`. These
+   rows are partial prerequisites only and deliberately keep
    `external_storage_signoff_for_restore_transfer_ready=false`,
    `external_storage_signoff_verdict_ready=false`, and
    `route_owner_manifest_restore_storage_flip_ready=false`. This is not
