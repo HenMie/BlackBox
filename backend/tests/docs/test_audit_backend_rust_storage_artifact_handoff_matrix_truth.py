@@ -63,9 +63,50 @@ def _summary(module, **overrides):
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
         "storage_artifact_handoff_summary": None,
+        "restore_execution_effects_packet_summary": None,
+        "same_effects_visibility_packet_summary": None,
+        "no_dual_closeout_observation_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
+
+
+def _common_nonclaims():
+    return [
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    ]
+
+
+def _execution_effects_summary():
+    return {
+        "stop_line": {"rust_restore_execution_effects_packet_ready": True},
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _same_effects_visibility_summary():
+    return {
+        "stop_line": {"same_effects_python_rollback_visibility_ready": True},
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _no_dual_closeout_summary():
+    return {
+        "stop_line": {
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        },
+        "non_claims": [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
 
 
 def test_repo_storage_artifact_handoff_matrix_truth_audit_is_ready():
@@ -87,6 +128,51 @@ def test_repo_storage_artifact_handoff_matrix_truth_audit_is_ready():
         "handoff_dependency_chain_ready": False,
         "storage_artifact_handoff_nonclaims_preserved": False,
     }
+    assert summary["restore_artifact_partial_prerequisites"][
+        "restore_artifact_partial_prerequisites_ready"
+    ] is False
+
+
+def test_current_restore_packets_mark_partial_prerequisites_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_execution_effects_summary(),
+        same_effects_visibility_packet_summary=_same_effects_visibility_summary(),
+        no_dual_closeout_observation_summary=_no_dual_closeout_summary(),
+    )
+
+    partial = summary["restore_artifact_partial_prerequisites"]
+    assert partial["restore_artifact_partial_prerequisites_ready"] is True
+    assert {key: row["status"] for key, row in partial["rows"].items()} == {
+        "rust_restore_execution_effects_packet": "ready",
+        "same_effects_python_rollback_visibility": "ready",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": "ready",
+    }
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+    assert any(
+        "do not prove storage/artifact handoff" in claim
+        for claim in partial["non_claims"]
+    )
+
+
+def test_current_restore_packet_without_nonclaims_stays_missing():
+    module = _load_module()
+    execution_summary = _execution_effects_summary()
+    execution_summary["non_claims"] = [
+        "It does not prove rollback after Rust restore effects.",
+    ]
+
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=execution_summary,
+    )
+
+    partial = summary["restore_artifact_partial_prerequisites"]
+    assert partial["rows"]["rust_restore_execution_effects_packet"]["status"] == "missing"
+    assert partial["restore_artifact_partial_prerequisites_ready"] is False
 
 
 def _storage_artifact_handoff_summary(

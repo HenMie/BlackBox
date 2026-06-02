@@ -37,6 +37,17 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/storage-artifact-handoff-current/summary.json"
 )
+RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
+    REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+)
+RESTORE_SAME_EFFECTS_VISIBILITY_PACKET = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
+)
+RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
+)
 
 EXPECTED_DOMAINS = [
     "export_artifact",
@@ -317,6 +328,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_artifact_handoff_matrix_truth.py`",
             "Phase E storage/artifact handoff matrix executable",
             "export/backup narrow acceptance progress below storage/artifact handoff",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "partial restore prerequisites only",
             "restore, upload/media/generated-image, and cleanup authority remain Python-owned",
         ),
         "keeps_storage_artifact_handoff_matrix_nonclaims_explicit": _has_all(
@@ -344,6 +357,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase-e-storage-artifact-handoff-20260411.md",
             "audit_backend_rust_storage_artifact_blocker_truth.py",
             "audit_backend_rust_cleanup_handoff_missing_primitives.py",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "rust_restore_execution_effects_packet_ready=true",
+            "same_effects_python_rollback_visibility_ready=true",
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true",
+            "partial restore prerequisites only",
         ),
         "keeps_storage_artifact_handoff_matrix_verification_nonclaims_explicit": _has_all(
             section,
@@ -419,6 +437,101 @@ def storage_artifact_handoff_summary_gates(
     }
 
 
+def _summary_nonclaims_include(
+    summary: dict[str, Any] | None,
+    *required_nonclaims: str,
+) -> bool:
+    if not isinstance(summary, dict):
+        return False
+    non_claims = " ".join(summary.get("non_claims", []))
+    return all(nonclaim in non_claims for nonclaim in required_nonclaims)
+
+
+def _summary_gate_ready(
+    summary: dict[str, Any] | None,
+    gate: str,
+    *,
+    required_nonclaims: tuple[str, ...],
+) -> bool:
+    if not isinstance(summary, dict):
+        return False
+    stop_line = summary.get("stop_line", {})
+    return (
+        isinstance(stop_line, dict)
+        and stop_line.get(gate) is True
+        and _summary_nonclaims_include(summary, *required_nonclaims)
+    )
+
+
+def _restore_prerequisite_row(
+    *,
+    ready: bool,
+    evidence_ref: Path,
+    ready_key: str,
+    evidence_scope: str,
+) -> dict[str, Any]:
+    return {
+        "ready": ready,
+        "status": "ready" if ready else "missing",
+        "ready_key": ready_key,
+        "evidence_ref": display_path(evidence_ref),
+        "evidence_scope": evidence_scope,
+    }
+
+
+def restore_artifact_partial_prerequisite_rows(
+    *,
+    restore_execution_effects_packet_summary: dict[str, Any] | None = None,
+    same_effects_visibility_packet_summary: dict[str, Any] | None = None,
+    no_dual_closeout_observation_summary: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    common_nonclaims = (
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    no_dual_nonclaims = (
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    return {
+        "rust_restore_execution_effects_packet": _restore_prerequisite_row(
+            ready=_summary_gate_ready(
+                restore_execution_effects_packet_summary,
+                "rust_restore_execution_effects_packet_ready",
+                required_nonclaims=common_nonclaims,
+            ),
+            evidence_ref=RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
+            ready_key="rust_restore_execution_effects_packet_ready",
+            evidence_scope="current Rust restore execution-effects packet only",
+        ),
+        "same_effects_python_rollback_visibility": _restore_prerequisite_row(
+            ready=_summary_gate_ready(
+                same_effects_visibility_packet_summary,
+                "same_effects_python_rollback_visibility_ready",
+                required_nonclaims=common_nonclaims,
+            ),
+            evidence_ref=RESTORE_SAME_EFFECTS_VISIBILITY_PACKET,
+            ready_key="same_effects_python_rollback_visibility_ready",
+            evidence_scope="current same-effects Python rollback visibility packet only",
+        ),
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": _restore_prerequisite_row(
+            ready=_summary_gate_ready(
+                no_dual_closeout_observation_summary,
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+                required_nonclaims=no_dual_nonclaims,
+            ),
+            evidence_ref=RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION,
+            ready_key="no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+            evidence_scope="current no-dual / duplicate-closeout observation only",
+        ),
+    }
+
+
 def build_summary(
     *,
     storage_handoff_contracts_rs: str,
@@ -434,6 +547,9 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     storage_artifact_handoff_summary: dict[str, Any] | None = None,
+    restore_execution_effects_packet_summary: dict[str, Any] | None = None,
+    same_effects_visibility_packet_summary: dict[str, Any] | None = None,
+    no_dual_closeout_observation_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_audit = audit_contract_catalog(
         storage_handoff_contracts_rs,
@@ -453,6 +569,12 @@ def build_summary(
     storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
         storage_artifact_handoff_summary
     )
+    restore_partial_rows = restore_artifact_partial_prerequisite_rows(
+        restore_execution_effects_packet_summary=restore_execution_effects_packet_summary,
+        same_effects_visibility_packet_summary=same_effects_visibility_packet_summary,
+        no_dual_closeout_observation_summary=no_dual_closeout_observation_summary,
+    )
+    restore_partial_ready = all(row["ready"] for row in restore_partial_rows.values())
 
     stop_line = {
         "storage_artifact_handoff_contract_catalog_ready": _ready(contract_audit),
@@ -497,6 +619,15 @@ def build_summary(
             "storage_artifact_handoff_current_summary": display_path(
                 STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
             ),
+            "restore_execution_effects_live_packet": display_path(
+                RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+            ),
+            "restore_same_effects_visibility_packet": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+            ),
+            "restore_no_dual_closeout_observation": display_path(
+                RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
+            ),
         },
         "details": {
             "storage_artifact_handoff_contract_catalog": contract_audit,
@@ -505,9 +636,19 @@ def build_summary(
             "readme": readme_audit,
             "verification_evidence": verification_audit,
             "storage_artifact_handoff_current": storage_artifact_handoff_current,
+            "restore_artifact_partial_prerequisites": restore_partial_rows,
         },
         "stop_line": stop_line,
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
+        "restore_artifact_partial_prerequisites": {
+            "restore_artifact_partial_prerequisites_ready": restore_partial_ready,
+            "rows": restore_partial_rows,
+            "non_claims": [
+                "Partial restore prerequisites do not prove storage/artifact handoff.",
+                "Partial restore prerequisites do not prove route-owner manifest storage flip.",
+                "Partial restore prerequisites do not prove Python retirement.",
+            ],
+        },
         "conclusion": conclusion,
     }
 
@@ -545,6 +686,15 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
+        ),
+        restore_execution_effects_packet_summary=_read_json_if_exists(
+            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+        ),
+        same_effects_visibility_packet_summary=_read_json_if_exists(
+            RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+        ),
+        no_dual_closeout_observation_summary=_read_json_if_exists(
+            RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
         ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)

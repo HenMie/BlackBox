@@ -1792,6 +1792,12 @@ export/backup narrow acceptance progress below handoff, while restore,
 upload/media/generated-image, and cleanup authority remain Python-owned beyond
 prep helpers; the cleanup row now records restore-stage and generated-image
 retention candidate coverage as prep evidence only.
+It also surfaces restore partial prerequisite rows:
+`restore_artifact_partial_prerequisites_ready=true`,
+`rust_restore_execution_effects_packet_ready=true`,
+`same_effects_python_rollback_visibility_ready=true`, and
+`no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
+partial restore prerequisites only, not storage/artifact ownership handoff.
 
 This verification maps storage/artifact handoff matrix truth only:
 

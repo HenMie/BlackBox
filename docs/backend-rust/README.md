@@ -2005,7 +2005,13 @@ work:
    Phase E storage/artifact handoff matrix executable before any owner-transfer
    claim. The matrix keeps export/backup narrow acceptance progress below
    storage/artifact handoff, while restore, upload/media/generated-image, and
-   cleanup authority remain Python-owned beyond prep helpers. This makes the
+   cleanup authority remain Python-owned beyond prep helpers. It can now also
+   surface restore partial prerequisite rows:
+   `restore_artifact_partial_prerequisites_ready=true` with
+   `rust_restore_execution_effects_packet_ready=true`,
+   `same_effects_python_rollback_visibility_ready=true`, and
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
+   partial restore prerequisites only and are not storage/artifact handoff. This makes the
    Phase E storage/artifact handoff matrix executable as blocker-burn-down prep
    only; the storage/artifact handoff matrix truth audit is **not** Phase E
    completion, **not** storage/artifact ownership handoff, **not** route-owner
