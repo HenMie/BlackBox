@@ -63,6 +63,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "phase5_completion_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -96,6 +97,13 @@ def test_repo_full_replacement_current_plan_truth_audit_is_ready():
         "python_retirement_stop_line_evidence_ready": False,
         "full_replacement_plan_dependency_chain_ready": False,
         "full_replacement_plan_nonclaims_preserved": False,
+    }
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": False,
+        "restore_artifact_partial_prerequisites_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
     }
 
 
@@ -144,6 +152,20 @@ def _current_plan_summary(
     }
 
 
+def _phase5_completion_summary():
+    return {
+        "storage_artifact_partial_progress": {
+            "storage_artifact_partial_progress_ready": True,
+            "restore_artifact_partial_prerequisites_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+        },
+        "readiness": {
+            "broad_public_api_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+    }
+
+
 def test_current_plan_summary_can_satisfy_current_evidence_gate_only():
     module = _load_module()
     summary = _summary(module, current_plan_summary=_current_plan_summary())
@@ -158,6 +180,41 @@ def test_current_plan_summary_can_satisfy_current_evidence_gate_only():
         "full_replacement_plan_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_storage_partial_progress_surfaces_without_broad_cutover_authorization():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_completion_summary=_phase5_completion_summary(),
+    )
+
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": True,
+        "restore_artifact_partial_prerequisites_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+    }
+    assert "not broad /api cutover" in summary["conclusion"]
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_storage_partial_progress_rejects_broad_cutover_overclaim():
+    module = _load_module()
+    phase5_summary = _phase5_completion_summary()
+    phase5_summary["readiness"]["broad_public_api_cutover_ready"] = True
+    summary = _summary(
+        module,
+        phase5_completion_summary=phase5_summary,
+    )
+
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_partial_progress_ready"
+    ] is True
+    assert summary["storage_artifact_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] is False
 
 
 def test_current_plan_summary_rejects_missing_broad_api_stop_evidence():

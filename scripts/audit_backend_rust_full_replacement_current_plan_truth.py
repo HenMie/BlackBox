@@ -41,6 +41,12 @@ FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts/full-replacement-current-plan-current/summary.json"
 )
+PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts"
+    / "phase5-completion-readiness-after-phase5-partial-progress-refresh"
+    / "summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -349,6 +355,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase-f-broad-api-cutover-20260411.md`",
             "Phase 0 truth freeze",
             "not F3 broad `/api` cutover authorization",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
         ),
         "readme_keeps_current_plan_nonclaims_explicit": _has_all(
             normalized,
@@ -382,6 +390,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rust/Cargo.toml",
             "rust/crates/api-shell/src/main.rs",
             "rust/crates/api-shell/src/app.rs",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
         ),
         "verification_keeps_current_plan_stop_line": _has_all(
             section,
@@ -473,6 +483,47 @@ def full_replacement_current_plan_gates(
     }
 
 
+def storage_artifact_partial_progress_from_phase5(
+    phase5_completion_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(phase5_completion_summary, dict):
+        return {
+            "storage_artifact_partial_progress_ready": False,
+            "restore_artifact_partial_prerequisites_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "broad_public_api_cutover_still_blocked": False,
+            "python_retirement_still_blocked": False,
+        }
+
+    progress = phase5_completion_summary.get("storage_artifact_partial_progress")
+    if not isinstance(progress, dict):
+        progress = {}
+    readiness = phase5_completion_summary.get("readiness")
+    if not isinstance(readiness, dict):
+        readiness = {}
+
+    partial_ready = (
+        progress.get("storage_artifact_partial_progress_ready") is True
+        and progress.get("restore_artifact_partial_prerequisites_ready") is True
+        and progress.get("storage_artifact_handoff_still_blocked") is True
+    )
+    return {
+        "storage_artifact_partial_progress_ready": partial_ready,
+        "restore_artifact_partial_prerequisites_ready": (
+            progress.get("restore_artifact_partial_prerequisites_ready") is True
+        ),
+        "storage_artifact_handoff_still_blocked": (
+            progress.get("storage_artifact_handoff_still_blocked") is True
+        ),
+        "broad_public_api_cutover_still_blocked": (
+            readiness.get("broad_public_api_cutover_ready") is False
+        ),
+        "python_retirement_still_blocked": (
+            readiness.get("python_retirement_ready") is False
+        ),
+    }
+
+
 def build_summary(
     *,
     current_plan: str,
@@ -494,6 +545,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     current_plan_summary: dict[str, Any] | None = None,
+    phase5_completion_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     plan_checks = audit_current_plan(current_plan)
     repo_checks = audit_repo_truth_sources(
@@ -518,6 +570,9 @@ def build_summary(
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
     current_plan_gates = full_replacement_current_plan_gates(current_plan_summary)
+    storage_artifact_partial_progress = (
+        storage_artifact_partial_progress_from_phase5(phase5_completion_summary)
+    )
 
     stop_line = {
         "current_plan_ready": all(plan_checks.values()),
@@ -571,6 +626,9 @@ def build_summary(
             "full_replacement_current_plan_summary": display_path(
                 FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
             ),
+            "phase5_completion_storage_partial_progress_summary": display_path(
+                PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            ),
         },
         "checks": {
             "current_plan": plan_checks,
@@ -579,8 +637,10 @@ def build_summary(
             "readme": readme_checks,
             "verification_evidence": verification_checks,
             "full_replacement_current_plan": current_plan_gates,
+            "storage_artifact_partial_progress": storage_artifact_partial_progress,
         },
         "full_replacement_current_plan": current_plan_gates,
+        "storage_artifact_partial_progress": storage_artifact_partial_progress,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -620,6 +680,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         current_plan_summary=_read_json_if_exists(
             FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
+        ),
+        phase5_completion_summary=_read_json_if_exists(
+            PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

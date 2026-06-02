@@ -3599,7 +3599,9 @@ to confirm `backend-full-rust-replacement-current-plan-20260505.md`,
 replacement plan grounded in current repo truth: Python remains the default
 public `/api` owner, Python FastAPI / TaskIQ / scheduler remain active,
 Rust public traffic remains narrow exceptions plus candidate/runtime prep, and
-Phase F F3 broad cutover remains blocked until runtime/scheduler,
+`storage_artifact_partial_progress` with
+`restore_artifact_partial_prerequisites_ready=true` remains storage blocker
+burn-down context only while Phase F F3 broad cutover remains blocked until runtime/scheduler,
 storage/artifact, route-family parity, approval, and rollback gates close.
 
 This verification maps the current full replacement plan truth only:
