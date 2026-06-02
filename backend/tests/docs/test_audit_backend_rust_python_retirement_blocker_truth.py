@@ -120,7 +120,7 @@ def test_phase5_completion_artifact_tracks_blocker_fields():
     assert module.PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "phase5-completion-after-phase-e-g-blocker-fields-v2"
+        / "phase5-completion-after-phase-e-g-blocker-fields-v3"
         / "summary.json"
     )
 
