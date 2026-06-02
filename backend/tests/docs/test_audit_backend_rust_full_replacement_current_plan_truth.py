@@ -131,6 +131,23 @@ def test_repo_full_replacement_current_plan_truth_audit_is_ready():
     }
 
 
+def test_upstream_partial_progress_artifacts_track_blocker_fields():
+    module = _load_module()
+
+    assert module.PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "phase5-completion-after-phase-e-g-blocker-fields-v2"
+        / "summary.json"
+    )
+    assert module.BROAD_API_READINESS_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "broad-api-readiness-after-broad-public-blocker-fields-v3"
+        / "broad-api-readiness-gate-truth-summary.json"
+    )
+
+
 def _current_plan_summary(
     *,
     broad_api_stop_line_evidence: dict | None = None,

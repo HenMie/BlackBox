@@ -47,13 +47,13 @@ FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY = (
 PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "phase5-completion-readiness-after-phase-e-g-current-plan-partial-progress"
+    / "phase5-completion-after-phase-e-g-blocker-fields-v2"
     / "summary.json"
 )
 BROAD_API_READINESS_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "broad-api-readiness-after-broad-public-blocker-fields-v2"
+    / "broad-api-readiness-after-broad-public-blocker-fields-v3"
     / "broad-api-readiness-gate-truth-summary.json"
 )
 
