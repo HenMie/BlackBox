@@ -1693,9 +1693,13 @@ work:
    handoff claims. It can also surface
    `phase_e_g_current_partial_progress`,
    `remaining_flow_plan_current_partial_progress`,
+   `phase5_completion_truth_ready=true`,
+   `phase_e_g_current_partial_progress_ready=true`,
    `remaining_flow_plan_truth_ready=true`, and
-   `full_replacement_current_plan_partial_progress_ready=true` as
-   approval-first planning truth only plus bounded
+   `full_replacement_current_plan_partial_progress_ready=true`,
+   `full_replacement_current_plan_truth_ready=true`, and
+   `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth
+   only plus bounded
    runtime/storage/route-family prep context only. It can also surface Phase 5
    `storage_artifact_partial_progress` with
    `restore_artifact_partial_prerequisites_ready=true`; that remains partial

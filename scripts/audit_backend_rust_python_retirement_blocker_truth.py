@@ -256,7 +256,11 @@ def audit_phase5_completion_readiness(content: str) -> dict[str, bool]:
             "Python retirement still blocked",
             "phase_e_g_current_partial_progress",
             "remaining_flow_plan_current_partial_progress",
+            "phase5_completion_truth_ready",
+            "phase_e_g_current_partial_progress_ready",
             "full_replacement_current_plan_partial_progress_ready",
+            "full_replacement_current_plan_truth_ready",
+            "phase_e_g_gap_closure_still_blocked",
             "approval-first planning truth only",
             "bounded runtime/storage/route-family prep context only",
         )
@@ -278,8 +282,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Phase 5 completion-readiness",
             "phase_e_g_current_partial_progress",
             "remaining_flow_plan_current_partial_progress",
+            "phase5_completion_truth_ready=true",
+            "phase_e_g_current_partial_progress_ready=true",
             "remaining_flow_plan_truth_ready=true",
             "full_replacement_current_plan_partial_progress_ready=true",
+            "full_replacement_current_plan_truth_ready=true",
+            "phase_e_g_gap_closure_still_blocked=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
             "approval-first planning truth only",
@@ -315,8 +323,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_phase5_completion_readiness_truth.py",
             "phase_e_g_current_partial_progress",
             "remaining_flow_plan_current_partial_progress",
+            "phase5_completion_truth_ready=true",
+            "phase_e_g_current_partial_progress_ready=true",
             "remaining_flow_plan_truth_ready=true",
             "full_replacement_current_plan_partial_progress_ready=true",
+            "full_replacement_current_plan_truth_ready=true",
+            "phase_e_g_gap_closure_still_blocked=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
             "approval-first planning truth only",
@@ -472,6 +484,7 @@ def phase5_current_partial_progress_from_summary(
             "remaining_flow_plan_current_partial_progress_ready": False,
             "remaining_flow_plan_truth_ready": False,
             "full_replacement_current_plan_partial_progress_ready": False,
+            "full_replacement_current_plan_truth_ready": False,
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
             "broad_public_api_cutover_still_blocked": False,
@@ -511,6 +524,9 @@ def phase5_current_partial_progress_from_summary(
     current_plan_partial_ready = (
         progress.get("full_replacement_current_plan_partial_progress_ready") is True
     )
+    current_plan_truth_ready = (
+        progress.get("full_replacement_current_plan_truth_ready") is True
+    )
     storage_partial_ready = (
         progress.get("storage_artifact_partial_progress_ready") is True
     )
@@ -539,6 +555,7 @@ def phase5_current_partial_progress_from_summary(
         and remaining_flow_partial_ready
         and remaining_flow_truth_ready
         and current_plan_partial_ready
+        and current_plan_truth_ready
         and storage_partial_ready
         and storage_still_blocked
         and broad_api_still_blocked
@@ -560,6 +577,7 @@ def phase5_current_partial_progress_from_summary(
         "full_replacement_current_plan_partial_progress_ready": (
             current_plan_partial_ready
         ),
+        "full_replacement_current_plan_truth_ready": current_plan_truth_ready,
         "storage_artifact_partial_progress_ready": storage_partial_ready,
         "storage_artifact_handoff_still_blocked": storage_still_blocked,
         "broad_public_api_cutover_still_blocked": broad_api_still_blocked,
