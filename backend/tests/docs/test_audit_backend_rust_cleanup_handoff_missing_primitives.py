@@ -69,6 +69,7 @@ def _summary(module, **overrides):
         "cleanup_handoff_summary": None,
         "export_cleanup_disabled_window_summary": None,
         "restore_handoff_summary": None,
+        "media_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -116,6 +117,14 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "restore_stage_swap_plan_current_ready": False,
         "restore_handoff_dependency_chain_ready": False,
         "restore_handoff_nonclaims_preserved": False,
+    }
+    assert summary["media_current_summary"] == {
+        "media_current_ready": False,
+        "metadata_list_exception_ready": False,
+        "candidate_write_helper_boundary_ready": False,
+        "route_family_storage_boundary_ready": False,
+        "media_dependency_chain_ready": False,
+        "media_nonclaims_preserved": False,
     }
     assert [item["id"] for item in summary["missing_primitives"]] == [
         "new_owner_writes_every_artifact_class",
@@ -541,6 +550,98 @@ def test_restore_handoff_current_summary_rejects_runtime_handoff_overclaim():
     assert summary["restore_handoff_current_summary"][
         "restore_handoff_evidence_current_ready"
     ] is False
+
+
+def _media_current_summary(
+    *,
+    metadata_list_exception: dict | None = None,
+    stop_line_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+) -> dict:
+    stop_line = {
+        "media_owner_truth_ready": True,
+        "broad_api_default_unchanged": True,
+        "route_family_cutover_blocked": True,
+        "storage_artifact_handoff_blocked": True,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    return {
+        "metadata_list_exception": metadata_list_exception
+        or {
+            "ready": True,
+            "evidence_ref": "media/metadata-list-exception.json",
+        },
+        "candidate_write_helper_boundary": {
+            "ready": True,
+            "evidence_ref": "media/candidate-write-helper-boundary.json",
+        },
+        "route_family_storage_boundary": {
+            "ready": True,
+            "evidence_ref": "media/route-family-storage-boundary.json",
+        },
+        "stop_line": stop_line,
+        "non_claims": non_claims
+        or [
+            "It does not prove image job runtime ownership handoff.",
+            (
+                "It does not prove generated-image MediaAsset / MessageMedia "
+                "ownership handoff."
+            ),
+            "It does not prove media upload/delete/file-serving ownership handoff.",
+            "It does not prove route-family-complete public media cutover.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_media_current_summary_is_evidence_only():
+    module = _load_module()
+    summary = _summary(module, media_summary=_media_current_summary())
+
+    assert summary["media_current_summary"] == {
+        "media_current_ready": True,
+        "metadata_list_exception_ready": True,
+        "candidate_write_helper_boundary_ready": True,
+        "route_family_storage_boundary_ready": True,
+        "media_dependency_chain_ready": True,
+        "media_nonclaims_preserved": True,
+    }
+    upload_evidence = summary["per_artifact_cleanup_evidence"][
+        "upload_media_generated_image"
+    ]
+    assert upload_evidence["artifact_class_cleanup_handoff_ready"] is False
+    assert upload_evidence["rust_write_ready"] is False
+    assert summary["proof_runner_supported"] is False
+
+
+def test_media_current_summary_rejects_missing_metadata_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        media_summary=_media_current_summary(
+            metadata_list_exception={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["media_current_summary"]["metadata_list_exception_ready"] is False
+    assert summary["media_current_summary"]["media_current_ready"] is False
+
+
+def test_media_current_summary_rejects_file_serving_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        media_summary=_media_current_summary(
+            non_claims=[
+                "Media metadata-list evidence proves media file-serving ownership handoff."
+            ],
+        ),
+    )
+
+    assert summary["media_current_summary"]["media_nonclaims_preserved"] is False
+    assert summary["media_current_summary"]["media_current_ready"] is False
 
 
 def test_cleanup_handoff_summary_can_make_future_runner_supported_only():
