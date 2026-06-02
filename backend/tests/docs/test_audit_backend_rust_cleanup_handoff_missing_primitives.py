@@ -70,6 +70,7 @@ def _summary(module, **overrides):
         "export_cleanup_disabled_window_summary": None,
         "restore_handoff_summary": None,
         "media_summary": None,
+        "cleanup_authority_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -125,6 +126,15 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "route_family_storage_boundary_ready": False,
         "media_dependency_chain_ready": False,
         "media_nonclaims_preserved": False,
+    }
+    assert summary["cleanup_authority_current_summary"] == {
+        "cleanup_authority_current_ready": False,
+        "old_python_cleaner_disabled_ready": False,
+        "rust_cleanup_execution_ready": False,
+        "path_and_same_user_confinement_ready": False,
+        "rollback_discoverability_ready": False,
+        "cleanup_authority_dependency_chain_ready": False,
+        "cleanup_authority_nonclaims_preserved": False,
     }
     assert [item["id"] for item in summary["missing_primitives"]] == [
         "new_owner_writes_every_artifact_class",
@@ -642,6 +652,115 @@ def test_media_current_summary_rejects_file_serving_overclaim():
 
     assert summary["media_current_summary"]["media_nonclaims_preserved"] is False
     assert summary["media_current_summary"]["media_current_ready"] is False
+
+
+def _cleanup_authority_current_summary(
+    *,
+    old_python_cleaner_disabled: dict | None = None,
+    path_and_same_user_confinement: dict | None = None,
+    stop_line_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+) -> dict:
+    evidence = {
+        "ready": True,
+        "evidence_ref": "cleanup-authority/evidence.json",
+    }
+    stop_line = {
+        "cleanup_authority_truth_ready": True,
+        "storage_compatibility_current_ready": True,
+        "storage_approval_current_ready": True,
+        "route_owner_manifest_storage_flip_ready": True,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    return {
+        "old_python_cleaner_disabled": old_python_cleaner_disabled or dict(evidence),
+        "rust_cleanup_execution": dict(evidence),
+        "path_and_same_user_confinement": path_and_same_user_confinement
+        or dict(evidence),
+        "rollback_discoverability": dict(evidence),
+        "stop_line": stop_line,
+        "non_claims": non_claims
+        or [
+            "It does not prove broad public /api cutover.",
+            "It does not prove storage/artifact ownership handoff by itself.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def test_cleanup_authority_current_summary_is_evidence_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(),
+    )
+
+    assert summary["cleanup_authority_current_summary"] == {
+        "cleanup_authority_current_ready": True,
+        "old_python_cleaner_disabled_ready": True,
+        "rust_cleanup_execution_ready": True,
+        "path_and_same_user_confinement_ready": True,
+        "rollback_discoverability_ready": True,
+        "cleanup_authority_dependency_chain_ready": True,
+        "cleanup_authority_nonclaims_preserved": True,
+    }
+    assert summary["per_artifact_cleanup_evidence"][
+        "global_cleanup_authority"
+    ]["old_cleanup_path_disabled_ready"] is False
+    assert summary["proof_runner_supported"] is False
+
+
+def test_cleanup_authority_current_summary_rejects_missing_old_cleaner_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(
+            old_python_cleaner_disabled={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["cleanup_authority_current_summary"][
+        "old_python_cleaner_disabled_ready"
+    ] is False
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_current_ready"
+    ] is False
+
+
+def test_cleanup_authority_current_summary_rejects_storage_dependency_gap():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(
+            stop_line_overrides={"storage_approval_current_ready": False}
+        ),
+    )
+
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_dependency_chain_ready"
+    ] is False
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_current_ready"
+    ] is False
+
+
+def test_cleanup_authority_current_summary_rejects_downstream_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(
+            non_claims=["Cleanup authority proves Python retirement."]
+        ),
+    )
+
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_nonclaims_preserved"
+    ] is False
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_current_ready"
+    ] is False
 
 
 def test_cleanup_handoff_summary_can_make_future_runner_supported_only():
