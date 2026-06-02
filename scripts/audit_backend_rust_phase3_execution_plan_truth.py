@@ -17,7 +17,7 @@ PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY = (
 FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "full-replacement-after-broad-readiness-current-partial-progress"
+    / "full-replacement-after-broad-readiness-blocker-fields-v2"
     / "summary.json"
 )
 

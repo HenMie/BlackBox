@@ -114,6 +114,17 @@ def test_repo_phase3_execution_plan_truth_audit_is_ready():
     }
 
 
+def test_full_replacement_partial_progress_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "full-replacement-after-broad-readiness-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _phase3_summary(
     *,
     prerequisite_ordering_evidence: dict | None = None,
