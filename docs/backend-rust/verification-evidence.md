@@ -1297,6 +1297,26 @@ Result:
 - BLOCKED: `restore_runtime_handoff_ready=false`,
   `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
 
+Current packet materialization commands:
+
+- `python3 scripts/run_backend_rust_restore_exact_route_rollback_event.py --output .omx/artifacts/restore-trigger-local-rollback-event-current/summary.json`
+- `python3 scripts/run_backend_rust_restore_handoff_runtime_probe.py --compose-project blackbox-rust-drill --artifacts-dir .omx/artifacts/restore-handoff-runtime-probe-for-no-dual-current-fixed --require-live-handoff`
+- `python3 scripts/materialize_backend_rust_restore_no_dual_closeout_observation_packet.py --output .omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json`
+- `python3 scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py --artifacts-dir .omx/artifacts/restore-no-dual-closeout-after-rollback-current-audit`
+
+Current packet result:
+
+- PASS: `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`.
+- PASS: `queue_drain_no_dual_consumer_observation_ready=true`.
+- PASS: `restore_executor_live_handoff_ready=true`.
+- STILL BLOCKED: `rollback_after_rust_restore_effects_ready=false`,
+  `restore_runtime_handoff_ready=false`, `storage_artifact_handoff_ready=false`,
+  and `python_retirement_ready=false`.
+- BOUNDARY: rollback event proves only exact scratch gateway
+  `/api/v1/data/restore` restore-trigger route rollback to Python while broad
+  `/api/` remains Python default; it does **not** prove public restore-trigger
+  enqueue routing or broad `/api` restore routing.
+
 This verification defines the no-dual / duplicate-closeout after rollback proof
 shape only:
 

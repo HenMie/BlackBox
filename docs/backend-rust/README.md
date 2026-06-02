@@ -436,6 +436,22 @@ work:
    `restore_executor_live_handoff_ready=false`. This is not live
    rollback-after-effects evidence, not restore runtime handoff, not
    storage/artifact handoff, and not Python retirement.
+   `run_backend_rust_restore_exact_route_rollback_event.py` can now render the
+   current gateway config into the scratch gateway, temporarily roll only exact
+   `/api/v1/data/restore` from Rust to Python, verify broad `/api/` still points
+   at the Python default upstream, reload nginx, and restore the scratch gateway
+   config. `materialize_backend_rust_restore_no_dual_closeout_observation_packet.py`
+   then binds that rollback event with the current restore execution-effects
+   packet, same-effects visibility packet, runtime no-dual probe, and AsyncJob
+   closeout row into
+   `.omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json`.
+   The current packet flips only
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`,
+   `queue_drain_no_dual_consumer_observation_ready=true`, and
+   `restore_executor_live_handoff_ready=true`; it still keeps
+   `rollback_after_rust_restore_effects_ready=false`,
+   `restore_runtime_handoff_ready=false`,
+   `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
 3l. `audit_backend_rust_restore_external_storage_signoff_truth.py` now makes
    the restore external storage sign-off proof shape explicit. It ties the
    restore row in `storage_artifact_handoff_contracts.json`,
