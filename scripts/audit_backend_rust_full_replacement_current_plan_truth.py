@@ -41,10 +41,10 @@ FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts/full-replacement-current-plan-current/summary.json"
 )
-PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY = (
+PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "phase5-completion-readiness-after-phase5-partial-progress-refresh"
+    / "phase5-completion-readiness-after-phase-e-g-current-plan-partial-progress"
     / "summary.json"
 )
 
@@ -356,8 +356,15 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase-f-broad-api-cutover-20260411.md`",
             "Phase 0 truth freeze",
             "not F3 broad `/api` cutover authorization",
+            "`full_replacement_current_plan_partial_progress`",
+            "`phase5_completion_truth_ready=true`",
+            "`phase_e_g_current_partial_progress_ready=true`",
+            "`remaining_flow_plan_current_partial_progress_ready=true`",
+            "`remaining_flow_plan_truth_ready=true`",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
+            "approval-first planning truth only",
+            "bounded runtime/storage/route-family prep context only",
         ),
         "readme_keeps_current_plan_nonclaims_explicit": _has_all(
             normalized,
@@ -391,8 +398,15 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rust/Cargo.toml",
             "rust/crates/api-shell/src/main.rs",
             "rust/crates/api-shell/src/app.rs",
+            "full_replacement_current_plan_partial_progress",
+            "phase5_completion_truth_ready=true",
+            "phase_e_g_current_partial_progress_ready=true",
+            "remaining_flow_plan_current_partial_progress_ready=true",
+            "remaining_flow_plan_truth_ready=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
+            "approval-first planning truth only",
+            "bounded runtime/storage/route-family prep context only",
         ),
         "verification_keeps_current_plan_stop_line": _has_all(
             section,
@@ -525,6 +539,134 @@ def storage_artifact_partial_progress_from_phase5(
     }
 
 
+def full_replacement_current_plan_partial_progress_from_phase5(
+    phase5_completion_summary: dict[str, Any] | None,
+    *,
+    full_replacement_current_plan_truth_ready: bool,
+) -> dict[str, bool]:
+    if not isinstance(phase5_completion_summary, dict):
+        return {
+            "full_replacement_current_plan_partial_progress_ready": False,
+            "full_replacement_current_plan_truth_ready": (
+                full_replacement_current_plan_truth_ready
+            ),
+            "phase5_completion_truth_ready": False,
+            "phase_e_g_current_partial_progress_ready": False,
+            "phase_e_g_gap_truth_ready": False,
+            "remaining_flow_plan_current_partial_progress_ready": False,
+            "remaining_flow_plan_truth_ready": False,
+            "storage_artifact_partial_progress_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "broad_public_api_cutover_still_blocked": False,
+            "python_retirement_still_blocked": False,
+            "safe_current_lane_still_bounded_prep": False,
+            "remaining_flow_plan_still_approval_first_only": False,
+            "phase_e_g_gap_closure_still_blocked": False,
+        }
+
+    stop_line = phase5_completion_summary.get("stop_line")
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    progress = phase5_completion_summary.get("phase_e_g_current_partial_progress")
+    if not isinstance(progress, dict):
+        progress = {}
+    storage_progress = phase5_completion_summary.get("storage_artifact_partial_progress")
+    if not isinstance(storage_progress, dict):
+        storage_progress = {}
+    readiness = phase5_completion_summary.get("readiness")
+    if not isinstance(readiness, dict):
+        readiness = {}
+
+    phase5_completion_truth_ready = (
+        stop_line.get("phase5_completion_truth_ready") is True
+    )
+    phase_e_g_current_partial_progress_ready = (
+        progress.get("phase_e_g_current_partial_progress_ready") is True
+    )
+    phase_e_g_gap_truth_ready = progress.get("phase_e_g_gap_truth_ready") is True
+    remaining_flow_plan_current_partial_progress_ready = (
+        progress.get("remaining_flow_plan_current_partial_progress_ready") is True
+    )
+    remaining_flow_plan_truth_ready = (
+        progress.get("remaining_flow_plan_truth_ready") is True
+    )
+    storage_artifact_partial_progress_ready = (
+        storage_progress.get("storage_artifact_partial_progress_ready") is True
+    )
+    storage_artifact_handoff_still_blocked = (
+        storage_progress.get("storage_artifact_handoff_still_blocked") is True
+    )
+    broad_public_api_cutover_still_blocked = (
+        progress.get("broad_public_api_cutover_still_blocked") is True
+        and readiness.get("broad_public_api_cutover_ready") is False
+    )
+    python_retirement_still_blocked = (
+        progress.get("python_retirement_still_blocked") is True
+        and readiness.get("python_retirement_ready") is False
+    )
+    safe_current_lane_still_bounded_prep = (
+        progress.get("safe_current_lane_still_bounded_prep") is True
+    )
+    remaining_flow_plan_still_approval_first_only = (
+        progress.get("remaining_flow_plan_still_approval_first_only") is True
+    )
+    phase_e_g_gap_closure_still_blocked = (
+        progress.get("phase_e_g_gap_closure_still_blocked") is True
+    )
+
+    partial_progress_ready = (
+        full_replacement_current_plan_truth_ready
+        and phase5_completion_truth_ready
+        and phase_e_g_current_partial_progress_ready
+        and phase_e_g_gap_truth_ready
+        and remaining_flow_plan_current_partial_progress_ready
+        and remaining_flow_plan_truth_ready
+        and storage_artifact_partial_progress_ready
+        and storage_artifact_handoff_still_blocked
+        and broad_public_api_cutover_still_blocked
+        and python_retirement_still_blocked
+        and safe_current_lane_still_bounded_prep
+        and remaining_flow_plan_still_approval_first_only
+        and phase_e_g_gap_closure_still_blocked
+    )
+    return {
+        "full_replacement_current_plan_partial_progress_ready": (
+            partial_progress_ready
+        ),
+        "full_replacement_current_plan_truth_ready": (
+            full_replacement_current_plan_truth_ready
+        ),
+        "phase5_completion_truth_ready": phase5_completion_truth_ready,
+        "phase_e_g_current_partial_progress_ready": (
+            phase_e_g_current_partial_progress_ready
+        ),
+        "phase_e_g_gap_truth_ready": phase_e_g_gap_truth_ready,
+        "remaining_flow_plan_current_partial_progress_ready": (
+            remaining_flow_plan_current_partial_progress_ready
+        ),
+        "remaining_flow_plan_truth_ready": remaining_flow_plan_truth_ready,
+        "storage_artifact_partial_progress_ready": (
+            storage_artifact_partial_progress_ready
+        ),
+        "storage_artifact_handoff_still_blocked": (
+            storage_artifact_handoff_still_blocked
+        ),
+        "broad_public_api_cutover_still_blocked": (
+            broad_public_api_cutover_still_blocked
+        ),
+        "python_retirement_still_blocked": python_retirement_still_blocked,
+        "safe_current_lane_still_bounded_prep": (
+            safe_current_lane_still_bounded_prep
+        ),
+        "remaining_flow_plan_still_approval_first_only": (
+            remaining_flow_plan_still_approval_first_only
+        ),
+        "phase_e_g_gap_closure_still_blocked": (
+            phase_e_g_gap_closure_still_blocked
+        ),
+    }
+
+
 def build_summary(
     *,
     current_plan: str,
@@ -583,6 +725,14 @@ def build_summary(
         "verification_evidence_ready": all(verification_checks.values()),
     }
     stop_line["full_replacement_current_plan_truth_ready"] = all(stop_line.values())
+    full_replacement_current_plan_partial_progress = (
+        full_replacement_current_plan_partial_progress_from_phase5(
+            phase5_completion_summary,
+            full_replacement_current_plan_truth_ready=stop_line[
+                "full_replacement_current_plan_truth_ready"
+            ],
+        )
+    )
 
     failing = [
         name
@@ -627,8 +777,8 @@ def build_summary(
             "full_replacement_current_plan_summary": display_path(
                 FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
             ),
-            "phase5_completion_storage_partial_progress_summary": display_path(
-                PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            "phase5_completion_current_partial_progress_summary": display_path(
+                PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY
             ),
         },
         "checks": {
@@ -638,9 +788,15 @@ def build_summary(
             "readme": readme_checks,
             "verification_evidence": verification_checks,
             "full_replacement_current_plan": current_plan_gates,
+            "full_replacement_current_plan_partial_progress": (
+                full_replacement_current_plan_partial_progress
+            ),
             "storage_artifact_partial_progress": storage_artifact_partial_progress,
         },
         "full_replacement_current_plan": current_plan_gates,
+        "full_replacement_current_plan_partial_progress": (
+            full_replacement_current_plan_partial_progress
+        ),
         "storage_artifact_partial_progress": storage_artifact_partial_progress,
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -683,7 +839,7 @@ def main() -> int:
             FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
         ),
         phase5_completion_summary=_read_json_if_exists(
-            PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

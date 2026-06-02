@@ -1752,10 +1752,18 @@ work:
    scheduler entrypoints, and Rust API shell entrypoints so the new full-Rust
    replacement plan stays grounded as Phase 0 truth freeze plus bounded
    runtime/storage/route-family prep only, not F3 broad `/api` cutover
-   authorization. It can surface `storage_artifact_partial_progress` with
+   authorization. It can also surface
+   `full_replacement_current_plan_partial_progress` with
+   `phase5_completion_truth_ready=true`,
+   `phase_e_g_current_partial_progress_ready=true`,
+   `remaining_flow_plan_current_partial_progress_ready=true`, and
+   `remaining_flow_plan_truth_ready=true` as approval-first planning truth only
+   plus bounded runtime/storage/route-family prep context only. It can surface
+   `storage_artifact_partial_progress` with
    `restore_artifact_partial_prerequisites_ready=true` as storage blocker
-   burn-down context only while broad `/api` and Python retirement remain
-   blocked. The full replacement current-plan truth audit is **not**
+   burn-down context only while broad `/api`, storage/artifact ownership
+   handoff, and Python retirement remain blocked. The full replacement
+   current-plan truth audit is **not**
    broad public `/api` cutover, **not** storage/artifact ownership handoff,
    **not** runtime/scheduler handoff, **not** Phase 5 decommission, and
    **not** Python retirement.
