@@ -23,7 +23,7 @@ BROAD_API_CUTOVER_CURRENT_SUMMARY = (
 BROAD_PUBLIC_API_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "broad-public-api-after-p0-p3-current-partial-progress"
+    / "broad-public-api-after-p0-p3-broad-readiness-fields-v2"
     / "summary.json"
 )
 
@@ -409,6 +409,8 @@ def broad_public_api_blocker_current_partial_progress_from_summary(
             "safe_current_lane_still_bounded_prep": False,
             "remaining_flow_plan_still_approval_first_only": False,
             "phase_e_g_gap_closure_still_blocked": False,
+            "broad_api_readiness_current_partial_progress_ready": False,
+            "broad_api_readiness_gate_truth_ready": False,
             "phase_f_broad_cutover_still_blocked": False,
             "leader_only_f3_cutover_still_blocked": False,
         }
@@ -460,11 +462,19 @@ def broad_public_api_blocker_current_partial_progress_from_summary(
     phase_e_g_gap_closure_still_blocked = (
         progress.get("phase_e_g_gap_closure_still_blocked") is True
     )
+    broad_api_readiness_current_partial_progress_ready = (
+        progress.get("broad_api_readiness_current_partial_progress_ready") is True
+    )
+    broad_api_readiness_gate_truth_ready = (
+        progress.get("broad_api_readiness_gate_truth_ready") is True
+    )
     phase_f_broad_cutover_still_blocked = (
-        phase_f.get("phase_f_broad_cutover_ready") is False
+        progress.get("phase_f_broad_cutover_still_blocked") is True
+        and phase_f.get("phase_f_broad_cutover_ready") is False
     )
     leader_only_f3_cutover_still_blocked = (
-        phase_f.get("leader_only_f3_cutover_allowed_now") is False
+        progress.get("leader_only_f3_cutover_still_blocked") is True
+        and phase_f.get("leader_only_f3_cutover_allowed_now") is False
     )
 
     partial_progress_ready = (
@@ -481,6 +491,8 @@ def broad_public_api_blocker_current_partial_progress_from_summary(
         and safe_current_lane_still_bounded_prep
         and remaining_flow_plan_still_approval_first_only
         and phase_e_g_gap_closure_still_blocked
+        and broad_api_readiness_current_partial_progress_ready
+        and broad_api_readiness_gate_truth_ready
         and phase_f_broad_cutover_still_blocked
         and leader_only_f3_cutover_still_blocked
     )
@@ -519,6 +531,10 @@ def broad_public_api_blocker_current_partial_progress_from_summary(
         "phase_e_g_gap_closure_still_blocked": (
             phase_e_g_gap_closure_still_blocked
         ),
+        "broad_api_readiness_current_partial_progress_ready": (
+            broad_api_readiness_current_partial_progress_ready
+        ),
+        "broad_api_readiness_gate_truth_ready": broad_api_readiness_gate_truth_ready,
         "phase_f_broad_cutover_still_blocked": (
             phase_f_broad_cutover_still_blocked
         ),
@@ -604,6 +620,10 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "not Python retirement",
             "broad public API blocker current partial-progress context",
             "p0_p3_status_current_partial_progress",
+            "broad_api_readiness_current_partial_progress_ready=true",
+            "broad_api_readiness_gate_truth_ready=true",
+            "phase_f_broad_cutover_still_blocked=true",
+            "leader_only_f3_cutover_still_blocked=true",
             "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
         ),
         "verification_indexes_broad_api_readiness_gate_truth_command": _has_all(
@@ -625,6 +645,10 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             verification_normalized,
             "broad public API blocker current partial-progress context",
             "p0_p3_status_current_partial_progress",
+            "broad_api_readiness_current_partial_progress_ready=true",
+            "broad_api_readiness_gate_truth_ready=true",
+            "phase_f_broad_cutover_still_blocked=true",
+            "leader_only_f3_cutover_still_blocked=true",
             "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
         ),
     }

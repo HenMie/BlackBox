@@ -2184,8 +2184,11 @@ work:
    storage/artifact ownership handoff, not runtime/scheduler handoff, and not
    Python retirement. It can also surface broad public API blocker current
    partial-progress context through `p0_p3_status_current_partial_progress`
-   while broad public `/api`, storage/artifact ownership handoff, and Python
-   retirement remain blocked.
+   with `broad_api_readiness_current_partial_progress_ready=true`,
+   `broad_api_readiness_gate_truth_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`, and
+   `leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
+   storage/artifact ownership handoff, and Python retirement remain blocked.
 40. `audit_backend_rust_public_route_family_matrix_truth.py` now makes the
    remaining public route-family migration matrix executable before any
    owner-transfer claim. The matrix keeps auth, exact error-report create, token usage read/manual aggregate, user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, backup public-read GETs, exact export trigger/download, exact backup trigger, and exact restore trigger as hybrid exceptions while character create/update, provider/model/prompt/settings residual write routes, sticker auto-tag, MediaAsset storage ownership, memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, and residual admin write/cleanup worker/runtime routes remain Python-owned outside their current hybrid exceptions or prep-only sidecars, while character list/detail GET/OPTIONS plus exact DELETE are now a rollback-scoped read-only hybrid exception and exact character DELETE is gateway-routed to Rust, conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned. Memory GET/OPTIONS reads plus exact vector-clear DELETE are now gateway-routed to Rust for vector list/page/detail, table-scheme list, table-fill scheme list, and vector clear via

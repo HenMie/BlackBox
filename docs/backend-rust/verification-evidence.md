@@ -1885,7 +1885,11 @@ machine-verifiable; all route-family rows keep rollback evidence, audit
 commands, stop-lines, and `cutover_ready=false`; the route-family matrix still
 passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` / Python. It
 can also surface broad public API blocker current partial-progress context
-through `p0_p3_status_current_partial_progress` while broad public `/api`,
+through `p0_p3_status_current_partial_progress` with
+`broad_api_readiness_current_partial_progress_ready=true`,
+`broad_api_readiness_gate_truth_ready=true`,
+`phase_f_broad_cutover_still_blocked=true`, and
+`leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
 storage/artifact ownership handoff, and Python retirement remain blocked.
 
 This verification maps broad API readiness gate truth only:

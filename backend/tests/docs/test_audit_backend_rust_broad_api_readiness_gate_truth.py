@@ -110,6 +110,8 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
         "safe_current_lane_still_bounded_prep": False,
         "remaining_flow_plan_still_approval_first_only": False,
         "phase_e_g_gap_closure_still_blocked": False,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
         "phase_f_broad_cutover_still_blocked": False,
         "leader_only_f3_cutover_still_blocked": False,
     }
@@ -138,6 +140,10 @@ def _broad_public_api_blocker_partial_progress_summary():
             "safe_current_lane_still_bounded_prep": True,
             "remaining_flow_plan_still_approval_first_only": True,
             "phase_e_g_gap_closure_still_blocked": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
         },
     }
 
@@ -166,6 +172,8 @@ def test_broad_public_api_blocker_partial_progress_is_gate_context_only():
         "safe_current_lane_still_bounded_prep": True,
         "remaining_flow_plan_still_approval_first_only": True,
         "phase_e_g_gap_closure_still_blocked": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
         "phase_f_broad_cutover_still_blocked": True,
         "leader_only_f3_cutover_still_blocked": True,
     }
@@ -187,6 +195,27 @@ def test_broad_public_api_blocker_partial_progress_rejects_f3_overclaim():
 
     assert summary["broad_public_api_blocker_current_partial_progress"][
         "phase_f_broad_cutover_still_blocked"
+    ] is False
+    assert summary["broad_public_api_blocker_current_partial_progress"][
+        "broad_public_api_blocker_current_partial_progress_ready"
+    ] is False
+    assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is True
+
+
+def test_broad_public_api_blocker_partial_progress_rejects_missing_f3_blocker_field():
+    module = _load_module()
+    blocker_summary = _broad_public_api_blocker_partial_progress_summary()
+    blocker_summary["p0_p3_status_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
+    ] = False
+
+    summary = _summary(
+        module,
+        broad_public_api_blocker_partial_progress_summary=blocker_summary,
+    )
+
+    assert summary["broad_public_api_blocker_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
     ] is False
     assert summary["broad_public_api_blocker_current_partial_progress"][
         "broad_public_api_blocker_current_partial_progress_ready"
