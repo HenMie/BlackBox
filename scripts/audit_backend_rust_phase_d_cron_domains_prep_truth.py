@@ -14,6 +14,9 @@ MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 PHASE_D_PREP_DOC = REPO_ROOT / "docs/backend-rust/phase-d-cron-domains-prep-20260412.md"
+PHASE_D_CRON_DOMAINS_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-d-cron-domains-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -45,6 +48,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -138,7 +150,90 @@ def audit_prep_doc(content: str) -> dict[str, bool]:
     }
 
 
-def build_summary(*, taskiq_scheduler: str, backup_service: str, moments_service: str, diary_service: str, job_semantics_adr: str, phase_d_prep_doc: str) -> dict[str, Any]:
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase_d_cron_domains_current_gates(
+    cron_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not cron_summary:
+        return {
+            "phase_d_cron_domains_current_ready": False,
+            "moments_uniqueness_evidence_ready": False,
+            "diary_uniqueness_evidence_ready": False,
+            "backup_uniqueness_evidence_ready": False,
+            "scheduler_boundary_evidence_ready": False,
+            "cron_dependency_chain_ready": False,
+            "cron_nonclaims_preserved": False,
+        }
+
+    moments_ready = _evidence_ref_ready(
+        cron_summary.get("moments_uniqueness_evidence")
+    )
+    diary_ready = _evidence_ref_ready(
+        cron_summary.get("diary_uniqueness_evidence")
+    )
+    backup_ready = _evidence_ref_ready(
+        cron_summary.get("backup_uniqueness_evidence")
+    )
+    scheduler_ready = _evidence_ref_ready(
+        cron_summary.get("scheduler_boundary_evidence")
+    )
+
+    stop_line = cron_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase_d_cron_domains_prep_truth_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is False
+        and stop_line.get("python_scheduler_shutdown_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(cron_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not cron runtime ownership handoff" in non_claims
+        and "not scheduler ownership handoff" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        moments_ready
+        and diary_ready
+        and backup_ready
+        and scheduler_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_d_cron_domains_current_ready": current_ready,
+        "moments_uniqueness_evidence_ready": moments_ready,
+        "diary_uniqueness_evidence_ready": diary_ready,
+        "backup_uniqueness_evidence_ready": backup_ready,
+        "scheduler_boundary_evidence_ready": scheduler_ready,
+        "cron_dependency_chain_ready": dependency_ready,
+        "cron_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
+def build_summary(
+    *,
+    taskiq_scheduler: str,
+    backup_service: str,
+    moments_service: str,
+    diary_service: str,
+    job_semantics_adr: str,
+    phase_d_prep_doc: str,
+    cron_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     source_checks = audit_sources(
         taskiq_scheduler=taskiq_scheduler,
         backup_service=backup_service,
@@ -147,6 +242,7 @@ def build_summary(*, taskiq_scheduler: str, backup_service: str, moments_service
         job_semantics_adr=job_semantics_adr,
     )
     doc_checks = audit_prep_doc(phase_d_prep_doc)
+    cron_current = phase_d_cron_domains_current_gates(cron_summary)
 
     stop_line = {
         "sources_ready": all(source_checks.values()),
@@ -179,9 +275,13 @@ def build_summary(*, taskiq_scheduler: str, backup_service: str, moments_service
             "diary_service": display_path(DIARY_SERVICE),
             "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
+            "phase_d_cron_domains_current_summary": display_path(
+                PHASE_D_CRON_DOMAINS_CURRENT_SUMMARY
+            ),
         },
         "source_checks": source_checks,
         "doc_checks": doc_checks,
+        "phase_d_cron_domains_current": cron_current,
         "stop_line": stop_line,
         "candidate_ordering": candidate_ordering,
         "landed_anchor": landed_anchor,
@@ -209,6 +309,7 @@ def main() -> int:
         diary_service=_read(DIARY_SERVICE),
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
+        cron_summary=_read_json_if_exists(PHASE_D_CRON_DOMAINS_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
