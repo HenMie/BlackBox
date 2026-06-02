@@ -1243,11 +1243,14 @@ work:
    required before any Rust production-write ownership.
    `audit_backend_rust_full_replacement_current_plan_truth.py` keeps
    `full_replacement_current_plan_partial_progress` plus
-   `full_replacement_current_plan_partial_progress_ready=true` explicit as
-   bounded runtime/storage/route-family prep context only. This keeps the
-   README entry truthful: the main execution addendum stays grounded as
-   prerequisite ordering and blocker framing only beneath the executable
-   storage/artifact blocker decomposition and the still-pending route-owner /
+   `full_replacement_current_plan_partial_progress_ready=true`,
+   `broad_api_readiness_current_partial_progress_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`, and
+   `leader_only_f3_cutover_still_blocked=true` explicit as bounded
+   runtime/storage/route-family prep context only. This keeps the README entry
+   truthful: the main execution addendum stays grounded as prerequisite
+   ordering and blocker framing only beneath the executable storage/artifact
+   blocker decomposition and the still-pending route-owner /
    storage sign-off row rather than drifting into approved Phase 3 cutover or
    Python-retirement claims.
 37a. `audit_backend_rust_phase_e_g_gap_truth.py` now audits

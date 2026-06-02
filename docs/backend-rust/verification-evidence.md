@@ -3315,8 +3315,11 @@ and blocker framing only beneath the executable storage/artifact blocker
 decomposition while the route-owner / storage sign-off row remains pending-state
 repo truth, with `audit_backend_rust_full_replacement_current_plan_truth.py`,
 `full_replacement_current_plan_partial_progress`, and
-`full_replacement_current_plan_partial_progress_ready=true` preserved as
-bounded runtime/storage/route-family prep context only.
+`full_replacement_current_plan_partial_progress_ready=true`,
+`broad_api_readiness_current_partial_progress_ready=true`,
+`phase_f_broad_cutover_still_blocked=true`, and
+`leader_only_f3_cutover_still_blocked=true` preserved as bounded
+runtime/storage/route-family prep context only.
 
 This verification maps Phase 3 execution-plan truth only:
 
