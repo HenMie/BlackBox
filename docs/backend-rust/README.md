@@ -1669,10 +1669,15 @@ work:
    retirement, runtime/scheduler ownership, storage/artifact ownership,
    `storage_artifact_partial_progress`, including
    `restore_artifact_partial_prerequisites_ready=true`, plus
+   `phase_e_g_current_partial_progress`,
    `remaining_flow_plan_current_partial_progress`,
+   `phase5_completion_truth_ready=true`,
+   `phase_e_g_current_partial_progress_ready=true`,
    `remaining_flow_plan_truth_ready=true`, and
    `full_replacement_current_plan_partial_progress_ready=true`, now remain
-   visible as approval-first planning truth only plus bounded
+   `full_replacement_current_plan_truth_ready=true`, and
+   `phase_e_g_gap_closure_still_blocked=true`, now remain visible as
+   approval-first planning truth only plus bounded
    runtime/storage/route-family prep context only; they are partial blocker
    burn-down evidence only while approval/review closure and Python retirement
    still blocked. The Phase 5 completion readiness truth audit is **not**
