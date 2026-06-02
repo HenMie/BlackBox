@@ -51,6 +51,140 @@ def test_repo_phase3_execution_plan_truth_audit_is_ready():
     assert "phase 3 execution-plan truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase3_execution_plan_current"] == {
+        "phase3_execution_plan_current_ready": False,
+        "prerequisite_ordering_evidence_ready": False,
+        "blocker_decomposition_evidence_ready": False,
+        "pending_signoff_row_evidence_ready": False,
+        "phase3_dependency_chain_ready": False,
+        "phase3_nonclaims_preserved": False,
+    }
+
+
+def _phase3_summary(
+    *,
+    prerequisite_ordering_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "prerequisite_ordering_evidence": prerequisite_ordering_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "phase3/prerequisite-ordering.json",
+        },
+        "blocker_decomposition_evidence": {
+            "ready": True,
+            "evidence_ref": "phase3/blocker-decomposition.json",
+        },
+        "pending_signoff_row_evidence": {
+            "ready": True,
+            "evidence_ref": "phase3/pending-signoff-row.json",
+        },
+        "stop_line": stop_line
+        or {
+            "phase3_execution_plan_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "phase3_cutover_approved": False,
+            "storage_artifact_handoff_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not approved Phase 3 cutover design review",
+            "not route-owner / storage sign-off row closure",
+            "not broad public `/api` cutover",
+            "not approved route-owner / rollback-owner sign-off",
+            "not storage/artifact ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_phase3_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, phase3_summary=_phase3_summary())
+
+    assert summary["phase3_execution_plan_current"] == {
+        "phase3_execution_plan_current_ready": True,
+        "prerequisite_ordering_evidence_ready": True,
+        "blocker_decomposition_evidence_ready": True,
+        "pending_signoff_row_evidence_ready": True,
+        "phase3_dependency_chain_ready": True,
+        "phase3_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is True
+
+
+def test_phase3_summary_rejects_missing_prerequisite_ordering_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase3_summary=_phase3_summary(
+            prerequisite_ordering_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["phase3_execution_plan_current"][
+        "prerequisite_ordering_evidence_ready"
+    ] is False
+    assert summary["phase3_execution_plan_current"][
+        "phase3_execution_plan_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is True
+
+
+def test_phase3_summary_rejects_premature_cutover_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase3_summary=_phase3_summary(
+            stop_line={
+                "phase3_execution_plan_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "phase3_cutover_approved": True,
+                "storage_artifact_handoff_ready": False,
+            },
+        ),
+    )
+
+    assert summary["phase3_execution_plan_current"][
+        "phase3_dependency_chain_ready"
+    ] is False
+    assert summary["phase3_execution_plan_current"][
+        "phase3_execution_plan_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is True
+
+
+def test_phase3_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase3_summary=_phase3_summary(
+            non_claims=[
+                "Phase 3 cutover design review approved",
+                "not route-owner / storage sign-off row closure",
+                "not broad public `/api` cutover",
+                "not approved route-owner / rollback-owner sign-off",
+                "not storage/artifact ownership handoff",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["phase3_execution_plan_current"][
+        "phase3_nonclaims_preserved"
+    ] is False
+    assert summary["phase3_execution_plan_current"][
+        "phase3_execution_plan_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is True
 
 
 def test_execution_plan_missing_prerequisite_only_guardrail_fails_audit():

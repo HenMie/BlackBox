@@ -11,6 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase3-execution-plan-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -42,6 +45,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -191,15 +203,90 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def phase3_execution_plan_current_gates(
+    phase3_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not phase3_summary:
+        return {
+            "phase3_execution_plan_current_ready": False,
+            "prerequisite_ordering_evidence_ready": False,
+            "blocker_decomposition_evidence_ready": False,
+            "pending_signoff_row_evidence_ready": False,
+            "phase3_dependency_chain_ready": False,
+            "phase3_nonclaims_preserved": False,
+        }
+
+    ordering_ready = _evidence_ref_ready(
+        phase3_summary.get("prerequisite_ordering_evidence")
+    )
+    blocker_ready = _evidence_ref_ready(
+        phase3_summary.get("blocker_decomposition_evidence")
+    )
+    signoff_ready = _evidence_ref_ready(
+        phase3_summary.get("pending_signoff_row_evidence")
+    )
+
+    stop_line = phase3_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("phase3_execution_plan_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("phase3_cutover_approved") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+    )
+
+    non_claims = " ".join(phase3_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not approved Phase 3 cutover design review" in non_claims
+        and "not route-owner / storage sign-off row closure" in non_claims
+        and "not broad public `/api` cutover" in non_claims
+        and "not approved route-owner / rollback-owner sign-off" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        ordering_ready
+        and blocker_ready
+        and signoff_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase3_execution_plan_current_ready": current_ready,
+        "prerequisite_ordering_evidence_ready": ordering_ready,
+        "blocker_decomposition_evidence_ready": blocker_ready,
+        "pending_signoff_row_evidence_ready": signoff_ready,
+        "phase3_dependency_chain_ready": dependency_ready,
+        "phase3_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    phase3_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     execution_plan = audit_phase3_execution_plan(phase3_execution_plan)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase3_current = phase3_execution_plan_current_gates(phase3_summary)
 
     stop_line = {
         "phase3_execution_plan_ready": all(execution_plan.values()),
@@ -235,12 +322,17 @@ def build_summary(
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "phase3_execution_plan_current_summary": display_path(
+                PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase3_execution_plan": execution_plan,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "phase3_execution_plan_current": phase3_current,
         },
+        "phase3_execution_plan_current": phase3_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -261,6 +353,7 @@ def main() -> int:
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase3_summary=_read_json_if_exists(PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
