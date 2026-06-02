@@ -44,7 +44,7 @@ ROUTE_OWNER_READINESS_AUDIT = Path(
     "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
 )
 REMAINING_FLOW_PLAN_CURRENT_PARTIAL_PROGRESS_SUMMARY = Path(
-    ".omx/artifacts/remaining-flow-after-full-replacement-broad-readiness-progress/summary.json"
+    ".omx/artifacts/remaining-flow-after-full-replacement-blocker-fields-v2/summary.json"
 )
 PHASE_E_G_CLOSURE_CURRENT_SUMMARY = Path(
     ".omx/artifacts/phase-e-g-closure-current/summary.json"

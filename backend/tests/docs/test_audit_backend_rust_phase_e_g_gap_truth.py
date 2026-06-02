@@ -146,6 +146,15 @@ def test_repo_phase_e_g_gap_truth_audit_is_ready():
     }
 
 
+def test_remaining_flow_partial_progress_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert str(module.REMAINING_FLOW_PLAN_CURRENT_PARTIAL_PROGRESS_SUMMARY) == (
+        ".omx/artifacts/"
+        "remaining-flow-after-full-replacement-blocker-fields-v2/summary.json"
+    )
+
+
 def _remaining_flow_plan_partial_progress_summary() -> dict:
     return {
         "full_replacement_current_plan_partial_progress": {
