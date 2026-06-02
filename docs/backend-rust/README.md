@@ -681,12 +681,19 @@ work:
    `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact
    blocker decomposition, and
    `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,
+   and can also surface `phase5_current_partial_progress` with
+   `phase5_completion_truth_ready=true`,
+   `remaining_flow_plan_current_partial_progress_ready=true`, and
+   `full_replacement_current_plan_partial_progress_ready=true` as
+   approval-first planning truth only plus bounded
+   runtime/storage/route-family prep context only,
    including the same-stack repaired cleanup live boot/repair operational
    context plus the fresh healthy-at-probe refresh and the current
    shared-storage visibility evidence that still sit beneath the
    storage/artifact blocker chain as operational context only rather than
    handoff proof, so Phase 5 blocker summaries cannot collapse back into vague
-   pending prose.
+   pending prose while broad public `/api` cutover, storage/artifact ownership
+   handoff, and Python retirement still blocked.
 22. `audit_backend_rust_backup_shadow_closeouts.py` now audits
    `backup-job-status-shadow-compare-closeout.md`,
    `export-history-shadow-compare-closeout.md`, and
