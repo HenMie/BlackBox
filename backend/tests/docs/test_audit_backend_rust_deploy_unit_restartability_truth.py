@@ -63,6 +63,139 @@ def test_repo_deploy_unit_restartability_truth_audit_is_ready():
     assert "deploy-unit restartability truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["deploy_unit_restartability_current"] == {
+        "deploy_unit_restartability_current_ready": False,
+        "service_restart_evidence_ready": False,
+        "artifact_worker_restart_evidence_ready": False,
+        "local_distinct_image_evidence_ready": False,
+        "restartability_dependency_chain_ready": False,
+        "restartability_nonclaims_preserved": False,
+    }
+
+
+def _restartability_summary(
+    *,
+    service_restart_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "service_restart_evidence": service_restart_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restartability/service-restart.json",
+        },
+        "artifact_worker_restart_evidence": {
+            "ready": True,
+            "evidence_ref": "restartability/artifact-workers.json",
+        },
+        "local_distinct_image_evidence": {
+            "ready": True,
+            "evidence_ref": "restartability/local-distinct-image.json",
+        },
+        "stop_line": stop_line
+        or {
+            "deploy_unit_restartability_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_public_api_cutover_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not published-tag rollback rehearsal",
+            "not broad public `/api` cutover",
+            "not storage/artifact ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_restartability_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restartability_summary=_restartability_summary(),
+    )
+
+    assert summary["deploy_unit_restartability_current"] == {
+        "deploy_unit_restartability_current_ready": True,
+        "service_restart_evidence_ready": True,
+        "artifact_worker_restart_evidence_ready": True,
+        "local_distinct_image_evidence_ready": True,
+        "restartability_dependency_chain_ready": True,
+        "restartability_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is True
+
+
+def test_restartability_summary_rejects_missing_service_restart_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restartability_summary=_restartability_summary(
+            service_restart_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["deploy_unit_restartability_current"][
+        "service_restart_evidence_ready"
+    ] is False
+    assert summary["deploy_unit_restartability_current"][
+        "deploy_unit_restartability_current_ready"
+    ] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is True
+
+
+def test_restartability_summary_rejects_premature_storage_handoff_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restartability_summary=_restartability_summary(
+            stop_line={
+                "deploy_unit_restartability_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": False,
+                "storage_artifact_handoff_ready": True,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["deploy_unit_restartability_current"][
+        "restartability_dependency_chain_ready"
+    ] is False
+    assert summary["deploy_unit_restartability_current"][
+        "deploy_unit_restartability_current_ready"
+    ] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is True
+
+
+def test_restartability_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restartability_summary=_restartability_summary(
+            non_claims=[
+                "published-tag rollback rehearsal complete",
+                "not broad public `/api` cutover",
+                "not storage/artifact ownership handoff",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["deploy_unit_restartability_current"][
+        "restartability_nonclaims_preserved"
+    ] is False
+    assert summary["deploy_unit_restartability_current"][
+        "deploy_unit_restartability_current_ready"
+    ] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is True
 
 
 def test_restart_drill_missing_local_distinct_image_boundary_fails_audit():

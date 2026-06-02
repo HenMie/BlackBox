@@ -18,6 +18,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+DEPLOY_UNIT_RESTARTABILITY_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/deploy-unit-restartability-current/summary.json"
+)
 EXPECTED_RUNTIME_SERVICES = [
     "blackbox-api",
     "blackbox-worker",
@@ -72,6 +75,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -263,6 +275,77 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def deploy_unit_restartability_current_gates(
+    restartability_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restartability_summary:
+        return {
+            "deploy_unit_restartability_current_ready": False,
+            "service_restart_evidence_ready": False,
+            "artifact_worker_restart_evidence_ready": False,
+            "local_distinct_image_evidence_ready": False,
+            "restartability_dependency_chain_ready": False,
+            "restartability_nonclaims_preserved": False,
+        }
+
+    service_restart_ready = _evidence_ref_ready(
+        restartability_summary.get("service_restart_evidence")
+    )
+    artifact_worker_ready = _evidence_ref_ready(
+        restartability_summary.get("artifact_worker_restart_evidence")
+    )
+    local_image_ready = _evidence_ref_ready(
+        restartability_summary.get("local_distinct_image_evidence")
+    )
+
+    stop_line = restartability_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("deploy_unit_restartability_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(restartability_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not published-tag rollback rehearsal" in non_claims
+        and "not broad public `/api` cutover" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        service_restart_ready
+        and artifact_worker_ready
+        and local_image_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "deploy_unit_restartability_current_ready": current_ready,
+        "service_restart_evidence_ready": service_restart_ready,
+        "artifact_worker_restart_evidence_ready": artifact_worker_ready,
+        "local_distinct_image_evidence_ready": local_image_ready,
+        "restartability_dependency_chain_ready": dependency_ready,
+        "restartability_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     deploy_unit_restart_drill: str,
@@ -271,6 +354,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restartability_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     restart_drill = audit_restart_drill(deploy_unit_restart_drill)
     inventory = audit_inventory(deploy_unit_inventory)
@@ -278,6 +362,9 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    restartability_current = deploy_unit_restartability_current_gates(
+        restartability_summary
+    )
 
     stop_line = {
         "deploy_unit_restart_drill_ready": all(restart_drill.values()),
@@ -319,6 +406,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "deploy_unit_restartability_current_summary": display_path(
+                DEPLOY_UNIT_RESTARTABILITY_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "deploy_unit_restart_drill": restart_drill,
@@ -327,7 +417,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "deploy_unit_restartability_current": restartability_current,
         },
+        "deploy_unit_restartability_current": restartability_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -351,6 +443,9 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restartability_summary=_read_json_if_exists(
+            DEPLOY_UNIT_RESTARTABILITY_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
