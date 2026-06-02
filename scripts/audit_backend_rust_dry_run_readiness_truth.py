@@ -24,6 +24,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+DRY_RUN_READINESS_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/dry-run-readiness-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -55,6 +58,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -259,6 +271,79 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def dry_run_readiness_current_gates(
+    dry_run_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not dry_run_summary:
+        return {
+            "dry_run_readiness_current_ready": False,
+            "switch_template_evidence_ready": False,
+            "rollback_bundle_template_evidence_ready": False,
+            "runbook_plan_evidence_ready": False,
+            "dry_run_dependency_chain_ready": False,
+            "dry_run_nonclaims_preserved": False,
+        }
+
+    switch_template_ready = _evidence_ref_ready(
+        dry_run_summary.get("switch_template_evidence")
+    )
+    rollback_template_ready = _evidence_ref_ready(
+        dry_run_summary.get("rollback_bundle_template_evidence")
+    )
+    runbook_plan_ready = _evidence_ref_ready(
+        dry_run_summary.get("runbook_plan_evidence")
+    )
+
+    stop_line = dry_run_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("dry_run_readiness_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("route_owner_storage_signoff_closed") is False
+        and stop_line.get("recorded_rollback_drill_ready") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+    )
+
+    non_claims = " ".join(dry_run_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not approved route-owner / rollback-owner artifact" in non_claims
+        and "not route-owner / storage sign-off row closure" in non_claims
+        and "not recorded rollback drill" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        switch_template_ready
+        and rollback_template_ready
+        and runbook_plan_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "dry_run_readiness_current_ready": current_ready,
+        "switch_template_evidence_ready": switch_template_ready,
+        "rollback_bundle_template_evidence_ready": rollback_template_ready,
+        "runbook_plan_evidence_ready": runbook_plan_ready,
+        "dry_run_dependency_chain_ready": dependency_ready,
+        "dry_run_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_switch_dry_run: str,
@@ -269,6 +354,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    dry_run_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     switch_dry_run = audit_switch_dry_run_template(route_owner_switch_dry_run)
     rollback_dry_run = audit_rollback_dry_run_template(rollback_drill_dry_run)
@@ -278,6 +364,7 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    dry_run_current = dry_run_readiness_current_gates(dry_run_summary)
     stop_line = {
         "route_owner_switch_dry_run_ready": all(switch_dry_run.values()),
         "rollback_drill_dry_run_ready": all(rollback_dry_run.values()),
@@ -319,6 +406,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "dry_run_readiness_current_summary": display_path(
+                DRY_RUN_READINESS_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "route_owner_switch_dry_run": switch_dry_run,
@@ -329,7 +419,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "dry_run_readiness_current": dry_run_current,
         },
+        "dry_run_readiness_current": dry_run_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -354,6 +446,7 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        dry_run_summary=_read_json_if_exists(DRY_RUN_READINESS_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

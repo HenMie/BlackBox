@@ -69,6 +69,140 @@ def test_repo_dry_run_readiness_truth_audit_is_ready():
     assert "dry-run readiness artifacts are now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["dry_run_readiness_current"] == {
+        "dry_run_readiness_current_ready": False,
+        "switch_template_evidence_ready": False,
+        "rollback_bundle_template_evidence_ready": False,
+        "runbook_plan_evidence_ready": False,
+        "dry_run_dependency_chain_ready": False,
+        "dry_run_nonclaims_preserved": False,
+    }
+
+
+def _dry_run_summary(
+    *,
+    switch_template_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "switch_template_evidence": switch_template_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "dry-run/switch-template.json",
+        },
+        "rollback_bundle_template_evidence": {
+            "ready": True,
+            "evidence_ref": "dry-run/rollback-bundle-template.json",
+        },
+        "runbook_plan_evidence": {
+            "ready": True,
+            "evidence_ref": "dry-run/runbook-plan.json",
+        },
+        "stop_line": stop_line
+        or {
+            "dry_run_readiness_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "route_owner_storage_signoff_closed": False,
+            "recorded_rollback_drill_ready": False,
+            "storage_artifact_handoff_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not approved route-owner / rollback-owner artifact",
+            "not route-owner / storage sign-off row closure",
+            "not recorded rollback drill",
+            "not storage/artifact ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_dry_run_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, dry_run_summary=_dry_run_summary())
+
+    assert summary["dry_run_readiness_current"] == {
+        "dry_run_readiness_current_ready": True,
+        "switch_template_evidence_ready": True,
+        "rollback_bundle_template_evidence_ready": True,
+        "runbook_plan_evidence_ready": True,
+        "dry_run_dependency_chain_ready": True,
+        "dry_run_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is True
+
+
+def test_dry_run_summary_rejects_missing_switch_template_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        dry_run_summary=_dry_run_summary(
+            switch_template_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["dry_run_readiness_current"][
+        "switch_template_evidence_ready"
+    ] is False
+    assert summary["dry_run_readiness_current"][
+        "dry_run_readiness_current_ready"
+    ] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is True
+
+
+def test_dry_run_summary_rejects_recorded_drill_dependency_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        dry_run_summary=_dry_run_summary(
+            stop_line={
+                "dry_run_readiness_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "route_owner_storage_signoff_closed": False,
+                "recorded_rollback_drill_ready": True,
+                "storage_artifact_handoff_ready": False,
+            },
+        ),
+    )
+
+    assert summary["dry_run_readiness_current"][
+        "dry_run_dependency_chain_ready"
+    ] is False
+    assert summary["dry_run_readiness_current"][
+        "dry_run_readiness_current_ready"
+    ] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is True
+
+
+def test_dry_run_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        dry_run_summary=_dry_run_summary(
+            non_claims=[
+                "approved route-owner / rollback-owner artifact",
+                "not route-owner / storage sign-off row closure",
+                "not recorded rollback drill",
+                "not storage/artifact ownership handoff",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["dry_run_readiness_current"][
+        "dry_run_nonclaims_preserved"
+    ] is False
+    assert summary["dry_run_readiness_current"][
+        "dry_run_readiness_current_ready"
+    ] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is True
 
 
 def test_switch_template_missing_preparation_stop_line_fails_audit():
