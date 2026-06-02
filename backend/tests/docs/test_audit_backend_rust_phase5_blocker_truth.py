@@ -98,7 +98,7 @@ def test_python_retirement_partial_progress_artifact_tracks_blocker_fields():
     assert module.PYTHON_RETIREMENT_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "python-retirement-after-phase5-blocker-fields-v2"
+        / "python-retirement-after-phase5-blocker-fields-v3"
         / "summary.json"
     )
 
