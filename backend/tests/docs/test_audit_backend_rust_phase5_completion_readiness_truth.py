@@ -46,6 +46,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "storage_artifact_blocker_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -80,6 +81,14 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "completion_dependency_chain_ready": False,
         "python_retirement_proof_ready": False,
         "phase5_completion_nonclaims_preserved": False,
+    }
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": False,
+        "restore_artifact_partial_prerequisites_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
     }
     assert "truthful no" in summary["conclusion"].lower()
 
@@ -118,6 +127,22 @@ def _phase5_completion_summary(module, *, domain_overrides=None, non_claims=None
     }
 
 
+def _storage_artifact_blocker_summary():
+    return {
+        "storage_artifact_handoff_current": {
+            "storage_artifact_handoff_current_ready": False,
+        },
+        "restore_artifact_partial_prerequisites_current": {
+            "restore_artifact_partial_prerequisites_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "restore_partial_prereq_nonclaims_preserved": True,
+        },
+    }
+
+
 def test_phase5_completion_summary_can_satisfy_current_completion_only():
     module = _load_module()
     summary = _summary(
@@ -142,6 +167,46 @@ def test_phase5_completion_summary_can_satisfy_current_completion_only():
         "python_retirement_ready",
     ]
     assert summary["stop_line"]["phase5_completion_truth_ready"] is True
+
+
+def test_storage_artifact_partial_progress_does_not_satisfy_phase5_completion():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_summary=_storage_artifact_blocker_summary(),
+    )
+
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": True,
+        "restore_artifact_partial_prerequisites_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+    }
+    assert summary["readiness"]["storage_artifact_handoff_ready"] is False
+    assert summary["phase5_completion_ready"] is False
+    assert "storage_artifact_handoff_ready" in summary["blocked_by"]
+
+
+def test_storage_artifact_partial_progress_rejects_handoff_claim():
+    module = _load_module()
+    blocker_summary = _storage_artifact_blocker_summary()
+    blocker_summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] = True
+
+    summary = _summary(
+        module,
+        storage_artifact_blocker_summary=blocker_summary,
+    )
+
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_partial_progress_ready"
+    ] is False
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_handoff_still_blocked"
+    ] is False
 
 
 def test_phase5_completion_summary_rejects_missing_domain_evidence():

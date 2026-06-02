@@ -22,6 +22,12 @@ PHASE5_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_tr
 PHASE5_COMPLETION_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/phase5-completion-current/summary.json"
 )
+STORAGE_ARTIFACT_BLOCKER_RESTORE_PREREQS_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts"
+    / "storage-artifact-blocker-after-restore-prereqs-binding"
+    / "summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -262,6 +268,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "auth retirement",
             "runtime/scheduler ownership",
             "storage/artifact ownership",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
             "approval/review closure",
             "Python retirement still blocked",
         ),
@@ -292,6 +300,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "auth retirement",
             "runtime/scheduler ownership",
             "storage/artifact ownership",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
             "approval/review closure",
             "Python retirement",
         ),
@@ -386,6 +396,61 @@ def phase5_completion_summary_gates(
     }
 
 
+def storage_artifact_partial_progress_from_blocker(
+    storage_artifact_blocker_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(storage_artifact_blocker_summary, dict):
+        return {
+            "storage_artifact_partial_progress_ready": False,
+            "restore_artifact_partial_prerequisites_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "same_effects_python_rollback_visibility_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+        }
+
+    restore = storage_artifact_blocker_summary.get(
+        "restore_artifact_partial_prerequisites_current"
+    )
+    if not isinstance(restore, dict):
+        restore = {}
+    handoff = storage_artifact_blocker_summary.get("storage_artifact_handoff_current")
+    if not isinstance(handoff, dict):
+        handoff = {}
+
+    restore_partial_ready = (
+        restore.get("restore_artifact_partial_prerequisites_ready") is True
+        and restore.get("rust_restore_execution_effects_packet_ready") is True
+        and restore.get("same_effects_python_rollback_visibility_ready") is True
+        and restore.get("no_dual_consumer_or_duplicate_closeout_after_rollback_ready")
+        is True
+        and restore.get("restore_partial_prereq_nonclaims_preserved") is True
+    )
+    storage_handoff_blocked = (
+        restore.get("storage_artifact_handoff_still_blocked") is True
+        and handoff.get("storage_artifact_handoff_current_ready") is False
+    )
+    return {
+        "storage_artifact_partial_progress_ready": (
+            restore_partial_ready and storage_handoff_blocked
+        ),
+        "restore_artifact_partial_prerequisites_ready": restore_partial_ready,
+        "rust_restore_execution_effects_packet_ready": (
+            restore.get("rust_restore_execution_effects_packet_ready") is True
+        ),
+        "same_effects_python_rollback_visibility_ready": (
+            restore.get("same_effects_python_rollback_visibility_ready") is True
+        ),
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": (
+            restore.get(
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready"
+            )
+            is True
+        ),
+        "storage_artifact_handoff_still_blocked": storage_handoff_blocked,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -396,6 +461,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     phase5_completion_summary: dict[str, Any] | None = None,
+    storage_artifact_blocker_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     manifest = audit_route_owner_manifest(route_owner_manifest)
@@ -406,6 +472,11 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     phase5_completion_current = phase5_completion_summary_gates(
         phase5_completion_summary
+    )
+    storage_artifact_partial_progress = (
+        storage_artifact_partial_progress_from_blocker(
+            storage_artifact_blocker_summary
+        )
     )
 
     stop_line = {
@@ -492,6 +563,9 @@ def build_summary(
             "phase5_completion_current_summary": display_path(
                 PHASE5_COMPLETION_CURRENT_SUMMARY
             ),
+            "storage_artifact_blocker_restore_prereqs_summary": display_path(
+                STORAGE_ARTIFACT_BLOCKER_RESTORE_PREREQS_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -502,9 +576,11 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "phase5_completion_current": phase5_completion_current,
+            "storage_artifact_partial_progress": storage_artifact_partial_progress,
         },
         "phase5_completion_ready": all(readiness.values()),
         "phase5_completion_current": phase5_completion_current,
+        "storage_artifact_partial_progress": storage_artifact_partial_progress,
         "readiness": readiness,
         "blocked_by": blocked_by,
         "stop_line": stop_line,
@@ -537,6 +613,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         phase5_completion_summary=_read_json_if_exists(
             PHASE5_COMPLETION_CURRENT_SUMMARY
+        ),
+        storage_artifact_blocker_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_BLOCKER_RESTORE_PREREQS_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

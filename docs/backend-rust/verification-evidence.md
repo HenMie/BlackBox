@@ -3350,7 +3350,10 @@ to confirm `phase5-decommission-blockers-20260329.md`,
 summary layers still keep the simple completion-readiness
 answer executable: broad public `/api`, auth retirement, runtime/scheduler
 ownership, storage/artifact ownership, approval/review closure, and Python
-retirement are all still blocked by current repo truth.
+retirement are all still blocked by current repo truth. The audit can also
+surface `storage_artifact_partial_progress` with
+`restore_artifact_partial_prerequisites_ready=true` as partial blocker
+burn-down evidence only while storage/artifact ownership handoff remains false.
 
 This verification maps Phase 5 completion readiness truth only:
 

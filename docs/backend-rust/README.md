@@ -1641,6 +1641,9 @@ work:
    simple “is Phase 5 actually complete?”
    question with executable blocker truth only: no. Broad public `/api`, auth
    retirement, runtime/scheduler ownership, storage/artifact ownership,
+   `storage_artifact_partial_progress`, including
+   `restore_artifact_partial_prerequisites_ready=true`, now remains visible as
+   partial blocker burn-down evidence only,
    approval/review closure, and Python retirement still blocked. The Phase 5
    completion readiness truth audit is **not** Phase 5 decommission, **not**
    broad public `/api` cutover, **not** auth retirement, **not**
