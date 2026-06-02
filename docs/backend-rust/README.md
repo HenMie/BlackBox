@@ -1244,9 +1244,14 @@ work:
    `remaining-flow-ralplan-20260331.md`,
    `remaining-flow-prd-execution.md`,
    `remaining-flow-test-spec-execution.md`, the Phase 5 blocker matrix,
-   route-owner manifest, storage migration ADR/drill, route-owner packet, and
-   the repo-facing summary layers so Phase E exact remaining gaps stay explicit
-   as rollback discoverability after a real handoff remains unproven,
+   route-owner manifest, storage migration ADR/drill, route-owner packet,
+   `audit_backend_rust_remaining_flow_plan_truth.py`, and the repo-facing
+   summary layers so `full_replacement_current_plan_partial_progress`,
+   `remaining_flow_plan_truth_ready=true`, and
+   `storage_artifact_partial_progress` stay explicit as approval-first planning
+   truth only plus bounded runtime/storage/route-family prep context only.
+   Phase E exact remaining gaps therefore stay explicit as rollback
+   discoverability after a real handoff remains unproven,
    old-cleaner disablement remains unrecorded, cleanup authority single-chain
    transfer stays pending, and external storage sign-off is still missing,
    while Phase G exact remaining gaps stay explicit as broad public `/api`,

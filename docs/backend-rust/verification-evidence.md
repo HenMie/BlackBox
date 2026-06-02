@@ -3319,17 +3319,21 @@ Run
 to confirm `remaining-flow-ralplan-20260331.md`,
 `remaining-flow-prd-execution.md`,
 `remaining-flow-test-spec-execution.md`,
+`audit_backend_rust_remaining_flow_plan_truth.py`,
 `phase5-decommission-blockers-20260329.md`, `route-owner-manifest-v0.md`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
 `route-owner-approval-packet-20260328.md`, and the README/verification
-summary layers still keep Phase E exact remaining gaps explicit as rollback
-discoverability after a real handoff remains unproven, old-cleaner
-disablement remains unrecorded, cleanup authority single-chain transfer stays
-pending, and external storage sign-off is still missing, while Phase G exact
-remaining gaps still keep broad public `/api`, job runtime/scheduler,
-storage/artifact ownership migration, approval/review closure, and Python
-retirement blocked by current repo truth.
+summary layers still keep `remaining_flow_plan_truth_ready=true`,
+`full_replacement_current_plan_partial_progress`, and
+`storage_artifact_partial_progress` explicit as approval-first planning truth
+only plus bounded runtime/storage/route-family prep context only. Phase E
+exact remaining gaps therefore stay explicit as rollback discoverability after
+ a real handoff remains unproven, old-cleaner disablement remains unrecorded,
+cleanup authority single-chain transfer stays pending, and external storage
+sign-off is still missing, while Phase G exact remaining gaps still keep broad
+public `/api`, job runtime/scheduler, storage/artifact ownership migration,
+approval/review closure, and Python retirement blocked by current repo truth.
 The current same-stack Python cleanup probe still remains present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.
 
 This verification maps Phase E/G gap truth only:

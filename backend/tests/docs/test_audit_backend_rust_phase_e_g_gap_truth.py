@@ -124,6 +124,43 @@ def test_repo_phase_e_g_gap_truth_audit_is_ready():
         "phase_e_g_dependency_chain_ready": False,
         "phase_e_g_nonclaims_preserved": False,
     }
+    assert summary["remaining_flow_plan_current_partial_progress"] == {
+        "remaining_flow_plan_current_partial_progress_ready": False,
+        "remaining_flow_plan_truth_ready": False,
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "full_replacement_current_plan_truth_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+        "remaining_flow_plan_still_approval_first_only": False,
+    }
+
+
+def _remaining_flow_plan_partial_progress_summary() -> dict:
+    return {
+        "full_replacement_current_plan_partial_progress": {
+            "full_replacement_current_plan_partial_progress_ready": True,
+            "full_replacement_current_plan_truth_ready": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+        },
+        "stop_line": {
+            "remaining_flow_plan_truth_ready": True,
+        },
+        "conclusion": (
+            "Remaining-flow plan truth is now explicit and executable across "
+            "the ralplan, PRD, test spec, README index, and verification map. "
+            "The repo keeps this lane grounded as approval-first planning truth "
+            "only; completed Phase A/B gates, Gate B.5 closure, broad public "
+            "route transfer, storage/artifact handoff, and Python retirement "
+            "remain outside the current scope."
+        ),
+    }
 
 
 def _phase_e_g_closure_summary(
@@ -180,6 +217,58 @@ def test_phase_e_g_closure_summary_can_satisfy_future_closure_only():
     assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is True
     assert summary["phase_e_missing_gaps"][0] == "python_storage_owner_still_active"
     assert summary["phase_g_missing_gaps"][-1] == "python_retirement_truth_not_ready"
+
+
+def test_remaining_flow_plan_partial_progress_is_phase_e_g_context_only():
+    module = _load_module()
+    ralplan = _read_repo_overlay(
+        Path("docs/backend-rust/remaining-flow-ralplan-20260331.md")
+    )
+    summary = _summary(
+        module,
+        remaining_flow_ralplan=ralplan.replace(
+            "移除 Python backend、TaskIQ runtime、bridge envs、hybrid docs、fallback paths",
+            "decommission later",
+            1,
+        ),
+        remaining_flow_plan_partial_progress_summary=(
+            _remaining_flow_plan_partial_progress_summary()
+        ),
+    )
+
+    assert summary["remaining_flow_plan_current_partial_progress"] == {
+        "remaining_flow_plan_current_partial_progress_ready": True,
+        "remaining_flow_plan_truth_ready": True,
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+        "remaining_flow_plan_still_approval_first_only": True,
+    }
+    assert summary["stop_line"]["phase_g_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
+def test_remaining_flow_plan_partial_progress_rejects_storage_handoff_overclaim():
+    module = _load_module()
+    current_summary = _remaining_flow_plan_partial_progress_summary()
+    current_summary["full_replacement_current_plan_partial_progress"][
+        "storage_artifact_handoff_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        remaining_flow_plan_partial_progress_summary=current_summary,
+    )
+
+    assert summary["remaining_flow_plan_current_partial_progress"][
+        "storage_artifact_handoff_still_blocked"
+    ] is False
+    assert summary["remaining_flow_plan_current_partial_progress"][
+        "remaining_flow_plan_current_partial_progress_ready"
+    ] is False
 
 
 def test_phase_e_g_closure_summary_rejects_missing_phase_e_evidence():
