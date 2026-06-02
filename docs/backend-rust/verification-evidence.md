@@ -1199,6 +1199,20 @@ This verification defines the restore execution effects packet shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+Current live packet materializer:
+
+- `python3 scripts/materialize_backend_rust_restore_execution_effects_live_packet.py --job-status-json .omx/artifacts/restore-execution-effects-live-source-20260602/job-status.json --worker-image local/blackbox-rust-restore-worker:live-current-20260602 --worker-status "Up ... (healthy)" --restore-queue-depth 0 --restore-dead-letter-depth 0 --queue-injection-method manual_restore_execute_envelope`
+- Output: `.omx/artifacts/restore-execution-effects-live-packet-current/summary.json`
+- PASS: current live packet sets `official_restore_worker_image_proof_ready=true`.
+- PASS: current live packet sets `rust_restore_execution_effects_packet_ready=true`
+  for the restore execution-effects packet only.
+- BOUNDARY: packet source is a manual `rust.restore.execute` envelope, so it
+  does **not** prove public restore trigger enqueue routing.
+- BOUNDARY: it does **not** prove broad `/api` restore routing.
+- BOUNDARY: it does **not** prove rollback after Rust restore effects,
+  uploads extraction owner transfer, restore runtime handoff,
+  storage/artifact ownership handoff, or Python retirement.
+
 ## Restore same-effects Python rollback visibility proof shape
 
 Fresh verification command:

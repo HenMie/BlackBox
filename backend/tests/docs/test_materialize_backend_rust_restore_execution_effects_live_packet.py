@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "materialize_backend_rust_restore_execution_effects_live_packet.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "materialize_backend_rust_restore_execution_effects_live_packet", SCRIPT_PATH
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _job_status(**overrides):
+    payload = {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "status": "completed",
+        "result": {
+            "user_id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "filename": "2026-06-01.tar.gz",
+            "status": "ok",
+            "message": "Restore completed successfully",
+            "staged_upload_files": ["uploads/live-restore-upload.txt"],
+            "replaced_existing_uploads": True,
+        },
+        "error_message": None,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_live_packet_materializes_execution_effects_only_gate():
+    module = _load_module()
+
+    packet = module.build_packet(
+        job_status=_job_status(),
+        worker_image="local/blackbox-rust-restore-worker:live-current-20260602",
+        worker_status="Up 2 minutes (healthy)",
+        queue_observation={
+            "restore_queue_depth": 0,
+            "restore_dead_letter_depth": 0,
+        },
+        queue_injection_method="manual_restore_execute_envelope",
+        source_ref="scratch/job-status.json",
+    )
+
+    assert packet["stop_line"] == {
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+    }
+    assert packet["execution_effects_packet"] == {
+        "user_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "filename": "2026-06-01.tar.gz",
+        "status": "ok",
+        "staged_upload_files": ["uploads/live-restore-upload.txt"],
+        "replaced_existing_uploads": True,
+        "queued_rebuild_jobs": [],
+        "warnings": [],
+        "error": None,
+        "closeout_result": {
+            "status": "ok",
+            "staged_upload_files": ["uploads/live-restore-upload.txt"],
+            "queued_rebuild_jobs": [],
+        },
+        "closeout_error_message": None,
+    }
+    assert "It does not prove restore runtime handoff." in packet["non_claims"]
+    assert "It does not prove public restore trigger enqueue routing." in packet["non_claims"]
+    assert packet["queue_injection_method"] == "manual_restore_execute_envelope"
+
+
+def test_live_packet_rejects_empty_staged_uploads():
+    module = _load_module()
+    job_status = _job_status()
+    job_status["result"]["staged_upload_files"] = []
+
+    packet = module.build_packet(
+        job_status=job_status,
+        worker_image="local/blackbox-rust-restore-worker:live-current-20260602",
+        worker_status="Up 2 minutes (healthy)",
+        queue_observation={
+            "restore_queue_depth": 0,
+            "restore_dead_letter_depth": 0,
+        },
+        queue_injection_method="manual_restore_execute_envelope",
+        source_ref="scratch/job-status.json",
+    )
+
+    assert packet["stop_line"]["official_restore_worker_image_proof_ready"] is True
+    assert packet["stop_line"]["rust_restore_execution_effects_packet_ready"] is False
+
+
+def test_live_packet_rejects_unhealthy_worker_image_evidence():
+    module = _load_module()
+
+    packet = module.build_packet(
+        job_status=_job_status(),
+        worker_image="local/blackbox-rust-restore-worker:live-current-20260602",
+        worker_status="Exited",
+        queue_observation={
+            "restore_queue_depth": 0,
+            "restore_dead_letter_depth": 0,
+        },
+        queue_injection_method="manual_restore_execute_envelope",
+        source_ref="scratch/job-status.json",
+    )
+
+    assert packet["stop_line"] == {
+        "official_restore_worker_image_proof_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+    }
+
+
+def test_live_packet_keeps_public_restore_trigger_boundary_visible():
+    module = _load_module()
+
+    packet = module.build_packet(
+        job_status=_job_status(),
+        worker_image="local/blackbox-rust-restore-worker:live-current-20260602",
+        worker_status="Up 2 minutes (healthy)",
+        queue_observation={
+            "restore_queue_depth": 0,
+            "restore_dead_letter_depth": 0,
+        },
+        queue_injection_method="manual_restore_execute_envelope",
+        source_ref="scratch/job-status.json",
+    )
+
+    assert "public restore trigger enqueue" in " ".join(packet["non_claims"])

@@ -373,10 +373,21 @@ work:
    error/status fields, and the closeout path serializes the same execution
    result/error payload. This proves only
    `rust_restore_execution_effects_packet_shape_ready=true`; it deliberately
-   keeps `rust_restore_execution_effects_packet_ready=false` and remains not
-   live Rust restore execution, not rollback-after-effects evidence, not
-   restore runtime handoff, not storage/artifact handoff, and not Python
-   retirement.
+   keeps `rust_restore_execution_effects_packet_ready=false` until a live
+   packet exists; that shape proof remains not live Rust restore execution, not
+   rollback-after-effects evidence, not restore runtime handoff, not
+   storage/artifact handoff, and not Python retirement.
+   `materialize_backend_rust_restore_execution_effects_live_packet.py` can bind
+   an observed live restore-worker closeout into
+   `.omx/artifacts/restore-execution-effects-live-packet-current/summary.json`
+   for that audit. The current scratch packet records a manual
+   `rust.restore.execute` envelope against the rebuilt local restore-worker
+   image and therefore can set
+   `rust_restore_execution_effects_packet_ready=true` for the execution-effects
+   packet only. It explicitly does not prove public restore-trigger enqueue
+   routing, broad `/api` restore routing, rollback-after-effects readiness,
+   uploads extraction owner transfer, restore runtime handoff,
+   storage/artifact handoff, or Python retirement.
 3j. `audit_backend_rust_restore_same_effects_python_rollback_visibility_truth.py`
    now makes the same-effects Python rollback visibility proof shape explicit.
    It verifies that Python visibility checks re-use the same user upload root,
