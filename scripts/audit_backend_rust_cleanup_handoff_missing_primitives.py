@@ -67,6 +67,9 @@ RESTORE_NO_DUAL_CONSUMER_AUDIT = (
 RESTORE_HANDOFF_EVIDENCE_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_handoff_evidence_truth.py"
 )
+RESTORE_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-handoff-current/summary.json"
+)
 CLEANUP_HANDOFF_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/cleanup-handoff-current/summary.json"
 )
@@ -978,6 +981,79 @@ def export_cleanup_disabled_window_current_summary_gates(
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_handoff_current_summary_gates(
+    restore_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_handoff_summary:
+        return {
+            "restore_handoff_evidence_current_ready": False,
+            "restore_handoff_packet_current_ready": False,
+            "restore_worker_runtime_unit_current_ready": False,
+            "restore_live_probe_observation_ready": False,
+            "restore_stage_swap_plan_current_ready": False,
+            "restore_handoff_dependency_chain_ready": False,
+            "restore_handoff_nonclaims_preserved": False,
+        }
+
+    packet_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_handoff_packet")
+    )
+    worker_runtime_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_worker_runtime_unit")
+    )
+    live_probe_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_live_probe_observation")
+    )
+    stage_swap_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("stage_swap_parity_plan")
+    )
+    stop_line = restore_handoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_handoff_evidence_truth_ready") is True
+        and stop_line.get("restore_stage_swap_parity_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+    )
+    non_claims = " ".join(restore_handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not restore/import execution" in non_claims
+        and "not restore runtime handoff" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not broad /api cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        packet_ready
+        and worker_runtime_ready
+        and live_probe_ready
+        and stage_swap_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+    return {
+        "restore_handoff_evidence_current_ready": current_ready,
+        "restore_handoff_packet_current_ready": packet_ready,
+        "restore_worker_runtime_unit_current_ready": worker_runtime_ready,
+        "restore_live_probe_observation_ready": live_probe_ready,
+        "restore_stage_swap_plan_current_ready": stage_swap_ready,
+        "restore_handoff_dependency_chain_ready": dependency_ready,
+        "restore_handoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -996,6 +1072,7 @@ def build_summary(
     rust_candidate_write_py: str,
     cleanup_handoff_summary: dict[str, Any] | None = None,
     export_cleanup_disabled_window_summary: dict[str, Any] | None = None,
+    restore_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -1037,6 +1114,9 @@ def build_summary(
         export_cleanup_disabled_window_current_summary_gates(
             export_cleanup_disabled_window_summary
         )
+    )
+    restore_handoff_current_summary = restore_handoff_current_summary_gates(
+        restore_handoff_summary
     )
     ready_now_next_steps = build_ready_now_next_steps()
     proof_runner_supported = cleanup_handoff_current_summary[
@@ -1124,6 +1204,9 @@ def build_summary(
             "restore_handoff_evidence_audit": display_path(
                 RESTORE_HANDOFF_EVIDENCE_AUDIT
             ),
+            "restore_handoff_current_summary": display_path(
+                RESTORE_HANDOFF_CURRENT_SUMMARY
+            ),
             "cleanup_handoff_current_summary": display_path(
                 CLEANUP_HANDOFF_CURRENT_SUMMARY
             ),
@@ -1143,6 +1226,7 @@ def build_summary(
             "export_cleanup_disabled_window_current_summary": (
                 export_cleanup_disabled_window_current_summary
             ),
+            "restore_handoff_current_summary": restore_handoff_current_summary,
         },
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
@@ -1150,6 +1234,7 @@ def build_summary(
         "export_cleanup_disabled_window_current_summary": (
             export_cleanup_disabled_window_current_summary
         ),
+        "restore_handoff_current_summary": restore_handoff_current_summary,
         "missing_primitives": missing_primitives,
         "per_artifact_cleanup_evidence": per_artifact_cleanup_evidence,
         "ready_now_next_steps": ready_now_next_steps,
@@ -1187,6 +1272,7 @@ def main() -> int:
         export_cleanup_disabled_window_summary=_read_json_if_exists(
             EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY
         ),
+        restore_handoff_summary=_read_json_if_exists(RESTORE_HANDOFF_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
