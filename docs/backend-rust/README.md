@@ -404,6 +404,21 @@ work:
    rollback-after-effects evidence, not uploads extraction owner transfer, not
    restore runtime handoff, not storage/artifact handoff, and not Python
    retirement.
+   `materialize_backend_rust_restore_same_effects_visibility_packet.py` can now
+   bind the current restore execution-effects packet into
+   `.omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`
+   by checking that the staged upload paths from the same
+   `user_id/job_id/filename` are visible under the Python rollback upload root.
+   The current packet sets
+   `same_effects_python_rollback_visibility_ready=true` for that narrow
+   same-effects visibility gate only and inherits the current manual
+   restore-execution packet's
+   `official_restore_worker_image_proof_ready=true` plus
+   `rust_restore_execution_effects_packet_ready=true`. It explicitly remains
+   source-limited to a manual `rust.restore.execute` envelope and does not prove
+   public restore-trigger enqueue routing, broad `/api` restore routing,
+   final rollback-after-effects acceptance, uploads extraction owner transfer,
+   restore runtime handoff, storage/artifact handoff, or Python retirement.
 3k. `audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py` now
    makes the no-dual / duplicate-closeout after rollback proof shape explicit.
    It ties `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,

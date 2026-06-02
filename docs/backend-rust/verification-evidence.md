@@ -1249,6 +1249,26 @@ shape only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+Current same-effects visibility packet materializer:
+
+- `python3 scripts/materialize_backend_rust_restore_same_effects_visibility_packet.py --uploads-dir /tmp/blackbox-rust-drill/storage/uploads/c056cac0-74f1-43d2-b199-7725d062d9d2 --output .omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`
+- Output:
+  `.omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`
+- PASS: current packet sets
+  `same_effects_python_rollback_visibility_ready=true` for the same-effects
+  Python rollback visibility gate only.
+- PASS: current packet inherits
+  `official_restore_worker_image_proof_ready=true` and
+  `rust_restore_execution_effects_packet_ready=true` from the current live
+  restore execution-effects packet.
+- BOUNDARY: packet source depends on the current manual
+  `rust.restore.execute` envelope execution-effects packet, so it does **not**
+  prove public restore-trigger enqueue routing.
+- BOUNDARY: it does **not** prove broad `/api` restore routing.
+- BOUNDARY: it does **not** prove final rollback after Rust restore effects,
+  uploads extraction owner transfer, restore runtime handoff,
+  storage/artifact ownership handoff, or Python retirement.
+
 ## Restore no-dual / duplicate-closeout after rollback proof shape
 
 Fresh verification command:
