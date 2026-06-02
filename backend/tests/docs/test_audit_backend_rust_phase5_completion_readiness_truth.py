@@ -113,6 +113,17 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
     assert "truthful no" in summary["conclusion"].lower()
 
 
+def test_phase_e_g_partial_progress_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.PHASE_E_G_GAP_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "phase-e-g-after-remaining-flow-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _phase5_completion_summary(module, *, domain_overrides=None, non_claims=None):
     domains = {
         domain: {
