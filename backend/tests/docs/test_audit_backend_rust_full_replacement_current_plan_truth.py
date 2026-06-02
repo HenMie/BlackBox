@@ -233,6 +233,8 @@ def _broad_api_readiness_summary():
             "safe_current_lane_still_bounded_prep": True,
             "remaining_flow_plan_still_approval_first_only": True,
             "phase_e_g_gap_closure_still_blocked": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
             "phase_f_broad_cutover_still_blocked": True,
             "leader_only_f3_cutover_still_blocked": True,
         },
@@ -348,6 +350,28 @@ def test_broad_api_readiness_partial_progress_rejects_f3_overclaim():
     assert summary["broad_api_readiness_current_partial_progress"][
         "phase_f_broad_cutover_still_blocked"
     ] is False
+    assert summary["broad_api_readiness_current_partial_progress"][
+        "broad_api_readiness_current_partial_progress_ready"
+    ] is False
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "full_replacement_current_plan_partial_progress_ready"
+    ] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_broad_api_readiness_partial_progress_rejects_missing_upstream_guard():
+    module = _load_module()
+    readiness_summary = _broad_api_readiness_summary()
+    readiness_summary["broad_public_api_blocker_current_partial_progress"][
+        "broad_api_readiness_current_partial_progress_ready"
+    ] = False
+
+    summary = _summary(
+        module,
+        broad_api_readiness_summary=readiness_summary,
+        phase5_completion_summary=_phase5_completion_summary(),
+    )
+
     assert summary["broad_api_readiness_current_partial_progress"][
         "broad_api_readiness_current_partial_progress_ready"
     ] is False

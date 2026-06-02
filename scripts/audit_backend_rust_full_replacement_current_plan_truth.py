@@ -53,7 +53,7 @@ PHASE5_COMPLETION_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
 BROAD_API_READINESS_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "broad-api-readiness-after-broad-public-current-partial-progress"
+    / "broad-api-readiness-after-broad-public-blocker-fields-v2"
     / "broad-api-readiness-gate-truth-summary.json"
 )
 
@@ -351,6 +351,10 @@ def audit_existing_audits(
             '"python_retirement_ready": False',
             '"broad_public_api_blocker_current_partial_progress_summary": display_path(',
             '"broad_public_api_blocker_current_partial_progress": (',
+            '"broad_api_readiness_current_partial_progress_ready": False',
+            'progress.get("broad_api_readiness_current_partial_progress_ready")',
+            '"broad_api_readiness_gate_truth_ready": False',
+            'progress.get("broad_api_readiness_gate_truth_ready")',
             '"phase_f_broad_cutover_still_blocked": (',
             '"leader_only_f3_cutover_still_blocked": (',
         ),
@@ -558,6 +562,12 @@ def broad_api_readiness_current_partial_progress_from_summary(
     phase_e_g_gap_closure_still_blocked = (
         progress.get("phase_e_g_gap_closure_still_blocked") is True
     )
+    upstream_broad_api_readiness_current_partial_progress_ready = (
+        progress.get("broad_api_readiness_current_partial_progress_ready") is True
+    )
+    upstream_broad_api_readiness_gate_truth_ready = (
+        progress.get("broad_api_readiness_gate_truth_ready") is True
+    )
     phase_f_broad_cutover_still_blocked = (
         progress.get("phase_f_broad_cutover_still_blocked") is True
     )
@@ -583,6 +593,8 @@ def broad_api_readiness_current_partial_progress_from_summary(
         and safe_current_lane_still_bounded_prep
         and remaining_flow_plan_still_approval_first_only
         and phase_e_g_gap_closure_still_blocked
+        and upstream_broad_api_readiness_current_partial_progress_ready
+        and upstream_broad_api_readiness_gate_truth_ready
         and phase_f_broad_cutover_still_blocked
         and leader_only_f3_cutover_still_blocked
     )
