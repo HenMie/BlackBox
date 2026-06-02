@@ -68,7 +68,7 @@ def test_runtime_job_queue_contract_keeps_restore_trigger_python_runtime_explici
         "disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ"
         in restore["in_flight_rollback_policy"]
     )
-    assert "future Rust restore executor must not run in parallel" in restore["dual_completion_window"]
+    assert "Rust restore executor and Python restore_user_task must not run in parallel" in restore["dual_completion_window"]
     assert "Rust executor candidate uses job_id + filename" in restore["idempotency_key"]
     assert (
         "Default exact restore trigger ingress remains Python restore runtime"
