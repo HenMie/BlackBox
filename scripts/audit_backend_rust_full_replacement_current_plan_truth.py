@@ -37,6 +37,10 @@ PHASE5_COMPLETION_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts/full-replacement-current-plan-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -68,6 +72,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -382,6 +395,84 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def full_replacement_current_plan_gates(
+    current_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not current_summary:
+        return {
+            "full_replacement_plan_current_evidence_ready": False,
+            "phase0_truth_freeze_evidence_ready": False,
+            "runtime_storage_route_prep_evidence_ready": False,
+            "broad_api_stop_line_evidence_ready": False,
+            "python_retirement_stop_line_evidence_ready": False,
+            "full_replacement_plan_dependency_chain_ready": False,
+            "full_replacement_plan_nonclaims_preserved": False,
+        }
+
+    phase0_ready = _evidence_ref_ready(
+        current_summary.get("phase0_truth_freeze_evidence")
+    )
+    prep_ready = _evidence_ref_ready(
+        current_summary.get("runtime_storage_route_prep_evidence")
+    )
+    broad_api_stop_ready = _evidence_ref_ready(
+        current_summary.get("broad_api_stop_line_evidence")
+    )
+    python_retirement_stop_ready = _evidence_ref_ready(
+        current_summary.get("python_retirement_stop_line_evidence")
+    )
+
+    stop_line = current_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("full_replacement_current_plan_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(current_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not broad public `/api` cutover" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not runtime/scheduler handoff" in non_claims
+        and "not route-family migration completion" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        phase0_ready
+        and prep_ready
+        and broad_api_stop_ready
+        and python_retirement_stop_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "full_replacement_plan_current_evidence_ready": current_ready,
+        "phase0_truth_freeze_evidence_ready": phase0_ready,
+        "runtime_storage_route_prep_evidence_ready": prep_ready,
+        "broad_api_stop_line_evidence_ready": broad_api_stop_ready,
+        "python_retirement_stop_line_evidence_ready": python_retirement_stop_ready,
+        "full_replacement_plan_dependency_chain_ready": dependency_ready,
+        "full_replacement_plan_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     current_plan: str,
@@ -402,6 +493,7 @@ def build_summary(
     phase5_completion_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    current_plan_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     plan_checks = audit_current_plan(current_plan)
     repo_checks = audit_repo_truth_sources(
@@ -425,6 +517,7 @@ def build_summary(
     )
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    current_plan_gates = full_replacement_current_plan_gates(current_plan_summary)
 
     stop_line = {
         "current_plan_ready": all(plan_checks.values()),
@@ -475,6 +568,9 @@ def build_summary(
             "phase5_completion_audit": display_path(PHASE5_COMPLETION_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "full_replacement_current_plan_summary": display_path(
+                FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
+            ),
         },
         "checks": {
             "current_plan": plan_checks,
@@ -482,7 +578,9 @@ def build_summary(
             "existing_audits": existing_audits,
             "readme": readme_checks,
             "verification_evidence": verification_checks,
+            "full_replacement_current_plan": current_plan_gates,
         },
+        "full_replacement_current_plan": current_plan_gates,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -520,6 +618,9 @@ def main() -> int:
         phase5_completion_audit=_read(PHASE5_COMPLETION_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        current_plan_summary=_read_json_if_exists(
+            FULL_REPLACEMENT_CURRENT_PLAN_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

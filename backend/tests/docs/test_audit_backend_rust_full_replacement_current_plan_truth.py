@@ -88,6 +88,162 @@ def test_repo_full_replacement_current_plan_truth_audit_is_ready():
         "full_replacement_current_plan_truth_ready": True,
     }
     assert "safe current lane is phase 0 truth freeze" in summary["conclusion"].lower()
+    assert summary["full_replacement_current_plan"] == {
+        "full_replacement_plan_current_evidence_ready": False,
+        "phase0_truth_freeze_evidence_ready": False,
+        "runtime_storage_route_prep_evidence_ready": False,
+        "broad_api_stop_line_evidence_ready": False,
+        "python_retirement_stop_line_evidence_ready": False,
+        "full_replacement_plan_dependency_chain_ready": False,
+        "full_replacement_plan_nonclaims_preserved": False,
+    }
+
+
+def _current_plan_summary(
+    *,
+    broad_api_stop_line_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "phase0_truth_freeze_evidence": {
+            "ready": True,
+            "evidence_ref": "full-replacement/phase0-truth-freeze.json",
+        },
+        "runtime_storage_route_prep_evidence": {
+            "ready": True,
+            "evidence_ref": "full-replacement/runtime-storage-route-prep.json",
+        },
+        "broad_api_stop_line_evidence": broad_api_stop_line_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "full-replacement/broad-api-stop-line.json",
+        },
+        "python_retirement_stop_line_evidence": {
+            "ready": True,
+            "evidence_ref": "full-replacement/python-retirement-stop-line.json",
+        },
+        "stop_line": stop_line
+        or {
+            "full_replacement_current_plan_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_public_api_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not broad public `/api` cutover",
+            "not storage/artifact ownership handoff",
+            "not runtime/scheduler handoff",
+            "not route-family migration completion",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_current_plan_summary_can_satisfy_current_evidence_gate_only():
+    module = _load_module()
+    summary = _summary(module, current_plan_summary=_current_plan_summary())
+
+    assert summary["full_replacement_current_plan"] == {
+        "full_replacement_plan_current_evidence_ready": True,
+        "phase0_truth_freeze_evidence_ready": True,
+        "runtime_storage_route_prep_evidence_ready": True,
+        "broad_api_stop_line_evidence_ready": True,
+        "python_retirement_stop_line_evidence_ready": True,
+        "full_replacement_plan_dependency_chain_ready": True,
+        "full_replacement_plan_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_current_plan_summary_rejects_missing_broad_api_stop_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        current_plan_summary=_current_plan_summary(
+            broad_api_stop_line_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["full_replacement_current_plan"][
+            "broad_api_stop_line_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["full_replacement_current_plan"][
+            "full_replacement_plan_current_evidence_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_current_plan_summary_rejects_premature_phase5_completion_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        current_plan_summary=_current_plan_summary(
+            stop_line={
+                "full_replacement_current_plan_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": True,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert (
+        summary["full_replacement_current_plan"][
+            "full_replacement_plan_dependency_chain_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["full_replacement_current_plan"][
+            "full_replacement_plan_current_evidence_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
+
+
+def test_current_plan_summary_rejects_python_retirement_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        current_plan_summary=_current_plan_summary(
+            non_claims=[
+                "Current plan evidence proves Python retirement.",
+                "not broad public `/api` cutover",
+                "not storage/artifact ownership handoff",
+                "not runtime/scheduler handoff",
+                "not route-family migration completion",
+                "not Phase 5 decommission",
+            ],
+        ),
+    )
+
+    assert (
+        summary["full_replacement_current_plan"][
+            "full_replacement_plan_nonclaims_preserved"
+        ]
+        is False
+    )
+    assert (
+        summary["full_replacement_current_plan"][
+            "full_replacement_plan_current_evidence_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
 
 
 def test_current_plan_missing_f3_stop_line_fails_audit():
