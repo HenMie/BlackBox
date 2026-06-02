@@ -29,7 +29,7 @@ BROAD_API_CUTOVER_CURRENT_SUMMARY = (
 P0_P3_STATUS_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "p0-p3-after-phase5-blocker-broad-readiness-fields-v2"
+    / "p0-p3-after-phase5-blocker-fields-v2"
     / "summary.json"
 )
 

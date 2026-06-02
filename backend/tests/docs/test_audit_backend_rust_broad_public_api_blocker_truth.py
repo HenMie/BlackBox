@@ -108,6 +108,17 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
     }
 
 
+def test_p0_p3_partial_progress_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.P0_P3_STATUS_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "p0-p3-after-phase5-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _p0_p3_status_partial_progress_summary():
     return {
         "stop_line": {
