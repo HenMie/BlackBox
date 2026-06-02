@@ -30,6 +30,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+NARROW_ROLLBACK_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/narrow-rollback-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -61,6 +64,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -357,6 +369,86 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def narrow_rollback_current_gates(
+    rollback_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not rollback_summary:
+        return {
+            "narrow_rollback_current_ready": False,
+            "switch_live_evidence_ready": False,
+            "chat_rollback_evidence_ready": False,
+            "token_rollback_evidence_ready": False,
+            "memory_writeback_rollback_evidence_ready": False,
+            "narrow_rollback_dependency_chain_ready": False,
+            "narrow_rollback_nonclaims_preserved": False,
+        }
+
+    switch_live_ready = _evidence_ref_ready(
+        rollback_summary.get("switch_live_evidence")
+    )
+    chat_ready = _evidence_ref_ready(
+        rollback_summary.get("chat_rollback_evidence")
+    )
+    token_ready = _evidence_ref_ready(
+        rollback_summary.get("token_rollback_evidence")
+    )
+    writeback_ready = _evidence_ref_ready(
+        rollback_summary.get("memory_writeback_rollback_evidence")
+    )
+
+    stop_line = rollback_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("narrow_rollback_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("route_owner_rollback_signoff_approved") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(rollback_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not broad public `/api` cutover" in non_claims
+        and "not approved route-owner / rollback-owner sign-off" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not public SSE route ownership transfer" in non_claims
+        and "not Phase 5 decommission" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        switch_live_ready
+        and chat_ready
+        and token_ready
+        and writeback_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "narrow_rollback_current_ready": current_ready,
+        "switch_live_evidence_ready": switch_live_ready,
+        "chat_rollback_evidence_ready": chat_ready,
+        "token_rollback_evidence_ready": token_ready,
+        "memory_writeback_rollback_evidence_ready": writeback_ready,
+        "narrow_rollback_dependency_chain_ready": dependency_ready,
+        "narrow_rollback_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     route_owner_switch_live_exercise: str,
@@ -369,6 +461,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    rollback_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     switch_live_exercise = audit_switch_live_exercise(route_owner_switch_live_exercise)
     chat_drill = audit_chat_drill(chat_message_stream_drill)
@@ -380,6 +473,7 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    rollback_current = narrow_rollback_current_gates(rollback_summary)
     stop_line = {
         "route_owner_switch_live_exercise_ready": all(switch_live_exercise.values()),
         "chat_message_stream_drill_ready": all(chat_drill.values()),
@@ -426,6 +520,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "narrow_rollback_current_summary": display_path(
+                NARROW_ROLLBACK_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "route_owner_switch_live_exercise": switch_live_exercise,
@@ -438,7 +535,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "narrow_rollback_current": rollback_current,
         },
+        "narrow_rollback_current": rollback_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -466,6 +565,7 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        rollback_summary=_read_json_if_exists(NARROW_ROLLBACK_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

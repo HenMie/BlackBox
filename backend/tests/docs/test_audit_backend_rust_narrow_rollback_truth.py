@@ -77,6 +77,148 @@ def test_repo_narrow_rollback_truth_audit_is_ready():
     assert "narrow rollback/switch evidence is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["narrow_rollback_current"] == {
+        "narrow_rollback_current_ready": False,
+        "switch_live_evidence_ready": False,
+        "chat_rollback_evidence_ready": False,
+        "token_rollback_evidence_ready": False,
+        "memory_writeback_rollback_evidence_ready": False,
+        "narrow_rollback_dependency_chain_ready": False,
+        "narrow_rollback_nonclaims_preserved": False,
+    }
+
+
+def _rollback_summary(
+    *,
+    switch_live_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "switch_live_evidence": switch_live_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "narrow-rollback/switch-live.json",
+        },
+        "chat_rollback_evidence": {
+            "ready": True,
+            "evidence_ref": "narrow-rollback/chat.json",
+        },
+        "token_rollback_evidence": {
+            "ready": True,
+            "evidence_ref": "narrow-rollback/token.json",
+        },
+        "memory_writeback_rollback_evidence": {
+            "ready": True,
+            "evidence_ref": "narrow-rollback/memory-writeback.json",
+        },
+        "stop_line": stop_line
+        or {
+            "narrow_rollback_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_public_api_cutover_ready": False,
+            "route_owner_rollback_signoff_approved": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not broad public `/api` cutover",
+            "not approved route-owner / rollback-owner sign-off",
+            "not storage/artifact ownership handoff",
+            "not public SSE route ownership transfer",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_rollback_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, rollback_summary=_rollback_summary())
+
+    assert summary["narrow_rollback_current"] == {
+        "narrow_rollback_current_ready": True,
+        "switch_live_evidence_ready": True,
+        "chat_rollback_evidence_ready": True,
+        "token_rollback_evidence_ready": True,
+        "memory_writeback_rollback_evidence_ready": True,
+        "narrow_rollback_dependency_chain_ready": True,
+        "narrow_rollback_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is True
+
+
+def test_rollback_summary_rejects_missing_switch_live_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        rollback_summary=_rollback_summary(
+            switch_live_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["narrow_rollback_current"][
+        "switch_live_evidence_ready"
+    ] is False
+    assert summary["narrow_rollback_current"][
+        "narrow_rollback_current_ready"
+    ] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is True
+
+
+def test_rollback_summary_rejects_route_owner_signoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        rollback_summary=_rollback_summary(
+            stop_line={
+                "narrow_rollback_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": False,
+                "route_owner_rollback_signoff_approved": True,
+                "storage_artifact_handoff_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["narrow_rollback_current"][
+        "narrow_rollback_dependency_chain_ready"
+    ] is False
+    assert summary["narrow_rollback_current"][
+        "narrow_rollback_current_ready"
+    ] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is True
+
+
+def test_rollback_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        rollback_summary=_rollback_summary(
+            non_claims=[
+                "broad public `/api` cutover approved",
+                "not approved route-owner / rollback-owner sign-off",
+                "not storage/artifact ownership handoff",
+                "not public SSE route ownership transfer",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["narrow_rollback_current"][
+        "narrow_rollback_nonclaims_preserved"
+    ] is False
+    assert summary["narrow_rollback_current"][
+        "narrow_rollback_current_ready"
+    ] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is True
 
 
 def test_switch_live_exercise_missing_draft_scaffold_stop_line_fails_audit():
