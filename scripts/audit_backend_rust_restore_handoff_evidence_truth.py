@@ -31,6 +31,9 @@ RESTORE_STAGE_SWAP_PARITY_AUDIT = (
 RESTORE_RUNTIME_LIVE_PROBE = (
     REPO_ROOT / ".omx/artifacts/restore-runtime-live-probe-current/summary.json"
 )
+RESTORE_HANDOFF_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-handoff-current/summary.json"
+)
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
@@ -502,6 +505,82 @@ def restore_runtime_live_probe_gates(
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def restore_handoff_current_summary_gates(
+    restore_handoff_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_handoff_summary:
+        return {
+            "restore_handoff_evidence_current_ready": False,
+            "restore_handoff_packet_current_ready": False,
+            "restore_worker_runtime_unit_current_ready": False,
+            "restore_live_probe_observation_ready": False,
+            "restore_stage_swap_plan_current_ready": False,
+            "restore_handoff_dependency_chain_ready": False,
+            "restore_handoff_nonclaims_preserved": False,
+        }
+
+    packet_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_handoff_packet")
+    )
+    worker_runtime_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_worker_runtime_unit")
+    )
+    live_probe_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_live_probe_observation")
+    )
+    stage_swap_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("stage_swap_parity_plan")
+    )
+
+    stop_line = restore_handoff_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("restore_handoff_evidence_truth_ready") is True
+        and stop_line.get("restore_stage_swap_parity_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+    )
+
+    non_claims = " ".join(restore_handoff_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not restore/import execution" in non_claims
+        and "not restore runtime handoff" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not broad /api cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        packet_ready
+        and worker_runtime_ready
+        and live_probe_ready
+        and stage_swap_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_handoff_evidence_current_ready": current_ready,
+        "restore_handoff_packet_current_ready": packet_ready,
+        "restore_worker_runtime_unit_current_ready": worker_runtime_ready,
+        "restore_live_probe_observation_ready": live_probe_ready,
+        "restore_stage_swap_plan_current_ready": stage_swap_ready,
+        "restore_handoff_dependency_chain_ready": dependency_ready,
+        "restore_handoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     worker_handoff_evidence_rs: str,
@@ -522,6 +601,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     restore_runtime_live_probe_summary: dict[str, Any] | None = None,
+    restore_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     packet = audit_worker_handoff_packet_source(
         worker_handoff_evidence_rs,
@@ -551,6 +631,9 @@ def build_summary(
     docs = audit_docs(backend_rust_readme, verification_evidence)
     live_probe_gates = restore_runtime_live_probe_gates(
         restore_runtime_live_probe_summary
+    )
+    restore_handoff_current = restore_handoff_current_summary_gates(
+        restore_handoff_summary
     )
 
     stop_line = {
@@ -660,6 +743,9 @@ def build_summary(
                 RESTORE_NO_DUAL_CONSUMER_AUDIT
             ),
             "restore_runtime_live_probe": display_path(RESTORE_RUNTIME_LIVE_PROBE),
+            "restore_handoff_current_summary": display_path(
+                RESTORE_HANDOFF_CURRENT_SUMMARY
+            ),
             "dockerfile": display_path(DOCKERFILE),
             "docker_compose": display_path(DOCKER_COMPOSE),
             "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
@@ -674,10 +760,12 @@ def build_summary(
             "restore_guard_chain": no_dual_chain,
             "restore_stage_swap_parity_chain": stage_swap_chain,
             "docs": docs,
+            "restore_handoff_current": restore_handoff_current,
         },
         "stop_line": stop_line,
         "restore_handoff_gates": restore_handoff_gates,
         "restore_runtime_live_probe_gates": live_probe_gates,
+        "restore_handoff_current": restore_handoff_current,
         "conclusion": conclusion,
     }
 
@@ -713,6 +801,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         restore_runtime_live_probe_summary=_read_json_if_exists(
             RESTORE_RUNTIME_LIVE_PROBE
+        ),
+        restore_handoff_summary=_read_json_if_exists(
+            RESTORE_HANDOFF_CURRENT_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

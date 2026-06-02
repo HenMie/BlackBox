@@ -105,6 +105,160 @@ def test_restore_handoff_evidence_truth_is_ready_but_live_handoff_false():
     }
     assert "proof-gate is explicit and executable" in summary["conclusion"]
     assert "remain false" in summary["conclusion"]
+    assert summary["restore_handoff_current"] == {
+        "restore_handoff_evidence_current_ready": False,
+        "restore_handoff_packet_current_ready": False,
+        "restore_worker_runtime_unit_current_ready": False,
+        "restore_live_probe_observation_ready": False,
+        "restore_stage_swap_plan_current_ready": False,
+        "restore_handoff_dependency_chain_ready": False,
+        "restore_handoff_nonclaims_preserved": False,
+    }
+
+
+def _restore_handoff_summary(
+    *,
+    restore_live_probe_observation: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "restore_handoff_packet": {
+            "ready": True,
+            "evidence_ref": "restore-handoff/packet.json",
+        },
+        "restore_worker_runtime_unit": {
+            "ready": True,
+            "evidence_ref": "restore-handoff/worker-runtime-unit.json",
+        },
+        "restore_live_probe_observation": restore_live_probe_observation
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/live-probe-observation.json",
+        },
+        "stage_swap_parity_plan": {
+            "ready": True,
+            "evidence_ref": "restore-handoff/stage-swap-parity-plan.json",
+        },
+        "stop_line": stop_line
+        or {
+            "restore_handoff_evidence_truth_ready": True,
+            "restore_stage_swap_parity_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not restore/import execution",
+            "not restore runtime handoff",
+            "not storage/artifact ownership handoff",
+            "not broad /api cutover",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_restore_handoff_summary_can_satisfy_current_evidence_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(),
+    )
+
+    assert summary["restore_handoff_current"] == {
+        "restore_handoff_evidence_current_ready": True,
+        "restore_handoff_packet_current_ready": True,
+        "restore_worker_runtime_unit_current_ready": True,
+        "restore_live_probe_observation_ready": True,
+        "restore_stage_swap_plan_current_ready": True,
+        "restore_handoff_dependency_chain_ready": True,
+        "restore_handoff_nonclaims_preserved": True,
+    }
+    assert summary["restore_handoff_gates"]["restore_runtime_handoff_ready"] is False
+    assert summary["restore_handoff_gates"]["storage_artifact_handoff_ready"] is False
+    assert summary["restore_handoff_gates"]["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_missing_live_probe_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            restore_live_probe_observation={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["restore_handoff_current"]["restore_live_probe_observation_ready"]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "restore_handoff_evidence_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            stop_line={
+                "restore_handoff_evidence_truth_ready": True,
+                "restore_stage_swap_parity_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": False,
+            },
+        ),
+    )
+
+    assert (
+        summary["restore_handoff_current"][
+            "restore_handoff_dependency_chain_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "restore_handoff_evidence_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            non_claims=[
+                "Restore handoff evidence proves restore runtime handoff.",
+                "not restore/import execution",
+                "not storage/artifact ownership handoff",
+                "not broad /api cutover",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert (
+        summary["restore_handoff_current"]["restore_handoff_nonclaims_preserved"]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "restore_handoff_evidence_current_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
 
 
 def test_restore_live_probe_summary_can_satisfy_executor_observation_without_handoff():
