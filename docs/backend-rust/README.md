@@ -1654,7 +1654,11 @@ work:
    approval/review, and Phase 5 completion-readiness truth audits, plus the
    README / verification summary layers so Python retirement stays executable
    as blocked-by-current-repo-truth rather than drifting into decommission or
-   handoff claims.
+   handoff claims. It can also surface Phase 5
+   `storage_artifact_partial_progress` with
+   `restore_artifact_partial_prerequisites_ready=true`; that remains partial
+   storage blocker burn-down only while `storage_artifact_handoff_ready=false`
+   and `python_retirement_ready=false`.
 37v. `audit_backend_rust_broad_public_api_blocker_truth.py` now also emits the
    current Phase F readiness matrix directly: Phase F broad cutover remains
    `phase_f_broad_cutover_ready=false`, F3 broad `/api` owner flip is not

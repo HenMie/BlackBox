@@ -51,6 +51,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "phase5_completion_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -78,6 +79,13 @@ def test_repo_python_retirement_blocker_truth_audit_is_ready():
         "retirement_dependency_chain_ready": False,
         "production_path_grep_ready": False,
         "python_retirement_nonclaims_preserved": False,
+    }
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": False,
+        "restore_artifact_partial_prerequisites_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "phase5_storage_readiness_still_blocked": False,
+        "python_retirement_still_blocked": False,
     }
     assert "python-retirement blocker truth is now explicit and executable" in summary[
         "conclusion"
@@ -119,6 +127,20 @@ def _python_retirement_summary(module, *, domain_overrides=None, non_claims=None
     }
 
 
+def _phase5_completion_summary():
+    return {
+        "storage_artifact_partial_progress": {
+            "storage_artifact_partial_progress_ready": True,
+            "restore_artifact_partial_prerequisites_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+        },
+        "readiness": {
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+    }
+
+
 def test_python_retirement_summary_can_satisfy_current_retirement_only():
     module = _load_module()
     summary = _summary(
@@ -135,6 +157,44 @@ def test_python_retirement_summary_can_satisfy_current_retirement_only():
     }
     assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is True
     assert "completed retirement claims" in summary["conclusion"]
+
+
+def test_storage_partial_progress_does_not_satisfy_python_retirement():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_completion_summary=_phase5_completion_summary(),
+    )
+
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": True,
+        "restore_artifact_partial_prerequisites_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "phase5_storage_readiness_still_blocked": True,
+        "python_retirement_still_blocked": True,
+    }
+    assert summary["python_retirement_current"][
+        "python_retirement_current_ready"
+    ] is False
+    assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is True
+
+
+def test_storage_partial_progress_rejects_retirement_ready_overclaim():
+    module = _load_module()
+    phase5_summary = _phase5_completion_summary()
+    phase5_summary["readiness"]["python_retirement_ready"] = True
+
+    summary = _summary(
+        module,
+        phase5_completion_summary=phase5_summary,
+    )
+
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_partial_progress_ready"
+    ] is True
+    assert summary["storage_artifact_partial_progress"][
+        "python_retirement_still_blocked"
+    ] is False
 
 
 def test_python_retirement_summary_rejects_missing_runtime_evidence():

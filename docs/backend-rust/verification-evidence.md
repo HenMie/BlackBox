@@ -3377,7 +3377,11 @@ to confirm `phase5-decommission-blockers-20260329.md`,
 `audit_backend_rust_approval_review_blocker_truth.py`, and
 `audit_backend_rust_phase5_completion_readiness_truth.py` plus the README and
 verification summary layers still keep Python retirement blocked by current
-repo truth.
+repo truth. The audit can also surface Phase 5
+`storage_artifact_partial_progress` with
+`restore_artifact_partial_prerequisites_ready=true`; this remains partial
+storage blocker burn-down only while `storage_artifact_handoff_ready=false` and
+`python_retirement_ready=false`.
 
 This verification maps Python-retirement blocker truth only:
 

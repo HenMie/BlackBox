@@ -34,6 +34,12 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PYTHON_RETIREMENT_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/python-retirement-current/summary.json"
 )
+PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts"
+    / "phase5-completion-readiness-after-phase5-partial-progress-refresh"
+    / "summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -265,6 +271,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "storage/artifact",
             "approval/review",
             "Phase 5 completion-readiness",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
             "Python retirement stays executable as blocked-by-current-repo-truth",
         ),
         "keeps_python_retirement_nonclaims_explicit": _has_all(
@@ -294,6 +302,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_storage_artifact_blocker_truth.py",
             "audit_backend_rust_approval_review_blocker_truth.py",
             "audit_backend_rust_phase5_completion_readiness_truth.py",
+            "storage_artifact_partial_progress",
+            "restore_artifact_partial_prerequisites_ready=true",
             "Python retirement blocked by current repo truth",
         ),
         "keeps_python_retirement_verification_nonclaims_explicit": _has_all(
@@ -390,6 +400,48 @@ def python_retirement_summary_gates(
     }
 
 
+def storage_artifact_partial_progress_from_phase5(
+    phase5_completion_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(phase5_completion_summary, dict):
+        return {
+            "storage_artifact_partial_progress_ready": False,
+            "restore_artifact_partial_prerequisites_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "phase5_storage_readiness_still_blocked": False,
+            "python_retirement_still_blocked": False,
+        }
+
+    progress = phase5_completion_summary.get("storage_artifact_partial_progress")
+    if not isinstance(progress, dict):
+        progress = {}
+    readiness = phase5_completion_summary.get("readiness")
+    if not isinstance(readiness, dict):
+        readiness = {}
+
+    partial_ready = (
+        progress.get("storage_artifact_partial_progress_ready") is True
+        and progress.get("restore_artifact_partial_prerequisites_ready") is True
+        and progress.get("storage_artifact_handoff_still_blocked") is True
+    )
+    phase5_storage_blocked = (
+        readiness.get("storage_artifact_handoff_ready") is False
+    )
+    python_retirement_blocked = readiness.get("python_retirement_ready") is False
+
+    return {
+        "storage_artifact_partial_progress_ready": partial_ready,
+        "restore_artifact_partial_prerequisites_ready": (
+            progress.get("restore_artifact_partial_prerequisites_ready") is True
+        ),
+        "storage_artifact_handoff_still_blocked": (
+            progress.get("storage_artifact_handoff_still_blocked") is True
+        ),
+        "phase5_storage_readiness_still_blocked": phase5_storage_blocked,
+        "python_retirement_still_blocked": python_retirement_blocked,
+    }
+
+
 def build_summary(
     *,
     phase5_blockers: str,
@@ -402,6 +454,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     python_retirement_summary: dict[str, Any] | None = None,
+    phase5_completion_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blockers = audit_phase5_blockers(phase5_blockers)
     broad_public = audit_broad_public_api_blocker(broad_public_api_blocker_audit)
@@ -414,6 +467,9 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     python_retirement_current = python_retirement_summary_gates(
         python_retirement_summary
+    )
+    storage_artifact_partial_progress = (
+        storage_artifact_partial_progress_from_phase5(phase5_completion_summary)
     )
 
     stop_line = {
@@ -464,6 +520,9 @@ def build_summary(
             "python_retirement_current_summary": display_path(
                 PYTHON_RETIREMENT_CURRENT_SUMMARY
             ),
+            "phase5_completion_storage_partial_progress_summary": display_path(
+                PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -476,8 +535,10 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "python_retirement_current": python_retirement_current,
+            "storage_artifact_partial_progress": storage_artifact_partial_progress,
         },
         "python_retirement_current": python_retirement_current,
+        "storage_artifact_partial_progress": storage_artifact_partial_progress,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -510,6 +571,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         python_retirement_summary=_read_json_if_exists(
             PYTHON_RETIREMENT_CURRENT_SUMMARY
+        ),
+        phase5_completion_summary=_read_json_if_exists(
+            PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"
