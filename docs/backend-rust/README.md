@@ -283,6 +283,18 @@ work:
    `official_restore_worker_image_proof_ready=false`; this blocker record is
    not restore runtime handoff, not storage/artifact handoff, not broad public
    `/api` cutover, and not Python retirement.
+3d-b. `materialize_backend_rust_phase_e_current_packets.py` now recreates the
+   ignored fixed current evidence inputs consumed by restore/media/storage
+   audits: `.omx/artifacts/restore-handoff-current/summary.json` and
+   `.omx/artifacts/media-current/summary.json`. It binds fresh restore
+   handoff, restore live-probe, media-owner, broad-API, public route-family,
+   route-owner schema, and storage-artifact blocker source summaries into
+   evidence-ref packets only. The materialized packets can make
+   `restore_handoff_evidence_current_ready=true` and `media_current_ready=true`,
+   but they explicitly preserve the stop-lines: not restore/import execution,
+   not restore runtime handoff, not media upload/delete/file-serving handoff,
+   not storage/artifact ownership handoff, not broad `/api` cutover, and not
+   Python retirement.
 3e. `audit_backend_rust_restore_closeout_plan_parity_truth.py` now makes the
    restore closeout plan parity proof-gate explicit. It ties Rust
    `restore_closeout_plan.rs`, the internal candidate-write closeout-plan route,

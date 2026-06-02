@@ -1050,6 +1050,45 @@ This verification maps live observation readiness only:
 - it does **not** prove the published restore-worker image target
 - it does **not** prove Python retirement
 
+## Phase E current evidence packet materializer
+
+Fresh verification command:
+
+- `python3 scripts/materialize_backend_rust_phase_e_current_packets.py --restore-handoff-summary .omx/artifacts/current-packet-source-restore-handoff-20260602 --restore-live-probe-summary .omx/artifacts/restore-runtime-live-probe-current --media-owner-summary .omx/artifacts/current-packet-source-media-owner-20260602 --broad-api-summary .omx/artifacts/current-packet-source-broad-api-20260602 --public-route-family-summary .omx/artifacts/current-packet-source-public-route-family-20260602 --route-owner-schema-summary .omx/artifacts/current-packet-source-route-owner-schema-20260602 --storage-artifact-blocker-summary .omx/artifacts/current-packet-source-storage-artifact-20260602`
+- `python3 scripts/audit_backend_rust_restore_handoff_evidence_truth.py --artifacts-dir .omx/artifacts/current-packet-after-materialize-restore-handoff-20260602`
+- `python3 scripts/audit_backend_rust_media_owner_truth.py --artifacts-dir .omx/artifacts/current-packet-after-materialize-media-owner-20260602`
+- `python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/current-packet-after-materialize-cleanup-missing-20260602`
+- `python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/current-packet-after-materialize-phase5-20260602`
+
+Result:
+
+- PASS: the materializer recreates the ignored fixed current packet inputs
+  `.omx/artifacts/restore-handoff-current/summary.json` and
+  `.omx/artifacts/media-current/summary.json` from fresh source summaries rather
+  than committing runtime `.omx` state.
+- PASS: `restore_handoff_evidence_current_ready=true` only after packet,
+  restore-worker runtime unit, live probe observation, stage/swap plan,
+  dependency-chain, and restore non-claim evidence refs are present.
+- PASS: `media_current_ready=true` only after metadata-list exception,
+  candidate_write helper boundary, route-family/storage boundary,
+  dependency-chain, and media non-claim evidence refs are present.
+- PASS: the downstream cleanup missing-primitives audit still keeps the global
+  cleanup proof runner unsupported and still reports missing new-owner writes,
+  old-owner stop-writing, old cleanup disablement, real rollback
+  discoverability, and external sign-off.
+- PASS: Phase 5 completion readiness remains false for broad public `/api`,
+  auth retirement, runtime/scheduler handoff, storage/artifact handoff,
+  approval/review closure, and Python retirement.
+
+This verification maps fixed current evidence packet materialization only:
+
+- it does **not** prove restore/import execution
+- it does **not** prove restore runtime handoff
+- it does **not** prove media upload/delete/file-serving ownership handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Restore worker repo-target build probe
 
 Fresh verification commands:
