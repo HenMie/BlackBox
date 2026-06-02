@@ -235,9 +235,9 @@ def audit_rust_sticker_contracts(
         and _has_all(
             nginx_conf,
             "location = /api/v1/stickers/packs {",
-            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
-            "location ~ ^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$ {",
-            "location ~ ^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
+            "location ~ \"^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$\" {",
+            "location ~ \"^/api/v1/stickers/stickers/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location = /api/v1/stickers/search {",
             "location = /api/v1/stickers/match {",
             "location = /api/v1/stickers/auto-tag {",

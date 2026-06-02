@@ -131,7 +131,7 @@ PYTHON_CHARACTER_DELETE_PREFLIGHT_CALL = (
 )
 CHARACTER_DELETE_SIDECAR_QUERY = "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
 CHARACTER_DETAIL_NGINX_LOCATION = (
-    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+    "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"
 )
 CONVERSATION_DELETE_PERMISSION_GATE = (
     "_get_owned_conversation_or_404(db, conversation_id=conversation_id, user_id=user.id) "
@@ -305,7 +305,7 @@ CHARACTER_REMAINING_GATEWAY_SURFACE = (
     "to DEFAULT_API_UPSTREAM; only exact character DELETE is Rust-owned among character writes"
 )
 CHARACTER_MEMORY_TOGGLE_NGINX_LOCATION = (
-    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {"
+    "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$\" {"
 )
 CONVERSATION_READ_ROUTER = (
     "GET/OPTIONS /api/v1/conversations, "
@@ -326,9 +326,9 @@ CONVERSATION_READ_GATEWAY_SURFACE = (
 )
 CONVERSATION_READ_NGINX_LOCATIONS = (
     "location = /api/v1/conversations {",
-    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
-    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$ {",
-    "location ~ ^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$ {",
+    "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+    "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$\" {",
+    "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$\" {",
 )
 
 

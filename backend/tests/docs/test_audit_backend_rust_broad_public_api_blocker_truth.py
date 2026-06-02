@@ -308,8 +308,8 @@ def test_gateway_missing_calendar_anniversary_exception_fails_audit():
     summary = _summary(
         module,
         nginx_conf=nginx_conf.replace(
-            "        location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {\n",
-            "        location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries-disabled$ {\n",
+            "        location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$\" {\n",
+            "        location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries-disabled$\" {\n",
             1,
         ),
     )
@@ -324,9 +324,9 @@ def test_gateway_wrong_calendar_anniversary_exception_upstream_fails_audit():
     summary = _summary(
         module,
         nginx_conf=nginx_conf.replace(
-            "        location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {\n"
+            "        location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$\" {\n"
             "            proxy_pass http://${RUST_API_UPSTREAM};",
-            "        location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {\n"
+            "        location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$\" {\n"
             "            proxy_pass http://${DEFAULT_API_UPSTREAM};",
             1,
         ),
@@ -341,24 +341,24 @@ def test_gateway_rejects_loose_uuid_rust_route_exceptions():
     nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
     replacements = (
         (
-            "location ~ ^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$ {",
-            "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
+            "location ~ \"^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$\" {",
+            "location ~ \"^/api/v1/data/export/[0-9A-Fa-f-]+/download$\" {",
         ),
         (
-            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
-            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+            "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f-]+$\" {",
         ),
         (
-            "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$ {",
-            "location ~ ^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$ {",
+            "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$\" {",
+            "location ~ \"^/api/v1/characters/[0-9A-Fa-f-]+/memory-toggles$\" {",
         ),
         (
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$ {",
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$ {",
+            "location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries$\" {",
+            "location ~ \"^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries$\" {",
         ),
         (
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {",
-            "location ~ ^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$ {",
+            "location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/anniversaries/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/calendar/[0-9A-Fa-f-]+/anniversaries/[0-9A-Fa-f-]+$\" {",
         ),
     )
 

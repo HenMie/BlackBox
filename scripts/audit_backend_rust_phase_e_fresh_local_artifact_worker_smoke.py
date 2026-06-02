@@ -103,12 +103,12 @@ def audit_gateway_split(nginx_conf: str) -> dict[str, bool]:
             normalized,
             "location = /api/v1/data/export { proxy_pass http://${RUST_API_UPSTREAM};",
             "location = /api/v1/data/backup { proxy_pass http://${RUST_API_UPSTREAM};",
-            "location ~ ^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$ { proxy_pass http://${RUST_API_UPSTREAM};",
+            "location ~ \"^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$\" { proxy_pass http://${RUST_API_UPSTREAM};",
         ),
         "gateway_keeps_read_rollback_routes_explicit": _has_all(
             normalized,
             "location = /api/v1/data/exports { proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
-            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ { proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+            "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" { proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
         ),
     }
 
