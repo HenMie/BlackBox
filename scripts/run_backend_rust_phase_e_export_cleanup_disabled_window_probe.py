@@ -18,6 +18,9 @@ DEFAULT_BASE_URL = "http://127.0.0.1:3333"
 DEFAULT_PROJECT_NAME = "blackbox-rust-drill-cleanup-owner"
 DEFAULT_MAX_POLLS = 20
 DEFAULT_POLL_INTERVAL_SECONDS = 1.0
+PUBLISHED_EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / ".omx/artifacts/phase-e-export-stop-writing-acceptance-audit/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -49,6 +52,13 @@ def display_path(path: Path) -> str:
 
 def write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    return payload if isinstance(payload, dict) else None
 
 
 def append_log(log_path: Path, title: str, payload: str) -> None:
@@ -479,6 +489,8 @@ def build_summary(
     export_download_after: dict[str, Any],
     artifact_dir: Path,
     log_path: Path,
+    published_export_stop_writing_summary: dict[str, Any] | None = None,
+    published_export_stop_writing_summary_path: Path | None = None,
 ) -> dict[str, Any]:
     export = fresh_smoke_summary.get("export", {})
     job_id = export.get("job_id")
@@ -526,6 +538,71 @@ def build_summary(
         "phase_e_complete": False,
         "python_retirement": False,
     }
+    published_scope = (
+        published_export_stop_writing_summary.get("accepted_scope", {})
+        if isinstance(published_export_stop_writing_summary, dict)
+        else {}
+    )
+    published_stop_line = (
+        published_export_stop_writing_summary.get("stop_line", {})
+        if isinstance(published_export_stop_writing_summary, dict)
+        else {}
+    )
+    if not isinstance(published_stop_line, dict):
+        published_stop_line = {}
+    published_acceptance_ready = (
+        isinstance(published_scope, dict)
+        and published_scope.get("artifact_class") == "exports"
+        and published_scope.get("accepted_boundary")
+        == "published rust-only exact-match export stop-writing acceptance"
+        and published_stop_line.get("phase_e_export_stop_writing_acceptance_ready")
+        is True
+    )
+    published_job_id = published_scope.get("job_id") if isinstance(published_scope, dict) else None
+    published_filename = (
+        published_scope.get("filename") if isinstance(published_scope, dict) else None
+    )
+    published_size_bytes = (
+        published_scope.get("size_bytes") if isinstance(published_scope, dict) else None
+    )
+    fresh_candidate_matches_published_acceptance = (
+        published_acceptance_ready
+        and published_job_id == job_id
+        and published_filename == expected_filename
+        and published_size_bytes == expected_size
+    )
+    evidence_boundary = {
+        "fresh_candidate_role": "fresh_local_export_cleanup_disabled_window_candidate",
+        "fresh_candidate_job_id": job_id,
+        "fresh_candidate_filename": expected_filename,
+        "fresh_candidate_size_bytes": expected_size,
+        "published_acceptance_role": (
+            "published rust-only exact-match export stop-writing acceptance"
+        ),
+        "published_acceptance_summary": (
+            display_path(published_export_stop_writing_summary_path)
+            if published_export_stop_writing_summary_path is not None
+            else None
+        ),
+        "published_acceptance_ready": published_acceptance_ready,
+        "published_accepted_job_id": published_job_id,
+        "published_accepted_filename": published_filename,
+        "published_accepted_size_bytes": published_size_bytes,
+        "fresh_candidate_matches_published_acceptance": (
+            fresh_candidate_matches_published_acceptance
+        ),
+        "fresh_candidate_is_distinct_from_published_acceptance": (
+            published_acceptance_ready
+            and isinstance(job_id, str)
+            and isinstance(published_job_id, str)
+            and job_id != published_job_id
+        ),
+        "packet_boundary": (
+            "A fresh candidate can prove only the fresh cleanup-disabled path. It "
+            "cannot populate the published accepted export artifact cleanup-path row "
+            "unless it matches the published accepted job, filename, and size."
+        ),
+    }
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "scope": (
@@ -555,6 +632,7 @@ def build_summary(
             "body_bytes": export_download_after.get("body_bytes"),
         },
         "checks": checks,
+        "evidence_boundary": evidence_boundary,
         "stop_line": stop_line,
         "non_claims": [
             "not published export stop-writing acceptance",
@@ -687,10 +765,16 @@ def main() -> int:
         storage_artifact=storage_artifact,
         cleanup_probe=cleanup_probe,
         exports_after=exports_after,
-        export_download_after=export_download_after,
-        artifact_dir=artifact_dir,
-        log_path=log_path,
-    )
+            export_download_after=export_download_after,
+            artifact_dir=artifact_dir,
+            log_path=log_path,
+            published_export_stop_writing_summary=read_json_if_exists(
+                PUBLISHED_EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
+            ),
+            published_export_stop_writing_summary_path=(
+                PUBLISHED_EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
+            ),
+        )
     write_json(artifact_dir / "summary.json", summary)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     print(f"\n[export-cleanup-disabled-window-probe] wrote {display_path(artifact_dir / 'summary.json')}")
