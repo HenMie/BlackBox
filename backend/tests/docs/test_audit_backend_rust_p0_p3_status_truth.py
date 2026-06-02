@@ -124,7 +124,7 @@ def test_phase5_blocker_partial_progress_artifact_tracks_blocker_fields():
     assert module.PHASE5_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "phase5-blocker-after-python-retirement-blocker-fields-v2"
+        / "phase5-blocker-after-python-retirement-blocker-fields-v3"
         / "summary.json"
     )
 
