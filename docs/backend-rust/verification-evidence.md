@@ -3333,6 +3333,11 @@ to confirm `remaining-flow-ralplan-20260331.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
 `route-owner-approval-packet-20260328.md`, and the README/verification
 summary layers still keep `remaining_flow_plan_truth_ready=true`,
+`remaining_flow_plan_current_partial_progress`,
+`phase5_completion_truth_ready=true`,
+`phase_e_g_current_partial_progress_ready=true`,
+`remaining_flow_plan_current_partial_progress_ready=true`,
+`phase_e_g_gap_closure_still_blocked=true`,
 `full_replacement_current_plan_partial_progress`, and
 `storage_artifact_partial_progress` explicit as approval-first planning truth
 only plus bounded runtime/storage/route-family prep context only. Phase E

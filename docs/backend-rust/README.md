@@ -1254,7 +1254,12 @@ work:
    route-owner manifest, storage migration ADR/drill, route-owner packet,
    `audit_backend_rust_remaining_flow_plan_truth.py`, and the repo-facing
    summary layers so `full_replacement_current_plan_partial_progress`,
+   `remaining_flow_plan_current_partial_progress`,
    `remaining_flow_plan_truth_ready=true`, and
+   `phase5_completion_truth_ready=true`,
+   `phase_e_g_current_partial_progress_ready=true`,
+   `remaining_flow_plan_current_partial_progress_ready=true`,
+   `phase_e_g_gap_closure_still_blocked=true`, and
    `storage_artifact_partial_progress` stay explicit as approval-first planning
    truth only plus bounded runtime/storage/route-family prep context only.
    Phase E exact remaining gaps therefore stay explicit as rollback
