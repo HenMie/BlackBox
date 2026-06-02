@@ -62,6 +62,136 @@ def test_repo_export_restore_owner_truth_audit_is_ready():
     assert "export/restore owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["export_restore_current"] == {
+        "export_restore_current_ready": False,
+        "export_runtime_python_boundary_ready": False,
+        "restore_closeout_python_boundary_ready": False,
+        "archive_storage_boundary_ready": False,
+        "export_restore_dependency_chain_ready": False,
+        "export_restore_nonclaims_preserved": False,
+    }
+
+
+def _export_restore_summary(
+    *,
+    export_runtime_python_boundary: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "export_runtime_python_boundary": export_runtime_python_boundary
+        or {
+            "ready": True,
+            "evidence_ref": "export-restore/export-runtime-python-boundary.json",
+        },
+        "restore_closeout_python_boundary": {
+            "ready": True,
+            "evidence_ref": "export-restore/restore-closeout-python-boundary.json",
+        },
+        "archive_storage_boundary": {
+            "ready": True,
+            "evidence_ref": "export-restore/archive-storage-boundary.json",
+        },
+        "stop_line": stop_line
+        or {
+            "export_restore_owner_truth_ready": True,
+            "public_route_family_matrix_truth_ready": True,
+            "route_owner_manifest_schema_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "route_owner_job_storage_shadow_review_pending": True,
+        },
+        "non_claims": non_claims
+        or [
+            "not backup/export/restore runtime ownership handoff",
+            "not archive/storage ownership handoff",
+            "not restore/import status closeout handoff",
+            "not public `/api/v1/data` cutover",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_export_restore_summary_can_satisfy_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_restore_summary=_export_restore_summary(),
+    )
+
+    assert summary["export_restore_current"] == {
+        "export_restore_current_ready": True,
+        "export_runtime_python_boundary_ready": True,
+        "restore_closeout_python_boundary_ready": True,
+        "archive_storage_boundary_ready": True,
+        "export_restore_dependency_chain_ready": True,
+        "export_restore_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is True
+
+
+def test_export_restore_summary_rejects_missing_export_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_restore_summary=_export_restore_summary(
+            export_runtime_python_boundary={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert (
+        summary["export_restore_current"]["export_runtime_python_boundary_ready"]
+        is False
+    )
+    assert summary["export_restore_current"]["export_restore_current_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is True
+
+
+def test_export_restore_summary_rejects_missing_storage_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_restore_summary=_export_restore_summary(
+            stop_line={
+                "export_restore_owner_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "route_owner_manifest_schema_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": False,
+                "route_owner_job_storage_shadow_review_pending": True,
+            },
+        ),
+    )
+
+    assert (
+        summary["export_restore_current"][
+            "export_restore_dependency_chain_ready"
+        ]
+        is False
+    )
+    assert summary["export_restore_current"]["export_restore_current_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is True
+
+
+def test_export_restore_summary_rejects_closeout_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_restore_summary=_export_restore_summary(
+            non_claims=[
+                "Export/restore evidence proves restore/import status closeout handoff.",
+                "not backup/export/restore runtime ownership handoff",
+                "not archive/storage ownership handoff",
+                "not public `/api/v1/data` cutover",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert (
+        summary["export_restore_current"]["export_restore_nonclaims_preserved"]
+        is False
+    )
+    assert summary["export_restore_current"]["export_restore_current_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is True
 
 
 def test_repo_export_restore_owner_truth_audit_file_map_is_explicit():
@@ -76,6 +206,7 @@ def test_repo_export_restore_owner_truth_audit_file_map_is_explicit():
         "route_owner_manifest": "docs/backend-rust/route-owner-manifest-v0.md",
         "backend_rust_readme": "docs/backend-rust/README.md",
         "verification_evidence": "docs/backend-rust/verification-evidence.md",
+        "export_restore_current_summary": ".omx/artifacts/export-restore-current/summary.json",
     }
 
 

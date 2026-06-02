@@ -17,6 +17,9 @@ PHASE5_BLOCKERS = (
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+EXPORT_RESTORE_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/export-restore-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -48,6 +51,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -236,6 +248,76 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def export_restore_current_summary_gates(
+    export_restore_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not export_restore_summary:
+        return {
+            "export_restore_current_ready": False,
+            "export_runtime_python_boundary_ready": False,
+            "restore_closeout_python_boundary_ready": False,
+            "archive_storage_boundary_ready": False,
+            "export_restore_dependency_chain_ready": False,
+            "export_restore_nonclaims_preserved": False,
+        }
+
+    export_runtime_ready = _evidence_ref_ready(
+        export_restore_summary.get("export_runtime_python_boundary")
+    )
+    restore_closeout_ready = _evidence_ref_ready(
+        export_restore_summary.get("restore_closeout_python_boundary")
+    )
+    archive_storage_ready = _evidence_ref_ready(
+        export_restore_summary.get("archive_storage_boundary")
+    )
+
+    stop_line = export_restore_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("export_restore_owner_truth_ready") is True
+        and stop_line.get("public_route_family_matrix_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_job_storage_shadow_review_pending") is True
+    )
+
+    non_claims = " ".join(export_restore_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not backup/export/restore runtime ownership handoff" in non_claims
+        and "not archive/storage ownership handoff" in non_claims
+        and "not restore/import status closeout handoff" in non_claims
+        and "not public `/api/v1/data` cutover" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        export_runtime_ready
+        and restore_closeout_ready
+        and archive_storage_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "export_restore_current_ready": current_ready,
+        "export_runtime_python_boundary_ready": export_runtime_ready,
+        "restore_closeout_python_boundary_ready": restore_closeout_ready,
+        "archive_storage_boundary_ready": archive_storage_ready,
+        "export_restore_dependency_chain_ready": dependency_ready,
+        "export_restore_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_service: str,
@@ -245,12 +327,16 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    export_restore_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sources = audit_export_restore_sources(backup_service, backup_catalog, backup_restore)
     phase5 = audit_phase5_blockers(phase5_blockers)
     manifest = audit_route_owner_manifest(route_owner_manifest)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    export_restore_current = export_restore_current_summary_gates(
+        export_restore_summary
+    )
     stop_line = {
         "export_restore_sources_ready": all(sources.values()),
         "phase5_blockers_ready": all(phase5.values()),
@@ -290,6 +376,9 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "export_restore_current_summary": display_path(
+                EXPORT_RESTORE_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "export_restore_sources": sources,
@@ -297,7 +386,9 @@ def build_summary(
             "route_owner_manifest": manifest,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "export_restore_current": export_restore_current,
         },
+        "export_restore_current": export_restore_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -322,6 +413,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        export_restore_summary=_read_json_if_exists(EXPORT_RESTORE_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
