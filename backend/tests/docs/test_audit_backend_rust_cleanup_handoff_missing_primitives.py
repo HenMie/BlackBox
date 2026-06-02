@@ -67,6 +67,7 @@ def _summary(module, **overrides):
             REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
         "cleanup_handoff_summary": None,
+        "export_cleanup_disabled_window_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -99,6 +100,12 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "route_owner_manifest_storage_flip_ready": False,
         "storage_migration_adr_approval_ready": False,
         "cleanup_handoff_nonclaims_preserved": False,
+    }
+    assert summary["export_cleanup_disabled_window_current_summary"] == {
+        "export_cleanup_disabled_window_current_summary_ready": False,
+        "fresh_candidate_ready": False,
+        "published_acceptance_boundary_preserved": False,
+        "packet_nonclaims_preserved": False,
     }
     assert [item["id"] for item in summary["missing_primitives"]] == [
         "new_owner_writes_every_artifact_class",
@@ -291,6 +298,132 @@ def _cleanup_handoff_summary(
             "storage_migration_adr_approval_ready": True,
         },
     }
+
+
+def _export_cleanup_disabled_window_current_summary(
+    *,
+    stop_line_overrides: dict | None = None,
+    non_claims: list[str] | None = None,
+    conclusion: str | None = None,
+) -> dict:
+    stop_line = {
+        "fresh_local_export_cleanup_disabled_window_candidate_ready": True,
+        "published_export_stop_writing_acceptance_ready": False,
+        "same_accepted_export_cleanup_disabled_window_ready": False,
+        "export_artifact_cleanup_path_packet_ready": False,
+        "cleanup_handoff_evaluator_packet_ready": False,
+        "phase_e_complete": False,
+        "python_retirement": False,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    return {
+        "accepted_export_artifact": {
+            "job_id": "4b4dc535-66fa-4706-9573-f4371943090c",
+            "user_id": "45937e9a-ab26-4045-b922-ee2ae3d4d0b7",
+            "filename": "4b4dc535-66fa-4706-9573-f4371943090c.tar.gz",
+            "expected_size_bytes": 747,
+            "source_evidence": (
+                ".omx/artifacts/phase-e-export-cleanup-disabled-window-current/"
+                "00-fresh-export-smoke-summary.json"
+            ),
+        },
+        "checks": {
+            "fresh_local_smoke_export_completed": True,
+            "same_export_artifact_found_on_shared_storage": True,
+            "process_level_cleanup_owner_switch_enabled": True,
+            "accepted_export_existed_before_cleanup_window": True,
+            "cleanup_owner_skip_deleted_zero_with_keep_zero": True,
+            "accepted_export_remained_after_cleanup_window": True,
+            "accepted_export_size_unchanged": True,
+            "export_list_entry_preserved_after_cleanup_window": True,
+            "export_download_preserved_after_cleanup_window": True,
+        },
+        "stop_line": stop_line,
+        "non_claims": non_claims
+        or [
+            "not published export stop-writing acceptance",
+            "not the published accepted export artifact cleanup-disabled-window proof",
+            "not Python old-owner stop-writing proof",
+            "not global cleanup-handoff readiness",
+            "not storage/artifact ownership handoff",
+            "not external storage sign-off",
+            "not route-owner manifest storage flip",
+            "not Phase E completion",
+            "not Python retirement",
+        ],
+        "conclusion": conclusion
+        or (
+            "The fresh local Rust export artifact survived a same-artifact Python "
+            "cleanup wrapper probe with process-level "
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED=true and keep=0, and remained "
+            "listable/downloadable after the cleanup window. This is candidate "
+            "evidence for the export cleanup-disabled path only. It is not the "
+            "published stop-writing acceptance artifact and therefore must not mark "
+            "`export_artifact` cleanup-path readiness or global cleanup handoff ready."
+        ),
+    }
+
+
+def test_export_cleanup_disabled_current_summary_is_evidence_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_summary=(
+            _export_cleanup_disabled_window_current_summary()
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current_summary"] == {
+        "export_cleanup_disabled_window_current_summary_ready": True,
+        "fresh_candidate_ready": True,
+        "published_acceptance_boundary_preserved": True,
+        "packet_nonclaims_preserved": True,
+    }
+    assert summary["proof_runner_supported"] is False
+    assert summary["missing_primitives"][0]["status"] == "missing"
+
+
+def test_export_cleanup_disabled_current_summary_rejects_packet_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_summary=(
+            _export_cleanup_disabled_window_current_summary(
+                stop_line_overrides={
+                    "same_accepted_export_cleanup_disabled_window_ready": True,
+                    "export_artifact_cleanup_path_packet_ready": True,
+                }
+            )
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current_summary"][
+        "published_acceptance_boundary_preserved"
+    ] is False
+    assert summary["export_cleanup_disabled_window_current_summary"][
+        "export_cleanup_disabled_window_current_summary_ready"
+    ] is False
+
+
+def test_export_cleanup_disabled_current_summary_rejects_missing_nonclaims():
+    module = _load_module()
+    summary = _summary(
+        module,
+        export_cleanup_disabled_window_summary=(
+            _export_cleanup_disabled_window_current_summary(
+                non_claims=["global cleanup-handoff readiness"],
+                conclusion="Export cleanup-disabled probe proves global handoff.",
+            )
+        ),
+    )
+
+    assert summary["export_cleanup_disabled_window_current_summary"][
+        "packet_nonclaims_preserved"
+    ] is False
+    assert summary["export_cleanup_disabled_window_current_summary"][
+        "export_cleanup_disabled_window_current_summary_ready"
+    ] is False
 
 
 def test_cleanup_handoff_summary_can_make_future_runner_supported_only():

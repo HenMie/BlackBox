@@ -57,6 +57,10 @@ EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
 )
+EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-export-cleanup-disabled-window-current/summary.json"
+)
 RESTORE_NO_DUAL_CONSUMER_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_no_dual_consumer_truth.py"
 )
@@ -907,6 +911,73 @@ def cleanup_handoff_summary_gates(
     }
 
 
+def export_cleanup_disabled_window_current_summary_gates(
+    export_cleanup_disabled_window_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not export_cleanup_disabled_window_summary:
+        return {
+            "export_cleanup_disabled_window_current_summary_ready": False,
+            "fresh_candidate_ready": False,
+            "published_acceptance_boundary_preserved": False,
+            "packet_nonclaims_preserved": False,
+        }
+
+    stop_line = export_cleanup_disabled_window_summary.get("stop_line", {})
+    checks = export_cleanup_disabled_window_summary.get("checks", {})
+    accepted_export_artifact = export_cleanup_disabled_window_summary.get(
+        "accepted_export_artifact", {}
+    )
+    non_claims = " ".join(export_cleanup_disabled_window_summary.get("non_claims", []))
+    conclusion = export_cleanup_disabled_window_summary.get("conclusion", "")
+    fresh_candidate_ready = (
+        isinstance(stop_line, dict)
+        and stop_line.get("fresh_local_export_cleanup_disabled_window_candidate_ready")
+        is True
+        and isinstance(checks, dict)
+        and bool(checks)
+        and all(checks.values())
+        and isinstance(accepted_export_artifact, dict)
+        and isinstance(accepted_export_artifact.get("job_id"), str)
+        and bool(accepted_export_artifact.get("job_id"))
+        and isinstance(accepted_export_artifact.get("filename"), str)
+        and bool(accepted_export_artifact.get("filename"))
+        and isinstance(accepted_export_artifact.get("expected_size_bytes"), int)
+        and not isinstance(accepted_export_artifact.get("expected_size_bytes"), bool)
+        and accepted_export_artifact.get("expected_size_bytes") > 0
+    )
+    published_acceptance_boundary_preserved = (
+        isinstance(stop_line, dict)
+        and stop_line.get("published_export_stop_writing_acceptance_ready") is False
+        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is False
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
+        and stop_line.get("cleanup_handoff_evaluator_packet_ready") is False
+        and stop_line.get("phase_e_complete") is False
+        and stop_line.get("python_retirement") is False
+    )
+    packet_nonclaims_preserved = (
+        "not the published accepted export artifact cleanup-disabled-window proof"
+        in non_claims
+        and "not Python old-owner stop-writing proof" in non_claims
+        and "not global cleanup-handoff readiness" in non_claims
+        and isinstance(conclusion, str)
+        and "candidate evidence for the export cleanup-disabled path only" in conclusion
+        and "must not mark" in conclusion
+    )
+    current_ready = (
+        fresh_candidate_ready
+        and published_acceptance_boundary_preserved
+        and packet_nonclaims_preserved
+    )
+    return {
+        "export_cleanup_disabled_window_current_summary_ready": current_ready,
+        "fresh_candidate_ready": fresh_candidate_ready,
+        "published_acceptance_boundary_preserved": (
+            published_acceptance_boundary_preserved
+        ),
+        "packet_nonclaims_preserved": packet_nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -924,6 +995,7 @@ def build_summary(
     api_shell_candidate_write_rs: str,
     rust_candidate_write_py: str,
     cleanup_handoff_summary: dict[str, Any] | None = None,
+    export_cleanup_disabled_window_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -960,6 +1032,11 @@ def build_summary(
     per_artifact_cleanup_evidence = build_per_artifact_cleanup_evidence()
     cleanup_handoff_current_summary = cleanup_handoff_summary_gates(
         cleanup_handoff_summary
+    )
+    export_cleanup_disabled_window_current_summary = (
+        export_cleanup_disabled_window_current_summary_gates(
+            export_cleanup_disabled_window_summary
+        )
     )
     ready_now_next_steps = build_ready_now_next_steps()
     proof_runner_supported = cleanup_handoff_current_summary[
@@ -1038,6 +1115,9 @@ def build_summary(
             "export_cleanup_disabled_window_fresh_candidate": display_path(
                 EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE
             ),
+            "export_cleanup_disabled_window_current_summary": display_path(
+                EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY
+            ),
             "restore_no_dual_consumer_audit": display_path(
                 RESTORE_NO_DUAL_CONSUMER_AUDIT
             ),
@@ -1060,10 +1140,16 @@ def build_summary(
             "verification_evidence": verification,
             "cleanup_handoff_evidence_gate": cleanup_evidence_gate,
             "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
+            "export_cleanup_disabled_window_current_summary": (
+                export_cleanup_disabled_window_current_summary
+            ),
         },
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
         "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
+        "export_cleanup_disabled_window_current_summary": (
+            export_cleanup_disabled_window_current_summary
+        ),
         "missing_primitives": missing_primitives,
         "per_artifact_cleanup_evidence": per_artifact_cleanup_evidence,
         "ready_now_next_steps": ready_now_next_steps,
@@ -1098,6 +1184,9 @@ def main() -> int:
         api_shell_candidate_write_rs=_read(API_SHELL_CANDIDATE_WRITE_RS),
         rust_candidate_write_py=_read(RUST_CANDIDATE_WRITE_PY),
         cleanup_handoff_summary=_read_json_if_exists(CLEANUP_HANDOFF_CURRENT_SUMMARY),
+        export_cleanup_disabled_window_summary=_read_json_if_exists(
+            EXPORT_CLEANUP_DISABLED_WINDOW_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
