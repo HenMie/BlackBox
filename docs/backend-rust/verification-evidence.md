@@ -3296,7 +3296,10 @@ to confirm `phase3-prereq-execution-plan.md` plus the README execution addendum
 keep the main Phase 3 prerequisite ledger grounded as prerequisite ordering
 and blocker framing only beneath the executable storage/artifact blocker
 decomposition while the route-owner / storage sign-off row remains pending-state
-repo truth.
+repo truth, with `audit_backend_rust_full_replacement_current_plan_truth.py`,
+`storage_artifact_partial_progress`, and
+`full_replacement_current_plan_truth_ready=true` preserved as bounded
+runtime/storage/route-family prep context only.
 
 This verification maps Phase 3 execution-plan truth only:
 

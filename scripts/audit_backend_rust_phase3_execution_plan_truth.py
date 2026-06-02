@@ -14,6 +14,10 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/phase3-execution-plan-current/summary.json"
 )
+FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY = (
+    REPO_ROOT
+    / ".omx/artifacts/full-replacement-current-plan-status-after-current-plan-partial-progress/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -157,6 +161,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             direct_index_entry,
             "`phase3-prereq-execution-plan.md` defines the ordered deliverables required before any Rust production-write ownership.",
             "`audit_backend_rust_phase3_execution_plan_truth.py`",
+            "`audit_backend_rust_full_replacement_current_plan_truth.py`",
+            "`storage_artifact_partial_progress`",
+            "`full_replacement_current_plan_truth_ready=true`",
+            "bounded runtime/storage/route-family prep context only",
             "main execution addendum stays grounded as prerequisite ordering and blocker framing only",
             "beneath the executable storage/artifact blocker decomposition",
             "still-pending route-owner / storage sign-off row",
@@ -184,6 +192,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_phase3_execution_plan_truth.py --artifacts-dir .omx/artifacts/phase3-execution-plan-truth-audit",
             "phase3-prereq-execution-plan.md",
+            "audit_backend_rust_full_replacement_current_plan_truth.py",
+            "full_replacement_current_plan_truth_ready=true",
+            "storage_artifact_partial_progress",
             "README execution addendum",
             "prerequisite ordering",
             "blocker framing only",
@@ -276,17 +287,91 @@ def phase3_execution_plan_current_gates(
     }
 
 
+def full_replacement_current_plan_partial_progress_from_summary(
+    full_replacement_current_plan_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(full_replacement_current_plan_summary, dict):
+        return {
+            "full_replacement_current_plan_partial_progress_ready": False,
+            "full_replacement_current_plan_truth_ready": False,
+            "storage_artifact_partial_progress_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "broad_public_api_cutover_still_blocked": False,
+            "python_retirement_still_blocked": False,
+            "safe_current_lane_still_bounded_prep": False,
+        }
+
+    stop_line = full_replacement_current_plan_summary.get("stop_line")
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    progress = full_replacement_current_plan_summary.get(
+        "storage_artifact_partial_progress"
+    )
+    if not isinstance(progress, dict):
+        progress = {}
+    conclusion = full_replacement_current_plan_summary.get("conclusion", "")
+    if not isinstance(conclusion, str):
+        conclusion = ""
+
+    current_plan_truth_ready = (
+        stop_line.get("full_replacement_current_plan_truth_ready") is True
+    )
+    storage_partial_ready = (
+        progress.get("storage_artifact_partial_progress_ready") is True
+    )
+    storage_still_blocked = (
+        progress.get("storage_artifact_handoff_still_blocked") is True
+    )
+    broad_api_still_blocked = (
+        progress.get("broad_public_api_cutover_still_blocked") is True
+    )
+    python_retirement_still_blocked = (
+        progress.get("python_retirement_still_blocked") is True
+    )
+    safe_current_lane = (
+        "Phase 0 truth freeze plus bounded runtime/storage/route-family prep"
+        in conclusion
+        and "not broad /api cutover" in conclusion
+    )
+
+    partial_progress_ready = (
+        current_plan_truth_ready
+        and storage_partial_ready
+        and storage_still_blocked
+        and broad_api_still_blocked
+        and python_retirement_still_blocked
+        and safe_current_lane
+    )
+    return {
+        "full_replacement_current_plan_partial_progress_ready": (
+            partial_progress_ready
+        ),
+        "full_replacement_current_plan_truth_ready": current_plan_truth_ready,
+        "storage_artifact_partial_progress_ready": storage_partial_ready,
+        "storage_artifact_handoff_still_blocked": storage_still_blocked,
+        "broad_public_api_cutover_still_blocked": broad_api_still_blocked,
+        "python_retirement_still_blocked": python_retirement_still_blocked,
+        "safe_current_lane_still_bounded_prep": safe_current_lane,
+    }
+
+
 def build_summary(
     *,
     phase3_execution_plan: str,
     backend_rust_readme: str,
     verification_evidence: str,
     phase3_summary: dict[str, Any] | None = None,
+    full_replacement_current_plan_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     execution_plan = audit_phase3_execution_plan(phase3_execution_plan)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     phase3_current = phase3_execution_plan_current_gates(phase3_summary)
+    full_replacement_current_plan_partial_progress = (
+        full_replacement_current_plan_partial_progress_from_summary(
+            full_replacement_current_plan_summary
+        )
+    )
 
     stop_line = {
         "phase3_execution_plan_ready": all(execution_plan.values()),
@@ -325,14 +410,23 @@ def build_summary(
             "phase3_execution_plan_current_summary": display_path(
                 PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY
             ),
+            "full_replacement_current_plan_partial_progress_summary": display_path(
+                FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY
+            ),
         },
         "checks": {
             "phase3_execution_plan": execution_plan,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "phase3_execution_plan_current": phase3_current,
+            "full_replacement_current_plan_partial_progress": (
+                full_replacement_current_plan_partial_progress
+            ),
         },
         "phase3_execution_plan_current": phase3_current,
+        "full_replacement_current_plan_partial_progress": (
+            full_replacement_current_plan_partial_progress
+        ),
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -354,6 +448,9 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         phase3_summary=_read_json_if_exists(PHASE3_EXECUTION_PLAN_CURRENT_SUMMARY),
+        full_replacement_current_plan_summary=_read_json_if_exists(
+            FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

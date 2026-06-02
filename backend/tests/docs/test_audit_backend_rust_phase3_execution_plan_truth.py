@@ -38,6 +38,25 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _full_replacement_current_plan_summary() -> dict:
+    return {
+        "storage_artifact_partial_progress": {
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+        },
+        "stop_line": {
+            "full_replacement_current_plan_truth_ready": True,
+        },
+        "conclusion": (
+            "Full replacement current-plan truth is explicit and executable. "
+            "The safe current lane is Phase 0 truth freeze plus bounded "
+            "runtime/storage/route-family prep, not broad /api cutover."
+        ),
+    }
+
+
 def test_repo_phase3_execution_plan_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -58,6 +77,15 @@ def test_repo_phase3_execution_plan_truth_audit_is_ready():
         "pending_signoff_row_evidence_ready": False,
         "phase3_dependency_chain_ready": False,
         "phase3_nonclaims_preserved": False,
+    }
+    assert summary["full_replacement_current_plan_partial_progress"] == {
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "full_replacement_current_plan_truth_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
     }
 
 
@@ -116,6 +144,55 @@ def test_phase3_summary_can_satisfy_current_evidence_only():
         "phase3_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is True
+
+
+def test_full_replacement_current_plan_partial_progress_is_phase3_context_only():
+    module = _load_module()
+    execution_plan = (
+        REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase3_execution_plan=execution_plan.replace(
+            "This document is an execution-order and blocker-framing artifact only.",
+            "This document is execution prep.",
+            1,
+        ),
+        full_replacement_current_plan_summary=(
+            _full_replacement_current_plan_summary()
+        ),
+    )
+
+    assert summary["full_replacement_current_plan_partial_progress"] == {
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+    }
+    assert summary["stop_line"]["phase3_execution_plan_ready"] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is False
+
+
+def test_full_replacement_current_plan_partial_progress_rejects_storage_handoff_overclaim():
+    module = _load_module()
+    current_plan_summary = _full_replacement_current_plan_summary()
+    current_plan_summary["storage_artifact_partial_progress"][
+        "storage_artifact_handoff_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        full_replacement_current_plan_summary=current_plan_summary,
+    )
+
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "storage_artifact_handoff_still_blocked"
+    ] is False
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "full_replacement_current_plan_partial_progress_ready"
+    ] is False
 
 
 def test_phase3_summary_rejects_missing_prerequisite_ordering_evidence():
