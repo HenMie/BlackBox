@@ -114,7 +114,7 @@ def test_p0_p3_partial_progress_artifact_tracks_blocker_fields():
     assert module.P0_P3_STATUS_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "p0-p3-after-phase5-blocker-fields-v2"
+        / "p0-p3-after-phase5-blocker-fields-v3"
         / "summary.json"
     )
 
