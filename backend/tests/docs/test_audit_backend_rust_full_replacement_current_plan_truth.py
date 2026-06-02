@@ -55,6 +55,9 @@ def _summary(module, **overrides):
         "broad_public_api_audit": (
             REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
         ).read_text(),
+        "broad_api_readiness_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_broad_api_readiness_gate_truth.py"
+        ).read_text(),
         "phase5_completion_audit": (
             REPO_ROOT
             / "scripts/audit_backend_rust_phase5_completion_readiness_truth.py"
@@ -63,6 +66,7 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "broad_api_readiness_summary": None,
         "phase5_completion_summary": None,
     }
     payload.update(overrides)
@@ -108,6 +112,8 @@ def test_repo_full_replacement_current_plan_truth_audit_is_ready():
     assert summary["full_replacement_current_plan_partial_progress"] == {
         "full_replacement_current_plan_partial_progress_ready": False,
         "full_replacement_current_plan_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
         "phase5_completion_truth_ready": False,
         "phase_e_g_current_partial_progress_ready": False,
         "phase_e_g_gap_truth_ready": False,
@@ -120,6 +126,8 @@ def test_repo_full_replacement_current_plan_truth_audit_is_ready():
         "safe_current_lane_still_bounded_prep": False,
         "remaining_flow_plan_still_approval_first_only": False,
         "phase_e_g_gap_closure_still_blocked": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
     }
 
 
@@ -199,16 +207,51 @@ def _phase5_completion_summary():
     }
 
 
+def _broad_api_readiness_summary():
+    return {
+        "stop_line": {
+            "broad_api_readiness_gate_truth_ready": True,
+            "broad_api_cutover_ready": False,
+            "route_family_owner_transfer_ready": False,
+            "python_retirement_ready": False,
+        },
+        "broad_api_cutover_current": {
+            "broad_api_cutover_current_ready": False,
+        },
+        "broad_public_api_blocker_current_partial_progress": {
+            "broad_public_api_blocker_current_partial_progress_ready": True,
+            "broad_public_api_blocker_truth_ready": True,
+            "p0_p3_status_current_partial_progress_ready": True,
+            "p0_p3_status_truth_ready": True,
+            "phase5_blocker_current_partial_progress_ready": True,
+            "phase5_blocker_truth_ready": True,
+            "phase5_completion_still_blocked": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+            "remaining_flow_plan_still_approval_first_only": True,
+            "phase_e_g_gap_closure_still_blocked": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
+        },
+    }
+
+
 def test_full_replacement_current_plan_partial_progress_is_bounded_context_only():
     module = _load_module()
     summary = _summary(
         module,
+        broad_api_readiness_summary=_broad_api_readiness_summary(),
         phase5_completion_summary=_phase5_completion_summary(),
     )
 
     assert summary["full_replacement_current_plan_partial_progress"] == {
         "full_replacement_current_plan_partial_progress_ready": True,
         "full_replacement_current_plan_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
         "phase5_completion_truth_ready": True,
         "phase_e_g_current_partial_progress_ready": True,
         "phase_e_g_gap_truth_ready": True,
@@ -221,6 +264,8 @@ def test_full_replacement_current_plan_partial_progress_is_bounded_context_only(
         "safe_current_lane_still_bounded_prep": True,
         "remaining_flow_plan_still_approval_first_only": True,
         "phase_e_g_gap_closure_still_blocked": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
     }
     assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
 
@@ -245,6 +290,7 @@ def test_storage_partial_progress_surfaces_without_broad_cutover_authorization()
     module = _load_module()
     summary = _summary(
         module,
+        broad_api_readiness_summary=_broad_api_readiness_summary(),
         phase5_completion_summary=_phase5_completion_summary(),
     )
 
@@ -268,6 +314,7 @@ def test_storage_partial_progress_rejects_broad_cutover_overclaim():
     phase5_summary["readiness"]["broad_public_api_cutover_ready"] = True
     summary = _summary(
         module,
+        broad_api_readiness_summary=_broad_api_readiness_summary(),
         phase5_completion_summary=phase5_summary,
     )
 
@@ -283,6 +330,31 @@ def test_storage_partial_progress_rejects_broad_cutover_overclaim():
     assert summary["full_replacement_current_plan_partial_progress"][
         "full_replacement_current_plan_partial_progress_ready"
     ] is False
+
+
+def test_broad_api_readiness_partial_progress_rejects_f3_overclaim():
+    module = _load_module()
+    readiness_summary = _broad_api_readiness_summary()
+    readiness_summary["broad_public_api_blocker_current_partial_progress"][
+        "phase_f_broad_cutover_still_blocked"
+    ] = False
+
+    summary = _summary(
+        module,
+        broad_api_readiness_summary=readiness_summary,
+        phase5_completion_summary=_phase5_completion_summary(),
+    )
+
+    assert summary["broad_api_readiness_current_partial_progress"][
+        "phase_f_broad_cutover_still_blocked"
+    ] is False
+    assert summary["broad_api_readiness_current_partial_progress"][
+        "broad_api_readiness_current_partial_progress_ready"
+    ] is False
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "full_replacement_current_plan_partial_progress_ready"
+    ] is False
+    assert summary["stop_line"]["full_replacement_current_plan_truth_ready"] is True
 
 
 def test_current_plan_summary_rejects_missing_broad_api_stop_evidence():

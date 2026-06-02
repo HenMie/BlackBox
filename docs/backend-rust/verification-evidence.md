@@ -3647,11 +3647,18 @@ to confirm `backend-full-rust-replacement-current-plan-20260505.md`,
 `phase-f-broad-api-cutover-20260411.md`, `nginx.conf`,
 `docker-entrypoint.sh`, `docker-compose.yml`, `backend/app/main.py`,
 `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
-`rust/Cargo.toml`, `rust/crates/api-shell/src/main.rs`, and
-`rust/crates/api-shell/src/app.rs` still keep the 2026-05-05 full-Rust
-replacement plan grounded in current repo truth: Python remains the default
-public `/api` owner, Python FastAPI / TaskIQ / scheduler remain active,
-Rust public traffic remains narrow exceptions plus candidate/runtime prep, and
+`audit_backend_rust_broad_api_readiness_gate_truth.py`, `rust/Cargo.toml`,
+`rust/crates/api-shell/src/main.rs`, and `rust/crates/api-shell/src/app.rs`
+still keep the 2026-05-05 full-Rust replacement plan grounded in current repo
+truth: Python remains the default public `/api` owner, Python FastAPI / TaskIQ
+/ scheduler remain active, Rust public traffic remains narrow exceptions plus
+candidate/runtime prep, and
+`broad_api_readiness_current_partial_progress` with
+`broad_api_readiness_gate_truth_ready=true`,
+`broad_public_api_blocker_current_partial_progress_ready=true`,
+`phase_f_broad_cutover_still_blocked=true`, and
+`leader_only_f3_cutover_still_blocked=true` remains broad-readiness blocker
+burn-down context only, not owner transfer or cutover authorization.
 `full_replacement_current_plan_partial_progress` with
 `phase5_completion_truth_ready=true`,
 `phase_e_g_current_partial_progress_ready=true`,

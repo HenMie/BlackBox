@@ -1773,10 +1773,18 @@ work:
    `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
    `phase-f-broad-api-cutover-20260411.md`, `nginx.conf`,
    `docker-entrypoint.sh`, `docker-compose.yml`, Python FastAPI / TaskIQ /
-   scheduler entrypoints, and Rust API shell entrypoints so the new full-Rust
-   replacement plan stays grounded as Phase 0 truth freeze plus bounded
-   runtime/storage/route-family prep only, not F3 broad `/api` cutover
+   scheduler entrypoints, Rust API shell entrypoints, and
+   `audit_backend_rust_broad_api_readiness_gate_truth.py` so the new
+   full-Rust replacement plan stays grounded as Phase 0 truth freeze plus
+   bounded runtime/storage/route-family prep only, not F3 broad `/api` cutover
    authorization. It can also surface
+   `broad_api_readiness_current_partial_progress` with
+   `broad_api_readiness_gate_truth_ready=true`,
+   `broad_public_api_blocker_current_partial_progress_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`, and
+   `leader_only_f3_cutover_still_blocked=true` as broad-readiness blocker
+   burn-down context only, not owner transfer or cutover authorization. It can
+   also surface
    `full_replacement_current_plan_partial_progress` with
    `phase5_completion_truth_ready=true`,
    `phase_e_g_current_partial_progress_ready=true`,
