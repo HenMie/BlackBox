@@ -37,6 +37,23 @@ PACKET_EXAMPLES = Path(
 BATCH_A_PACKET_HELPER = Path(
     "scripts/prepare_backend_rust_batch_a_evidence_packet.py"
 )
+REMAINING_FLOW_PLAN_CURRENT_SUMMARY = Path(
+    ".omx/artifacts/remaining-flow-plan-truth-current/summary.json"
+)
+
+REMAINING_FLOW_STOP_LINE_KEYS = [
+    "remaining_flow_ralplan_ready",
+    "remaining_flow_prd_ready",
+    "remaining_flow_test_spec_ready",
+    "route_owner_readiness_audit_ready",
+    "phase5_completion_readiness_audit_ready",
+    "readme_ready",
+    "verification_evidence_ready",
+    "template_tree_index_ready",
+    "template_usage_guide_ready",
+    "packet_examples_ready",
+    "batch_a_packet_helper_ready",
+]
 
 
 def now_utc_compact() -> str:
@@ -80,6 +97,15 @@ def resolve_repo_overlay(path: Path) -> Path:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -506,6 +532,59 @@ def audit_batch_a_packet_helper(content: str) -> dict[str, bool]:
         ),
     }
 
+
+def remaining_flow_current_summary_gates(
+    remaining_flow_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not remaining_flow_summary:
+        return {
+            "remaining_flow_current_summary_ready": False,
+            "current_stop_line_ready": False,
+            "current_source_gates_preserved": False,
+            "current_nonclaims_preserved": False,
+        }
+
+    stop_line = remaining_flow_summary.get("stop_line", {})
+    checks = remaining_flow_summary.get("checks", {})
+    readme_checks = (
+        checks.get("backend_rust_readme", {}) if isinstance(checks, dict) else {}
+    )
+    verification_checks = (
+        checks.get("verification_evidence", {}) if isinstance(checks, dict) else {}
+    )
+    conclusion = remaining_flow_summary.get("conclusion", "")
+
+    current_stop_line_ready = (
+        isinstance(stop_line, dict)
+        and stop_line.get("remaining_flow_plan_truth_ready") is True
+    )
+    current_source_gates_preserved = (
+        isinstance(stop_line, dict)
+        and all(stop_line.get(key) is True for key in REMAINING_FLOW_STOP_LINE_KEYS)
+    )
+    current_nonclaims_preserved = (
+        isinstance(readme_checks, dict)
+        and readme_checks.get("keeps_remaining_flow_plan_nonclaims_explicit") is True
+        and isinstance(verification_checks, dict)
+        and verification_checks.get("keeps_remaining_flow_plan_stop_line_truthful")
+        is True
+        and isinstance(conclusion, str)
+        and "approval-first planning truth only" in conclusion
+        and "outside the current scope" in conclusion
+    )
+    current_ready = (
+        current_stop_line_ready
+        and current_source_gates_preserved
+        and current_nonclaims_preserved
+    )
+    return {
+        "remaining_flow_current_summary_ready": current_ready,
+        "current_stop_line_ready": current_stop_line_ready,
+        "current_source_gates_preserved": current_source_gates_preserved,
+        "current_nonclaims_preserved": current_nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     remaining_flow_ralplan: str,
@@ -519,6 +598,7 @@ def build_summary(
     template_usage_guide: str,
     packet_examples: str,
     batch_a_packet_helper_script: str,
+    remaining_flow_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
@@ -535,6 +615,9 @@ def build_summary(
     template_usage = audit_template_usage_guide(template_usage_guide)
     packet_examples_checks = audit_packet_examples(packet_examples)
     batch_a_packet_helper = audit_batch_a_packet_helper(batch_a_packet_helper_script)
+    remaining_flow_current = remaining_flow_current_summary_gates(
+        remaining_flow_summary
+    )
 
     stop_line = {
         "remaining_flow_ralplan_ready": all(ralplan.values()),
@@ -592,6 +675,9 @@ def build_summary(
             "template_usage_guide": display_path(repo_path(TEMPLATE_USAGE_GUIDE)),
             "packet_examples": display_path(repo_path(PACKET_EXAMPLES)),
             "batch_a_packet_helper": display_path(repo_path(BATCH_A_PACKET_HELPER)),
+            "remaining_flow_plan_current_summary": display_path(
+                repo_path(REMAINING_FLOW_PLAN_CURRENT_SUMMARY)
+            ),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -605,7 +691,9 @@ def build_summary(
             "template_usage_guide": template_usage,
             "packet_examples": packet_examples_checks,
             "batch_a_packet_helper": batch_a_packet_helper,
+            "remaining_flow_current": remaining_flow_current,
         },
+        "remaining_flow_current": remaining_flow_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -638,6 +726,9 @@ def main() -> int:
         template_usage_guide=_read(repo_path(TEMPLATE_USAGE_GUIDE)),
         packet_examples=_read(repo_path(PACKET_EXAMPLES)),
         batch_a_packet_helper_script=_read(repo_path(BATCH_A_PACKET_HELPER)),
+        remaining_flow_summary=_read_json_if_exists(
+            repo_path(REMAINING_FLOW_PLAN_CURRENT_SUMMARY)
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

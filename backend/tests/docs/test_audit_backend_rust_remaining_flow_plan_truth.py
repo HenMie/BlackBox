@@ -87,6 +87,53 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _remaining_flow_current_summary(
+    *,
+    stop_line_overrides: dict | None = None,
+    readme_nonclaims: bool = True,
+    verification_nonclaims: bool = True,
+    conclusion: str | None = None,
+) -> dict:
+    stop_line = {
+        "remaining_flow_ralplan_ready": True,
+        "remaining_flow_prd_ready": True,
+        "remaining_flow_test_spec_ready": True,
+        "route_owner_readiness_audit_ready": True,
+        "phase5_completion_readiness_audit_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "template_tree_index_ready": True,
+        "template_usage_guide_ready": True,
+        "packet_examples_ready": True,
+        "batch_a_packet_helper_ready": True,
+        "remaining_flow_plan_truth_ready": True,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    return {
+        "checks": {
+            "backend_rust_readme": {
+                "keeps_remaining_flow_plan_nonclaims_explicit": readme_nonclaims,
+            },
+            "verification_evidence": {
+                "keeps_remaining_flow_plan_stop_line_truthful": (
+                    verification_nonclaims
+                ),
+            },
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion
+        or (
+            "Remaining-flow plan truth is now explicit and executable across "
+            "the ralplan, PRD, test spec, README index, and verification map. "
+            "The repo keeps this lane grounded as approval-first planning truth "
+            "only; completed Phase A/B gates, Gate B.5 closure, broad public "
+            "route transfer, storage/artifact handoff, and Python retirement "
+            "remain outside the current scope."
+        ),
+    }
+
+
 def test_repo_remaining_flow_plan_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -108,6 +155,83 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
     assert "remaining-flow plan truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["remaining_flow_current"] == {
+        "remaining_flow_current_summary_ready": False,
+        "current_stop_line_ready": False,
+        "current_source_gates_preserved": False,
+        "current_nonclaims_preserved": False,
+    }
+
+
+def test_remaining_flow_current_summary_is_evidence_only_not_base_stop_line():
+    module = _load_module()
+    ralplan = _read_repo_overlay(
+        Path("docs/backend-rust/remaining-flow-ralplan-20260331.md")
+    )
+    summary = _summary(
+        module,
+        remaining_flow_ralplan=ralplan.replace(
+            "采用 **approval-first + auth-aware domain-batched replacement**。",
+            "domain batching",
+            1,
+        ),
+        remaining_flow_summary=_remaining_flow_current_summary(),
+    )
+
+    assert summary["remaining_flow_current"] == {
+        "remaining_flow_current_summary_ready": True,
+        "current_stop_line_ready": True,
+        "current_source_gates_preserved": True,
+        "current_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["remaining_flow_ralplan_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_remaining_flow_current_summary_rejects_missing_source_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        remaining_flow_summary=_remaining_flow_current_summary(
+            stop_line_overrides={"route_owner_readiness_audit_ready": False}
+        ),
+    )
+
+    assert summary["remaining_flow_current"]["current_source_gates_preserved"] is False
+    assert summary["remaining_flow_current"][
+        "remaining_flow_current_summary_ready"
+    ] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is True
+
+
+def test_remaining_flow_current_summary_rejects_missing_nonclaim_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        remaining_flow_summary=_remaining_flow_current_summary(
+            readme_nonclaims=False,
+        ),
+    )
+
+    assert summary["remaining_flow_current"]["current_nonclaims_preserved"] is False
+    assert summary["remaining_flow_current"][
+        "remaining_flow_current_summary_ready"
+    ] is False
+
+
+def test_remaining_flow_current_summary_rejects_overclaiming_conclusion():
+    module = _load_module()
+    summary = _summary(
+        module,
+        remaining_flow_summary=_remaining_flow_current_summary(
+            conclusion="Remaining-flow migration is complete.",
+        ),
+    )
+
+    assert summary["remaining_flow_current"]["current_nonclaims_preserved"] is False
+    assert summary["remaining_flow_current"][
+        "remaining_flow_current_summary_ready"
+    ] is False
 
 
 def test_readme_missing_tracked_remaining_flow_ralplan_reference_fails_audit():
