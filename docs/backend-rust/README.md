@@ -1287,7 +1287,10 @@ work:
    plan stays grounded as approval-first planning truth only, with the
    route-owner / storage sign-off row still pending. It can surface
    `full_replacement_current_plan_partial_progress` and
-   `full_replacement_current_plan_partial_progress_ready=true` as bounded
+   `full_replacement_current_plan_partial_progress_ready=true`,
+   `broad_api_readiness_current_partial_progress_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`, and
+   `leader_only_f3_cutover_still_blocked=true` as bounded
    runtime/storage/route-family prep context only, rather than drifting into
    completed Phase A/B gates, Gate B.5 closure, broad `/api` cutover,
    storage/artifact handoff, or Python-retirement claims.

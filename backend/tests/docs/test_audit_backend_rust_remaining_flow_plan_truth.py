@@ -139,6 +139,8 @@ def _full_replacement_current_plan_summary() -> dict:
         "full_replacement_current_plan_partial_progress": {
             "full_replacement_current_plan_partial_progress_ready": True,
             "full_replacement_current_plan_truth_ready": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
             "phase5_completion_truth_ready": True,
             "phase_e_g_current_partial_progress_ready": True,
             "phase_e_g_gap_truth_ready": True,
@@ -151,6 +153,8 @@ def _full_replacement_current_plan_summary() -> dict:
             "safe_current_lane_still_bounded_prep": True,
             "remaining_flow_plan_still_approval_first_only": True,
             "phase_e_g_gap_closure_still_blocked": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
         },
         "stop_line": {
             "full_replacement_current_plan_truth_ready": True,
@@ -193,6 +197,8 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
     assert summary["full_replacement_current_plan_partial_progress"] == {
         "full_replacement_current_plan_partial_progress_ready": False,
         "full_replacement_current_plan_truth_ready": False,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
         "phase5_completion_truth_ready": False,
         "phase_e_g_current_partial_progress_ready": False,
         "phase_e_g_gap_truth_ready": False,
@@ -205,6 +211,8 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "safe_current_lane_still_bounded_prep": False,
         "remaining_flow_plan_still_approval_first_only": False,
         "phase_e_g_gap_closure_still_blocked": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
     }
 
 
@@ -228,6 +236,8 @@ def test_full_replacement_current_plan_partial_progress_is_evidence_only():
     assert summary["full_replacement_current_plan_partial_progress"] == {
         "full_replacement_current_plan_partial_progress_ready": True,
         "full_replacement_current_plan_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
         "phase5_completion_truth_ready": True,
         "phase_e_g_current_partial_progress_ready": True,
         "phase_e_g_gap_truth_ready": True,
@@ -240,6 +250,8 @@ def test_full_replacement_current_plan_partial_progress_is_evidence_only():
         "safe_current_lane_still_bounded_prep": True,
         "remaining_flow_plan_still_approval_first_only": True,
         "phase_e_g_gap_closure_still_blocked": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
     }
     assert summary["stop_line"]["remaining_flow_ralplan_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
@@ -258,6 +270,25 @@ def test_full_replacement_current_plan_partial_progress_rejects_broad_cutover_ov
 
     assert summary["full_replacement_current_plan_partial_progress"][
         "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "full_replacement_current_plan_partial_progress_ready"
+    ] is False
+
+
+def test_full_replacement_current_plan_partial_progress_rejects_f3_overclaim():
+    module = _load_module()
+    current_plan_summary = _full_replacement_current_plan_summary()
+    current_plan_summary["full_replacement_current_plan_partial_progress"][
+        "phase_f_broad_cutover_still_blocked"
+    ] = False
+    summary = _summary(
+        module,
+        full_replacement_current_plan_summary=current_plan_summary,
+    )
+
+    assert summary["full_replacement_current_plan_partial_progress"][
+        "phase_f_broad_cutover_still_blocked"
     ] is False
     assert summary["full_replacement_current_plan_partial_progress"][
         "full_replacement_current_plan_partial_progress_ready"
