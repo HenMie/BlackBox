@@ -118,6 +118,17 @@ def test_repo_p0_p3_status_truth_audit_is_ready():
     }
 
 
+def test_phase5_blocker_partial_progress_artifact_tracks_blocker_fields():
+    module = _load_module()
+
+    assert module.PHASE5_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "phase5-blocker-after-python-retirement-blocker-fields-v2"
+        / "summary.json"
+    )
+
+
 def _status_summary(
     *,
     phase_a_status_evidence: dict | None = None,

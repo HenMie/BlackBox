@@ -34,7 +34,7 @@ P0_P3_STATUS_CURRENT_SUMMARY = (
 PHASE5_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY = (
     REPO_ROOT
     / ".omx/artifacts"
-    / "phase5-blocker-after-python-retirement-broad-readiness-fields"
+    / "phase5-blocker-after-python-retirement-blocker-fields-v2"
     / "summary.json"
 )
 
