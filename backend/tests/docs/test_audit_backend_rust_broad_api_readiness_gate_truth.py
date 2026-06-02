@@ -124,7 +124,7 @@ def test_broad_public_api_blocker_artifact_tracks_blocker_fields():
     assert module.BROAD_PUBLIC_API_BLOCKER_CURRENT_PARTIAL_PROGRESS_SUMMARY == (
         REPO_ROOT
         / ".omx/artifacts"
-        / "broad-public-api-after-p0-p3-blocker-fields-v2"
+        / "broad-public-api-after-p0-p3-blocker-fields-v3"
         / "summary.json"
     )
 
