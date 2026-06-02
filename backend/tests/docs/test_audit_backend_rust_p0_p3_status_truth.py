@@ -79,6 +79,138 @@ def test_repo_p0_p3_status_truth_audit_is_ready():
     assert "p0-p3 repo-side status truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["p0_p3_status_current"] == {
+        "p0_p3_current_evidence_ready": False,
+        "phase_a_status_evidence_ready": False,
+        "phase_b_auth_hybrid_evidence_ready": False,
+        "gate_b5_release_evidence_ready": False,
+        "phase_c_status_evidence_ready": False,
+        "phase5_blocker_evidence_ready": False,
+        "p0_p3_dependency_chain_ready": False,
+        "p0_p3_nonclaims_preserved": False,
+    }
+
+
+def _status_summary(
+    *,
+    phase_a_status_evidence: dict | None = None,
+    stop_line: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "phase_a_status_evidence": phase_a_status_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "p0-p3/phase-a-status.json",
+        },
+        "phase_b_auth_hybrid_evidence": {
+            "ready": True,
+            "evidence_ref": "p0-p3/phase-b-auth-hybrid.json",
+        },
+        "gate_b5_release_evidence": {
+            "ready": True,
+            "evidence_ref": "p0-p3/gate-b5-release.json",
+        },
+        "phase_c_status_evidence": {
+            "ready": True,
+            "evidence_ref": "p0-p3/phase-c-status.json",
+        },
+        "phase5_blocker_evidence": {
+            "ready": True,
+            "evidence_ref": "p0-p3/phase5-blocker.json",
+        },
+        "stop_line": stop_line
+        or {
+            "p0_p3_status_truth_ready": True,
+            "phase5_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "broad_public_api_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "not completed Phase A external sign-off",
+            "not completed Phase B auth retirement",
+            "not Gate B.5 published-tag rollback closure",
+            "not broad public `/api` cutover",
+            "not storage/artifact ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+    }
+
+
+def test_status_summary_can_satisfy_current_evidence_only():
+    module = _load_module()
+    summary = _summary(module, status_summary=_status_summary())
+
+    assert summary["p0_p3_status_current"] == {
+        "p0_p3_current_evidence_ready": True,
+        "phase_a_status_evidence_ready": True,
+        "phase_b_auth_hybrid_evidence_ready": True,
+        "gate_b5_release_evidence_ready": True,
+        "phase_c_status_evidence_ready": True,
+        "phase5_blocker_evidence_ready": True,
+        "p0_p3_dependency_chain_ready": True,
+        "p0_p3_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is True
+
+
+def test_status_summary_rejects_missing_phase_a_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        status_summary=_status_summary(
+            phase_a_status_evidence={"ready": True, "evidence_ref": ""}
+        ),
+    )
+
+    assert summary["p0_p3_status_current"]["phase_a_status_evidence_ready"] is False
+    assert summary["p0_p3_status_current"]["p0_p3_current_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is True
+
+
+def test_status_summary_rejects_premature_python_retirement_dependency():
+    module = _load_module()
+    summary = _summary(
+        module,
+        status_summary=_status_summary(
+            stop_line={
+                "p0_p3_status_truth_ready": True,
+                "phase5_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": False,
+                "python_retirement_ready": True,
+            },
+        ),
+    )
+
+    assert summary["p0_p3_status_current"]["p0_p3_dependency_chain_ready"] is False
+    assert summary["p0_p3_status_current"]["p0_p3_current_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is True
+
+
+def test_status_summary_rejects_phase_a_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        status_summary=_status_summary(
+            non_claims=[
+                "Phase A external sign-off is complete.",
+                "not completed Phase B auth retirement",
+                "not Gate B.5 published-tag rollback closure",
+                "not broad public `/api` cutover",
+                "not storage/artifact ownership handoff",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        ),
+    )
+
+    assert summary["p0_p3_status_current"]["p0_p3_nonclaims_preserved"] is False
+    assert summary["p0_p3_status_current"]["p0_p3_current_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is True
 
 
 def test_phase_a_packet_missing_external_pending_guard_fails_audit():
