@@ -221,7 +221,7 @@ def test_full_replacement_partial_progress_artifact_tracks_blocker_fields():
 
     assert str(module.FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY) == (
         ".omx/artifacts/"
-        "full-replacement-after-blocker-fields-v3/summary.json"
+        "full-replacement-after-blocker-fields-v4/summary.json"
     )
 
 
