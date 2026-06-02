@@ -78,6 +78,10 @@ def test_repo_phase5_blocker_truth_audit_is_ready():
         "remaining_flow_plan_truth_ready": False,
         "full_replacement_current_plan_partial_progress_ready": False,
         "full_replacement_current_plan_truth_ready": False,
+        "broad_api_readiness_current_partial_progress_ready": False,
+        "broad_api_readiness_gate_truth_ready": False,
+        "phase_f_broad_cutover_still_blocked": False,
+        "leader_only_f3_cutover_still_blocked": False,
         "storage_artifact_partial_progress_ready": False,
         "storage_artifact_handoff_still_blocked": False,
         "broad_public_api_cutover_still_blocked": False,
@@ -152,6 +156,10 @@ def _python_retirement_blocker_summary():
             "remaining_flow_plan_truth_ready": True,
             "full_replacement_current_plan_partial_progress_ready": True,
             "full_replacement_current_plan_truth_ready": True,
+            "broad_api_readiness_current_partial_progress_ready": True,
+            "broad_api_readiness_gate_truth_ready": True,
+            "phase_f_broad_cutover_still_blocked": True,
+            "leader_only_f3_cutover_still_blocked": True,
             "storage_artifact_partial_progress_ready": True,
             "storage_artifact_handoff_still_blocked": True,
             "broad_public_api_cutover_still_blocked": True,
@@ -208,6 +216,10 @@ def test_python_retirement_current_partial_progress_is_phase5_blocker_context_on
         "remaining_flow_plan_truth_ready": True,
         "full_replacement_current_plan_partial_progress_ready": True,
         "full_replacement_current_plan_truth_ready": True,
+        "broad_api_readiness_current_partial_progress_ready": True,
+        "broad_api_readiness_gate_truth_ready": True,
+        "phase_f_broad_cutover_still_blocked": True,
+        "leader_only_f3_cutover_still_blocked": True,
         "storage_artifact_partial_progress_ready": True,
         "storage_artifact_handoff_still_blocked": True,
         "broad_public_api_cutover_still_blocked": True,
@@ -234,6 +246,26 @@ def test_python_retirement_current_partial_progress_rejects_broad_cutover_overcl
 
     assert summary["python_retirement_current_partial_progress"][
         "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["python_retirement_current_partial_progress"][
+        "python_retirement_current_partial_progress_ready"
+    ] is False
+
+
+def test_python_retirement_current_partial_progress_rejects_f3_overclaim():
+    module = _load_module()
+    blocker_summary = _python_retirement_blocker_summary()
+    blocker_summary["phase5_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
+    ] = False
+
+    summary = _summary(
+        module,
+        python_retirement_blocker_summary=blocker_summary,
+    )
+
+    assert summary["python_retirement_current_partial_progress"][
+        "leader_only_f3_cutover_still_blocked"
     ] is False
     assert summary["python_retirement_current_partial_progress"][
         "python_retirement_current_partial_progress_ready"
@@ -1075,41 +1107,12 @@ def test_readme_missing_phase5_repaired_cleanup_context_fails_audit():
 def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
-    target = (
-        "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
-        "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
-        "   auth review, auth-retirement blocker, Phase A sign-off,\n"
-        "   `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact\n"
-        "   blocker decomposition, and\n"
-        "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
-        "   and can also surface `phase5_current_partial_progress` with\n"
-        "   `phase5_completion_truth_ready=true`,\n"
-        "   `phase_e_g_current_partial_progress_ready=true`,\n"
-        "   `remaining_flow_plan_current_partial_progress_ready=true`, and\n"
-        "   `full_replacement_current_plan_partial_progress_ready=true`,\n"
-        "   `full_replacement_current_plan_truth_ready=true`, and\n"
-        "   `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth\n"
-        "   only plus bounded\n"
-        "   runtime/storage/route-family prep context only,\n"
-        "   including the same-stack repaired cleanup live boot/repair operational\n"
-        "   context plus the fresh healthy-at-probe refresh and the current\n"
-        "   shared-storage visibility evidence that still sit beneath the\n"
-        "   storage/artifact blocker chain as operational context only rather than\n"
-        "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
-        "   pending prose while broad public `/api` cutover, storage/artifact ownership\n"
-        "   handoff, and Python retirement still blocked."
-    )
 
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            target,
-            target.replace(
-                "fresh healthy-at-probe refresh",
-                "later runtime detail",
-                1,
-            ),
-            1,
+            "fresh healthy-at-probe refresh",
+            "later runtime detail",
         ),
     )
 
@@ -1120,41 +1123,12 @@ def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
 def test_readme_missing_phase5_storage_visibility_context_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
-    target = (
-        "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
-        "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
-        "   auth review, auth-retirement blocker, Phase A sign-off,\n"
-        "   `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact\n"
-        "   blocker decomposition, and\n"
-        "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
-        "   and can also surface `phase5_current_partial_progress` with\n"
-        "   `phase5_completion_truth_ready=true`,\n"
-        "   `phase_e_g_current_partial_progress_ready=true`,\n"
-        "   `remaining_flow_plan_current_partial_progress_ready=true`, and\n"
-        "   `full_replacement_current_plan_partial_progress_ready=true`,\n"
-        "   `full_replacement_current_plan_truth_ready=true`, and\n"
-        "   `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth\n"
-        "   only plus bounded\n"
-        "   runtime/storage/route-family prep context only,\n"
-        "   including the same-stack repaired cleanup live boot/repair operational\n"
-        "   context plus the fresh healthy-at-probe refresh and the current\n"
-        "   shared-storage visibility evidence that still sit beneath the\n"
-        "   storage/artifact blocker chain as operational context only rather than\n"
-        "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
-        "   pending prose while broad public `/api` cutover, storage/artifact ownership\n"
-        "   handoff, and Python retirement still blocked."
-    )
 
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            target,
-            target.replace(
-                "shared-storage visibility evidence",
-                "storage visibility detail removed",
-                1,
-            ),
-            1,
+            "shared-storage visibility evidence",
+            "storage visibility detail removed",
         ),
     )
 
