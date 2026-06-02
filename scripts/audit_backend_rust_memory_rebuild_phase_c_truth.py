@@ -20,6 +20,9 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+MEMORY_REBUILD_PHASE_C_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/memory-rebuild-phase-c-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -51,6 +54,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -246,7 +258,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_phase_c_index_truthful": _has_all(
             normalized,
-            "This audit is **not** broad public `/api/v1/memory` cutover",
+            "This audit is **not** full public `/api/v1/memory` route-family cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Python retirement",
         ),
@@ -269,10 +281,82 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_phase_c_verification_stop_line_truthful": _has_all(
             phase_c_section,
             "does **not** prove full `memory_rebuild_runtime` domain handoff",
-            "does **not** prove broad public `/api/v1/memory` cutover",
+            "does **not** prove full public `/api/v1/memory` route-family cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
         ),
+    }
+
+
+def _evidence_ref_ready(status: Any) -> bool:
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("ready") is True
+        and isinstance(status.get("evidence_ref"), str)
+        and bool(status.get("evidence_ref"))
+    )
+
+
+def memory_rebuild_phase_c_current_gates(
+    phase_c_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not phase_c_summary:
+        return {
+            "memory_rebuild_phase_c_current_ready": False,
+            "vectors_runtime_evidence_ready": False,
+            "read_control_plane_evidence_ready": False,
+            "table_fill_all_boundary_evidence_ready": False,
+            "phase_c_dependency_chain_ready": False,
+            "phase_c_nonclaims_preserved": False,
+        }
+
+    vectors_ready = _evidence_ref_ready(
+        phase_c_summary.get("vectors_runtime_evidence")
+    )
+    read_control_ready = _evidence_ref_ready(
+        phase_c_summary.get("read_control_plane_evidence")
+    )
+    table_fill_boundary_ready = _evidence_ref_ready(
+        phase_c_summary.get("table_fill_all_boundary_evidence")
+    )
+
+    stop_line = phase_c_summary.get("stop_line", {})
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    dependency_ready = (
+        stop_line.get("memory_rebuild_phase_c_truth_ready") is True
+        and stop_line.get("storage_artifact_blocker_truth_ready") is True
+        and stop_line.get("route_owner_manifest_schema_truth_ready") is True
+        and stop_line.get("phase5_completion_truth_ready") is True
+        and stop_line.get("full_memory_rebuild_runtime_handoff_ready") is False
+        and stop_line.get("broad_public_memory_cutover_ready") is False
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(phase_c_summary.get("non_claims", []))
+    nonclaims_preserved = (
+        "not full `memory_rebuild_runtime` domain handoff" in non_claims
+        and "not full public `/api/v1/memory` route-family cutover" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    current_ready = (
+        vectors_ready
+        and read_control_ready
+        and table_fill_boundary_ready
+        and dependency_ready
+        and nonclaims_preserved
+    )
+
+    return {
+        "memory_rebuild_phase_c_current_ready": current_ready,
+        "vectors_runtime_evidence_ready": vectors_ready,
+        "read_control_plane_evidence_ready": read_control_ready,
+        "table_fill_all_boundary_evidence_ready": table_fill_boundary_ready,
+        "phase_c_dependency_chain_ready": dependency_ready,
+        "phase_c_nonclaims_preserved": nonclaims_preserved,
     }
 
 
@@ -284,6 +368,7 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    phase_c_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     phase_c = audit_phase_c_blocker_doc(phase_c_blockers)
     packet = audit_route_owner_packet(route_owner_approval_packet)
@@ -291,6 +376,7 @@ def build_summary(
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase_c_current = memory_rebuild_phase_c_current_gates(phase_c_summary)
 
     stop_line = {
         "phase_c_blocker_doc_ready": all(phase_c.values()),
@@ -333,6 +419,9 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "memory_rebuild_phase_c_current_summary": display_path(
+                MEMORY_REBUILD_PHASE_C_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase_c_blockers": phase_c,
@@ -341,7 +430,9 @@ def build_summary(
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "memory_rebuild_phase_c_current": phase_c_current,
         },
+        "memory_rebuild_phase_c_current": phase_c_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -369,6 +460,7 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase_c_summary=_read_json_if_exists(MEMORY_REBUILD_PHASE_C_CURRENT_SUMMARY),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
