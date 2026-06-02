@@ -1147,17 +1147,31 @@ Result:
   evidence ids, and each indexed audit must carry the required dependency terms
   that bind execution effects, rollback visibility, no-dual observation,
   external sign-off, and manifest flip.
-- REQUIRED / MISSING: `official_restore_worker_image_proof`.
-- REQUIRED / MISSING: `rust_restore_execution_effects_packet`.
-- REQUIRED / MISSING: `same_effects_python_rollback_visibility`.
+- PARTIAL CURRENT READY:
+  `official_restore_worker_image_proof_ready=true`, scoped to current live
+  restore-worker image/process proof from the execution packet, not repo-target
+  build/registry proof.
+- PARTIAL CURRENT READY:
+  `rust_restore_execution_effects_packet_ready=true`.
+- PARTIAL CURRENT READY:
+  `same_effects_python_rollback_visibility_ready=true`.
+- PARTIAL CURRENT READY:
+  `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`.
 - REQUIRED / MISSING:
-  `no_dual_consumer_or_duplicate_closeout_after_rollback`.
-- REQUIRED / MISSING: `external_storage_signoff_for_restore_transfer`.
-- REQUIRED / MISSING: `route_owner_manifest_restore_storage_flip`.
+  `external_storage_signoff_for_restore_transfer_ready=false`.
+- REQUIRED / MISSING:
+  `route_owner_manifest_restore_storage_flip_ready=false`.
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
   `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+
+The ready rows above are partial prerequisites only, backed by current ignored
+evidence packets:
+
+- `.omx/artifacts/restore-execution-effects-live-packet-current/summary.json`
+- `.omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`
+- `.omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json`
 
 This verification defines the acceptance shape only:
 

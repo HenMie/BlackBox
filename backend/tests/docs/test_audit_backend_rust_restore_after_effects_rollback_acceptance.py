@@ -52,6 +52,54 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _common_nonclaims():
+    return [
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    ]
+
+
+def _execution_effects_summary():
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+        },
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _same_effects_visibility_summary():
+    return {
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+        },
+        "non_claims": _common_nonclaims(),
+    }
+
+
+def _no_dual_closeout_summary():
+    return {
+        "stop_line": {
+            "queue_drain_no_dual_consumer_observation_ready": True,
+            "restore_executor_live_handoff_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        },
+        "non_claims": [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
 def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
     module = _load_module()
     summary = _summary(module)
@@ -67,6 +115,12 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
     assert summary["restore_after_effects_gates"] == {
         "restore_after_effects_rollback_acceptance_shape_ready": True,
         "proof_shape_audit_coverage_ready": True,
+        "official_restore_worker_image_proof_ready": False,
+        "rust_restore_execution_effects_packet_ready": False,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
         "rollback_after_rust_restore_effects_ready": False,
         "uploads_extraction_owner_transfer_ready": False,
         "restore_runtime_handoff_ready": False,
@@ -203,6 +257,73 @@ def test_required_proof_shape_statuses_must_stay_missing_until_live_evidence():
         "external_storage_signoff_for_restore_transfer",
         "route_owner_manifest_restore_storage_flip",
     }
+
+
+def test_current_packets_mark_partial_rows_ready_without_final_gate_claims():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=_execution_effects_summary(),
+        same_effects_visibility_packet_summary=_same_effects_visibility_summary(),
+        no_dual_closeout_observation_summary=_no_dual_closeout_summary(),
+    )
+
+    statuses = {item["id"]: item["status"] for item in summary["required_proof_shape"]}
+    assert statuses == {
+        "official_restore_worker_image_proof": "ready",
+        "rust_restore_execution_effects_packet": "ready",
+        "same_effects_python_rollback_visibility": "ready",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": "ready",
+        "external_storage_signoff_for_restore_transfer": "missing",
+        "route_owner_manifest_restore_storage_flip": "missing",
+    }
+    gates = summary["restore_after_effects_gates"]
+    assert gates["official_restore_worker_image_proof_ready"] is True
+    assert gates["rust_restore_execution_effects_packet_ready"] is True
+    assert gates["same_effects_python_rollback_visibility_ready"] is True
+    assert (
+        gates["no_dual_consumer_or_duplicate_closeout_after_rollback_ready"] is True
+    )
+    assert gates["external_storage_signoff_for_restore_transfer_ready"] is False
+    assert gates["route_owner_manifest_restore_storage_flip_ready"] is False
+    assert gates["rollback_after_rust_restore_effects_ready"] is False
+    assert gates["uploads_extraction_owner_transfer_ready"] is False
+    assert gates["restore_runtime_handoff_ready"] is False
+    assert gates["storage_artifact_handoff_ready"] is False
+    assert gates["python_retirement_ready"] is False
+    assert summary["stop_line"][
+        "restore_after_effects_rollback_acceptance_shape_ready"
+    ] is True
+    assert summary["current_proof_evidence"]["official_restore_worker_image_proof"][
+        "evidence_scope"
+    ].endswith("not repo-target build/registry proof")
+    assert all(
+        row["live_evidence_ready"] is (statuses[row["id"]] == "ready")
+        for row in summary["checks"]["proof_shape_audit_coverage"]
+    )
+
+
+def test_current_packet_without_nonclaims_does_not_mark_row_ready():
+    module = _load_module()
+    execution_summary = _execution_effects_summary()
+    execution_summary["non_claims"] = [
+        "It does not prove rollback after Rust restore effects.",
+    ]
+
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=execution_summary,
+    )
+
+    statuses = {item["id"]: item["status"] for item in summary["required_proof_shape"]}
+    assert statuses["official_restore_worker_image_proof"] == "missing"
+    assert statuses["rust_restore_execution_effects_packet"] == "missing"
+    assert summary["restore_after_effects_gates"][
+        "official_restore_worker_image_proof_ready"
+    ] is False
+    assert summary["restore_after_effects_gates"][
+        "rust_restore_execution_effects_packet_ready"
+    ] is False
 
 
 def test_proof_shape_audit_coverage_indexes_each_required_live_gate():

@@ -361,7 +361,19 @@ work:
    `uploads_extraction_owner_transfer_ready=false`. The matching
    proof-shape audit scripts/tests are indexed, and the coverage now requires
    their required dependency terms so stale sub-audits cannot satisfy the top
-   level. Their live evidence gates remain missing. This proof shape is not restore runtime handoff, not
+   level. Current packets can mark narrow prerequisite rows ready:
+   `official_restore_worker_image_proof` and
+   `rust_restore_execution_effects_packet` from
+   `.omx/artifacts/restore-execution-effects-live-packet-current/summary.json`,
+   `same_effects_python_rollback_visibility` from
+   `.omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`,
+   and `no_dual_consumer_or_duplicate_closeout_after_rollback` from
+   `.omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json`.
+   The official-image row is scoped to current live restore-worker
+   image/process proof from the execution packet, not repo-target
+   build/registry proof. `external_storage_signoff_for_restore_transfer` and
+   `route_owner_manifest_restore_storage_flip` remain missing, and the current
+   packets are partial prerequisites only: this proof shape is not restore runtime handoff, not
    storage/artifact ownership handoff, not broad `/api` cutover, and not
    Python retirement.
 3i. `audit_backend_rust_restore_execution_effects_packet_truth.py` now makes

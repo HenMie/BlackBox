@@ -40,6 +40,23 @@ RESTORE_EXTERNAL_STORAGE_SIGNOFF_AUDIT = (
 RESTORE_MANIFEST_STORAGE_FLIP_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
 )
+RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
+    REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+)
+RESTORE_SAME_EFFECTS_VISIBILITY_PACKET = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
+)
+RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION = (
+    REPO_ROOT
+    / ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
+)
+RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT = (
+    REPO_ROOT / ".omx/artifacts/restore-external-storage-signoff-current/summary.json"
+)
+RESTORE_MANIFEST_STORAGE_FLIP_PACKET = (
+    REPO_ROOT / ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -179,6 +196,12 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
+
+
 def _normalize(text: str) -> str:
     return " ".join(text.split())
 
@@ -270,11 +293,177 @@ def audit_prerequisite_proof_surfaces(
     }
 
 
-def required_proof_shape() -> list[dict[str, str]]:
-    return [
+def _summary_nonclaims_include(
+    summary: dict[str, Any] | None,
+    *required_nonclaims: str,
+) -> bool:
+    if not isinstance(summary, dict):
+        return False
+    non_claims = " ".join(summary.get("non_claims", []))
+    return all(nonclaim in non_claims for nonclaim in required_nonclaims)
+
+
+def _summary_gate_ready(
+    summary: dict[str, Any] | None,
+    gate: str,
+    *,
+    required_nonclaims: tuple[str, ...],
+) -> bool:
+    if not isinstance(summary, dict):
+        return False
+    stop_line = summary.get("stop_line", {})
+    return (
+        isinstance(stop_line, dict)
+        and stop_line.get(gate) is True
+        and _summary_nonclaims_include(summary, *required_nonclaims)
+    )
+
+
+def _current_evidence_row(
+    *,
+    ready: bool,
+    evidence_ref: Path,
+    ready_key: str,
+    evidence_scope: str,
+    status_reason: str,
+) -> dict[str, Any]:
+    return {
+        "status": "ready" if ready else "missing",
+        "ready": ready,
+        "ready_key": ready_key,
+        "evidence_ref": display_path(evidence_ref),
+        "evidence_scope": evidence_scope,
+        "status_reason": status_reason,
+    }
+
+
+def current_proof_evidence(
+    *,
+    restore_execution_effects_packet_summary: dict[str, Any] | None = None,
+    same_effects_visibility_packet_summary: dict[str, Any] | None = None,
+    no_dual_closeout_observation_summary: dict[str, Any] | None = None,
+    external_storage_signoff_summary: dict[str, Any] | None = None,
+    restore_manifest_storage_flip_summary: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    common_nonclaims = (
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    no_dual_nonclaims = (
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    signoff_nonclaims = (
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    manifest_nonclaims = (
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove Python retirement.",
+    )
+    return {
+        "official_restore_worker_image_proof": _current_evidence_row(
+            ready=_summary_gate_ready(
+                restore_execution_effects_packet_summary,
+                "official_restore_worker_image_proof_ready",
+                required_nonclaims=common_nonclaims,
+            ),
+            evidence_ref=RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
+            ready_key="official_restore_worker_image_proof_ready",
+            evidence_scope=(
+                "current live restore-worker image/process proof from the execution "
+                "packet; not repo-target build/registry proof"
+            ),
+            status_reason=(
+                "ready only when the current execution packet preserves non-claims "
+                "and sets official_restore_worker_image_proof_ready=true"
+            ),
+        ),
+        "rust_restore_execution_effects_packet": _current_evidence_row(
+            ready=_summary_gate_ready(
+                restore_execution_effects_packet_summary,
+                "rust_restore_execution_effects_packet_ready",
+                required_nonclaims=common_nonclaims,
+            ),
+            evidence_ref=RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
+            ready_key="rust_restore_execution_effects_packet_ready",
+            evidence_scope="current Rust restore execution-effects packet only",
+            status_reason=(
+                "ready only when the current execution packet preserves non-claims "
+                "and sets rust_restore_execution_effects_packet_ready=true"
+            ),
+        ),
+        "same_effects_python_rollback_visibility": _current_evidence_row(
+            ready=_summary_gate_ready(
+                same_effects_visibility_packet_summary,
+                "same_effects_python_rollback_visibility_ready",
+                required_nonclaims=common_nonclaims,
+            ),
+            evidence_ref=RESTORE_SAME_EFFECTS_VISIBILITY_PACKET,
+            ready_key="same_effects_python_rollback_visibility_ready",
+            evidence_scope="current same-effects Python rollback visibility packet only",
+            status_reason=(
+                "ready only when the current visibility packet preserves non-claims "
+                "and sets same_effects_python_rollback_visibility_ready=true"
+            ),
+        ),
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": _current_evidence_row(
+            ready=_summary_gate_ready(
+                no_dual_closeout_observation_summary,
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+                required_nonclaims=no_dual_nonclaims,
+            ),
+            evidence_ref=RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION,
+            ready_key="no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+            evidence_scope="current no-dual / duplicate-closeout observation only",
+            status_reason=(
+                "ready only when the current no-dual observation preserves non-claims "
+                "and sets no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true"
+            ),
+        ),
+        "external_storage_signoff_for_restore_transfer": _current_evidence_row(
+            ready=_summary_gate_ready(
+                external_storage_signoff_summary,
+                "external_storage_signoff_for_restore_transfer_ready",
+                required_nonclaims=signoff_nonclaims,
+            ),
+            evidence_ref=RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT,
+            ready_key="external_storage_signoff_for_restore_transfer_ready",
+            evidence_scope="external storage approver sign-off verdict",
+            status_reason=(
+                "missing until an external sign-off verdict preserves non-claims "
+                "and sets external_storage_signoff_for_restore_transfer_ready=true"
+            ),
+        ),
+        "route_owner_manifest_restore_storage_flip": _current_evidence_row(
+            ready=_summary_gate_ready(
+                restore_manifest_storage_flip_summary,
+                "route_owner_manifest_restore_storage_flip_ready",
+                required_nonclaims=manifest_nonclaims,
+            ),
+            evidence_ref=RESTORE_MANIFEST_STORAGE_FLIP_PACKET,
+            ready_key="route_owner_manifest_restore_storage_flip_ready",
+            evidence_scope="accepted route-owner manifest storage-owner flip",
+            status_reason=(
+                "missing until an accepted manifest flip preserves non-claims and "
+                "sets route_owner_manifest_restore_storage_flip_ready=true"
+            ),
+        ),
+    }
+
+
+def required_proof_shape(
+    current_evidence: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    proof_shape = [
         {
             "id": "official_restore_worker_image_proof",
-            "status": "missing",
             "status_kind": "live_evidence",
             "proof_shape_audit_status": "indexed",
             "evidence": "run_backend_rust_restore_worker_repo_target_probe.py must pass build, stack selection, compose start, and live restore-worker probe with official_restore_worker_image_proof_ready=true",
@@ -315,16 +504,29 @@ def required_proof_shape() -> list[dict[str, str]]:
             "evidence": "route-owner manifest must flip restore storage/artifact owner from Python to Rust only after the evidence above is accepted",
         },
     ]
+    current_evidence = current_evidence or {}
+    for item in proof_shape:
+        evidence = current_evidence.get(item["id"], {})
+        item["status"] = evidence.get("status", "missing")
+        item["ready_key"] = evidence.get("ready_key")
+        item["current_evidence_ref"] = evidence.get("evidence_ref")
+        item["evidence_scope"] = evidence.get("evidence_scope")
+        item["status_reason"] = evidence.get("status_reason")
+    return proof_shape
 
 
-def audit_proof_shape_audit_coverage() -> list[dict[str, Any]]:
+def audit_proof_shape_audit_coverage(
+    current_evidence: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     coverage: list[dict[str, Any]] = []
+    current_evidence = current_evidence or {}
     for item in PROOF_SHAPE_AUDITS:
         audit_script = item["audit_script"]
         test_file = item["test_file"]
         required_source_terms = item.get("required_source_terms", [])
         audit_source = _normalize(_read(audit_script)) if audit_script.exists() else ""
         test_source = _normalize(_read(test_file)) if test_file.exists() else ""
+        live_evidence = current_evidence.get(item["id"], {})
         coverage.append(
             {
                 "id": item["id"],
@@ -350,7 +552,9 @@ def audit_proof_shape_audit_coverage() -> list[dict[str, Any]]:
                 ),
                 "test_indexes_truth_ready_key": item["truth_ready_key"] in test_source,
                 "proof_shape_audit_indexed": False,
-                "live_evidence_ready": False,
+                "live_evidence_ready": live_evidence.get("ready") is True,
+                "live_evidence_ref": live_evidence.get("evidence_ref"),
+                "live_evidence_scope": live_evidence.get("evidence_scope"),
             }
         )
 
@@ -388,6 +592,9 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "official_restore_worker_image_proof",
             "rust_restore_execution_effects_packet",
             "same_effects_python_rollback_visibility",
+            "Current packets can mark narrow prerequisite rows ready",
+            "external_storage_signoff_for_restore_transfer",
+            "route_owner_manifest_restore_storage_flip",
             "rollback_after_rust_restore_effects_ready=false",
             "uploads_extraction_owner_transfer_ready=false",
             "proof-shape audit scripts/tests are indexed",
@@ -399,14 +606,18 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             evidence_section,
             command,
             "restore_after_effects_rollback_acceptance_shape_ready=true",
+            "official_restore_worker_image_proof_ready=true",
+            "rust_restore_execution_effects_packet_ready=true",
+            "same_effects_python_rollback_visibility_ready=true",
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true",
+            "external_storage_signoff_for_restore_transfer_ready=false",
+            "route_owner_manifest_restore_storage_flip_ready=false",
             "rollback_after_rust_restore_effects_ready=false",
             "uploads_extraction_owner_transfer_ready=false",
-            "official_restore_worker_image_proof",
-            "same_effects_python_rollback_visibility",
-            "external_storage_signoff_for_restore_transfer",
             "proof_shape_audit_coverage_ready=true",
             "proof-shape audit coverage is indexed",
             "required dependency terms",
+            "partial prerequisites only",
             "does **not** prove rollback after Rust restore effects",
             "does **not** prove uploads extraction owner transfer",
             "does **not** prove storage/artifact ownership handoff",
@@ -423,6 +634,11 @@ def build_summary(
     restore_closeout_parity_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_execution_effects_packet_summary: dict[str, Any] | None = None,
+    same_effects_visibility_packet_summary: dict[str, Any] | None = None,
+    no_dual_closeout_observation_summary: dict[str, Any] | None = None,
+    external_storage_signoff_summary: dict[str, Any] | None = None,
+    restore_manifest_storage_flip_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     evaluator = audit_restore_handoff_evaluator(restore_handoff_evidence_rs)
     prerequisites = audit_prerequisite_proof_surfaces(
@@ -432,16 +648,24 @@ def build_summary(
         restore_closeout_parity_audit=restore_closeout_parity_audit,
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
-    proof_shape = required_proof_shape()
-    proof_shape_coverage = audit_proof_shape_audit_coverage()
-    all_items_missing = all(item["status"] == "missing" for item in proof_shape)
+    current_evidence = current_proof_evidence(
+        restore_execution_effects_packet_summary=restore_execution_effects_packet_summary,
+        same_effects_visibility_packet_summary=same_effects_visibility_packet_summary,
+        no_dual_closeout_observation_summary=no_dual_closeout_observation_summary,
+        external_storage_signoff_summary=external_storage_signoff_summary,
+        restore_manifest_storage_flip_summary=restore_manifest_storage_flip_summary,
+    )
+    proof_shape = required_proof_shape(current_evidence)
+    proof_shape_coverage = audit_proof_shape_audit_coverage(current_evidence)
 
     stop_line = {
         "restore_handoff_evaluator_requires_after_effects_acceptance": all(
             evaluator.values()
         ),
         "restore_prerequisite_proof_surfaces_ready": all(prerequisites.values()),
-        "restore_after_effects_required_proof_shape_ready": all_items_missing,
+        "restore_after_effects_required_proof_shape_ready": all(
+            item["status"] in {"ready", "missing"} for item in proof_shape
+        ),
         "restore_after_effects_proof_shape_audit_coverage_ready": all(
             row["proof_shape_audit_indexed"] for row in proof_shape_coverage
         ),
@@ -480,6 +704,21 @@ def build_summary(
             "restore_manifest_storage_flip_audit": display_path(
                 RESTORE_MANIFEST_STORAGE_FLIP_AUDIT
             ),
+            "restore_execution_effects_live_packet": display_path(
+                RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+            ),
+            "restore_same_effects_visibility_packet": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+            ),
+            "restore_no_dual_closeout_observation": display_path(
+                RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
+            ),
+            "restore_external_storage_signoff_verdict": display_path(
+                RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT
+            ),
+            "restore_manifest_storage_flip_packet": display_path(
+                RESTORE_MANIFEST_STORAGE_FLIP_PACKET
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -489,6 +728,7 @@ def build_summary(
             "proof_shape_audit_coverage": proof_shape_coverage,
             "docs": docs,
         },
+        "current_proof_evidence": current_evidence,
         "required_proof_shape": proof_shape,
         "stop_line": stop_line,
         "restore_after_effects_gates": {
@@ -498,6 +738,24 @@ def build_summary(
             "proof_shape_audit_coverage_ready": stop_line[
                 "restore_after_effects_proof_shape_audit_coverage_ready"
             ],
+            "official_restore_worker_image_proof_ready": current_evidence[
+                "official_restore_worker_image_proof"
+            ]["ready"],
+            "rust_restore_execution_effects_packet_ready": current_evidence[
+                "rust_restore_execution_effects_packet"
+            ]["ready"],
+            "same_effects_python_rollback_visibility_ready": current_evidence[
+                "same_effects_python_rollback_visibility"
+            ]["ready"],
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": current_evidence[
+                "no_dual_consumer_or_duplicate_closeout_after_rollback"
+            ]["ready"],
+            "external_storage_signoff_for_restore_transfer_ready": current_evidence[
+                "external_storage_signoff_for_restore_transfer"
+            ]["ready"],
+            "route_owner_manifest_restore_storage_flip_ready": current_evidence[
+                "route_owner_manifest_restore_storage_flip"
+            ]["ready"],
             "rollback_after_rust_restore_effects_ready": False,
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
@@ -506,7 +764,8 @@ def build_summary(
         },
         "non_claims": [
             "This audit defines the accepted restore after-effects proof shape only.",
-            "It indexes the required proof-shape audits/tests and dependency terms but does not satisfy their live evidence gates.",
+            "It indexes the required proof-shape audits/tests and dependency terms and can mark narrow current evidence rows ready.",
+            "Current ready rows are partial prerequisites only, not final restore after-effects acceptance.",
             "It does not prove rollback after Rust restore effects.",
             "It does not prove uploads extraction owner transfer.",
             "It does not prove restore runtime handoff.",
@@ -519,9 +778,10 @@ def build_summary(
             "restore effects, Python rollback visibility for those same effects, no "
             "dual-consumer/duplicate-closeout observation, external storage sign-off, "
             "and route-owner manifest storage flip. Current repo truth defines this "
-            "proof shape and indexes the matching proof-shape audits only; "
+            "proof shape and indexes the matching proof-shape audits; "
             "coverage now also requires those audits to carry the dependency terms "
             "needed to bind execution effects, rollback visibility, sign-off, and manifest flip; "
+            "current packets can close partial prerequisite rows only; "
             "rollback-after-effects, uploads extraction owner transfer, "
             "storage/artifact handoff, and Python retirement remain false."
         ),
@@ -546,6 +806,21 @@ def main() -> int:
         restore_closeout_parity_audit=_read(RESTORE_CLOSEOUT_PARITY_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_execution_effects_packet_summary=_read_json_if_exists(
+            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+        ),
+        same_effects_visibility_packet_summary=_read_json_if_exists(
+            RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
+        ),
+        no_dual_closeout_observation_summary=_read_json_if_exists(
+            RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
+        ),
+        external_storage_signoff_summary=_read_json_if_exists(
+            RESTORE_EXTERNAL_STORAGE_SIGNOFF_VERDICT
+        ),
+        restore_manifest_storage_flip_summary=_read_json_if_exists(
+            RESTORE_MANIFEST_STORAGE_FLIP_PACKET
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
