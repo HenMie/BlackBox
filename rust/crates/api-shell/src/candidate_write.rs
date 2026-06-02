@@ -33,6 +33,10 @@ use thiserror::Error;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
+use crate::backup_cron_schedule::{
+    BackupCronLeaseGatedDispatchPlan, build_backup_cron_lease_gated_dispatch_plan,
+    build_backup_cron_schedule_plan,
+};
 use crate::cleanup_plan::{
     CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupCandidatePlanPreview,
     CleanupExecutionReport, CleanupSkipReason, CleanupSkippedCandidate, cleanup_artifact_scope,
@@ -69,6 +73,7 @@ use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
 use crate::restore_closeout_plan::plan_restore_runtime_closeout_for_task;
+use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
 use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
@@ -637,6 +642,31 @@ pub struct CandidateWriteConfig {
     pub bcrypt_cost: u32,
 }
 
+pub const BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE: &str = "Backup cron scheduler once is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_BACKUP_CRON_ENABLED is explicitly disabled, acquires a Rust scheduler lease before dispatching candidate backup starts, and does not prove Python TaskIQ scheduler shutdown, global scheduler ownership transfer, backup storage/artifact ownership handoff, broad /api cutover, or Python retirement.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupCronSchedulerDispatchResult {
+    pub user_id: Uuid,
+    pub status: String,
+    pub job_id: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupCronSchedulerOnceSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub target_date: String,
+    pub scheduler_owner_id: String,
+    pub active_user_count: usize,
+    pub dispatch_allowed: bool,
+    pub dispatched: usize,
+    pub failed: usize,
+    pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
+    pub dispatch_results: Vec<BackupCronSchedulerDispatchResult>,
+    pub stop_line: &'static str,
+}
+
 const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute";
 const MEMORY_WRITEBACK_FINALIZE_TASK_NAME: &str =
     "app.services.rag.writeback:memory_writeback_finalize_task";
@@ -910,6 +940,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "memory-rebuild-worker"
                     | "export-worker"
                     | "backup-worker"
+                    | "backup-cron-scheduler-once"
                     | "restore-worker"
                     | "maintenance-worker"
             )
@@ -6035,6 +6066,192 @@ pub fn build_live_candidate_write_service(
     ))
 }
 
+fn env_flag_explicitly_disabled(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("0" | "false" | "no" | "off")
+    )
+}
+
+fn backup_cron_scheduler_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_backup_cron_enabled: Option<&str>,
+) -> Option<&'static str> {
+    if !matches!(runtime_mode, RuntimeMode::CandidateWrite) {
+        return Some("runtime_mode_not_candidate_write");
+    }
+    if !env_flag_explicitly_disabled(python_backup_cron_enabled) {
+        return Some("python_backup_cron_not_disabled");
+    }
+    None
+}
+
+fn backup_cron_scheduler_target_date() -> String {
+    std::env::var("RUST_BACKUP_CRON_TARGET_DATE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| Utc::now().date_naive().to_string())
+}
+
+fn backup_cron_scheduler_owner_id() -> String {
+    std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "blackbox-rust-backup-cron-scheduler-once".to_string())
+}
+
+fn backup_cron_scheduler_lease_ttl_ms() -> i64 {
+    std::env::var("RUST_BACKUP_CRON_LEASE_TTL_MS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(15 * 60 * 1000)
+}
+
+fn skipped_backup_cron_scheduler_summary(
+    reason: &'static str,
+    target_date: String,
+    scheduler_owner_id: String,
+) -> BackupCronSchedulerOnceSummary {
+    BackupCronSchedulerOnceSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        target_date,
+        scheduler_owner_id,
+        active_user_count: 0,
+        dispatch_allowed: false,
+        dispatched: 0,
+        failed: 0,
+        lease_decision: None,
+        dispatch_results: vec![],
+        stop_line: BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE,
+    }
+}
+
+async fn load_active_backup_cron_user_ids(pool: &PgPool) -> Result<Vec<Uuid>, CandidateWriteError> {
+    let rows = sqlx::query("SELECT id FROM users WHERE status = 'active' ORDER BY id")
+        .fetch_all(pool)
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            row.try_get::<Uuid, _>("id")
+                .map_err(CandidateWriteError::Database)
+        })
+        .collect()
+}
+
+async fn dispatch_backup_cron_candidate_starts(
+    service: &LiveCandidateWriteService,
+    dispatch_plan: &BackupCronLeaseGatedDispatchPlan,
+) -> Vec<BackupCronSchedulerDispatchResult> {
+    let mut results = Vec::with_capacity(dispatch_plan.starts.len());
+    for start in &dispatch_plan.starts {
+        match service.start_backup_runtime(&start.request).await {
+            Ok(response) => results.push(BackupCronSchedulerDispatchResult {
+                user_id: start.user_id,
+                status: response.status,
+                job_id: Some(response.job_id),
+                error: None,
+            }),
+            Err(error) => results.push(BackupCronSchedulerDispatchResult {
+                user_id: start.user_id,
+                status: "error".to_string(),
+                job_id: None,
+                error: Some(error.to_string()),
+            }),
+        }
+    }
+    results
+}
+
+pub async fn run_backup_cron_scheduler_once(
+    config: &CandidateWriteConfig,
+) -> Result<BackupCronSchedulerOnceSummary, CandidateWriteError> {
+    let target_date = backup_cron_scheduler_target_date();
+    let scheduler_owner_id = backup_cron_scheduler_owner_id();
+    if let Some(reason) = backup_cron_scheduler_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_BACKUP_CRON_ENABLED").ok().as_deref(),
+    ) {
+        return Ok(skipped_backup_cron_scheduler_summary(
+            reason,
+            target_date,
+            scheduler_owner_id,
+        ));
+    }
+
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_lazy(&config.database_url)?;
+    let active_user_ids = load_active_backup_cron_user_ids(&pool).await?;
+    let run_at_epoch_ms = Utc::now().timestamp_millis();
+    let schedule_plan = build_backup_cron_schedule_plan(
+        active_user_ids,
+        target_date.clone(),
+        scheduler_owner_id.clone(),
+        run_at_epoch_ms,
+        backup_cron_scheduler_lease_ttl_ms(),
+    )
+    .map_err(|error| {
+        CandidateWriteError::InvalidInput(format!("backup cron schedule plan failed: {error:?}"))
+    })?;
+
+    let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "backup cron scheduler lock store failed: {error}"
+        ))
+    })?;
+    let lease_decision = lease_store
+        .acquire_or_suppress_duplicate(schedule_plan.lease_request.clone(), run_at_epoch_ms)
+        .await
+        .map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "backup cron scheduler lock acquire failed: {error}"
+            ))
+        })?;
+    let dispatch_plan = build_backup_cron_lease_gated_dispatch_plan(&schedule_plan, lease_decision)
+        .map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "backup cron lease-gated dispatch plan failed: {error:?}"
+            ))
+        })?;
+    if !dispatch_plan.dispatch_allowed {
+        return Ok(BackupCronSchedulerOnceSummary {
+            status: "duplicate_suppressed".to_string(),
+            reason: Some("scheduler_lease_not_acquired".to_string()),
+            target_date,
+            scheduler_owner_id,
+            active_user_count: schedule_plan.starts.len(),
+            dispatch_allowed: false,
+            dispatched: 0,
+            failed: 0,
+            lease_decision: Some(dispatch_plan.lease_decision),
+            dispatch_results: vec![],
+            stop_line: BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE,
+        });
+    }
+
+    let service = build_live_candidate_write_service(config)?;
+    let dispatch_results = dispatch_backup_cron_candidate_starts(&service, &dispatch_plan).await;
+    let failed = dispatch_results
+        .iter()
+        .filter(|result| result.status == "error")
+        .count();
+    Ok(BackupCronSchedulerOnceSummary {
+        status: if failed == 0 { "ok" } else { "partial_error" }.to_string(),
+        reason: None,
+        target_date,
+        scheduler_owner_id,
+        active_user_count: schedule_plan.starts.len(),
+        dispatch_allowed: true,
+        dispatched: dispatch_results.len().saturating_sub(failed),
+        failed,
+        lease_decision: Some(dispatch_plan.lease_decision),
+        dispatch_results,
+        stop_line: BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE,
+    })
+}
+
 pub async fn run_memory_writeback_worker(
     config: &CandidateWriteConfig,
 ) -> Result<(), CandidateWriteError> {
@@ -6276,6 +6493,54 @@ mod tests {
         assert_eq!(
             config.error_log_cleanup_queue_name,
             ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+    }
+
+    #[test]
+    fn candidate_write_config_requires_assets_for_backup_cron_scheduler_once_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("backup-cron-scheduler-once".to_string()),
+        )
+        .expect("backup cron scheduler should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.backup_queue_name, DEFAULT_BACKUP_QUEUE_NAME);
+    }
+
+    #[test]
+    fn backup_cron_scheduler_lane_requires_candidate_write_and_python_cron_disablement() {
+        assert_eq!(
+            backup_cron_scheduler_skip_reason(RuntimeMode::Shadow, Some("false")),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, None),
+            Some("python_backup_cron_not_disabled")
+        );
+        assert_eq!(
+            backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, Some("true")),
+            Some("python_backup_cron_not_disabled")
+        );
+        assert_eq!(
+            backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, Some("false")),
+            None
+        );
+        assert_eq!(
+            backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, Some("0")),
+            None
         );
     }
 

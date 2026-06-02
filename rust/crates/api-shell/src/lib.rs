@@ -242,7 +242,9 @@ pub use calendar_contracts::{
     calendar_contracts,
 };
 pub use candidate_write::{
-    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
+    BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE, BackupCronSchedulerDispatchResult,
+    BackupCronSchedulerOnceSummary, CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE,
+    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE, CandidateBackupExecuteRequest,
     CandidateBackupExecuteResponse, CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
@@ -268,9 +270,9 @@ pub use candidate_write::{
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_error_log_cleanup_execute_payload, build_live_candidate_write_service,
-    execute_error_log_cleanup_runtime, run_backup_worker, run_export_worker,
-    run_maintenance_worker, run_memory_rebuild_worker, run_memory_writeback_worker,
-    run_restore_worker, write_storage_archive,
+    execute_error_log_cleanup_runtime, run_backup_cron_scheduler_once, run_backup_worker,
+    run_export_worker, run_maintenance_worker, run_memory_rebuild_worker,
+    run_memory_writeback_worker, run_restore_worker, write_storage_archive,
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,
