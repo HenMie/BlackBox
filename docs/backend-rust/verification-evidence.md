@@ -3350,6 +3350,9 @@ summary layers still keep `remaining_flow_plan_truth_ready=true`,
 `phase_e_g_current_partial_progress_ready=true`,
 `remaining_flow_plan_current_partial_progress_ready=true`,
 `phase_e_g_gap_closure_still_blocked=true`,
+`broad_api_readiness_current_partial_progress_ready=true`,
+`phase_f_broad_cutover_still_blocked=true`,
+`leader_only_f3_cutover_still_blocked=true`,
 `full_replacement_current_plan_partial_progress`, and
 `storage_artifact_partial_progress` explicit as approval-first planning truth
 only plus bounded runtime/storage/route-family prep context only. Phase E

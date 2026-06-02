@@ -44,7 +44,7 @@ ROUTE_OWNER_READINESS_AUDIT = Path(
     "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
 )
 REMAINING_FLOW_PLAN_CURRENT_PARTIAL_PROGRESS_SUMMARY = Path(
-    ".omx/artifacts/remaining-flow-plan-after-current-plan-partial-progress/summary.json"
+    ".omx/artifacts/remaining-flow-after-full-replacement-broad-readiness-progress/summary.json"
 )
 PHASE_E_G_CLOSURE_CURRENT_SUMMARY = Path(
     ".omx/artifacts/phase-e-g-closure-current/summary.json"
@@ -300,6 +300,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase_e_g_current_partial_progress_ready=true`",
             "`remaining_flow_plan_current_partial_progress_ready=true`",
             "`phase_e_g_gap_closure_still_blocked=true`",
+            "`broad_api_readiness_current_partial_progress_ready=true`",
+            "`phase_f_broad_cutover_still_blocked=true`",
+            "`leader_only_f3_cutover_still_blocked=true`",
             "`storage_artifact_partial_progress`",
             "Phase E exact remaining gaps",
             "Phase G exact remaining gaps",
@@ -337,6 +340,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase_e_g_current_partial_progress_ready=true",
             "remaining_flow_plan_current_partial_progress_ready=true",
             "phase_e_g_gap_closure_still_blocked=true",
+            "broad_api_readiness_current_partial_progress_ready=true",
+            "phase_f_broad_cutover_still_blocked=true",
+            "leader_only_f3_cutover_still_blocked=true",
             "full_replacement_current_plan_partial_progress",
             "storage_artifact_partial_progress",
             "approval-first planning truth only",
@@ -434,6 +440,8 @@ def remaining_flow_plan_current_partial_progress_from_summary(
             "remaining_flow_plan_truth_ready": False,
             "full_replacement_current_plan_partial_progress_ready": False,
             "full_replacement_current_plan_truth_ready": False,
+            "broad_api_readiness_current_partial_progress_ready": False,
+            "broad_api_readiness_gate_truth_ready": False,
             "phase5_completion_truth_ready": False,
             "phase_e_g_current_partial_progress_ready": False,
             "phase_e_g_gap_truth_ready": False,
@@ -444,6 +452,8 @@ def remaining_flow_plan_current_partial_progress_from_summary(
             "safe_current_lane_still_bounded_prep": False,
             "remaining_flow_plan_still_approval_first_only": False,
             "phase_e_g_gap_closure_still_blocked": False,
+            "phase_f_broad_cutover_still_blocked": False,
+            "leader_only_f3_cutover_still_blocked": False,
         }
 
     stop_line = remaining_flow_plan_summary.get("stop_line")
@@ -466,6 +476,12 @@ def remaining_flow_plan_current_partial_progress_from_summary(
     )
     current_plan_truth_ready = (
         progress.get("full_replacement_current_plan_truth_ready") is True
+    )
+    broad_api_readiness_current_partial_progress_ready = (
+        progress.get("broad_api_readiness_current_partial_progress_ready") is True
+    )
+    broad_api_readiness_gate_truth_ready = (
+        progress.get("broad_api_readiness_gate_truth_ready") is True
     )
     phase5_completion_truth_ready = (
         progress.get("phase5_completion_truth_ready") is True
@@ -499,6 +515,12 @@ def remaining_flow_plan_current_partial_progress_from_summary(
     phase_e_g_gap_closure_still_blocked = (
         progress.get("phase_e_g_gap_closure_still_blocked") is True
     )
+    phase_f_broad_cutover_still_blocked = (
+        progress.get("phase_f_broad_cutover_still_blocked") is True
+    )
+    leader_only_f3_cutover_still_blocked = (
+        progress.get("leader_only_f3_cutover_still_blocked") is True
+    )
     approval_first_only = (
         "approval-first planning truth only" in conclusion
         and "outside the current scope" in conclusion
@@ -508,6 +530,8 @@ def remaining_flow_plan_current_partial_progress_from_summary(
         remaining_flow_truth_ready
         and current_plan_partial_ready
         and current_plan_truth_ready
+        and broad_api_readiness_current_partial_progress_ready
+        and broad_api_readiness_gate_truth_ready
         and phase5_completion_truth_ready
         and phase_e_g_current_partial_progress_ready
         and phase_e_g_gap_truth_ready
@@ -519,6 +543,8 @@ def remaining_flow_plan_current_partial_progress_from_summary(
         and remaining_flow_plan_still_approval_first_only
         and approval_first_only
         and phase_e_g_gap_closure_still_blocked
+        and phase_f_broad_cutover_still_blocked
+        and leader_only_f3_cutover_still_blocked
     )
     return {
         "remaining_flow_plan_current_partial_progress_ready": partial_progress_ready,
@@ -527,6 +553,12 @@ def remaining_flow_plan_current_partial_progress_from_summary(
             current_plan_partial_ready
         ),
         "full_replacement_current_plan_truth_ready": current_plan_truth_ready,
+        "broad_api_readiness_current_partial_progress_ready": (
+            broad_api_readiness_current_partial_progress_ready
+        ),
+        "broad_api_readiness_gate_truth_ready": (
+            broad_api_readiness_gate_truth_ready
+        ),
         "phase5_completion_truth_ready": phase5_completion_truth_ready,
         "phase_e_g_current_partial_progress_ready": (
             phase_e_g_current_partial_progress_ready
@@ -542,6 +574,12 @@ def remaining_flow_plan_current_partial_progress_from_summary(
         ),
         "phase_e_g_gap_closure_still_blocked": (
             phase_e_g_gap_closure_still_blocked
+        ),
+        "phase_f_broad_cutover_still_blocked": (
+            phase_f_broad_cutover_still_blocked
+        ),
+        "leader_only_f3_cutover_still_blocked": (
+            leader_only_f3_cutover_still_blocked
         ),
     }
 

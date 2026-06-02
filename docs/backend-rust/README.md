@@ -1265,7 +1265,10 @@ work:
    `phase5_completion_truth_ready=true`,
    `phase_e_g_current_partial_progress_ready=true`,
    `remaining_flow_plan_current_partial_progress_ready=true`,
-   `phase_e_g_gap_closure_still_blocked=true`, and
+   `phase_e_g_gap_closure_still_blocked=true`,
+   `broad_api_readiness_current_partial_progress_ready=true`,
+   `phase_f_broad_cutover_still_blocked=true`,
+   `leader_only_f3_cutover_still_blocked=true`, and
    `storage_artifact_partial_progress` stay explicit as approval-first planning
    truth only plus bounded runtime/storage/route-family prep context only.
    Phase E exact remaining gaps therefore stay explicit as rollback
