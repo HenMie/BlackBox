@@ -2027,6 +2027,12 @@ work:
    `audit_backend_rust_restore_no_dual_consumer_truth.py`; the
    `audit_backend_rust_restore_handoff_evidence_truth.py` restore handoff
    evidence proof-gate is packet-only and keeps live restore handoff false;
+   it also reads the current handoff-matrix restore partial prerequisite
+   summary so `restore_artifact_partial_prerequisites_ready=true`,
+   `rust_restore_execution_effects_packet_ready=true`,
+   `same_effects_python_rollback_visibility_ready=true`, and
+   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true` can be
+   visible as partial restore prerequisites only;
    media remains blocked below
    Python-owned runtime/storage stop-lines; cleanup authority and external
    storage sign-off remain missing. This is **not** storage/artifact ownership

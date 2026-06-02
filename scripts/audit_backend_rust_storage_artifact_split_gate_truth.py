@@ -22,6 +22,10 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/storage-artifact-split-gate-current/summary.json"
 )
+STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
+    REPO_ROOT
+    / ".omx/artifacts/storage-artifact-handoff-matrix-current-restore-prereqs/storage-artifact-handoff-matrix-truth-summary.json"
+)
 
 STORAGE_HANDOFF_MATRIX_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py"
@@ -366,6 +370,8 @@ def audit_existing_audit_chain(
             "storage_artifact_handoff_matrix_truth_ready",
             "export/backup narrow acceptance progress remains",
             "below storage/artifact handoff, restore/media/cleanup remain",
+            "restore_artifact_partial_prerequisites_ready",
+            "Partial restore prerequisites do not prove storage/artifact handoff.",
             "Python retirement",
         ),
         "export_audits_split_stop_writing_from_handoff_acceptance": _has_all(
@@ -517,6 +523,8 @@ def audit_docs_index(
             "`audit_backend_rust_restore_no_dual_consumer_truth.py`",
             "`audit_backend_rust_restore_handoff_evidence_truth.py`",
             "restore handoff evidence proof-gate",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "partial restore prerequisites only",
             "cleanup authority and external storage sign-off remain missing",
             "not storage/artifact ownership handoff",
             "not broad public `/api` cutover",
@@ -528,6 +536,8 @@ def audit_docs_index(
             "export and backup have narrow stop-writing plus same-artifact rollback evidence below handoff",
             "restore records a no-dual-consumer guard but keeps restore worker/runtime/import closeout/uploads extraction Python-owned",
             "restore handoff evidence proof-gate is packet-only and keeps live restore handoff false",
+            "restore_artifact_partial_prerequisites_ready=true",
+            "partial restore prerequisites only",
             "media keeps public upload/list/serve/delete and generated-image storage Python-owned",
             "cleanup authority and external storage sign-off remain missing",
         ),
@@ -615,6 +625,80 @@ def storage_artifact_split_gate_current_summary_gates(
     }
 
 
+def restore_partial_prerequisites_from_handoff_matrix(
+    handoff_matrix_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(handoff_matrix_summary, dict):
+        return {
+            "restore_artifact_partial_prerequisites_ready": False,
+            "rust_restore_execution_effects_packet_ready": False,
+            "same_effects_python_rollback_visibility_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "restore_partial_prereq_nonclaims_preserved": False,
+        }
+
+    partial = handoff_matrix_summary.get("restore_artifact_partial_prerequisites")
+    if not isinstance(partial, dict):
+        partial = {}
+    rows = partial.get("rows")
+    if not isinstance(rows, dict):
+        rows = {}
+
+    def row_ready(name: str, ready_key: str) -> bool:
+        row = rows.get(name)
+        return (
+            isinstance(row, dict)
+            and row.get("ready") is True
+            and row.get("status") == "ready"
+            and row.get("ready_key") == ready_key
+        )
+
+    rust_execution_ready = row_ready(
+        "rust_restore_execution_effects_packet",
+        "rust_restore_execution_effects_packet_ready",
+    )
+    same_effects_ready = row_ready(
+        "same_effects_python_rollback_visibility",
+        "same_effects_python_rollback_visibility_ready",
+    )
+    no_dual_closeout_ready = row_ready(
+        "no_dual_consumer_or_duplicate_closeout_after_rollback",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+    )
+    handoff_current = handoff_matrix_summary.get("storage_artifact_handoff_current")
+    storage_handoff_blocked = (
+        isinstance(handoff_current, dict)
+        and handoff_current.get("storage_artifact_handoff_current_ready") is False
+    )
+    non_claims = " ".join(partial.get("non_claims", []))
+    nonclaims_preserved = (
+        "Partial restore prerequisites do not prove storage/artifact handoff."
+        in non_claims
+        and "Partial restore prerequisites do not prove route-owner manifest storage flip."
+        in non_claims
+        and "Partial restore prerequisites do not prove Python retirement."
+        in non_claims
+    )
+    partial_ready = (
+        partial.get("restore_artifact_partial_prerequisites_ready") is True
+        and rust_execution_ready
+        and same_effects_ready
+        and no_dual_closeout_ready
+        and storage_handoff_blocked
+        and nonclaims_preserved
+    )
+
+    return {
+        "restore_artifact_partial_prerequisites_ready": partial_ready,
+        "rust_restore_execution_effects_packet_ready": rust_execution_ready,
+        "same_effects_python_rollback_visibility_ready": same_effects_ready,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": no_dual_closeout_ready,
+        "storage_artifact_handoff_still_blocked": storage_handoff_blocked,
+        "restore_partial_prereq_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     storage_handoff_contracts_rs: str,
@@ -635,6 +719,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     storage_artifact_split_gate_summary: dict[str, Any] | None = None,
+    handoff_matrix_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     contract_audit, split_gates = audit_contract_fixture_and_split_gates(
         fixture_json=storage_handoff_fixture,
@@ -663,6 +748,9 @@ def build_summary(
         storage_artifact_split_gate_current_summary_gates(
             storage_artifact_split_gate_summary
         )
+    )
+    restore_partial_prerequisites_current = (
+        restore_partial_prerequisites_from_handoff_matrix(handoff_matrix_summary)
     )
 
     artifact_handoff_ready = any(
@@ -720,6 +808,9 @@ def build_summary(
             "storage_artifact_split_gate_current_summary": display_path(
                 STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY
             ),
+            "storage_artifact_handoff_matrix_current_restore_prereqs": display_path(
+                STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
+            ),
         },
         "details": {
             "split_gate_contract": contract_audit,
@@ -728,9 +819,11 @@ def build_summary(
             "phase5_blocker_boundary": phase5_audit,
             "docs_index": docs_audit,
             "storage_artifact_split_gate_current": storage_artifact_split_gate_current,
+            "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         },
         "split_gates": split_gates,
         "storage_artifact_split_gate_current": storage_artifact_split_gate_current,
+        "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         "stop_line": stop_line,
         "conclusion": (
             "G006 storage/artifact split-gate truth is executable and still blocked: "
@@ -783,6 +876,9 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         storage_artifact_split_gate_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY
+        ),
+        handoff_matrix_summary=_read_json_if_exists(
+            STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
         ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)

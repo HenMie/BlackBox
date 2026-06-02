@@ -1815,9 +1815,15 @@ to confirm the G006 split gates stay independently machine-verifiable: export
 and backup have narrow stop-writing plus same-artifact rollback evidence below
 handoff; restore records a no-dual-consumer guard but keeps restore
 worker/runtime/import closeout/uploads extraction Python-owned; restore handoff
-evidence proof-gate is packet-only and keeps live restore handoff false; media keeps
-public upload/list/serve/delete and generated-image storage Python-owned;
-cleanup authority and external storage sign-off remain missing.
+evidence proof-gate is packet-only and keeps live restore handoff false; the
+current handoff-matrix restore partial prerequisite summary can surface
+`restore_artifact_partial_prerequisites_ready=true`,
+`rust_restore_execution_effects_packet_ready=true`,
+`same_effects_python_rollback_visibility_ready=true`, and
+`no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true` as partial
+restore prerequisites only; media keeps public upload/list/serve/delete and
+generated-image storage Python-owned; cleanup authority and external storage
+sign-off remain missing.
 
 This verification maps storage/artifact split-gate truth only:
 
