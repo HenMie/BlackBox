@@ -40,6 +40,9 @@ PHASE_E_EXECUTION_BOARD = (
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RESTORE_CLOSEOUT_PLAN_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/restore-closeout-plan-current/summary.json"
+)
 
 
 def now_utc_compact() -> str:
@@ -71,6 +74,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -1166,6 +1178,65 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def phase_e_batch_b_current_gates(
+    restore_closeout_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not restore_closeout_summary:
+        return {
+            "phase_e_batch_b_current_ready": False,
+            "restore_closeout_current_ready": False,
+            "restore_closeout_parity_truth_ready": False,
+            "restore_closeout_downstream_gates_preserved": False,
+            "phase_e_batch_b_nonclaims_preserved": False,
+        }
+
+    restore_closeout_current = restore_closeout_summary.get("restore_closeout_current")
+    if not isinstance(restore_closeout_current, dict):
+        restore_closeout_current = {}
+    closeout_current_ready = (
+        restore_closeout_current.get("restore_closeout_current_ready") is True
+    )
+
+    stop_line = restore_closeout_summary.get("stop_line")
+    if not isinstance(stop_line, dict):
+        stop_line = {}
+    parity_truth_ready = (
+        stop_line.get("restore_closeout_plan_parity_truth_ready") is True
+    )
+
+    gates = restore_closeout_summary.get("restore_closeout_plan_gates")
+    if not isinstance(gates, dict):
+        gates = {}
+    downstream_preserved = (
+        gates.get("restore_runtime_handoff_ready") is False
+        and gates.get("storage_artifact_handoff_ready") is False
+        and gates.get("python_retirement_ready") is False
+    )
+
+    non_claims = " ".join(restore_closeout_summary.get("non_claims", []))
+    non_claims = f"{non_claims} {restore_closeout_summary.get('conclusion', '')}"
+    nonclaims_preserved = (
+        "live restore/import status closeout handoff" in non_claims
+        and "restore runtime handoff" in non_claims
+        and "storage/artifact handoff" in non_claims
+        and "Python retirement" in non_claims
+    )
+    current_ready = (
+        closeout_current_ready
+        and parity_truth_ready
+        and downstream_preserved
+        and nonclaims_preserved
+    )
+
+    return {
+        "phase_e_batch_b_current_ready": current_ready,
+        "restore_closeout_current_ready": closeout_current_ready,
+        "restore_closeout_parity_truth_ready": parity_truth_ready,
+        "restore_closeout_downstream_gates_preserved": downstream_preserved,
+        "phase_e_batch_b_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     backup_router: str,
@@ -1193,6 +1264,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     media_service_tests: str | None = None,
+    restore_closeout_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     source_checks = audit_sources(
         backup_router=backup_router,
@@ -1221,6 +1293,7 @@ def build_summary(
     manifest_checks = audit_route_owner_manifest_boundary(route_owner_manifest)
     readme_checks = audit_readme(backend_rust_readme)
     verification_checks = audit_verification_evidence(verification_evidence)
+    phase_e_batch_b_current = phase_e_batch_b_current_gates(restore_closeout_summary)
 
     stop_line = {
         "sources_ready": all(source_checks.values()),
@@ -1297,6 +1370,9 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "restore_closeout_plan_current_summary": display_path(
+                RESTORE_CLOSEOUT_PLAN_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "sources": source_checks,
@@ -1304,7 +1380,9 @@ def build_summary(
             "route_owner_manifest": manifest_checks,
             "readme": readme_checks,
             "verification": verification_checks,
+            "phase_e_batch_b_current": phase_e_batch_b_current,
         },
+        "phase_e_batch_b_current": phase_e_batch_b_current,
         "batch_b_scope": [
             "restore_runtime_and_import_closeout_remain_python_owned",
             "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
@@ -1360,6 +1438,9 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_closeout_summary=_read_json_if_exists(
+            RESTORE_CLOSEOUT_PLAN_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

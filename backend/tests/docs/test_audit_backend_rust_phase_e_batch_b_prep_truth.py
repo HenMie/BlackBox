@@ -115,6 +115,13 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "verification_ready": True,
         "phase_e_batch_b_prep_truth_ready": True,
     }
+    assert summary["phase_e_batch_b_current"] == {
+        "phase_e_batch_b_current_ready": False,
+        "restore_closeout_current_ready": False,
+        "restore_closeout_parity_truth_ready": False,
+        "restore_closeout_downstream_gates_preserved": False,
+        "phase_e_batch_b_nonclaims_preserved": False,
+    }
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "rejects non-basename archive filenames before ownership gate/service lookup/enqueue" in summary["conclusion"]
@@ -130,6 +137,113 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
     assert "closeout-plan adapter with `user_id`/`job_id` identity echo validation" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
+
+
+def _restore_closeout_summary(
+    *,
+    restore_closeout_current: dict | None = None,
+    gates: dict | None = None,
+    non_claims: list[str] | None = None,
+):
+    return {
+        "restore_closeout_current": restore_closeout_current
+        or {
+            "restore_closeout_current_ready": True,
+        },
+        "stop_line": {
+            "restore_closeout_plan_parity_truth_ready": True,
+        },
+        "restore_closeout_plan_gates": gates
+        or {
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": non_claims
+        or [
+            "live restore/import status closeout handoff remains unproven",
+            "restore runtime handoff remains false",
+            "storage/artifact handoff remains false",
+            "Python retirement remains false",
+        ],
+    }
+
+
+def test_restore_closeout_summary_can_satisfy_batch_b_current_gate_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_closeout_summary=_restore_closeout_summary(),
+    )
+
+    assert summary["phase_e_batch_b_current"] == {
+        "phase_e_batch_b_current_ready": True,
+        "restore_closeout_current_ready": True,
+        "restore_closeout_parity_truth_ready": True,
+        "restore_closeout_downstream_gates_preserved": True,
+        "phase_e_batch_b_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is True
+
+
+def test_restore_closeout_summary_rejects_missing_current_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_closeout_summary=_restore_closeout_summary(
+            restore_closeout_current={"restore_closeout_current_ready": False},
+        ),
+    )
+
+    assert summary["phase_e_batch_b_current"][
+        "restore_closeout_current_ready"
+    ] is False
+    assert summary["phase_e_batch_b_current"][
+        "phase_e_batch_b_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is True
+
+
+def test_restore_closeout_summary_rejects_runtime_handoff_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_closeout_summary=_restore_closeout_summary(
+            gates={
+                "restore_runtime_handoff_ready": True,
+                "storage_artifact_handoff_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert summary["phase_e_batch_b_current"][
+        "restore_closeout_downstream_gates_preserved"
+    ] is False
+    assert summary["phase_e_batch_b_current"][
+        "phase_e_batch_b_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is True
+
+
+def test_restore_closeout_summary_rejects_current_overclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_closeout_summary=_restore_closeout_summary(
+            non_claims=[
+                "restore closeout current evidence proves all handoffs complete",
+            ],
+        ),
+    )
+
+    assert summary["phase_e_batch_b_current"][
+        "phase_e_batch_b_nonclaims_preserved"
+    ] is False
+    assert summary["phase_e_batch_b_current"][
+        "phase_e_batch_b_current_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is True
 
 
 def test_restore_router_missing_taskiq_enqueue_fails_audit():
