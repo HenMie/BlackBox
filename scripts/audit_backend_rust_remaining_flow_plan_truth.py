@@ -41,7 +41,7 @@ REMAINING_FLOW_PLAN_CURRENT_SUMMARY = Path(
     ".omx/artifacts/remaining-flow-plan-truth-current/summary.json"
 )
 FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY = Path(
-    ".omx/artifacts/full-replacement-after-broad-readiness-current-partial-progress/summary.json"
+    ".omx/artifacts/full-replacement-after-broad-readiness-blocker-fields-v2/summary.json"
 )
 
 REMAINING_FLOW_STOP_LINE_KEYS = [

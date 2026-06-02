@@ -216,6 +216,15 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
     }
 
 
+def test_full_replacement_partial_progress_artifact_tracks_broad_readiness_guards():
+    module = _load_module()
+
+    assert str(module.FULL_REPLACEMENT_CURRENT_PLAN_PARTIAL_PROGRESS_SUMMARY) == (
+        ".omx/artifacts/"
+        "full-replacement-after-broad-readiness-blocker-fields-v2/summary.json"
+    )
+
+
 def test_full_replacement_current_plan_partial_progress_is_evidence_only():
     module = _load_module()
     ralplan = _read_repo_overlay(
