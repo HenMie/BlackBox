@@ -1590,7 +1590,10 @@ route-family-specific hybrid exceptions only. The emitted Phase F readiness
 matrix must keep `phase_f_broad_cutover_ready=false` and
 `leader_only_f3_cutover_allowed_now=false`: current safe Phase F work is
 remaining public route-family matrix and parity/rollback prep, not F3 broad
-`/api` owner flip.
+`/api` owner flip. It can also surface P0-P3 status current partial-progress
+context through `phase5_blocker_current_partial_progress` as blocker burn-down
+context only while broad public `/api`, storage/artifact ownership handoff,
+and Python retirement remain blocked.
 
 This verification maps broad public `/api` blocker truth only:
 

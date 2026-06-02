@@ -1717,7 +1717,11 @@ work:
    GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, backup public-read GETs, exact export
    trigger/download, exact backup trigger, and exact restore trigger ingress/job-emitter. Remaining public route-family
    work should stay in matrix/parity/rollback prep until Phase E, approval,
-   runtime/scheduler, storage/artifact, and rollback gates close.
+   runtime/scheduler, storage/artifact, and rollback gates close. It can also
+   surface P0-P3 status current partial-progress context through
+   `phase5_blocker_current_partial_progress` as blocker burn-down context only
+   while broad public `/api`, storage/artifact ownership handoff, and Python
+   retirement remain blocked.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

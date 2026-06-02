@@ -78,6 +78,118 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
         "cutover_dependency_chain_ready": False,
         "broad_public_api_nonclaims_preserved": False,
     }
+    assert summary["p0_p3_status_current_partial_progress"] == {
+        "p0_p3_status_current_partial_progress_ready": False,
+        "p0_p3_status_truth_ready": False,
+        "phase5_blocker_current_partial_progress_ready": False,
+        "phase5_blocker_truth_ready": False,
+        "python_retirement_current_partial_progress_ready": False,
+        "python_retirement_blocker_truth_ready": False,
+        "phase5_current_partial_progress_ready": False,
+        "phase5_completion_truth_ready": False,
+        "phase5_completion_still_blocked": False,
+        "phase_e_g_current_partial_progress_ready": False,
+        "phase_e_g_gap_truth_ready": False,
+        "remaining_flow_plan_current_partial_progress_ready": False,
+        "remaining_flow_plan_truth_ready": False,
+        "full_replacement_current_plan_partial_progress_ready": False,
+        "full_replacement_current_plan_truth_ready": False,
+        "storage_artifact_partial_progress_ready": False,
+        "storage_artifact_handoff_still_blocked": False,
+        "broad_public_api_cutover_still_blocked": False,
+        "python_retirement_still_blocked": False,
+        "safe_current_lane_still_bounded_prep": False,
+        "remaining_flow_plan_still_approval_first_only": False,
+        "phase_e_g_gap_closure_still_blocked": False,
+    }
+
+
+def _p0_p3_status_partial_progress_summary():
+    return {
+        "stop_line": {
+            "p0_p3_status_truth_ready": True,
+        },
+        "phase5_blocker_current_partial_progress": {
+            "phase5_blocker_current_partial_progress_ready": True,
+            "phase5_blocker_truth_ready": True,
+            "python_retirement_current_partial_progress_ready": True,
+            "python_retirement_blocker_truth_ready": True,
+            "phase5_current_partial_progress_ready": True,
+            "phase5_completion_truth_ready": True,
+            "phase5_completion_still_blocked": True,
+            "phase_e_g_current_partial_progress_ready": True,
+            "phase_e_g_gap_truth_ready": True,
+            "remaining_flow_plan_current_partial_progress_ready": True,
+            "remaining_flow_plan_truth_ready": True,
+            "full_replacement_current_plan_partial_progress_ready": True,
+            "full_replacement_current_plan_truth_ready": True,
+            "storage_artifact_partial_progress_ready": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "broad_public_api_cutover_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "safe_current_lane_still_bounded_prep": True,
+            "remaining_flow_plan_still_approval_first_only": True,
+            "phase_e_g_gap_closure_still_blocked": True,
+        },
+    }
+
+
+def test_p0_p3_status_partial_progress_is_blocker_context_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        p0_p3_status_partial_progress_summary=(
+            _p0_p3_status_partial_progress_summary()
+        ),
+    )
+
+    assert summary["p0_p3_status_current_partial_progress"] == {
+        "p0_p3_status_current_partial_progress_ready": True,
+        "p0_p3_status_truth_ready": True,
+        "phase5_blocker_current_partial_progress_ready": True,
+        "phase5_blocker_truth_ready": True,
+        "python_retirement_current_partial_progress_ready": True,
+        "python_retirement_blocker_truth_ready": True,
+        "phase5_current_partial_progress_ready": True,
+        "phase5_completion_truth_ready": True,
+        "phase5_completion_still_blocked": True,
+        "phase_e_g_current_partial_progress_ready": True,
+        "phase_e_g_gap_truth_ready": True,
+        "remaining_flow_plan_current_partial_progress_ready": True,
+        "remaining_flow_plan_truth_ready": True,
+        "full_replacement_current_plan_partial_progress_ready": True,
+        "full_replacement_current_plan_truth_ready": True,
+        "storage_artifact_partial_progress_ready": True,
+        "storage_artifact_handoff_still_blocked": True,
+        "broad_public_api_cutover_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "safe_current_lane_still_bounded_prep": True,
+        "remaining_flow_plan_still_approval_first_only": True,
+        "phase_e_g_gap_closure_still_blocked": True,
+    }
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
+    assert summary["broad_public_api_cutover_current"][
+        "broad_public_api_cutover_current_ready"
+    ] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
+
+
+def test_p0_p3_status_partial_progress_rejects_cutover_overclaim():
+    module = _load_module()
+    p0_summary = _p0_p3_status_partial_progress_summary()
+    p0_summary["phase5_blocker_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] = False
+
+    summary = _summary(module, p0_p3_status_partial_progress_summary=p0_summary)
+
+    assert summary["p0_p3_status_current_partial_progress"][
+        "broad_public_api_cutover_still_blocked"
+    ] is False
+    assert summary["p0_p3_status_current_partial_progress"][
+        "p0_p3_status_current_partial_progress_ready"
+    ] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 
 def _broad_api_cutover_summary(*, route_transfer=None, non_claims=None):
