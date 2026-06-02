@@ -49,6 +49,51 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _phase_e_batch_a_current_summary(
+    *,
+    stop_line_overrides: dict | None = None,
+    readme_nonclaims: bool = True,
+    verification_nonclaims: bool = True,
+    conclusion: str | None = None,
+) -> dict:
+    stop_line = {
+        "phase_e_execution_board_ready": True,
+        "implementation_plan_ready": True,
+        "inventory_board_ready": True,
+        "batch_a_appendix_ready": True,
+        "batch_a_command_board_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "phase_e_batch_a_plan_truth_ready": True,
+    }
+    if stop_line_overrides:
+        stop_line.update(stop_line_overrides)
+    return {
+        "checks": {
+            "backend_rust_readme": {
+                "keeps_phase_e_batch_a_nonclaims_explicit": readme_nonclaims,
+            },
+            "verification_evidence": {
+                "keeps_phase_e_batch_a_verification_nonclaims_explicit": (
+                    verification_nonclaims
+                ),
+            },
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion
+        or (
+            "Phase E / Batch A plan truth is now explicit and executable across "
+            "the implementation plan, inventory board, Batch A appendix, command "
+            "board, README index, and verification map. The repo keeps this lane "
+            "grounded as planning / evidence-prep truth only: per-artifact owner "
+            "freeze, exports + backups first batch, real Rust write proof, Python "
+            "stop-writing proof, rollback discoverability after real handoff, and "
+            "external storage sign-off all remain future closure work rather than "
+            "completed handoff."
+        ),
+    }
+
+
 def test_repo_phase_e_batch_a_plan_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -66,6 +111,84 @@ def test_repo_phase_e_batch_a_plan_truth_audit_is_ready():
     assert "phase e / batch a plan truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert summary["phase_e_batch_a_current"] == {
+        "phase_e_batch_a_current_summary_ready": False,
+        "current_stop_line_ready": False,
+        "current_source_gates_preserved": False,
+        "current_nonclaims_preserved": False,
+    }
+
+
+def test_phase_e_batch_a_current_summary_is_evidence_only_not_base_stop_line():
+    module = _load_module()
+    plan = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        implementation_plan=plan.replace(
+            "rollback_discoverability_after_real_handoff",
+            "later_rollback_review",
+            2,
+        ),
+        phase_e_batch_a_summary=_phase_e_batch_a_current_summary(),
+    )
+
+    assert summary["phase_e_batch_a_current"] == {
+        "phase_e_batch_a_current_summary_ready": True,
+        "current_stop_line_ready": True,
+        "current_source_gates_preserved": True,
+        "current_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["implementation_plan_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_phase_e_batch_a_current_summary_rejects_missing_source_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_batch_a_summary=_phase_e_batch_a_current_summary(
+            stop_line_overrides={"batch_a_command_board_ready": False}
+        ),
+    )
+
+    assert summary["phase_e_batch_a_current"]["current_source_gates_preserved"] is False
+    assert summary["phase_e_batch_a_current"][
+        "phase_e_batch_a_current_summary_ready"
+    ] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is True
+
+
+def test_phase_e_batch_a_current_summary_rejects_missing_nonclaim_gate():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_batch_a_summary=_phase_e_batch_a_current_summary(
+            verification_nonclaims=False,
+        ),
+    )
+
+    assert summary["phase_e_batch_a_current"]["current_nonclaims_preserved"] is False
+    assert summary["phase_e_batch_a_current"][
+        "phase_e_batch_a_current_summary_ready"
+    ] is False
+
+
+def test_phase_e_batch_a_current_summary_rejects_overclaiming_conclusion():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase_e_batch_a_summary=_phase_e_batch_a_current_summary(
+            conclusion="Phase E / Batch A storage handoff is complete.",
+        ),
+    )
+
+    assert summary["phase_e_batch_a_current"]["current_nonclaims_preserved"] is False
+    assert summary["phase_e_batch_a_current"][
+        "phase_e_batch_a_current_summary_ready"
+    ] is False
 
 
 def test_implementation_plan_missing_five_primitives_fails_audit():

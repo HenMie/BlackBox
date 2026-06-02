@@ -25,6 +25,19 @@ BATCH_A_COMMAND_BOARD = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE_E_BATCH_A_PLAN_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase-e-batch-a-plan-truth-current/summary.json"
+)
+
+PHASE_E_BATCH_A_STOP_LINE_KEYS = [
+    "phase_e_execution_board_ready",
+    "implementation_plan_ready",
+    "inventory_board_ready",
+    "batch_a_appendix_ready",
+    "batch_a_command_board_ready",
+    "readme_ready",
+    "verification_evidence_ready",
+]
 
 
 def now_utc_compact() -> str:
@@ -56,6 +69,15 @@ def display_path(path: Path) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _normalize(text: str) -> str:
@@ -391,6 +413,60 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def phase_e_batch_a_current_summary_gates(
+    batch_a_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not batch_a_summary:
+        return {
+            "phase_e_batch_a_current_summary_ready": False,
+            "current_stop_line_ready": False,
+            "current_source_gates_preserved": False,
+            "current_nonclaims_preserved": False,
+        }
+
+    stop_line = batch_a_summary.get("stop_line", {})
+    checks = batch_a_summary.get("checks", {})
+    readme_checks = (
+        checks.get("backend_rust_readme", {}) if isinstance(checks, dict) else {}
+    )
+    verification_checks = (
+        checks.get("verification_evidence", {}) if isinstance(checks, dict) else {}
+    )
+    conclusion = batch_a_summary.get("conclusion", "")
+
+    current_stop_line_ready = (
+        isinstance(stop_line, dict)
+        and stop_line.get("phase_e_batch_a_plan_truth_ready") is True
+    )
+    current_source_gates_preserved = (
+        isinstance(stop_line, dict)
+        and all(stop_line.get(key) is True for key in PHASE_E_BATCH_A_STOP_LINE_KEYS)
+    )
+    current_nonclaims_preserved = (
+        isinstance(readme_checks, dict)
+        and readme_checks.get("keeps_phase_e_batch_a_nonclaims_explicit") is True
+        and isinstance(verification_checks, dict)
+        and verification_checks.get(
+            "keeps_phase_e_batch_a_verification_nonclaims_explicit"
+        )
+        is True
+        and isinstance(conclusion, str)
+        and "planning / evidence-prep truth only" in conclusion
+        and "future closure work rather than completed handoff" in conclusion
+    )
+    current_ready = (
+        current_stop_line_ready
+        and current_source_gates_preserved
+        and current_nonclaims_preserved
+    )
+    return {
+        "phase_e_batch_a_current_summary_ready": current_ready,
+        "current_stop_line_ready": current_stop_line_ready,
+        "current_source_gates_preserved": current_source_gates_preserved,
+        "current_nonclaims_preserved": current_nonclaims_preserved,
+    }
+
+
 def build_summary(
     *,
     phase_e_execution_board: str,
@@ -400,6 +476,7 @@ def build_summary(
     batch_a_command_board: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    phase_e_batch_a_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     execution_board = audit_phase_e_execution_board(phase_e_execution_board)
     plan = audit_implementation_plan(implementation_plan)
@@ -408,6 +485,9 @@ def build_summary(
     command_board = audit_command_board(batch_a_command_board)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    phase_e_batch_a_current = phase_e_batch_a_current_summary_gates(
+        phase_e_batch_a_summary
+    )
 
     stop_line = {
         "phase_e_execution_board_ready": all(execution_board.values()),
@@ -447,6 +527,9 @@ def build_summary(
             "batch_a_command_board": display_path(BATCH_A_COMMAND_BOARD),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "phase_e_batch_a_plan_current_summary": display_path(
+                PHASE_E_BATCH_A_PLAN_CURRENT_SUMMARY
+            ),
         },
         "checks": {
             "phase_e_execution_board": execution_board,
@@ -456,7 +539,9 @@ def build_summary(
             "batch_a_command_board": command_board,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "phase_e_batch_a_current": phase_e_batch_a_current,
         },
+        "phase_e_batch_a_current": phase_e_batch_a_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -480,6 +565,9 @@ def main() -> int:
         batch_a_command_board=_read(BATCH_A_COMMAND_BOARD),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        phase_e_batch_a_summary=_read_json_if_exists(
+            PHASE_E_BATCH_A_PLAN_CURRENT_SUMMARY
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
