@@ -36,6 +36,9 @@ LOCAL_EXPORT_ROLLBACK_SUMMARY = LOCAL_EXPORT_ROLLBACK_DIR / "summary-live.json"
 LOCAL_EXPORT_ROLLBACK_JOB = LOCAL_EXPORT_ROLLBACK_DIR / "22-rollback-job.json"
 LOCAL_EXPORT_ROLLBACK_EXPORTS = LOCAL_EXPORT_ROLLBACK_DIR / "23-rollback-exports.json"
 LOCAL_EXPORT_ROLLBACK_DOWNLOAD = LOCAL_EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
+RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
+    REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+)
 
 EXPORT_LIVE_SCOPE = "isolated local repo-head Rust export live proof"
 EXPORT_TRIGGER_MESSAGE = (
@@ -51,6 +54,15 @@ REQUIRED_EXPORT_LIVE_NONCLAIMS = [
     "post-handoff rollback discoverability after a real owner flip",
     "Phase E completion or Phase 5 decommission",
 ]
+REQUIRED_RESTORE_EXECUTION_NONCLAIMS = [
+    "It does not prove rollback after Rust restore effects.",
+    "It does not prove uploads extraction owner transfer.",
+    "It does not prove restore runtime handoff.",
+    "It does not prove storage/artifact ownership handoff.",
+    "It does not prove Python retirement.",
+    "It does not prove public restore trigger enqueue routing.",
+    "It does not prove broad /api restore routing.",
+]
 REQUIRED_PHASE_D_NONCLAIMS = [
     "not backup/export/restore runtime ownership handoff",
     "not archive/storage ownership handoff",
@@ -58,7 +70,7 @@ REQUIRED_PHASE_D_NONCLAIMS = [
     "not global backup storage/artifact owner flip",
     "not Phase 5 decommission",
     "not Python retirement",
-    "not restore runtime execution handoff",
+    "not restore runtime handoff",
     "not backup creation transfer handoff",
     "not import closeout handoff",
 ]
@@ -263,6 +275,64 @@ def _rollback_export_checks(
     }
 
 
+def _uuid_string(value: Any) -> str:
+    return value if isinstance(value, str) and _valid_uuid(value) else ""
+
+
+def _restore_execution_packet_checks(packet_summary: dict[str, Any]) -> dict[str, bool]:
+    stop_line = _dict(packet_summary.get("stop_line"))
+    packet = _dict(packet_summary.get("execution_effects_packet"))
+    closeout = _dict(packet.get("closeout_result"))
+    worker = _dict(packet_summary.get("worker"))
+    queue_observation = _dict(packet_summary.get("queue_observation"))
+    non_claims = "\n".join(str(item) for item in _list(packet_summary.get("non_claims")))
+    staged_upload_files = _list(packet.get("staged_upload_files"))
+    queued_rebuild_jobs = _list(packet.get("queued_rebuild_jobs"))
+    warnings = _list(packet.get("warnings"))
+
+    return {
+        "restore_execution_packet_kind_ready": packet_summary.get("packet_kind")
+        == "restore_execution_effects_live_packet",
+        "restore_execution_packet_source_ready": isinstance(
+            packet_summary.get("source_ref"), str
+        )
+        and bool(packet_summary.get("source_ref")),
+        "restore_execution_packet_worker_ready": isinstance(worker.get("image"), str)
+        and worker["image"].startswith("local/blackbox-rust-restore-worker:")
+        and "healthy" in str(worker.get("status", "")).lower(),
+        "restore_execution_packet_queue_drained": queue_observation.get(
+            "restore_queue_depth"
+        )
+        == 0
+        and queue_observation.get("restore_dead_letter_depth") == 0,
+        "restore_execution_packet_stop_line_ready": stop_line.get(
+            "official_restore_worker_image_proof_ready"
+        )
+        is True
+        and stop_line.get("rust_restore_execution_effects_packet_ready") is True,
+        "restore_execution_packet_identity_ready": bool(
+            _uuid_string(packet.get("user_id"))
+        )
+        and bool(_uuid_string(packet.get("job_id")))
+        and isinstance(packet.get("filename"), str)
+        and packet["filename"].endswith(".tar.gz"),
+        "restore_execution_packet_effects_ready": packet.get("status") == "ok"
+        and bool(staged_upload_files)
+        and all(isinstance(item, str) and item for item in staged_upload_files)
+        and isinstance(packet.get("replaced_existing_uploads"), bool)
+        and isinstance(queued_rebuild_jobs, list)
+        and isinstance(warnings, list)
+        and packet.get("error") is None,
+        "restore_execution_packet_closeout_ready": closeout.get("status")
+        == packet.get("status")
+        and closeout.get("staged_upload_files") == staged_upload_files
+        and closeout.get("queued_rebuild_jobs") == queued_rebuild_jobs
+        and packet.get("closeout_error_message") is None,
+        "restore_execution_packet_nonclaims_preserved": all(
+            claim in non_claims for claim in REQUIRED_RESTORE_EXECUTION_NONCLAIMS
+        ),
+    }
+
 def build_summary(
     *,
     live_summary: dict[str, Any],
@@ -274,6 +344,7 @@ def build_summary(
     rollback_job: dict[str, Any],
     rollback_exports: dict[str, Any],
     rollback_download: dict[str, Any],
+    restore_execution_effects_packet: dict[str, Any],
     source_refs: dict[str, str],
 ) -> dict[str, Any]:
     live_checks = _live_export_checks(
@@ -289,9 +360,14 @@ def build_summary(
         rollback_exports=rollback_exports,
         rollback_download=rollback_download,
     )
+    restore_checks = _restore_execution_packet_checks(restore_execution_effects_packet)
     export_ready = all(live_checks.values()) and all(rollback_checks.values())
+    restore_ready = all(restore_checks.values())
     live_job_id = live_summary.get("successful_job_id")
     rollback_job_id = rollback_summary.get("job_id")
+    restore_packet = _dict(
+        restore_execution_effects_packet.get("execution_effects_packet")
+    )
 
     summary = {
         "generated_at": _now_utc(),
@@ -315,9 +391,23 @@ def build_summary(
             },
         },
         "restore_runtime_evidence": {
-            "ready": False,
-            "evidence_ref": "",
-            "reason": "not attempted in this export-only Phase D current slice",
+            "ready": restore_ready,
+            "evidence_ref": (
+                source_refs.get("restore_execution_effects_live_packet", "")
+                if restore_ready
+                else ""
+            ),
+            "evidence_kind": "restore_execution_effects_live_packet_not_handoff",
+            "job_id": restore_packet.get("job_id"),
+            "filename": restore_packet.get("filename"),
+            "checks": restore_checks,
+            "reason": (
+                "Rust restore execution effects packet is ready, but rollback-after-effects, "
+                "uploads extraction owner transfer, restore runtime handoff, storage handoff, "
+                "public route cutover, and Python retirement remain false."
+                if restore_ready
+                else "restore execution-effects live packet is absent or failed one or more guards"
+            ),
         },
         "backup_creation_transfer_evidence": {
             "ready": False,
@@ -342,13 +432,18 @@ def build_summary(
     }
     summary["phase_d_backup_export_restore_current_ready"] = False
     summary["conclusion"] = (
-        "Export runtime evidence is ready from local repo-head Rust export live proof plus "
-        "rollback supplement, but Phase D backup/export/restore current remains incomplete: "
-        "restore runtime evidence, backup creation transfer evidence, and import closeout "
-        "boundary evidence are still absent, and no storage/artifact handoff, public data "
-        "cutover, Phase 5 decommission, or Python retirement is claimable."
-        if export_ready
-        else "Export runtime evidence is not ready; one or more local live/rollback proof guards failed."
+        "Export runtime evidence and restore execution-effects packet evidence are ready, "
+        "but Phase D backup/export/restore current remains incomplete: backup creation "
+        "transfer evidence and import closeout boundary evidence are still absent, restore "
+        "handoff remains a non-claim, and no storage/artifact handoff, public data cutover, "
+        "Phase 5 decommission, or Python retirement is claimable."
+        if export_ready and restore_ready
+        else (
+            "Export runtime evidence is ready but restore execution-effects packet evidence is not ready; "
+            "Phase D current remains incomplete without claiming a restore handoff."
+            if export_ready
+            else "Export runtime evidence is not ready; one or more local live/rollback proof guards failed."
+        )
     )
     return summary
 
@@ -357,7 +452,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Materialize the Phase D backup/export/restore current summary from existing "
-            "export-only local runtime proof without claiming a broader handoff."
+            "export runtime and restore execution-effects evidence without claiming a "
+            "broader handoff."
         )
     )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -377,6 +473,7 @@ def main() -> int:
         "local_export_rollback_job": LOCAL_EXPORT_ROLLBACK_JOB,
         "local_export_rollback_exports": LOCAL_EXPORT_ROLLBACK_EXPORTS,
         "local_export_rollback_download": LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
+        "restore_execution_effects_live_packet": RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
     }
     payload = build_summary(
         live_summary=_read_json(LOCAL_EXPORT_LIVE_SUMMARY),
@@ -388,11 +485,32 @@ def main() -> int:
         rollback_job=_read_json(LOCAL_EXPORT_ROLLBACK_JOB),
         rollback_exports=_read_json(LOCAL_EXPORT_ROLLBACK_EXPORTS),
         rollback_download=_read_json(LOCAL_EXPORT_ROLLBACK_DOWNLOAD),
+        restore_execution_effects_packet=_read_json(
+            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+        ),
         source_refs={name: _display(path) for name, path in source_paths.items()},
     )
     _write_json(output, payload)
     print(f"[phase-d-backup-export-restore-current] wrote {_display(output)}")
-    print(json.dumps(payload["export_runtime_evidence"]["checks"], indent=2))
+    print(
+        json.dumps(
+            {
+                "export_runtime_evidence_ready": payload["export_runtime_evidence"][
+                    "ready"
+                ],
+                "restore_runtime_evidence_ready": payload["restore_runtime_evidence"][
+                    "ready"
+                ],
+                "backup_creation_transfer_evidence_ready": payload[
+                    "backup_creation_transfer_evidence"
+                ]["ready"],
+                "import_closeout_boundary_evidence_ready": payload[
+                    "import_closeout_boundary_evidence"
+                ]["ready"],
+            },
+            indent=2,
+        )
+    )
     return 0 if payload["export_runtime_evidence"]["ready"] else 1
 
 

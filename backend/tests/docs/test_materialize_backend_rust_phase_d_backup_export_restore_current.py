@@ -15,6 +15,9 @@ EXPORT_LIVE_DIR = REPO_ROOT / ".omx/artifacts/phase-e-local-artifact-worker-live
 EXPORT_ROLLBACK_DIR = (
     REPO_ROOT / ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422"
 )
+RESTORE_EXECUTION_EFFECTS = (
+    REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+)
 
 
 def _load_module():
@@ -50,9 +53,11 @@ def _fixture_payload(module):
         "rollback_download": module._read_json(
             EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
         ),
+        "restore_execution_effects_packet": module._read_json(RESTORE_EXECUTION_EFFECTS),
         "source_refs": {
             "local_export_live_summary": ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
             "local_export_rollback_summary": ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+            "restore_execution_effects_live_packet": ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json",
         },
     }
 
@@ -63,7 +68,7 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
-def test_phase_d_current_materializes_export_runtime_evidence_only():
+def test_phase_d_current_materializes_export_and_restore_effects_evidence_only():
     module = _load_module()
 
     summary = _summary(module)
@@ -84,11 +89,16 @@ def test_phase_d_current_materializes_export_runtime_evidence_only():
     assert all(
         summary["export_runtime_evidence"]["checks"]["rollback_supplement"].values()
     )
-    assert summary["restore_runtime_evidence"] == {
-        "ready": False,
-        "evidence_ref": "",
-        "reason": "not attempted in this export-only Phase D current slice",
-    }
+    assert summary["restore_runtime_evidence"]["ready"] is True
+    assert summary["restore_runtime_evidence"]["evidence_kind"] == (
+        "restore_execution_effects_live_packet_not_handoff"
+    )
+    assert summary["restore_runtime_evidence"]["job_id"] == (
+        "f927c118-664c-4abc-9c68-66e05a0676ee"
+    )
+    assert summary["restore_runtime_evidence"]["filename"] == "2026-06-01.tar.gz"
+    assert all(summary["restore_runtime_evidence"]["checks"].values())
+    assert "restore runtime handoff" in summary["restore_runtime_evidence"]["reason"]
     assert summary["backup_creation_transfer_evidence"]["ready"] is False
     assert summary["import_closeout_boundary_evidence"]["ready"] is False
     assert summary["stop_line"] == {
@@ -133,7 +143,7 @@ def test_phase_d_current_rejects_missing_rollback_visibility():
     assert summary["export_runtime_evidence"]["checks"]["rollback_supplement"][
         "rollback_supplement_export_history_visible_after_python_gateway_target"
     ] is False
-    assert summary["restore_runtime_evidence"]["ready"] is False
+    assert summary["restore_runtime_evidence"]["ready"] is True
     assert summary["backup_creation_transfer_evidence"]["ready"] is False
 
 
@@ -151,3 +161,20 @@ def test_phase_d_current_rejects_live_summary_overclaim_or_missing_nonclaim():
     assert summary["export_runtime_evidence"]["checks"]["live"][
         "local_export_live_keeps_nonclaims_explicit"
     ] is False
+
+
+def test_phase_d_current_rejects_restore_packet_without_nonclaims():
+    module = _load_module()
+    payload = _fixture_payload(module)
+    restore_packet = copy.deepcopy(payload["restore_execution_effects_packet"])
+    restore_packet["non_claims"] = ["Restore runtime handoff is ready."]
+
+    summary = _summary(module, restore_execution_effects_packet=restore_packet)
+
+    assert summary["export_runtime_evidence"]["ready"] is True
+    assert summary["restore_runtime_evidence"]["ready"] is False
+    assert summary["restore_runtime_evidence"]["checks"][
+        "restore_execution_packet_nonclaims_preserved"
+    ] is False
+    assert summary["backup_creation_transfer_evidence"]["ready"] is False
+    assert summary["phase_d_backup_export_restore_current_ready"] is False
