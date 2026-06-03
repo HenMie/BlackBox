@@ -16,6 +16,8 @@ BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedu
 SCHEDULER_OWNER_FLIP_GUARD = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
 )
+CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -262,6 +264,62 @@ def audit_scheduler_owner_flip_guard(content: str) -> dict[str, bool]:
     }
 
 
+def audit_backup_cron_scheduler_once_source(
+    candidate_write_rs: str, main_rs: str
+) -> dict[str, bool]:
+    candidate = _normalize(candidate_write_rs)
+    once_start = candidate.find("async fn load_active_backup_cron_user_ids(")
+    once_end = candidate.find("fn moments_diary_cron_scheduler_skip_reason(")
+    scheduler_once_body = (
+        candidate[once_start:once_end]
+        if once_start >= 0 and once_end > once_start
+        else ""
+    )
+    main = _normalize(main_rs)
+    return {
+        "scheduler_once_role_declares_candidate_write_and_python_cron_guards": _has_all(
+            candidate,
+            "pub const BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE: &str =",
+            "pub struct BackupCronSchedulerOnceSummary",
+            "pub async fn run_backup_cron_scheduler_once(",
+            "fn backup_cron_scheduler_skip_reason(",
+            "runtime_mode_not_candidate_write",
+            "python_backup_cron_not_disabled",
+            "PYTHON_BACKUP_CRON_ENABLED",
+            '"backup-cron-scheduler-once"',
+        ),
+        "scheduler_once_role_acquires_lease_before_candidate_dispatch": _has_all(
+            scheduler_once_body,
+            "load_active_backup_cron_user_ids(",
+            "let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "acquire_or_suppress_duplicate(",
+            "build_backup_cron_lease_gated_dispatch_plan(",
+            "scheduler_lease_not_acquired",
+            "dispatch_backup_cron_candidate_starts(",
+            "service.start_backup_runtime(&start.request).await",
+        ),
+        "scheduler_once_stop_line_keeps_nonclaims_explicit": _has_all(
+            candidate,
+            "Phase 2 candidate scheduler lane only",
+            "runs only in candidate_write mode",
+            "PYTHON_BACKUP_CRON_ENABLED is explicitly disabled",
+            "acquires a Rust scheduler lease before dispatching candidate backup starts",
+            "does not prove Python TaskIQ scheduler shutdown",
+            "global scheduler ownership transfer",
+            "backup storage/artifact ownership handoff",
+            "broad /api cutover",
+            "Python retirement",
+        ),
+        "main_exposes_scheduler_once_role_without_general_scheduler_worker": _has_all(
+            main,
+            'Some("backup-cron-scheduler-once")',
+            "run_backup_cron_scheduler_once(&candidate_config)",
+            "backup cron scheduler should run once",
+        )
+        and "scheduler-worker" not in main,
+    }
+
+
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -459,6 +517,8 @@ def build_summary(
     taskiq_scheduler: str,
     backup_cron_schedule: str,
     scheduler_owner_flip_guard: str,
+    candidate_write_rs: str,
+    main_rs: str,
     route_owner_manifest: str,
     phase5_blockers: str,
     phase3_execution_plan: str,
@@ -473,6 +533,10 @@ def build_summary(
     backup_cron_schedule_checks = audit_backup_cron_schedule(backup_cron_schedule)
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
         scheduler_owner_flip_guard
+    )
+    backup_cron_scheduler_once_checks = audit_backup_cron_scheduler_once_source(
+        candidate_write_rs,
+        main_rs,
     )
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
     phase5_checks = audit_phase5_blockers(phase5_blockers)
@@ -492,6 +556,9 @@ def build_summary(
         "scheduler_owner_flip_guard_ready": all(
             scheduler_owner_flip_guard_checks.values()
         ),
+        "backup_cron_scheduler_once_ready": all(
+            backup_cron_scheduler_once_checks.values()
+        ),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase5_blockers_ready": all(phase5_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -510,7 +577,8 @@ def build_summary(
             "Backup creation / cron owner-boundary truth is explicit and executable "
             "across the Python backup tasks, backup artifact helpers, backend config "
             "gate, TaskIQ scheduler wiring, Rust backup cron schedule prep plan, "
-            "scheduler owner-flip guard, route-owner manifest, Phase "
+            "scheduler owner-flip guard, guarded backup-cron scheduler-once role, "
+            "route-owner manifest, Phase "
             "5 blocker matrix, Phase 3 execution plan stop-line, README index, and "
             "verification map. The repo now keeps the split boundary explicit: "
             "exact-match public backup trigger plus candidate_write cron producer "
@@ -520,7 +588,10 @@ def build_summary(
             "an acquired scheduler lease decision, the cron branch validates Rust "
             "start response identity before reporting success, the default-on "
             "PYTHON_BACKUP_CRON_ENABLED gate provides a future old-emitter "
-            "stop-writing control surface, the scheduler owner-flip guard requires "
+            "stop-writing control surface, the Rust backup-cron scheduler-once role "
+            "runs only when candidate_write is active and PYTHON_BACKUP_CRON_ENABLED "
+            "is explicitly disabled, acquires a Rust scheduler lease before "
+            "dispatching candidate backup starts, the scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
@@ -543,6 +614,8 @@ def build_summary(
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
+            "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "main_rs": display_path(MAIN_RS),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
@@ -559,6 +632,7 @@ def build_summary(
             "taskiq_scheduler": scheduler_checks,
             "backup_cron_schedule": backup_cron_schedule_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
+            "backup_cron_scheduler_once": backup_cron_scheduler_once_checks,
             "route_owner_manifest": manifest_checks,
             "phase5_blockers": phase5_checks,
             "phase3_execution_plan": phase3_checks,
@@ -590,6 +664,8 @@ def main() -> int:
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
         backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
+        candidate_write_rs=_read(CANDIDATE_WRITE_RS),
+        main_rs=_read(MAIN_RS),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),

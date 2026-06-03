@@ -34,6 +34,10 @@ def _summary(module, **overrides):
         "scheduler_owner_flip_guard": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
         ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -63,6 +67,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
         "taskiq_scheduler_ready": True,
         "backup_cron_schedule_ready": True,
         "scheduler_owner_flip_guard_ready": True,
+        "backup_cron_scheduler_once_ready": True,
         "route_owner_manifest_ready": True,
         "phase5_blockers_ready": True,
         "phase3_execution_plan_ready": True,
@@ -79,6 +84,10 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
     assert summary["files"]["scheduler_owner_flip_guard"] == (
         "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
+    assert summary["files"]["candidate_write_rs"] == (
+        "rust/crates/api-shell/src/candidate_write.rs"
+    )
+    assert summary["files"]["main_rs"] == "rust/crates/api-shell/src/main.rs"
     assert summary["backup_creation_cron_current"] == {
         "backup_creation_cron_current_ready": False,
         "rust_candidate_backup_start_current_ready": False,
@@ -366,6 +375,77 @@ def test_backup_cron_schedule_missing_dispatch_helper_stop_line_fails_audit():
     )
 
     assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_missing_role_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "backup-cron-scheduler-once",
+            "backup-cron-scheduler-production",
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_scheduler_once_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_missing_python_gate_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "PYTHON_BACKUP_CRON_ENABLED",
+            "PYTHON_BACKUP_CRON_UNGUARDED",
+        ),
+    )
+
+    assert summary["checks"]["backup_cron_scheduler_once"][
+        "scheduler_once_role_declares_candidate_write_and_python_cron_guards"
+    ] is False
+    assert summary["stop_line"]["backup_cron_scheduler_once_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_missing_lease_before_dispatch_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "RemovedRedisSchedulerLeaseStore::new(&config.redis_url)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["backup_cron_scheduler_once"][
+        "scheduler_once_role_acquires_lease_before_candidate_dispatch"
+    ] is False
+    assert summary["stop_line"]["backup_cron_scheduler_once_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_overclaim_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "does not prove Python TaskIQ scheduler shutdown",
+            "proves Python TaskIQ scheduler shutdown",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["backup_cron_scheduler_once"][
+        "scheduler_once_stop_line_keeps_nonclaims_explicit"
+    ] is False
+    assert summary["stop_line"]["backup_cron_scheduler_once_ready"] is False
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 

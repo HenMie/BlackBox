@@ -300,7 +300,7 @@ def test_backup_creation_cron_audit_missing_scheduler_owner_flip_guard_fails_aud
     summary = _summary(
         module,
         backup_creation_cron_audit=audit.replace(
-            '"stop-writing control surface, the scheduler owner-flip guard requires "',
+            '"dispatching candidate backup starts, the scheduler owner-flip guard requires "',
             '"scheduler owner gate tracked elsewhere"',
             1,
         ),
