@@ -68,23 +68,35 @@ The current repo evidence shows time-based gating and Python ownership, but it
 does **not** show a dedicated cross-instance lease/lock equivalent to the
 moments minute lock.
 
-### 4. Backup cron remains Python-owned and is the weakest uniqueness-proof candidate today
+### 4. Backup cron remains Python-owned, with Rust lease-gated prep below handoff
 
 `backend/app/services/backup.py::backup_cron_task` remains a Python
 `@broker.task` scheduled lane that:
 
 - selects active users
-- calls `create_backup(...)`
-- performs `cleanup_old_backups_if_enabled(...)`
+- gates Python execution through `PYTHON_BACKUP_CRON_ENABLED`
+- can delegate candidate backup-start emission through `create_candidate_backup_start(...)`
+  when `candidate_write` is active
+- falls back to `create_backup(...)`
+- performs `cleanup_old_backups_if_enabled(...)` on the Python fallback path
 - returns per-user status/result payloads
 
-The current repo does **not** show an explicit cross-instance lease in this
-backup cron path, and `docs/backend-rust/job-semantics-adr-template.md` already
-records that backup cron currently has no explicit cross-instance lease in the
-excerpted code.
+The Python `backup_cron_task` path still does **not** show an explicit
+cross-instance lease in the decorated Python scheduler lane. However, the Rust
+side now has a bounded prep lane:
 
-Backup cron therefore remains part of D3 prep, but it is not the first truthful
-serial owner-flip candidate until its uniqueness story is strengthened.
+- `BLACKBOX_RUST_ROLE=backup-cron-scheduler-once`
+- `run_backup_cron_scheduler_once(...)`
+- `BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE`
+- `PYTHON_BACKUP_CRON_ENABLED` must be explicitly disabled
+- `RedisSchedulerLeaseStore::new(&config.redis_url)`
+- `acquire_or_suppress_duplicate(...)`
+- `build_backup_cron_lease_gated_dispatch_plan(...)`
+
+That Rust lane strengthens backup cron uniqueness-prep evidence, but remains
+below owner transfer: it does not prove Python TaskIQ scheduler shutdown,
+global scheduler ownership transfer, backup storage/artifact ownership handoff,
+broad `/api` cutover, or Python retirement.
 
 ## Candidate ordering inside the D3 lane
 
@@ -92,13 +104,15 @@ serial owner-flip candidate until its uniqueness story is strengthened.
    - already minute-scheduled
    - already has explicit Redis minute lock owner in Python
    - still needs observation command + rollback behavior before any owner flip
-2. diary cron uniqueness-proof bundle
-   - minute-scheduled and timezone-gated in Python
-   - but still missing an explicit cross-instance lease owner in repo evidence
-3. backup cron uniqueness-proof bundle
+2. backup cron uniqueness-proof bundle
    - Python-owned scheduled execution
-   - no explicit cross-instance lease in current repo evidence
-   - stays behind the scheduler/uniqueness hardening boundary
+   - Rust now has a `candidate_write`-only scheduler-once lane with Redis
+     scheduler lease acquisition before candidate dispatch
+   - still lacks Python scheduler shutdown, no-dual-scheduler proof, and
+     owner-flip approval
+3. diary cron uniqueness-proof bundle
+   - minute-scheduled and timezone-gated in Python
+   - still missing an explicit cross-instance lease owner in repo evidence
 4. full scheduler handoff
    - blocked on ADR-reviewed single-owner semantics
    - not a standalone ready-now Phase D candidate
@@ -109,10 +123,11 @@ If Phase D is reopened for cron domains today, the narrowest truthful
 repo-backed statement is:
 
 - Python still owns the scheduler and all three cron runtime lanes
-- `moment_cron_task` is the only cron lane with an explicit repo-backed lock
-  primitive today
-- `diary_cron_task` and `backup_cron_task` still lack equivalent explicit
-  cross-instance lease evidence in current repo truth
+- `moment_cron_task` has an explicit Python Redis minute lock
+- `backup-cron-scheduler-once` now has a candidate_write-only Rust scheduler
+  lease prep lane, but not Python scheduler shutdown or scheduler owner transfer
+- `diary_cron_task` still lacks equivalent explicit cross-instance lease
+  evidence in current repo truth
 - the next truthful D3 deliverable is a reviewable uniqueness-proof bundle that
   names the lease/lock owner, observation command, and rollback behavior for a
   single cron domain before any serial owner flip is reviewed
@@ -155,10 +170,11 @@ Best candidate ordering:
 
 1. moments cron uniqueness bundle
    - strongest current repo-backed lock story (`_acquire_minute_publish_lock`)
-2. diary cron uniqueness bundle
+2. backup cron uniqueness bundle
+   - after the Rust scheduler-once lease prep is wrapped in observation and
+     rollback evidence without claiming scheduler handoff
+3. diary cron uniqueness bundle
    - after an explicit lease/lock owner is designed or evidenced
-3. backup cron uniqueness bundle
-   - after explicit duplicate-prevention semantics are added or documented
 
 ## Grounding sources
 

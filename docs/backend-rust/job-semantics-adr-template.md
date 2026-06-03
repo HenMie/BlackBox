@@ -146,8 +146,15 @@ avoidance.
 - `backend/app/services/diary.py:382-456` schedules `diary_cron_task()` every
   minute and relies on per-user timezone plus `_is_fixed_time_hit(...)` gating
   to decide whether work should fire.
-- `backend/app/services/backup.py:75-107` schedules `backup_cron_task()` and has
-  no explicit cross-instance lease in the excerpted code.
+- `backend/app/services/backup.py:75-107` schedules `backup_cron_task()` and the
+  decorated Python scheduler lane has no explicit cross-instance lease in the
+  excerpted code. Current Rust prep now also includes
+  `BLACKBOX_RUST_ROLE=backup-cron-scheduler-once`, which runs only in
+  `candidate_write` mode when `PYTHON_BACKUP_CRON_ENABLED` is explicitly
+  disabled and uses a Redis scheduler lease plus `build_backup_cron_lease_gated_dispatch_plan(...)`
+  before candidate backup-start dispatch. This is uniqueness prep only; it does
+  not prove Python scheduler shutdown, scheduler ownership transfer, or Python
+  retirement.
 
 **Decision:** any Rust takeover of cron domains requires explicit uniqueness
 proof stronger than "one scheduler instance happened to run". The proof must

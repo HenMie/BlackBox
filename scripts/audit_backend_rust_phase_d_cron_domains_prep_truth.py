@@ -12,6 +12,9 @@ TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
+CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 PHASE_D_PREP_DOC = REPO_ROOT / "docs/backend-rust/phase-d-cron-domains-prep-20260412.md"
 PHASE_D_CRON_DOMAINS_CURRENT_SUMMARY = (
@@ -67,11 +70,24 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
-def audit_sources(*, taskiq_scheduler: str, backup_service: str, moments_service: str, diary_service: str, job_semantics_adr: str) -> dict[str, bool]:
+def audit_sources(
+    *,
+    taskiq_scheduler: str,
+    backup_service: str,
+    moments_service: str,
+    diary_service: str,
+    candidate_write_rs: str,
+    backup_cron_schedule: str,
+    main_rs: str,
+    job_semantics_adr: str,
+) -> dict[str, bool]:
     normalized_scheduler = _normalize(taskiq_scheduler)
     normalized_backup = _normalize(backup_service)
     normalized_moments = _normalize(moments_service)
     normalized_diary = _normalize(diary_service)
+    normalized_candidate = _normalize(candidate_write_rs)
+    normalized_backup_cron_schedule = _normalize(backup_cron_schedule)
+    normalized_main = _normalize(main_rs)
     normalized_adr = _normalize(job_semantics_adr)
 
     return {
@@ -96,13 +112,48 @@ def audit_sources(*, taskiq_scheduler: str, backup_service: str, moments_service
             "if not _is_fixed_time_hit(user_now, rule.time):",
             "result = await generate_diary_for_user_character(",
         ) and "redis_client.set(" not in normalized_diary,
-        "backup_cron_has_no_explicit_cross_instance_lock_in_repo_truth": _has_all(
+        "python_backup_cron_remains_scheduler_owned_and_fallback_path_unleased": _has_all(
             normalized_backup,
             "@broker.task async def backup_cron_task(",
+            "if not settings.PYTHON_BACKUP_CRON_ENABLED:",
+            "candidate_write_active = rust_candidate_write_enabled()",
+            "rust_job = await create_candidate_backup_start(",
             'stmt = select(User).where(User.status == "active")',
             "path = await create_backup(db, user.id, today)",
             "cleaned = cleanup_old_backups_if_enabled(user.id)",
         ) and "redis_client.set(" not in normalized_backup and "pg_advisory" not in normalized_backup,
+        "rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep": _has_all(
+            normalized_candidate,
+            "pub const BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE: &str =",
+            "pub async fn run_backup_cron_scheduler_once(",
+            "fn backup_cron_scheduler_skip_reason(",
+            "runtime_mode_not_candidate_write",
+            "python_backup_cron_not_disabled",
+            "PYTHON_BACKUP_CRON_ENABLED",
+            '"backup-cron-scheduler-once"',
+            "load_active_backup_cron_user_ids(",
+            "RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "acquire_or_suppress_duplicate(",
+            "build_backup_cron_lease_gated_dispatch_plan(",
+            "scheduler_lease_not_acquired",
+            "does not prove Python TaskIQ scheduler shutdown",
+            "global scheduler ownership transfer",
+        )
+        and _has_all(
+            normalized_backup_cron_schedule,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub fn backup_cron_schedule_key(target_date: &str) -> String",
+            "pub fn build_backup_cron_lease_gated_dispatch_plan(",
+            "SchedulerLeaseDecision::Acquired",
+            "SchedulerLeaseDecision::DuplicateSuppressed",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+        )
+        and _has_all(
+            normalized_main,
+            'Some("backup-cron-scheduler-once")',
+            "run_backup_cron_scheduler_once(&candidate_config)",
+            "backup cron scheduler should run once",
+        ),
         "job_semantics_adr_keeps_uniqueness_bundle_gate_explicit": _has_all(
             normalized_adr,
             "Current cron domains are minute-scheduled and rely on runtime-local duplicate avoidance.",
@@ -110,6 +161,10 @@ def audit_sources(*, taskiq_scheduler: str, backup_service: str, moments_service
             "`_acquire_minute_publish_lock(...)` to suppress duplicate",
             "backup_cron_task()",
             "no explicit cross-instance lease in the excerpted code",
+            "BLACKBOX_RUST_ROLE=backup-cron-scheduler-once",
+            "PYTHON_BACKUP_CRON_ENABLED",
+            "build_backup_cron_lease_gated_dispatch_plan(...)",
+            "does not prove Python scheduler shutdown",
             "any Rust takeover of cron domains requires explicit uniqueness proof",
             "name the lease/lock owner, observation command, and rollback behavior.",
         ),
@@ -132,11 +187,13 @@ def audit_prep_doc(content: str) -> dict[str, bool]:
         "captures_candidate_ordering_and_current_stop_line": _has_all(
             normalized,
             "moments cron uniqueness-proof bundle",
-            "diary cron uniqueness-proof bundle",
             "backup cron uniqueness-proof bundle",
+            "diary cron uniqueness-proof bundle",
             "full scheduler handoff",
             "Python still owns the scheduler and all three cron runtime lanes",
-            "`moment_cron_task` is the only cron lane with an explicit repo-backed lock primitive today",
+            "`moment_cron_task` has an explicit Python Redis minute lock",
+            "`backup-cron-scheduler-once` now has a candidate_write-only Rust scheduler lease prep lane",
+            "`diary_cron_task` still lacks equivalent explicit cross-instance lease evidence",
         ),
         "captures_missing_primitives_and_next_slice": _has_all(
             normalized,
@@ -230,6 +287,9 @@ def build_summary(
     backup_service: str,
     moments_service: str,
     diary_service: str,
+    candidate_write_rs: str,
+    backup_cron_schedule: str,
+    main_rs: str,
     job_semantics_adr: str,
     phase_d_prep_doc: str,
     cron_summary: dict[str, Any] | None = None,
@@ -239,6 +299,9 @@ def build_summary(
         backup_service=backup_service,
         moments_service=moments_service,
         diary_service=diary_service,
+        candidate_write_rs=candidate_write_rs,
+        backup_cron_schedule=backup_cron_schedule,
+        main_rs=main_rs,
         job_semantics_adr=job_semantics_adr,
     )
     doc_checks = audit_prep_doc(phase_d_prep_doc)
@@ -252,15 +315,15 @@ def build_summary(
 
     candidate_ordering = [
         "moments_cron_uniqueness_bundle",
-        "diary_cron_uniqueness_bundle",
         "backup_cron_uniqueness_bundle",
+        "diary_cron_uniqueness_bundle",
         "full_scheduler_handoff_after_adr_review",
     ]
     landed_anchor = "python_taskiq_scheduler_plus_python_cron_lanes"
 
     if stop_line["phase_d_cron_domains_prep_truth_ready"]:
         conclusion = (
-            "Phase D cron-domain prep truth is now explicit and executable: Python still owns scheduler and cron runtime, moments is the first truthful uniqueness-proof candidate because it already exposes a Redis minute lock, diary remains time-gated but lacks equivalent cross-instance lease evidence, and backup cron remains the weakest uniqueness candidate until explicit duplicate-prevention proof exists."
+            "Phase D cron-domain prep truth is now explicit and executable: Python still owns scheduler and cron runtime, moments exposes a Python Redis minute lock, backup cron now has a candidate_write-only Rust scheduler-once lease prep lane below handoff, and diary remains time-gated but lacks equivalent cross-instance lease evidence."
         )
     else:
         conclusion = (
@@ -273,6 +336,9 @@ def build_summary(
             "backup_service": display_path(BACKUP_SERVICE),
             "moments_service": display_path(MOMENTS_SERVICE),
             "diary_service": display_path(DIARY_SERVICE),
+            "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
+            "main_rs": display_path(MAIN_RS),
             "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
             "phase_d_cron_domains_current_summary": display_path(
@@ -307,6 +373,9 @@ def main() -> int:
         backup_service=_read(BACKUP_SERVICE),
         moments_service=_read(MOMENTS_SERVICE),
         diary_service=_read(DIARY_SERVICE),
+        candidate_write_rs=_read(CANDIDATE_WRITE_RS),
+        backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
+        main_rs=_read(MAIN_RS),
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
         cron_summary=_read_json_if_exists(PHASE_D_CRON_DOMAINS_CURRENT_SUMMARY),

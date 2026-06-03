@@ -28,6 +28,13 @@ def _summary(module, **overrides):
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
         "diary_service": (REPO_ROOT / "backend/app/services/diary.py").read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "backup_cron_schedule": (
+            REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+        ).read_text(),
+        "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "job_semantics_adr": (
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
         ).read_text(),
@@ -45,8 +52,8 @@ def test_repo_phase_d_cron_domains_prep_truth_is_ready():
 
     assert summary["candidate_ordering"] == [
         "moments_cron_uniqueness_bundle",
-        "diary_cron_uniqueness_bundle",
         "backup_cron_uniqueness_bundle",
+        "diary_cron_uniqueness_bundle",
         "full_scheduler_handoff_after_adr_review",
     ]
     assert summary["landed_anchor"] == "python_taskiq_scheduler_plus_python_cron_lanes"
@@ -55,7 +62,7 @@ def test_repo_phase_d_cron_domains_prep_truth_is_ready():
         "doc_ready": True,
         "phase_d_cron_domains_prep_truth_ready": True,
     }
-    assert "moments is the first truthful uniqueness-proof candidate" in summary[
+    assert "backup cron now has a candidate_write-only rust scheduler-once lease prep lane" in summary[
         "conclusion"
     ].lower()
     assert summary["phase_d_cron_domains_current"] == {
@@ -218,6 +225,45 @@ def test_job_semantics_adr_missing_uniqueness_bundle_gate_fails_audit():
         ),
     )
 
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_missing_role_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "backup-cron-scheduler-once",
+            "backup-cron-scheduler-production",
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep"
+    ] is False
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
+def test_backup_cron_scheduler_once_missing_lease_dispatch_gate_fails_audit():
+    module = _load_module()
+    schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=schedule.replace(
+            "pub fn build_backup_cron_lease_gated_dispatch_plan(",
+            "pub fn removed_backup_cron_lease_gated_dispatch_plan(",
+            1,
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep"
+    ] is False
     assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
 
