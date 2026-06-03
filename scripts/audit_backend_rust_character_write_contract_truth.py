@@ -47,8 +47,8 @@ EXPECTED_NON_CLAIMS = [
     "not Python retirement",
 ]
 CHARACTER_DETAIL_LOCATION = (
-    "location ~ ^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-"
-    "[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ {"
+    'location ~ "^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
+    '[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {'
 )
 CHARACTER_CREATE_PREFLIGHT_ROUTE = "/_internal/characters/create-boundary/preflight"
 CHARACTER_CREATE_PREFLIGHT_CALL = (
