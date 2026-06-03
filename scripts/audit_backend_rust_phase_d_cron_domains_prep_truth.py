@@ -14,6 +14,9 @@ MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
 DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
 CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+MOMENTS_DIARY_CRON_SCHEDULE = (
+    REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+)
 MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 PHASE_D_PREP_DOC = REPO_ROOT / "docs/backend-rust/phase-d-cron-domains-prep-20260412.md"
@@ -78,6 +81,7 @@ def audit_sources(
     diary_service: str,
     candidate_write_rs: str,
     backup_cron_schedule: str,
+    moments_diary_cron_schedule: str,
     main_rs: str,
     job_semantics_adr: str,
 ) -> dict[str, bool]:
@@ -87,6 +91,7 @@ def audit_sources(
     normalized_diary = _normalize(diary_service)
     normalized_candidate = _normalize(candidate_write_rs)
     normalized_backup_cron_schedule = _normalize(backup_cron_schedule)
+    normalized_moments_diary_cron_schedule = _normalize(moments_diary_cron_schedule)
     normalized_main = _normalize(main_rs)
     normalized_adr = _normalize(job_semantics_adr)
 
@@ -105,7 +110,7 @@ def audit_sources(
             "locked = await redis_client.set(lock_key, \"1\", ex=120, nx=True)",
             "return await _publish_tick_moment(db, user, char)",
         ),
-        "diary_is_time_gated_but_no_explicit_cross_instance_lock_in_repo_truth": _has_all(
+        "python_diary_cron_remains_time_gated_and_fallback_path_unleased": _has_all(
             normalized_diary,
             '@broker.task(schedule=[{"cron": "* * * * *"}]) async def diary_cron_task(',
             "tz = _safe_timezone(user.timezone)",
@@ -154,6 +159,47 @@ def audit_sources(
             "run_backup_cron_scheduler_once(&candidate_config)",
             "backup cron scheduler should run once",
         ),
+        "rust_moments_diary_scheduler_preview_declares_candidate_write_lease_gated_prep": _has_all(
+            normalized_candidate,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str =",
+            "pub async fn run_moments_diary_cron_scheduler_preview(",
+            "fn moments_diary_cron_scheduler_skip_reason(",
+            "runtime_mode_not_candidate_write",
+            "python_moments_cron_not_disabled",
+            "python_diary_cron_not_disabled",
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            '"moments-diary-cron-scheduler-preview"',
+            "load_moments_cron_candidates(",
+            "load_diary_cron_candidates(",
+            "RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "acquire_or_suppress_duplicate(",
+            "build_moments_diary_cron_lease_gated_dispatch_plan(",
+            "preview_starts",
+            "scheduler_lease_not_acquired",
+            "returns lease-gated dispatch previews without enqueueing workers",
+            "transferring scheduler/runtime ownership",
+        )
+        and _has_all(
+            normalized_moments_diary_cron_schedule,
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "pub fn moments_cron_schedule_key(target_minute: &str) -> String",
+            "pub fn diary_cron_schedule_key(target_minute: &str) -> String",
+            "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
+            "SchedulerLeaseDecision::Acquired",
+            "SchedulerLeaseDecision::DuplicateSuppressed",
+            "only allows candidate dispatch after an acquired scheduler lease decision",
+            "does not query active users or characters",
+            "enqueue or execute publish/generation workers",
+            "transfer auto-post or auto-generation ownership",
+        )
+        and _has_all(
+            normalized_main,
+            'Some("moments-diary-cron-scheduler-preview")',
+            "run_moments_diary_cron_scheduler_preview(&candidate_config)",
+            "moments/diary cron scheduler preview should run once",
+        ),
         "job_semantics_adr_keeps_uniqueness_bundle_gate_explicit": _has_all(
             normalized_adr,
             "Current cron domains are minute-scheduled and rely on runtime-local duplicate avoidance.",
@@ -164,6 +210,12 @@ def audit_sources(
             "BLACKBOX_RUST_ROLE=backup-cron-scheduler-once",
             "PYTHON_BACKUP_CRON_ENABLED",
             "build_backup_cron_lease_gated_dispatch_plan(...)",
+            "BLACKBOX_RUST_ROLE=moments-diary-cron-scheduler-preview",
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            "build_moments_diary_cron_lease_gated_dispatch_plan(...)",
+            "does not enqueue workers",
+            "transfer scheduler/runtime ownership",
             "does not prove Python scheduler shutdown",
             "any Rust takeover of cron domains requires explicit uniqueness proof",
             "name the lease/lock owner, observation command, and rollback behavior.",
@@ -193,7 +245,8 @@ def audit_prep_doc(content: str) -> dict[str, bool]:
             "Python still owns the scheduler and all three cron runtime lanes",
             "`moment_cron_task` has an explicit Python Redis minute lock",
             "`backup-cron-scheduler-once` now has a candidate_write-only Rust scheduler lease prep lane",
-            "`diary_cron_task` still lacks equivalent explicit cross-instance lease evidence",
+            "`moments-diary-cron-scheduler-preview` now has candidate_write-only Rust scheduler lease prep lanes",
+            "`diary_cron_task` still lacks production auto-generation ownership evidence",
         ),
         "captures_missing_primitives_and_next_slice": _has_all(
             normalized,
@@ -289,6 +342,7 @@ def build_summary(
     diary_service: str,
     candidate_write_rs: str,
     backup_cron_schedule: str,
+    moments_diary_cron_schedule: str,
     main_rs: str,
     job_semantics_adr: str,
     phase_d_prep_doc: str,
@@ -301,6 +355,7 @@ def build_summary(
         diary_service=diary_service,
         candidate_write_rs=candidate_write_rs,
         backup_cron_schedule=backup_cron_schedule,
+        moments_diary_cron_schedule=moments_diary_cron_schedule,
         main_rs=main_rs,
         job_semantics_adr=job_semantics_adr,
     )
@@ -323,7 +378,7 @@ def build_summary(
 
     if stop_line["phase_d_cron_domains_prep_truth_ready"]:
         conclusion = (
-            "Phase D cron-domain prep truth is now explicit and executable: Python still owns scheduler and cron runtime, moments exposes a Python Redis minute lock, backup cron now has a candidate_write-only Rust scheduler-once lease prep lane below handoff, and diary remains time-gated but lacks equivalent cross-instance lease evidence."
+            "Phase D cron-domain prep truth is now explicit and executable: Python still owns scheduler and cron runtime, moments exposes a Python Redis minute lock, backup cron now has a candidate_write-only Rust scheduler-once lease prep lane below handoff, moments/diary now have candidate_write-only Rust scheduler preview lease prep lanes, and diary remains missing production auto-generation ownership evidence."
         )
     else:
         conclusion = (
@@ -338,6 +393,7 @@ def build_summary(
             "diary_service": display_path(DIARY_SERVICE),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
+            "moments_diary_cron_schedule": display_path(MOMENTS_DIARY_CRON_SCHEDULE),
             "main_rs": display_path(MAIN_RS),
             "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
@@ -375,6 +431,7 @@ def main() -> int:
         diary_service=_read(DIARY_SERVICE),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
+        moments_diary_cron_schedule=_read(MOMENTS_DIARY_CRON_SCHEDULE),
         main_rs=_read(MAIN_RS),
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),

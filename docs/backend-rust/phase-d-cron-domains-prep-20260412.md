@@ -52,9 +52,16 @@ scheduler stop line until a reviewed uniqueness-proof bundle exists.
 - calls `_publish_tick_moment(...)` only after that minute lock succeeds
 
 This is still Python-owned scheduled execution, but it is also the strongest
-existing repo-backed uniqueness primitive inside the cron family.
+existing Python-side uniqueness primitive inside the cron family. The Rust side
+also now has `BLACKBOX_RUST_ROLE=moments-diary-cron-scheduler-preview`, which
+can build moments cron lease-gated preview plans only when
+`PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` are explicitly
+disabled. That preview lane reads candidate user/character pairs and acquires
+Rust scheduler leases, but it returns previews without enqueueing workers,
+calling LLMs, writing `AIMoment` rows, replacing the Python scheduler, or
+transferring runtime ownership.
 
-### 3. Diary cron remains Python-owned and time-gated, but lacks an explicit cross-instance lease
+### 3. Diary cron remains Python-owned and time-gated, with Rust preview prep below handoff
 
 `backend/app/services/diary.py::diary_cron_task` remains a Python
 `@broker.task(schedule=[{"cron": "* * * * *"}])` lane that:
@@ -64,9 +71,12 @@ existing repo-backed uniqueness primitive inside the cron family.
 - gates work with `_is_fixed_time_hit(user_now, rule.time)`
 - dispatches `generate_diary_for_user_character(...)` from Python runtime code
 
-The current repo evidence shows time-based gating and Python ownership, but it
-does **not** show a dedicated cross-instance lease/lock equivalent to the
-moments minute lock.
+The Python production lane still shows time-based gating and Python ownership.
+The Rust `moments-diary-cron-scheduler-preview` role can now build diary cron
+lease-gated preview starts with `build_moments_diary_cron_lease_gated_dispatch_plan(...)`,
+but this remains preview-only: it does not call `generate_diary_for_user_character(...)`,
+does not write `AIDiaryEntry`, does not enqueue a Rust diary worker, and does not
+prove production auto-generation ownership.
 
 ### 4. Backup cron remains Python-owned, with Rust lease-gated prep below handoff
 
@@ -112,7 +122,8 @@ broad `/api` cutover, or Python retirement.
      owner-flip approval
 3. diary cron uniqueness-proof bundle
    - minute-scheduled and timezone-gated in Python
-   - still missing an explicit cross-instance lease owner in repo evidence
+   - Rust now has a candidate preview lease plan, but still lacks production
+     auto-generation/runtime ownership evidence
 4. full scheduler handoff
    - blocked on ADR-reviewed single-owner semantics
    - not a standalone ready-now Phase D candidate
@@ -126,8 +137,10 @@ repo-backed statement is:
 - `moment_cron_task` has an explicit Python Redis minute lock
 - `backup-cron-scheduler-once` now has a candidate_write-only Rust scheduler
   lease prep lane, but not Python scheduler shutdown or scheduler owner transfer
-- `diary_cron_task` still lacks equivalent explicit cross-instance lease
-  evidence in current repo truth
+- `moments-diary-cron-scheduler-preview` now has candidate_write-only Rust
+  scheduler lease prep lanes for both moments and diary, but not worker enqueue,
+  LLM generation, `AIMoment`/`AIDiaryEntry` writes, or scheduler/runtime transfer
+- `diary_cron_task` still lacks production auto-generation ownership evidence
 - the next truthful D3 deliverable is a reviewable uniqueness-proof bundle that
   names the lease/lock owner, observation command, and rollback behavior for a
   single cron domain before any serial owner flip is reviewed
@@ -174,7 +187,8 @@ Best candidate ordering:
    - after the Rust scheduler-once lease prep is wrapped in observation and
      rollback evidence without claiming scheduler handoff
 3. diary cron uniqueness bundle
-   - after an explicit lease/lock owner is designed or evidenced
+   - after the Rust preview lease prep is wrapped in observation/rollback
+     evidence and production generation ownership is separately proven
 
 ## Grounding sources
 

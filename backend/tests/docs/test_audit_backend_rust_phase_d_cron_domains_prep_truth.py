@@ -34,6 +34,9 @@ def _summary(module, **overrides):
         "backup_cron_schedule": (
             REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
         ).read_text(),
+        "moments_diary_cron_schedule": (
+            REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+        ).read_text(),
         "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "job_semantics_adr": (
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
@@ -62,9 +65,9 @@ def test_repo_phase_d_cron_domains_prep_truth_is_ready():
         "doc_ready": True,
         "phase_d_cron_domains_prep_truth_ready": True,
     }
-    assert "backup cron now has a candidate_write-only rust scheduler-once lease prep lane" in summary[
-        "conclusion"
-    ].lower()
+    conclusion = summary["conclusion"].lower()
+    assert "backup cron now has a candidate_write-only rust scheduler-once lease prep lane" in conclusion
+    assert "moments/diary now have candidate_write-only rust scheduler preview lease prep lanes" in conclusion
     assert summary["phase_d_cron_domains_current"] == {
         "phase_d_cron_domains_current_ready": False,
         "moments_uniqueness_evidence_ready": False,
@@ -263,6 +266,45 @@ def test_backup_cron_scheduler_once_missing_lease_dispatch_gate_fails_audit():
 
     assert summary["source_checks"][
         "rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep"
+    ] is False
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
+def test_moments_diary_scheduler_preview_missing_role_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "moments-diary-cron-scheduler-preview",
+            "moments-diary-cron-scheduler-production",
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_moments_diary_scheduler_preview_declares_candidate_write_lease_gated_prep"
+    ] is False
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
+def test_moments_diary_scheduler_preview_missing_lease_dispatch_gate_fails_audit():
+    module = _load_module()
+    schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule=schedule.replace(
+            "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
+            "pub fn removed_moments_diary_cron_lease_gated_dispatch_plan(",
+            1,
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_moments_diary_scheduler_preview_declares_candidate_write_lease_gated_prep"
     ] is False
     assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False

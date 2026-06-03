@@ -145,7 +145,14 @@ avoidance.
   publication per user/character/minute window.
 - `backend/app/services/diary.py:382-456` schedules `diary_cron_task()` every
   minute and relies on per-user timezone plus `_is_fixed_time_hit(...)` gating
-  to decide whether work should fire.
+  to decide whether work should fire. Current Rust prep now also includes
+  `BLACKBOX_RUST_ROLE=moments-diary-cron-scheduler-preview`, which runs only in
+  `candidate_write` mode when `PYTHON_MOMENTS_CRON_ENABLED` and
+  `PYTHON_DIARY_CRON_ENABLED` are explicitly disabled and uses Rust scheduler
+  leases plus `build_moments_diary_cron_lease_gated_dispatch_plan(...)` to
+  return preview starts. This is preview/uniqueness prep only; it does not
+  enqueue workers, call LLMs, write `AIMoment`/`AIDiaryEntry`, prove Python
+  scheduler shutdown, or transfer scheduler/runtime ownership.
 - `backend/app/services/backup.py:75-107` schedules `backup_cron_task()` and the
   decorated Python scheduler lane has no explicit cross-instance lease in the
   excerpted code. Current Rust prep now also includes
