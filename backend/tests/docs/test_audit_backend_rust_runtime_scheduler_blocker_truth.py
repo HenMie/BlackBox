@@ -354,7 +354,7 @@ def test_moments_diary_cron_audit_missing_scheduler_owner_flip_guard_fails_audit
     summary = _summary(
         module,
         moments_diary_cron_audit=audit.replace(
-            '"scheduler lease decision; the scheduler owner-flip guard requires "',
+            '"job-semantics approval, live scheduler uniqueness proof, "',
             '"scheduler owner gate tracked elsewhere"',
             1,
         ),

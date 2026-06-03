@@ -19,6 +19,8 @@ MOMENTS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moment
 MOMENTS_DIARY_CRON_SCHEDULE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
 )
+CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 SCHEDULER_OWNER_FLIP_GUARD = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
 )
@@ -282,6 +284,61 @@ def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
             and "AIMoment {" not in content
             and "AIDiaryEntry {" not in content
         ),
+    }
+
+
+def audit_moments_diary_cron_scheduler_preview_source(
+    candidate_write_rs: str, main_rs: str
+) -> dict[str, bool]:
+    candidate = _normalize(candidate_write_rs)
+    main = _normalize(main_rs)
+    return {
+        "preview_role_declares_candidate_write_and_python_cron_guards": _has_all(
+            candidate,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str =",
+            "pub struct MomentsDiaryCronSchedulerPreviewSummary",
+            "pub async fn run_moments_diary_cron_scheduler_preview(",
+            "fn moments_diary_cron_scheduler_skip_reason(",
+            "runtime_mode_not_candidate_write",
+            "python_moments_cron_not_disabled",
+            "python_diary_cron_not_disabled",
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            '"moments-diary-cron-scheduler-preview"',
+        ),
+        "preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue": _has_all(
+            candidate,
+            "load_moments_cron_candidates(",
+            "load_diary_cron_candidates(",
+            "users.status = 'active' AND ai_characters.moment_enabled = TRUE",
+            "users.status = 'active' AND ai_characters.diary_enabled = TRUE",
+            "RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "acquire_or_suppress_duplicate(",
+            "build_moments_diary_cron_lease_gated_dispatch_plan(",
+            "preview_starts",
+            "scheduler_lease_not_acquired",
+        )
+        and "enqueue_moments" not in candidate
+        and "enqueue_diary" not in candidate
+        and "build_moments_diary_worker_task_envelope(" not in candidate,
+        "preview_stop_line_keeps_nonclaims_explicit": _has_all(
+            candidate,
+            "Phase 2 candidate scheduler lane only",
+            "returns lease-gated dispatch previews without enqueueing workers",
+            "calling LLMs",
+            "writing AIMoment/AIDiaryEntry rows",
+            "proving Python TaskIQ scheduler shutdown",
+            "transferring scheduler/runtime ownership",
+            "broadening /api",
+            "retiring Python",
+        ),
+        "main_exposes_preview_role_without_general_scheduler_worker": _has_all(
+            main,
+            'Some("moments-diary-cron-scheduler-preview")',
+            "run_moments_diary_cron_scheduler_preview(&candidate_config)",
+            "moments/diary cron scheduler preview should run once",
+        )
+        and "scheduler-worker" not in main,
     }
 
 
@@ -727,6 +784,8 @@ def build_summary(
     moments_router: str,
     moments_public_api_rs: str,
     moments_diary_cron_schedule_rs: str,
+    candidate_write_rs: str,
+    main_rs: str,
     scheduler_owner_flip_guard: str,
     public_api_mod_rs: str,
     nginx_conf: str,
@@ -743,6 +802,9 @@ def build_summary(
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
     moments_diary_cron_schedule_checks = audit_moments_diary_cron_schedule_rs(
         moments_diary_cron_schedule_rs
+    )
+    moments_diary_cron_scheduler_preview_checks = (
+        audit_moments_diary_cron_scheduler_preview_source(candidate_write_rs, main_rs)
     )
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
         scheduler_owner_flip_guard
@@ -774,6 +836,9 @@ def build_summary(
         "moments_diary_cron_schedule_ready": all(
             moments_diary_cron_schedule_checks.values()
         ),
+        "moments_diary_cron_scheduler_preview_ready": all(
+            moments_diary_cron_scheduler_preview_checks.values()
+        ),
         "scheduler_owner_flip_guard_ready": all(
             scheduler_owner_flip_guard_checks.values()
         ),
@@ -796,7 +861,7 @@ def build_summary(
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
             "diary/moments read-only registration, Rust moments/diary cron schedule "
-            "prep plan, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
+            "prep plan, candidate scheduler preview role, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
@@ -808,7 +873,7 @@ def build_summary(
             "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "
-            "scheduler lease decision; the scheduler owner-flip guard requires "
+            "scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews without enqueueing workers or writing moments/diary records; the scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
@@ -834,6 +899,8 @@ def build_summary(
             "moments_diary_cron_schedule_rs": display_path(
                 MOMENTS_DIARY_CRON_SCHEDULE_RS
             ),
+            "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
+            "main_rs": display_path(MAIN_RS),
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
             "public_api_mod_rs": display_path(PUBLIC_API_MOD_RS),
             "nginx_conf": display_path(NGINX_CONF),
@@ -852,6 +919,7 @@ def build_summary(
             "backend_config": backend_config_checks,
             "taskiq_scheduler": scheduler_checks,
             "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
+            "moments_diary_cron_scheduler_preview": moments_diary_cron_scheduler_preview_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "public_handler_prep": public_handler_checks,
             "public_route_family_contract": fixture_checks,
@@ -888,6 +956,8 @@ def main() -> int:
         moments_router=_read(MOMENTS_ROUTER),
         moments_public_api_rs=_read(MOMENTS_PUBLIC_API_RS),
         moments_diary_cron_schedule_rs=_read(MOMENTS_DIARY_CRON_SCHEDULE_RS),
+        candidate_write_rs=_read(CANDIDATE_WRITE_RS),
+        main_rs=_read(MAIN_RS),
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
         public_api_mod_rs=_read(PUBLIC_API_MOD_RS),
         nginx_conf=_read(NGINX_CONF),

@@ -205,6 +205,7 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
         "keeps_moments_diary_cron_lane_python_owned": _has_all(
             content,
             '"Moments/diary cron owner-boundary truth is explicit and executable "',
+            '"prep plan, candidate scheduler preview role, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "',
             '"stop-line, README index, and verification map. The repo keeps public "',
             '"diary/moments generation/write traffic, cron evaluation, "',
             '"auto-post/auto-generation semantics, and scheduler ownership on Python "',
@@ -213,7 +214,7 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"moments_diary_cron_schedule.rs can only materialize candidate "',
             '"dispatch inputs plus scheduler lease input, and the lease-gated "',
             '"dispatch helper only allows candidate dispatch after an acquired "',
-            '"scheduler lease decision; the scheduler owner-flip guard requires "',
+            '"scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews without enqueueing workers or writing moments/diary records; the scheduler owner-flip guard requires "',
             '"job-semantics approval, live scheduler uniqueness proof, "',
             '"old-emitter shutdown proof, no-dual-scheduler evidence, rollback "',
             '"behavior, in-flight duplicate policy, and Python rollback target "',
@@ -222,6 +223,10 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"The moments/diary cron owner-boundary truth audit is **not** moments cron runtime migration to Rust"',
             '"**not** auto-post or auto-generation handoff"',
             '"does **not** prove old-emitter shutdown"',
+            '"pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str ="',
+            '"preview_role_declares_candidate_write_and_python_cron_guards"',
+            '"preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue"',
+            '"preview_stop_line_keeps_nonclaims_explicit"',
         )
     }
 

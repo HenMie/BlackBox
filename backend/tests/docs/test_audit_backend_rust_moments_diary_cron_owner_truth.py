@@ -40,6 +40,10 @@ def _summary(module, **overrides):
         "moments_diary_cron_schedule_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
         ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
+        "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "scheduler_owner_flip_guard": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
         ).read_text(),
@@ -72,6 +76,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
         "moments_diary_cron_schedule_ready": True,
+        "moments_diary_cron_scheduler_preview_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "public_handler_prep_ready": True,
         "public_route_family_contract_ready": True,
@@ -93,9 +98,16 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     assert summary["files"]["moments_diary_cron_schedule_rs"] == (
         "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
     )
+    assert summary["files"]["candidate_write_rs"] == (
+        "rust/crates/api-shell/src/candidate_write.rs"
+    )
+    assert summary["files"]["main_rs"] == "rust/crates/api-shell/src/main.rs"
     assert summary["files"]["scheduler_owner_flip_guard"] == (
         "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
     )
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_stop_line_keeps_nonclaims_explicit"
+    ] is True
     assert summary["moments_diary_cron_current"] == {
         "moments_diary_cron_current_ready": False,
         "moments_candidate_dispatch_current_ready": False,
@@ -705,4 +717,38 @@ def test_verification_missing_auto_generation_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_cron_scheduler_preview_missing_role_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "moments-diary-cron-scheduler-preview",
+            "moments-diary-cron-scheduler-production",
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_cron_scheduler_preview_overclaim_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "returns lease-gated dispatch previews without enqueueing workers",
+            "enqueues production workers after scheduler handoff",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_stop_line_keeps_nonclaims_explicit"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
