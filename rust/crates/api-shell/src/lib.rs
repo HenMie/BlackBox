@@ -268,11 +268,14 @@ pub use candidate_write::{
     CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
     CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError,
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
-    LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
+    LiveCandidateWriteService, MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE,
+    MomentsDiaryCronSchedulerPreviewDomainSummary, MomentsDiaryCronSchedulerPreviewSummary,
+    RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_error_log_cleanup_execute_payload, build_live_candidate_write_service,
     execute_error_log_cleanup_runtime, run_backup_cron_scheduler_once, run_backup_worker,
     run_export_worker, run_maintenance_worker, run_memory_rebuild_worker,
-    run_memory_writeback_worker, run_restore_worker, write_storage_archive,
+    run_memory_writeback_worker, run_moments_diary_cron_scheduler_preview, run_restore_worker,
+    write_storage_archive,
 };
 pub use character_conversation_contracts::{
     CharacterConversationContracts, CharacterConversationSurfaceContract,

@@ -4,7 +4,8 @@ use axum::serve;
 use blackbox_api_shell::{
     ApiShellConfig, CandidateWriteConfig, build_app_state_from_config, build_router,
     run_backup_cron_scheduler_once, run_backup_worker, run_export_worker, run_maintenance_worker,
-    run_memory_rebuild_worker, run_memory_writeback_worker, run_restore_worker,
+    run_memory_rebuild_worker, run_memory_writeback_worker,
+    run_moments_diary_cron_scheduler_preview, run_restore_worker,
 };
 
 #[tokio::main]
@@ -44,6 +45,19 @@ async fn main() {
             "{}",
             serde_json::to_string_pretty(&summary)
                 .expect("backup cron scheduler summary should serialize")
+        );
+        return;
+    }
+    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref()
+        == Some("moments-diary-cron-scheduler-preview")
+    {
+        let summary = run_moments_diary_cron_scheduler_preview(&candidate_config)
+            .await
+            .expect("moments/diary cron scheduler preview should run once");
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&summary)
+                .expect("moments/diary cron scheduler preview summary should serialize")
         );
         return;
     }

@@ -69,6 +69,11 @@ use crate::memory_table_fill_response_parser::{
     parse_memory_table_fill_apply_request,
 };
 use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
+use crate::moments_diary_cron_schedule::{
+    DiaryCronCandidate, MomentsCronCandidate, MomentsDiaryCronLeaseGatedDispatchPlan,
+    MomentsDiaryCronStartPlan, build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
+    build_moments_diary_cron_lease_gated_dispatch_plan,
+};
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
@@ -667,6 +672,31 @@ pub struct BackupCronSchedulerOnceSummary {
     pub stop_line: &'static str,
 }
 
+pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str = "Moments/diary cron scheduler preview is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled, reads candidate user/character pairs, acquires Rust scheduler leases, and returns lease-gated dispatch previews without enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
+    pub domain: &'static str,
+    pub status: String,
+    pub reason: Option<String>,
+    pub candidate_count: usize,
+    pub dispatch_allowed: bool,
+    pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
+    pub preview_starts: Vec<MomentsDiaryCronStartPlan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerPreviewSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub target_minute: String,
+    pub target_date: String,
+    pub scheduler_owner_id: String,
+    pub moments: MomentsDiaryCronSchedulerPreviewDomainSummary,
+    pub diary: MomentsDiaryCronSchedulerPreviewDomainSummary,
+    pub stop_line: &'static str,
+}
+
 const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute";
 const MEMORY_WRITEBACK_FINALIZE_TASK_NAME: &str =
     "app.services.rag.writeback:memory_writeback_finalize_task";
@@ -941,6 +971,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "export-worker"
                     | "backup-worker"
                     | "backup-cron-scheduler-once"
+                    | "moments-diary-cron-scheduler-preview"
                     | "restore-worker"
                     | "maintenance-worker"
             )
@@ -6252,6 +6283,280 @@ pub async fn run_backup_cron_scheduler_once(
     })
 }
 
+fn moments_diary_cron_scheduler_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_moments_cron_enabled: Option<&str>,
+    python_diary_cron_enabled: Option<&str>,
+) -> Option<&'static str> {
+    if !matches!(runtime_mode, RuntimeMode::CandidateWrite) {
+        return Some("runtime_mode_not_candidate_write");
+    }
+    if !env_flag_explicitly_disabled(python_moments_cron_enabled) {
+        return Some("python_moments_cron_not_disabled");
+    }
+    if !env_flag_explicitly_disabled(python_diary_cron_enabled) {
+        return Some("python_diary_cron_not_disabled");
+    }
+    None
+}
+
+fn moments_diary_cron_scheduler_target_minute() -> String {
+    std::env::var("RUST_MOMENTS_DIARY_CRON_TARGET_MINUTE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| Utc::now().format("%Y-%m-%dT%H:%MZ").to_string())
+}
+
+fn moments_diary_cron_scheduler_target_date() -> String {
+    std::env::var("RUST_DIARY_CRON_TARGET_DATE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| Utc::now().date_naive().to_string())
+}
+
+fn moments_diary_cron_scheduler_owner_id() -> String {
+    std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "blackbox-rust-moments-diary-cron-scheduler-preview".to_string())
+}
+
+fn moments_diary_cron_scheduler_lease_ttl_ms() -> i64 {
+    std::env::var("RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(60 * 1000)
+}
+
+fn skipped_moments_diary_cron_domain_summary(
+    domain: &'static str,
+    reason: &'static str,
+) -> MomentsDiaryCronSchedulerPreviewDomainSummary {
+    MomentsDiaryCronSchedulerPreviewDomainSummary {
+        domain,
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        candidate_count: 0,
+        dispatch_allowed: false,
+        lease_decision: None,
+        preview_starts: vec![],
+    }
+}
+
+fn skipped_moments_diary_cron_scheduler_summary(
+    reason: &'static str,
+    target_minute: String,
+    target_date: String,
+    scheduler_owner_id: String,
+) -> MomentsDiaryCronSchedulerPreviewSummary {
+    MomentsDiaryCronSchedulerPreviewSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        target_minute,
+        target_date,
+        scheduler_owner_id,
+        moments: skipped_moments_diary_cron_domain_summary(
+            crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
+            reason,
+        ),
+        diary: skipped_moments_diary_cron_domain_summary(
+            crate::DIARY_CRON_SCHEDULER_DOMAIN,
+            reason,
+        ),
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE,
+    }
+}
+
+async fn load_moments_cron_candidates(
+    pool: &PgPool,
+    target_minute: &str,
+) -> Result<Vec<MomentsCronCandidate>, CandidateWriteError> {
+    let rows = sqlx::query(
+        "SELECT users.id AS user_id, ai_characters.id AS character_id \
+         FROM users \
+         JOIN ai_characters ON ai_characters.user_id = users.id \
+         WHERE users.status = 'active' AND ai_characters.moment_enabled = TRUE \
+         ORDER BY users.id, ai_characters.id",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(MomentsCronCandidate {
+                user_id: row.try_get::<Uuid, _>("user_id")?,
+                character_id: row.try_get::<Uuid, _>("character_id")?,
+                local_minute: target_minute.to_string(),
+                trigger_kind: "scheduler_preview".to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(CandidateWriteError::Database)
+}
+
+async fn load_diary_cron_candidates(
+    pool: &PgPool,
+    target_date: &str,
+) -> Result<Vec<DiaryCronCandidate>, CandidateWriteError> {
+    let rows = sqlx::query(
+        "SELECT users.id AS user_id, ai_characters.id AS character_id \
+         FROM users \
+         JOIN ai_characters ON ai_characters.user_id = users.id \
+         WHERE users.status = 'active' AND ai_characters.diary_enabled = TRUE \
+         ORDER BY users.id, ai_characters.id",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(DiaryCronCandidate {
+                user_id: row.try_get::<Uuid, _>("user_id")?,
+                character_id: row.try_get::<Uuid, _>("character_id")?,
+                target_date: target_date.to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(CandidateWriteError::Database)
+}
+
+fn build_moments_diary_preview_domain_summary(
+    dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
+    candidate_count: usize,
+) -> MomentsDiaryCronSchedulerPreviewDomainSummary {
+    MomentsDiaryCronSchedulerPreviewDomainSummary {
+        domain: dispatch_plan.domain,
+        status: if dispatch_plan.dispatch_allowed {
+            "preview_ready".to_string()
+        } else {
+            "duplicate_suppressed".to_string()
+        },
+        reason: if dispatch_plan.dispatch_allowed {
+            None
+        } else {
+            Some("scheduler_lease_not_acquired".to_string())
+        },
+        candidate_count,
+        dispatch_allowed: dispatch_plan.dispatch_allowed,
+        lease_decision: Some(dispatch_plan.lease_decision),
+        preview_starts: dispatch_plan.starts,
+    }
+}
+
+pub async fn run_moments_diary_cron_scheduler_preview(
+    config: &CandidateWriteConfig,
+) -> Result<MomentsDiaryCronSchedulerPreviewSummary, CandidateWriteError> {
+    let target_minute = moments_diary_cron_scheduler_target_minute();
+    let target_date = moments_diary_cron_scheduler_target_date();
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    if let Some(reason) = moments_diary_cron_scheduler_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
+        std::env::var("PYTHON_DIARY_CRON_ENABLED").ok().as_deref(),
+    ) {
+        return Ok(skipped_moments_diary_cron_scheduler_summary(
+            reason,
+            target_minute,
+            target_date,
+            scheduler_owner_id,
+        ));
+    }
+
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_lazy(&config.database_url)?;
+    let run_at_epoch_ms = Utc::now().timestamp_millis();
+    let moments_candidates = load_moments_cron_candidates(&pool, &target_minute).await?;
+    let diary_candidates = load_diary_cron_candidates(&pool, &target_date).await?;
+    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms();
+
+    let moments_plan = build_moments_cron_schedule_plan(
+        moments_candidates,
+        target_minute.clone(),
+        scheduler_owner_id.clone(),
+        run_at_epoch_ms,
+        lease_ttl_ms,
+    )
+    .map_err(|error| {
+        CandidateWriteError::InvalidInput(format!("moments cron schedule plan failed: {error:?}"))
+    })?;
+    let diary_plan = build_diary_cron_schedule_plan(
+        diary_candidates,
+        target_minute.clone(),
+        scheduler_owner_id.clone(),
+        run_at_epoch_ms,
+        lease_ttl_ms,
+    )
+    .map_err(|error| {
+        CandidateWriteError::InvalidInput(format!("diary cron schedule plan failed: {error:?}"))
+    })?;
+
+    let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "moments/diary cron scheduler lock store failed: {error}"
+        ))
+    })?;
+    let moments_lease_decision = lease_store
+        .acquire_or_suppress_duplicate(moments_plan.lease_request.clone(), run_at_epoch_ms)
+        .await
+        .map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "moments cron scheduler lock acquire failed: {error}"
+            ))
+        })?;
+    let diary_lease_decision = lease_store
+        .acquire_or_suppress_duplicate(diary_plan.lease_request.clone(), run_at_epoch_ms)
+        .await
+        .map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "diary cron scheduler lock acquire failed: {error}"
+            ))
+        })?;
+
+    let moments_dispatch_plan =
+        build_moments_diary_cron_lease_gated_dispatch_plan(&moments_plan, moments_lease_decision)
+            .map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "moments cron lease-gated dispatch plan failed: {error:?}"
+            ))
+        })?;
+    let diary_dispatch_plan =
+        build_moments_diary_cron_lease_gated_dispatch_plan(&diary_plan, diary_lease_decision)
+            .map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "diary cron lease-gated dispatch plan failed: {error:?}"
+                ))
+            })?;
+
+    let moments = build_moments_diary_preview_domain_summary(
+        moments_dispatch_plan,
+        moments_plan.starts.len(),
+    );
+    let diary =
+        build_moments_diary_preview_domain_summary(diary_dispatch_plan, diary_plan.starts.len());
+    let status = if moments.dispatch_allowed || diary.dispatch_allowed {
+        "preview_ready"
+    } else {
+        "duplicate_suppressed"
+    };
+
+    Ok(MomentsDiaryCronSchedulerPreviewSummary {
+        status: status.to_string(),
+        reason: if status == "preview_ready" {
+            None
+        } else {
+            Some("scheduler_lease_not_acquired".to_string())
+        },
+        target_minute,
+        target_date,
+        scheduler_owner_id,
+        moments,
+        diary,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE,
+    })
+}
+
 pub async fn run_memory_writeback_worker(
     config: &CandidateWriteConfig,
 ) -> Result<(), CandidateWriteError> {
@@ -6540,6 +6845,67 @@ mod tests {
         );
         assert_eq!(
             backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, Some("0")),
+            None
+        );
+    }
+
+    #[test]
+    fn candidate_write_config_requires_assets_for_moments_diary_cron_scheduler_preview_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("moments-diary-cron-scheduler-preview".to_string()),
+        )
+        .expect("moments/diary cron scheduler preview should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.moments_queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
+        assert_eq!(config.diary_queue_name, crate::DIARY_WORKER_QUEUE_NAME);
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_preview_requires_candidate_write_and_python_cron_disablement() {
+        assert_eq!(
+            moments_diary_cron_scheduler_skip_reason(
+                RuntimeMode::Shadow,
+                Some("false"),
+                Some("false")
+            ),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("true"),
+                Some("false")
+            ),
+            Some("python_moments_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                None
+            ),
+            Some("python_diary_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("0")
+            ),
             None
         );
     }
