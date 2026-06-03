@@ -42,6 +42,19 @@ RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
 BACKUP_STOP_WRITING_CURRENT = (
     REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json"
 )
+BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
+BACKUP_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_backup_router.py"
+BACKUP_RESTORE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_restore_service.py"
+PHASE_D_PREP_DOC = (
+    REPO_ROOT / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+)
+PHASE_E_BOARD_DOC = (
+    REPO_ROOT
+    / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 EXPORT_LIVE_SCOPE = "isolated local repo-head Rust export live proof"
 EXPORT_TRIGGER_MESSAGE = (
@@ -95,6 +108,15 @@ REQUIRED_PHASE_D_NONCLAIMS = [
     "not restore runtime handoff",
     "not backup creation transfer handoff",
     "not import closeout handoff",
+]
+REQUIRED_IMPORT_BOUNDARY_EVIDENCE_REFS = [
+    "backup_router",
+    "backup_restore",
+    "backup_router_tests",
+    "backup_restore_tests",
+    "phase_d_prep_doc",
+    "phase_e_board_doc",
+    "route_owner_manifest",
 ]
 
 
@@ -158,6 +180,14 @@ def _contains_all(values: Any, expected: list[str]) -> bool:
         return False
     joined = "\n".join(str(value) for value in values)
     return all(item in joined for item in expected)
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
 
 
 def _completed_poll_for_job(polls: Any, job_id: str) -> dict[str, Any]:
@@ -403,6 +433,107 @@ def _backup_creation_transfer_checks(backup_summary: dict[str, Any]) -> dict[str
         and backup_summary.get("phase_e_complete") is False,
     }
 
+
+def _import_closeout_boundary_checks(
+    *,
+    backup_router: str,
+    backup_service: str,
+    backup_restore: str,
+    backup_router_tests: str,
+    backup_restore_tests: str,
+    phase_d_prep_doc: str,
+    phase_e_board_doc: str,
+    route_owner_manifest: str,
+) -> dict[str, bool]:
+    normalized_router = _normalize(backup_router)
+    normalized_service = _normalize(backup_service)
+    normalized_restore = _normalize(backup_restore)
+    normalized_router_tests = _normalize(backup_router_tests)
+    normalized_restore_tests = _normalize(backup_restore_tests)
+    normalized_phase_d = _normalize(phase_d_prep_doc)
+    normalized_phase_e = _normalize(phase_e_board_doc)
+    normalized_manifest = _normalize(route_owner_manifest)
+    router_and_service = normalized_router + " " + normalized_service
+
+    return {
+        "import_route_is_inline_request_scoped_job_closeout": _has_all(
+            normalized_router,
+            '@router.post("/import", response_model=ImportResponse)',
+            "job = AsyncJob(",
+            "job_type=JobType.IMPORT",
+            "status=JobStatus.RUNNING",
+            "result = await import_user_data(db, user.id, str(tmp_path), mode=mode)",
+            "job.status = JobStatus.COMPLETED",
+            "job.status = JobStatus.FAILED",
+            "_materialize_import_success_public_response(",
+        )
+        and "import_user_task(" not in router_and_service,
+        "import_service_keeps_python_db_status_and_rebuild_closeout": _has_all(
+            normalized_restore,
+            "async def import_user_data(",
+            'if mode != "replace":',
+            'user.status = "restoring"',
+            "await _wipe_and_import(",
+            "_apply_user_metadata(user, import_data.get(\"user\"))",
+            "rebuild_result = await enqueue_vector_rebuilds(",
+            'user.status = "active"',
+            '"message": "Import (replace) completed"',
+            "await db.rollback()",
+        )
+        and normalized_restore.count('user.status = "active"') >= 2,
+        "import_candidate_write_is_request_tmp_basename_scoped_prep_only": _has_all(
+            normalized_restore,
+            "def _request_scoped_import_candidate_filename(",
+            "if not filename.startswith(f\"import-{user_id}-\") or not filename.endswith(\".tar.gz\"):",
+            "if archive_path.resolve().parent != (Path(settings.STORAGE_PATH) / \"tmp\").resolve():",
+            "await _candidate_import_archive_preflight_matches_python_plan_or_none(",
+            "candidate_import_filename=import_filename",
+            "candidate_import_upload_file_entries=upload_file_entries",
+            "Rust import archive preflight drifted from Python import plan",
+            "Rust import upload-stage response drifted from Python import upload plan",
+            "falling back to Python import archive handling",
+            "falling back to Python upload extraction",
+        ),
+        "import_router_candidate_materialization_is_response_shape_only": _has_all(
+            normalized_router_tests,
+            "test_trigger_import_success_candidate_write_rejects_mismatched_warnings",
+            "test_trigger_import_success_candidate_write_rejects_unexpected_materialized_keys",
+            "test_trigger_import_success_candidate_write_rejects_mismatched_message",
+            "test_trigger_import_invalid_archive_candidate_write_materializes_detail",
+            "test_trigger_import_too_large_candidate_write_materializes_detail",
+        ),
+        "import_service_candidate_guards_have_fallback_regressions": _has_all(
+            normalized_restore_tests,
+            "test_import_user_data_candidate_write_uses_rust_archive_preflight_shape_guard",
+            "test_import_user_data_candidate_write_falls_back_when_rust_archive_preflight_invalid",
+            "test_import_user_data_candidate_write_warns_when_rust_archive_preflight_drifts_from_python_plan",
+            "test_candidate_import_upload_stage_falls_back_when_rust_stage_drifts_from_python_plan",
+            "test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_upload_entries_exist",
+        ),
+        "phase_d_doc_keeps_import_as_hardening_only": _has_all(
+            normalized_phase_d,
+            "3. import closeout hardening only",
+            "request-scoped path, not a separate TaskIQ runtime lane",
+            "import remains request-scoped closeout",
+            "restore/import status closeout handoff",
+        ),
+        "phase_e_board_keeps_import_under_python_closeout": _has_all(
+            normalized_phase_e,
+            "request-scoped import path",
+            "`settings.STORAGE_PATH/tmp`",
+            "`import-{user_id}-*.tar.gz`",
+            "仍由 Python `import_user_data(...)` 驱动 DB mutation、status closeout 与 fallback upload extraction",
+            "`POST /import`、restore worker/runtime、archive/import closeout 与 storage/artifact rollback 仍未交给 Rust",
+        ),
+        "route_owner_manifest_keeps_post_import_python_owned": _has_all(
+            normalized_manifest,
+            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
+            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
+            "candidate_write restore may use internal Rust preflight/upload-stage helpers below Python closeout",
+        ),
+    }
+
+
 def build_summary(
     *,
     live_summary: dict[str, Any],
@@ -416,6 +547,14 @@ def build_summary(
     rollback_download: dict[str, Any],
     restore_execution_effects_packet: dict[str, Any],
     backup_creation_transfer_summary: dict[str, Any],
+    backup_router: str,
+    backup_service: str,
+    backup_restore: str,
+    backup_router_tests: str,
+    backup_restore_tests: str,
+    phase_d_prep_doc: str,
+    phase_e_board_doc: str,
+    route_owner_manifest: str,
     source_refs: dict[str, str],
 ) -> dict[str, Any]:
     live_checks = _live_export_checks(
@@ -433,9 +572,20 @@ def build_summary(
     )
     restore_checks = _restore_execution_packet_checks(restore_execution_effects_packet)
     backup_checks = _backup_creation_transfer_checks(backup_creation_transfer_summary)
+    import_boundary_checks = _import_closeout_boundary_checks(
+        backup_router=backup_router,
+        backup_service=backup_service,
+        backup_restore=backup_restore,
+        backup_router_tests=backup_router_tests,
+        backup_restore_tests=backup_restore_tests,
+        phase_d_prep_doc=phase_d_prep_doc,
+        phase_e_board_doc=phase_e_board_doc,
+        route_owner_manifest=route_owner_manifest,
+    )
     export_ready = all(live_checks.values()) and all(rollback_checks.values())
     restore_ready = all(restore_checks.values())
     backup_transfer_ready = all(backup_checks.values())
+    import_boundary_ready = all(import_boundary_checks.values())
     live_job_id = live_summary.get("successful_job_id")
     rollback_job_id = rollback_summary.get("job_id")
     restore_packet = _dict(
@@ -505,9 +655,29 @@ def build_summary(
             ),
         },
         "import_closeout_boundary_evidence": {
-            "ready": False,
-            "evidence_ref": "",
-            "reason": "import remains request-scoped closeout and is not proven by export evidence",
+            "ready": import_boundary_ready,
+            "evidence_ref": (
+                ";".join(
+                    source_refs.get(name, "")
+                    for name in REQUIRED_IMPORT_BOUNDARY_EVIDENCE_REFS
+                    if source_refs.get(name)
+                )
+                if import_boundary_ready
+                else ""
+            ),
+            "evidence_kind": (
+                "source_backed_request_scoped_python_import_closeout_boundary_not_handoff"
+            ),
+            "checks": import_boundary_checks,
+            "reason": (
+                "Import boundary evidence is ready only as a source-backed Python-owned "
+                "request-scoped closeout boundary: POST /import still runs import_user_data "
+                "inline, Python still drives DB mutation/status closeout/rebuild enqueue, "
+                "and Rust candidate_write import preflight/upload-stage helpers remain "
+                "tmp-basename-scoped prep with fallback guards."
+                if import_boundary_ready
+                else "import closeout boundary source evidence is absent or failed one or more guards"
+            ),
         },
         "stop_line": {
             "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
@@ -520,12 +690,23 @@ def build_summary(
         },
         "non_claims": REQUIRED_PHASE_D_NONCLAIMS,
     }
-    summary["phase_d_backup_export_restore_current_ready"] = False
+    summary["phase_d_backup_export_restore_current_ready"] = (
+        export_ready
+        and restore_ready
+        and backup_transfer_ready
+        and import_boundary_ready
+    )
     summary["conclusion"] = (
         "Export runtime evidence, restore execution-effects packet evidence, and backup "
+        "creation transfer evidence are ready; import closeout boundary evidence is ready "
+        "only as Python-owned request-scoped boundary evidence, so Phase D current evidence "
+        "is ready without claiming restore handoff, backup storage handoff, storage/artifact "
+        "handoff, public data cutover, Phase 5 decommission, or Python retirement."
+        if export_ready and restore_ready and backup_transfer_ready and import_boundary_ready
+        else "Export runtime evidence, restore execution-effects packet evidence, and backup "
         "creation transfer evidence are ready, but Phase D backup/export/restore current "
-        "remains incomplete: import closeout boundary evidence is still absent, restore "
-        "handoff and backup storage handoff remain non-claims, and no storage/artifact "
+        "remains incomplete: import closeout boundary evidence is still absent or failing, "
+        "restore handoff and backup storage handoff remain non-claims, and no storage/artifact "
         "handoff, public data cutover, Phase 5 decommission, or Python retirement is claimable."
         if export_ready and restore_ready and backup_transfer_ready
         else (
@@ -570,6 +751,14 @@ def main() -> int:
         "local_export_rollback_download": LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
         "restore_execution_effects_live_packet": RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
         "backup_creation_transfer_summary": BACKUP_STOP_WRITING_CURRENT,
+        "backup_router": BACKUP_ROUTER,
+        "backup_service": BACKUP_SERVICE,
+        "backup_restore": BACKUP_RESTORE,
+        "backup_router_tests": BACKUP_ROUTER_TESTS,
+        "backup_restore_tests": BACKUP_RESTORE_TESTS,
+        "phase_d_prep_doc": PHASE_D_PREP_DOC,
+        "phase_e_board_doc": PHASE_E_BOARD_DOC,
+        "route_owner_manifest": ROUTE_OWNER_MANIFEST,
     }
     payload = build_summary(
         live_summary=_read_json(LOCAL_EXPORT_LIVE_SUMMARY),
@@ -585,6 +774,14 @@ def main() -> int:
             RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
         ),
         backup_creation_transfer_summary=_read_json(BACKUP_STOP_WRITING_CURRENT),
+        backup_router=BACKUP_ROUTER.read_text(),
+        backup_service=BACKUP_SERVICE.read_text(),
+        backup_restore=BACKUP_RESTORE.read_text(),
+        backup_router_tests=BACKUP_ROUTER_TESTS.read_text(),
+        backup_restore_tests=BACKUP_RESTORE_TESTS.read_text(),
+        phase_d_prep_doc=PHASE_D_PREP_DOC.read_text(),
+        phase_e_board_doc=PHASE_E_BOARD_DOC.read_text(),
+        route_owner_manifest=ROUTE_OWNER_MANIFEST.read_text(),
         source_refs={name: _display(path) for name, path in source_paths.items()},
     )
     _write_json(output, payload)
@@ -604,11 +801,14 @@ def main() -> int:
                 "import_closeout_boundary_evidence_ready": payload[
                     "import_closeout_boundary_evidence"
                 ]["ready"],
+                "phase_d_backup_export_restore_current_ready": payload[
+                    "phase_d_backup_export_restore_current_ready"
+                ],
             },
             indent=2,
         )
     )
-    return 0 if payload["export_runtime_evidence"]["ready"] else 1
+    return 0 if payload["phase_d_backup_export_restore_current_ready"] else 1
 
 
 if __name__ == "__main__":

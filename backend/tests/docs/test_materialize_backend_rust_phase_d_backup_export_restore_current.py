@@ -21,6 +21,19 @@ RESTORE_EXECUTION_EFFECTS = (
 BACKUP_TRANSFER = (
     REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json"
 )
+BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
+BACKUP_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_backup_router.py"
+BACKUP_RESTORE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_restore_service.py"
+PHASE_D_PREP_DOC = (
+    REPO_ROOT / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+)
+PHASE_E_BOARD_DOC = (
+    REPO_ROOT
+    / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 
 
 def _load_module():
@@ -58,11 +71,27 @@ def _fixture_payload(module):
         ),
         "restore_execution_effects_packet": module._read_json(RESTORE_EXECUTION_EFFECTS),
         "backup_creation_transfer_summary": module._read_json(BACKUP_TRANSFER),
+        "backup_router": BACKUP_ROUTER.read_text(),
+        "backup_service": BACKUP_SERVICE.read_text(),
+        "backup_restore": BACKUP_RESTORE.read_text(),
+        "backup_router_tests": BACKUP_ROUTER_TESTS.read_text(),
+        "backup_restore_tests": BACKUP_RESTORE_TESTS.read_text(),
+        "phase_d_prep_doc": PHASE_D_PREP_DOC.read_text(),
+        "phase_e_board_doc": PHASE_E_BOARD_DOC.read_text(),
+        "route_owner_manifest": ROUTE_OWNER_MANIFEST.read_text(),
         "source_refs": {
             "local_export_live_summary": ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
             "local_export_rollback_summary": ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
             "restore_execution_effects_live_packet": ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json",
             "backup_creation_transfer_summary": ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json",
+            "backup_router": "backend/app/routers/backup.py",
+            "backup_service": "backend/app/services/backup.py",
+            "backup_restore": "backend/app/services/backup_restore.py",
+            "backup_router_tests": "backend/tests/api/test_backup_router.py",
+            "backup_restore_tests": "backend/tests/unit/services/test_backup_restore_service.py",
+            "phase_d_prep_doc": "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md",
+            "phase_e_board_doc": "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md",
+            "route_owner_manifest": "docs/backend-rust/route-owner-manifest-v0.md",
         },
     }
 
@@ -79,7 +108,7 @@ def test_phase_d_current_materializes_export_restore_and_backup_transfer_evidenc
     summary = _summary(module)
 
     assert summary["summary_kind"] == "phase_d_backup_export_restore_current"
-    assert summary["phase_d_backup_export_restore_current_ready"] is False
+    assert summary["phase_d_backup_export_restore_current_ready"] is True
     assert summary["export_runtime_evidence"]["ready"] is True
     assert summary["export_runtime_evidence"]["evidence_kind"] == (
         "local_repo_head_export_runtime_plus_rollback_supplement"
@@ -115,7 +144,20 @@ def test_phase_d_current_materializes_export_restore_and_backup_transfer_evidenc
     assert summary["backup_creation_transfer_evidence"]["filename"] == "2026-04-27.tar.gz"
     assert all(summary["backup_creation_transfer_evidence"]["checks"].values())
     assert "storage/artifact owner flip" in summary["backup_creation_transfer_evidence"]["reason"]
-    assert summary["import_closeout_boundary_evidence"]["ready"] is False
+    assert summary["import_closeout_boundary_evidence"]["ready"] is True
+    assert summary["import_closeout_boundary_evidence"]["evidence_kind"] == (
+        "source_backed_request_scoped_python_import_closeout_boundary_not_handoff"
+    )
+    assert all(summary["import_closeout_boundary_evidence"]["checks"].values())
+    assert "Python-owned request-scoped closeout boundary" in summary[
+        "import_closeout_boundary_evidence"
+    ]["reason"]
+    assert "backend/app/routers/backup.py" in summary[
+        "import_closeout_boundary_evidence"
+    ]["evidence_ref"]
+    assert "docs/backend-rust/route-owner-manifest-v0.md" in summary[
+        "import_closeout_boundary_evidence"
+    ]["evidence_ref"]
     assert summary["stop_line"] == {
         "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
         "storage_artifact_blocker_truth_ready": True,
@@ -209,5 +251,30 @@ def test_phase_d_current_rejects_backup_transfer_summary_without_nonclaims():
     assert summary["backup_creation_transfer_evidence"]["checks"][
         "backup_transfer_nonclaims_preserved"
     ] is False
+    assert summary["import_closeout_boundary_evidence"]["ready"] is True
+    assert summary["phase_d_backup_export_restore_current_ready"] is False
+
+
+def test_phase_d_current_rejects_import_boundary_route_handoff_overclaim():
+    module = _load_module()
+    payload = _fixture_payload(module)
+    manifest = payload["route_owner_manifest"].replace(
+        "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+        "restore worker/closeout) | Python | production | Python | Python | "
+        "Python | Python | Python |",
+        "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
+        "restore worker/closeout) | hybrid (gateway exact-match → Rust) | "
+        "production | Rust | Rust | Rust | Rust | Python |",
+        1,
+    )
+
+    summary = _summary(module, route_owner_manifest=manifest)
+
+    assert summary["export_runtime_evidence"]["ready"] is True
+    assert summary["restore_runtime_evidence"]["ready"] is True
+    assert summary["backup_creation_transfer_evidence"]["ready"] is True
     assert summary["import_closeout_boundary_evidence"]["ready"] is False
+    assert summary["import_closeout_boundary_evidence"]["checks"][
+        "route_owner_manifest_keeps_post_import_python_owned"
+    ] is False
     assert summary["phase_d_backup_export_restore_current_ready"] is False
