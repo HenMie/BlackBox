@@ -143,6 +143,60 @@ def test_runtime_summary_can_satisfy_current_evidence_only():
     ] is True
 
 
+def test_runtime_summary_accepts_partial_export_current_without_handoff_claim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        runtime_summary={
+            "export_runtime_evidence": {
+                "ready": True,
+                "evidence_ref": "phase-e-local-artifact-worker-live-export/summary.json;phase-e-local-rollback-discoverability-export/summary-live.json",
+            },
+            "restore_runtime_evidence": {
+                "ready": False,
+                "evidence_ref": "",
+            },
+            "backup_creation_transfer_evidence": {
+                "ready": False,
+                "evidence_ref": "",
+            },
+            "import_closeout_boundary_evidence": {
+                "ready": False,
+                "evidence_ref": "",
+            },
+            "stop_line": {
+                "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "backup_export_restore_runtime_handoff_ready": False,
+                "storage_artifact_handoff_ready": False,
+                "public_data_cutover_ready": False,
+                "python_retirement_ready": False,
+            },
+            "non_claims": [
+                "not backup/export/restore runtime ownership handoff",
+                "not archive/storage ownership handoff",
+                "not public `/api/v1/data` cutover",
+                "not global backup storage/artifact owner flip",
+                "not Phase 5 decommission",
+                "not Python retirement",
+            ],
+        },
+    )
+
+    assert summary["phase_d_backup_export_restore_current"] == {
+        "phase_d_backup_export_restore_current_ready": False,
+        "export_runtime_evidence_ready": True,
+        "restore_runtime_evidence_ready": False,
+        "backup_creation_transfer_evidence_ready": False,
+        "import_closeout_boundary_evidence_ready": False,
+        "backup_export_restore_dependency_chain_ready": True,
+        "backup_export_restore_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"][
+        "phase_d_backup_export_restore_runtime_prep_truth_ready"
+    ] is True
+
 def test_runtime_summary_rejects_missing_export_runtime_evidence():
     module = _load_module()
     summary = _summary(

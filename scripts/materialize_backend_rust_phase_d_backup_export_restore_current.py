@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT = (
+    REPO_ROOT / ".omx/artifacts/phase-d-backup-export-restore-current/summary.json"
+)
+LOCAL_EXPORT_LIVE_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422"
+)
+LOCAL_EXPORT_ROLLBACK_DIR = (
+    REPO_ROOT / ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422"
+)
+
+LOCAL_EXPORT_LIVE_SUMMARY = LOCAL_EXPORT_LIVE_DIR / "summary.json"
+LOCAL_EXPORT_LIVE_TRIGGER = (
+    LOCAL_EXPORT_LIVE_DIR / "18-gateway-local-rust-export-trigger-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_POLL = (
+    LOCAL_EXPORT_LIVE_DIR / "19-gateway-local-rust-export-poll-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_DOWNLOAD = (
+    LOCAL_EXPORT_LIVE_DIR / "23-gateway-local-rust-export-download-result-after-schema-fix.json"
+)
+LOCAL_EXPORT_LIVE_TAR_MEMBERS = (
+    LOCAL_EXPORT_LIVE_DIR / "24-gateway-local-rust-export-tar-members-after-schema-fix.json"
+)
+LOCAL_EXPORT_ROLLBACK_SUMMARY = LOCAL_EXPORT_ROLLBACK_DIR / "summary-live.json"
+LOCAL_EXPORT_ROLLBACK_JOB = LOCAL_EXPORT_ROLLBACK_DIR / "22-rollback-job.json"
+LOCAL_EXPORT_ROLLBACK_EXPORTS = LOCAL_EXPORT_ROLLBACK_DIR / "23-rollback-exports.json"
+LOCAL_EXPORT_ROLLBACK_DOWNLOAD = LOCAL_EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
+
+EXPORT_LIVE_SCOPE = "isolated local repo-head Rust export live proof"
+EXPORT_TRIGGER_MESSAGE = (
+    "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+)
+REQUIRED_EXPORT_LIVE_PROVES = [
+    "gateway exact POST /api/v1/data/export can reach Rust API in the local repo-head stack",
+    "Rust export worker can complete an export job and write a downloadable archive under the shared normal export root",
+    "GET /api/v1/data/jobs/{job_id}, GET /api/v1/data/exports, and GET /api/v1/data/export/{job_id}/download observe the Rust-produced archive as completed/download_ready",
+]
+REQUIRED_EXPORT_LIVE_NONCLAIMS = [
+    "Python stop-writing proof",
+    "post-handoff rollback discoverability after a real owner flip",
+    "Phase E completion or Phase 5 decommission",
+]
+REQUIRED_PHASE_D_NONCLAIMS = [
+    "not backup/export/restore runtime ownership handoff",
+    "not archive/storage ownership handoff",
+    "not public `/api/v1/data` cutover",
+    "not global backup storage/artifact owner flip",
+    "not Phase 5 decommission",
+    "not Python retirement",
+    "not restore runtime execution handoff",
+    "not backup creation transfer handoff",
+    "not import closeout handoff",
+]
+
+
+def _now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _display(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path.resolve())
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _status(payload: dict[str, Any]) -> int | None:
+    value = payload.get("status")
+    return value if isinstance(value, int) else None
+
+
+def _body(payload: dict[str, Any]) -> dict[str, Any]:
+    return _dict(payload.get("body"))
+
+
+def _headers(payload: dict[str, Any]) -> dict[str, Any]:
+    return _dict(payload.get("headers"))
+
+
+def _valid_uuid(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError:
+        return False
+    return parsed.int != 0
+
+
+def _export_filename(job_id: str) -> str:
+    return f"{job_id}.tar.gz"
+
+
+def _contains_all(values: Any, expected: list[str]) -> bool:
+    if not isinstance(values, list):
+        return False
+    joined = "\n".join(str(value) for value in values)
+    return all(item in joined for item in expected)
+
+
+def _completed_poll_for_job(polls: Any, job_id: str) -> dict[str, Any]:
+    for poll in reversed(_list(polls)):
+        poll_payload = _dict(poll)
+        job_status = _dict(poll_payload.get("job_status"))
+        job_body = _body(job_status)
+        if job_body.get("id") == job_id and job_body.get("status") == "completed":
+            return poll_payload
+    return {}
+
+
+def _exports_contains_job(exports_payload: dict[str, Any], job_id: str) -> bool:
+    exports = _list(_body(exports_payload).get("exports"))
+    filename = _export_filename(job_id)
+    for item in exports:
+        item_dict = _dict(item)
+        if (
+            item_dict.get("job_id") == job_id
+            and item_dict.get("status") == "completed"
+            and item_dict.get("filename") == filename
+            and item_dict.get("download_ready") is True
+        ):
+            return True
+    return False
+
+
+def _content_disposition_matches(payload: dict[str, Any], job_id: str) -> bool:
+    content_disposition = _headers(payload).get("content-disposition")
+    return content_disposition == f'attachment; filename="{_export_filename(job_id)}"'
+
+
+def _download_has_bytes(payload: dict[str, Any]) -> bool:
+    if isinstance(payload.get("bytes"), int) and payload["bytes"] > 0:
+        return True
+    content_length = _headers(payload).get("Content-Length") or _headers(payload).get(
+        "content-length"
+    )
+    if isinstance(content_length, str) and content_length.isdigit():
+        return int(content_length) > 0
+    return False
+
+
+def _live_export_checks(
+    *,
+    live_summary: dict[str, Any],
+    live_trigger: dict[str, Any],
+    live_polls: Any,
+    live_download: dict[str, Any],
+    live_tar_members: dict[str, Any],
+) -> dict[str, bool]:
+    job_id = live_summary.get("successful_job_id")
+    filename = _export_filename(job_id) if isinstance(job_id, str) else ""
+    completed_poll = _completed_poll_for_job(live_polls, job_id or "")
+    completed_job_body = _body(_dict(completed_poll.get("job_status")))
+    completed_result = _dict(completed_job_body.get("result"))
+    completed_exports = _dict(completed_poll.get("exports"))
+
+    return {
+        "local_export_live_summary_scope_ready": live_summary.get("scope") == EXPORT_LIVE_SCOPE,
+        "local_export_live_job_id_ready": _valid_uuid(job_id),
+        "local_export_live_archive_path_ready": isinstance(
+            live_summary.get("successful_archive"), str
+        )
+        and live_summary["successful_archive"].endswith(f"/{filename}"),
+        "local_export_live_proves_runtime_and_visibility": _contains_all(
+            live_summary.get("proves"), REQUIRED_EXPORT_LIVE_PROVES
+        ),
+        "local_export_live_keeps_nonclaims_explicit": _contains_all(
+            live_summary.get("does_not_prove"), REQUIRED_EXPORT_LIVE_NONCLAIMS
+        ),
+        "local_export_trigger_matches_job": _status(live_trigger) == 200
+        and _body(live_trigger).get("job_id") == job_id
+        and _body(live_trigger).get("status") == "pending"
+        and _body(live_trigger).get("message") == EXPORT_TRIGGER_MESSAGE,
+        "local_export_poll_reaches_completed_job": _status(
+            _dict(completed_poll.get("job_status"))
+        )
+        == 200
+        and completed_job_body.get("job_type") == "export"
+        and completed_job_body.get("status") == "completed"
+        and completed_result.get("filename") == filename
+        and completed_result.get("download_ready") is True,
+        "local_export_history_sees_completed_download_ready": _status(completed_exports)
+        == 200
+        and _exports_contains_job(completed_exports, job_id or ""),
+        "local_export_download_serves_archive": _status(live_download) == 200
+        and _download_has_bytes(live_download)
+        and _content_disposition_matches(live_download, job_id or ""),
+        "local_export_archive_has_data_json": "data.json"
+        in _list(live_tar_members.get("members")),
+    }
+
+
+def _rollback_export_checks(
+    *,
+    rollback_summary: dict[str, Any],
+    rollback_job: dict[str, Any],
+    rollback_exports: dict[str, Any],
+    rollback_download: dict[str, Any],
+) -> dict[str, bool]:
+    job_id = rollback_summary.get("job_id")
+    filename = _export_filename(job_id) if isinstance(job_id, str) else ""
+    job_body = _body(rollback_job)
+    job_result = _dict(job_body.get("result"))
+    return {
+        "rollback_supplement_job_id_ready": _valid_uuid(job_id),
+        "rollback_supplement_status_codes_ready": rollback_summary.get(
+            "rollback_job_status"
+        )
+        == 200
+        and rollback_summary.get("rollback_exports_status") == 200
+        and rollback_summary.get("rollback_download_status") == 200
+        and rollback_summary.get("restored_job_status") == 200
+        and rollback_summary.get("restored_exports_status") == 200
+        and rollback_summary.get("restored_download_status") == 200,
+        "rollback_supplement_job_visible_after_python_gateway_target": _status(
+            rollback_job
+        )
+        == 200
+        and job_body.get("id") == job_id
+        and job_body.get("job_type") == "export"
+        and job_body.get("status") == "completed"
+        and job_result.get("filename") == filename
+        and job_result.get("download_ready") is True,
+        "rollback_supplement_export_history_visible_after_python_gateway_target": _status(
+            rollback_exports
+        )
+        == 200
+        and _exports_contains_job(rollback_exports, job_id or ""),
+        "rollback_supplement_download_visible_after_python_gateway_target": _status(
+            rollback_download
+        )
+        == 200
+        and _download_has_bytes(rollback_download)
+        and _content_disposition_matches(rollback_download, job_id or ""),
+    }
+
+
+def build_summary(
+    *,
+    live_summary: dict[str, Any],
+    live_trigger: dict[str, Any],
+    live_polls: Any,
+    live_download: dict[str, Any],
+    live_tar_members: dict[str, Any],
+    rollback_summary: dict[str, Any],
+    rollback_job: dict[str, Any],
+    rollback_exports: dict[str, Any],
+    rollback_download: dict[str, Any],
+    source_refs: dict[str, str],
+) -> dict[str, Any]:
+    live_checks = _live_export_checks(
+        live_summary=live_summary,
+        live_trigger=live_trigger,
+        live_polls=live_polls,
+        live_download=live_download,
+        live_tar_members=live_tar_members,
+    )
+    rollback_checks = _rollback_export_checks(
+        rollback_summary=rollback_summary,
+        rollback_job=rollback_job,
+        rollback_exports=rollback_exports,
+        rollback_download=rollback_download,
+    )
+    export_ready = all(live_checks.values()) and all(rollback_checks.values())
+    live_job_id = live_summary.get("successful_job_id")
+    rollback_job_id = rollback_summary.get("job_id")
+
+    summary = {
+        "generated_at": _now_utc(),
+        "summary_kind": "phase_d_backup_export_restore_current",
+        "scope": "Phase D backup/export/restore current evidence summary",
+        "source_refs": source_refs,
+        "export_runtime_evidence": {
+            "ready": export_ready,
+            "evidence_ref": (
+                f"{source_refs.get('local_export_live_summary', '')};"
+                f"{source_refs.get('local_export_rollback_summary', '')}"
+                if export_ready
+                else ""
+            ),
+            "evidence_kind": "local_repo_head_export_runtime_plus_rollback_supplement",
+            "live_job_id": live_job_id,
+            "rollback_supplement_job_id": rollback_job_id,
+            "checks": {
+                "live": live_checks,
+                "rollback_supplement": rollback_checks,
+            },
+        },
+        "restore_runtime_evidence": {
+            "ready": False,
+            "evidence_ref": "",
+            "reason": "not attempted in this export-only Phase D current slice",
+        },
+        "backup_creation_transfer_evidence": {
+            "ready": False,
+            "evidence_ref": "",
+            "reason": "manual/cron producer prep is tracked separately; this packet does not prove backup creation transfer handoff",
+        },
+        "import_closeout_boundary_evidence": {
+            "ready": False,
+            "evidence_ref": "",
+            "reason": "import remains request-scoped closeout and is not proven by export evidence",
+        },
+        "stop_line": {
+            "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
+            "storage_artifact_blocker_truth_ready": True,
+            "phase5_completion_truth_ready": True,
+            "backup_export_restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "public_data_cutover_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": REQUIRED_PHASE_D_NONCLAIMS,
+    }
+    summary["phase_d_backup_export_restore_current_ready"] = False
+    summary["conclusion"] = (
+        "Export runtime evidence is ready from local repo-head Rust export live proof plus "
+        "rollback supplement, but Phase D backup/export/restore current remains incomplete: "
+        "restore runtime evidence, backup creation transfer evidence, and import closeout "
+        "boundary evidence are still absent, and no storage/artifact handoff, public data "
+        "cutover, Phase 5 decommission, or Python retirement is claimable."
+        if export_ready
+        else "Export runtime evidence is not ready; one or more local live/rollback proof guards failed."
+    )
+    return summary
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Materialize the Phase D backup/export/restore current summary from existing "
+            "export-only local runtime proof without claiming a broader handoff."
+        )
+    )
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
+    source_paths = {
+        "local_export_live_summary": LOCAL_EXPORT_LIVE_SUMMARY,
+        "local_export_live_trigger": LOCAL_EXPORT_LIVE_TRIGGER,
+        "local_export_live_poll": LOCAL_EXPORT_LIVE_POLL,
+        "local_export_live_download": LOCAL_EXPORT_LIVE_DOWNLOAD,
+        "local_export_live_tar_members": LOCAL_EXPORT_LIVE_TAR_MEMBERS,
+        "local_export_rollback_summary": LOCAL_EXPORT_ROLLBACK_SUMMARY,
+        "local_export_rollback_job": LOCAL_EXPORT_ROLLBACK_JOB,
+        "local_export_rollback_exports": LOCAL_EXPORT_ROLLBACK_EXPORTS,
+        "local_export_rollback_download": LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
+    }
+    payload = build_summary(
+        live_summary=_read_json(LOCAL_EXPORT_LIVE_SUMMARY),
+        live_trigger=_read_json(LOCAL_EXPORT_LIVE_TRIGGER),
+        live_polls=_read_json(LOCAL_EXPORT_LIVE_POLL),
+        live_download=_read_json(LOCAL_EXPORT_LIVE_DOWNLOAD),
+        live_tar_members=_read_json(LOCAL_EXPORT_LIVE_TAR_MEMBERS),
+        rollback_summary=_read_json(LOCAL_EXPORT_ROLLBACK_SUMMARY),
+        rollback_job=_read_json(LOCAL_EXPORT_ROLLBACK_JOB),
+        rollback_exports=_read_json(LOCAL_EXPORT_ROLLBACK_EXPORTS),
+        rollback_download=_read_json(LOCAL_EXPORT_ROLLBACK_DOWNLOAD),
+        source_refs={name: _display(path) for name, path in source_paths.items()},
+    )
+    _write_json(output, payload)
+    print(f"[phase-d-backup-export-restore-current] wrote {_display(output)}")
+    print(json.dumps(payload["export_runtime_evidence"]["checks"], indent=2))
+    return 0 if payload["export_runtime_evidence"]["ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
