@@ -39,6 +39,9 @@ LOCAL_EXPORT_ROLLBACK_DOWNLOAD = LOCAL_EXPORT_ROLLBACK_DIR / "24-rollback-downlo
 RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
     REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
 )
+BACKUP_STOP_WRITING_CURRENT = (
+    REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json"
+)
 
 EXPORT_LIVE_SCOPE = "isolated local repo-head Rust export live proof"
 EXPORT_TRIGGER_MESSAGE = (
@@ -62,6 +65,25 @@ REQUIRED_RESTORE_EXECUTION_NONCLAIMS = [
     "It does not prove Python retirement.",
     "It does not prove public restore trigger enqueue routing.",
     "It does not prove broad /api restore routing.",
+]
+REQUIRED_BACKUP_TRANSFER_NONCLAIMS = [
+    "not full Phase E storage/artifact handoff",
+    "not backup cleanup-coupled handoff acceptance",
+    "not completion-grade rollback/discoverability acceptance after real handoff",
+    "not restore/upload/media ownership handoff",
+    "not cleanup-handoff proof",
+    "not external storage sign-off",
+    "not Phase E completion",
+    "not Python retirement",
+]
+REQUIRED_BACKUP_STOP_WRITING_STILL_MISSING = [
+    "backup cleanup-coupled handoff acceptance",
+    "completion-grade rollback/discoverability acceptance after real handoff",
+    "restore runtime ownership handoff",
+    "upload/media ownership handoff",
+    "cleanup single-owner proof and old-cleaner disablement",
+    "external storage sign-off",
+    "route-owner manifest storage/artifact owner flip",
 ]
 REQUIRED_PHASE_D_NONCLAIMS = [
     "not backup/export/restore runtime ownership handoff",
@@ -333,6 +355,54 @@ def _restore_execution_packet_checks(packet_summary: dict[str, Any]) -> dict[str
         ),
     }
 
+
+def _backup_creation_transfer_checks(backup_summary: dict[str, Any]) -> dict[str, bool]:
+    accepted_scope = _dict(backup_summary.get("accepted_scope"))
+    checks = _dict(backup_summary.get("checks"))
+    published = _dict(checks.get("published_rust_only_backup_stop_writing_acceptance"))
+    manual_cron = _dict(checks.get("manual_and_cron_non_python_writer_boundaries"))
+    layering = _dict(checks.get("acceptance_layering"))
+    route_owner = _dict(checks.get("route_owner_manifest_boundary"))
+    stop_line = _dict(backup_summary.get("stop_line"))
+    non_claims = "\n".join(str(item) for item in _list(backup_summary.get("non_claims")))
+    still_missing = "\n".join(str(item) for item in _list(backup_summary.get("still_missing")))
+    runtime_services = set(_list(accepted_scope.get("runtime_services")))
+    absent_python_services = set(_list(accepted_scope.get("absent_python_services")))
+
+    return {
+        "backup_transfer_scope_ready": accepted_scope.get("artifact_class") == "backups"
+        and accepted_scope.get("accepted_boundary")
+        == "published rust-only exact-match backup stop-writing acceptance",
+        "backup_transfer_identity_ready": bool(_uuid_string(accepted_scope.get("job_id")))
+        and isinstance(accepted_scope.get("target_date"), str)
+        and accepted_scope["target_date"].count("-") == 2
+        and accepted_scope.get("filename") == f"{accepted_scope.get('target_date')}.tar.gz"
+        and isinstance(accepted_scope.get("size_bytes"), int)
+        and accepted_scope["size_bytes"] > 0,
+        "backup_transfer_rust_only_runtime_ready": {"blackbox-api", "blackbox-worker"}
+        <= absent_python_services
+        and {
+            "blackbox-gateway",
+            "blackbox-rust-api",
+            "blackbox-rust-backup-worker",
+        }
+        <= runtime_services
+        and accepted_scope.get("release_tag") == "v0.2.13",
+        "backup_transfer_published_acceptance_ready": all(published.values()),
+        "backup_transfer_manual_and_cron_boundaries_ready": all(manual_cron.values()),
+        "backup_transfer_layering_ready": all(layering.values()),
+        "backup_transfer_route_owner_boundary_ready": all(route_owner.values()),
+        "backup_transfer_stop_line_ready": stop_line.get(
+            "phase_e_backup_stop_writing_acceptance_ready"
+        )
+        is True,
+        "backup_transfer_nonclaims_preserved": all(
+            claim in non_claims for claim in REQUIRED_BACKUP_TRANSFER_NONCLAIMS
+        )
+        and all(item in still_missing for item in REQUIRED_BACKUP_STOP_WRITING_STILL_MISSING)
+        and backup_summary.get("phase_e_complete") is False,
+    }
+
 def build_summary(
     *,
     live_summary: dict[str, Any],
@@ -345,6 +415,7 @@ def build_summary(
     rollback_exports: dict[str, Any],
     rollback_download: dict[str, Any],
     restore_execution_effects_packet: dict[str, Any],
+    backup_creation_transfer_summary: dict[str, Any],
     source_refs: dict[str, str],
 ) -> dict[str, Any]:
     live_checks = _live_export_checks(
@@ -361,13 +432,16 @@ def build_summary(
         rollback_download=rollback_download,
     )
     restore_checks = _restore_execution_packet_checks(restore_execution_effects_packet)
+    backup_checks = _backup_creation_transfer_checks(backup_creation_transfer_summary)
     export_ready = all(live_checks.values()) and all(rollback_checks.values())
     restore_ready = all(restore_checks.values())
+    backup_transfer_ready = all(backup_checks.values())
     live_job_id = live_summary.get("successful_job_id")
     rollback_job_id = rollback_summary.get("job_id")
     restore_packet = _dict(
         restore_execution_effects_packet.get("execution_effects_packet")
     )
+    backup_scope = _dict(backup_creation_transfer_summary.get("accepted_scope"))
 
     summary = {
         "generated_at": _now_utc(),
@@ -410,9 +484,25 @@ def build_summary(
             ),
         },
         "backup_creation_transfer_evidence": {
-            "ready": False,
-            "evidence_ref": "",
-            "reason": "manual/cron producer prep is tracked separately; this packet does not prove backup creation transfer handoff",
+            "ready": backup_transfer_ready,
+            "evidence_ref": (
+                source_refs.get("backup_creation_transfer_summary", "")
+                if backup_transfer_ready
+                else ""
+            ),
+            "evidence_kind": "published_rust_only_backup_stop_writing_acceptance_not_storage_handoff",
+            "job_id": backup_scope.get("job_id"),
+            "target_date": backup_scope.get("target_date"),
+            "filename": backup_scope.get("filename"),
+            "checks": backup_checks,
+            "reason": (
+                "Backup creation transfer evidence is ready for the published rust-only "
+                "exact-match backup artifact plus manual/cron non-Python-writer boundaries, "
+                "but backup cleanup coupling, rollback-after-real-handoff, external signoff, "
+                "storage/artifact owner flip, Phase E completion, and Python retirement remain false."
+                if backup_transfer_ready
+                else "backup creation transfer summary is absent or failed one or more guards"
+            ),
         },
         "import_closeout_boundary_evidence": {
             "ready": False,
@@ -432,17 +522,22 @@ def build_summary(
     }
     summary["phase_d_backup_export_restore_current_ready"] = False
     summary["conclusion"] = (
-        "Export runtime evidence and restore execution-effects packet evidence are ready, "
-        "but Phase D backup/export/restore current remains incomplete: backup creation "
-        "transfer evidence and import closeout boundary evidence are still absent, restore "
-        "handoff remains a non-claim, and no storage/artifact handoff, public data cutover, "
-        "Phase 5 decommission, or Python retirement is claimable."
-        if export_ready and restore_ready
+        "Export runtime evidence, restore execution-effects packet evidence, and backup "
+        "creation transfer evidence are ready, but Phase D backup/export/restore current "
+        "remains incomplete: import closeout boundary evidence is still absent, restore "
+        "handoff and backup storage handoff remain non-claims, and no storage/artifact "
+        "handoff, public data cutover, Phase 5 decommission, or Python retirement is claimable."
+        if export_ready and restore_ready and backup_transfer_ready
         else (
-            "Export runtime evidence is ready but restore execution-effects packet evidence is not ready; "
-            "Phase D current remains incomplete without claiming a restore handoff."
-            if export_ready
-            else "Export runtime evidence is not ready; one or more local live/rollback proof guards failed."
+            "Export and restore evidence are ready but backup creation transfer evidence is not ready; "
+            "Phase D current remains incomplete without claiming backup storage handoff."
+            if export_ready and restore_ready
+            else (
+                "Export runtime evidence is ready but restore execution-effects packet evidence is not ready; "
+                "Phase D current remains incomplete without claiming a restore handoff."
+                if export_ready
+                else "Export runtime evidence is not ready; one or more local live/rollback proof guards failed."
+            )
         )
     )
     return summary
@@ -474,6 +569,7 @@ def main() -> int:
         "local_export_rollback_exports": LOCAL_EXPORT_ROLLBACK_EXPORTS,
         "local_export_rollback_download": LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
         "restore_execution_effects_live_packet": RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
+        "backup_creation_transfer_summary": BACKUP_STOP_WRITING_CURRENT,
     }
     payload = build_summary(
         live_summary=_read_json(LOCAL_EXPORT_LIVE_SUMMARY),
@@ -488,6 +584,7 @@ def main() -> int:
         restore_execution_effects_packet=_read_json(
             RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
         ),
+        backup_creation_transfer_summary=_read_json(BACKUP_STOP_WRITING_CURRENT),
         source_refs={name: _display(path) for name, path in source_paths.items()},
     )
     _write_json(output, payload)

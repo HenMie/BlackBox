@@ -18,6 +18,9 @@ EXPORT_ROLLBACK_DIR = (
 RESTORE_EXECUTION_EFFECTS = (
     REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
 )
+BACKUP_TRANSFER = (
+    REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json"
+)
 
 
 def _load_module():
@@ -54,10 +57,12 @@ def _fixture_payload(module):
             EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
         ),
         "restore_execution_effects_packet": module._read_json(RESTORE_EXECUTION_EFFECTS),
+        "backup_creation_transfer_summary": module._read_json(BACKUP_TRANSFER),
         "source_refs": {
             "local_export_live_summary": ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
             "local_export_rollback_summary": ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
             "restore_execution_effects_live_packet": ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json",
+            "backup_creation_transfer_summary": ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json",
         },
     }
 
@@ -68,7 +73,7 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
-def test_phase_d_current_materializes_export_and_restore_effects_evidence_only():
+def test_phase_d_current_materializes_export_restore_and_backup_transfer_evidence_only():
     module = _load_module()
 
     summary = _summary(module)
@@ -99,7 +104,17 @@ def test_phase_d_current_materializes_export_and_restore_effects_evidence_only()
     assert summary["restore_runtime_evidence"]["filename"] == "2026-06-01.tar.gz"
     assert all(summary["restore_runtime_evidence"]["checks"].values())
     assert "restore runtime handoff" in summary["restore_runtime_evidence"]["reason"]
-    assert summary["backup_creation_transfer_evidence"]["ready"] is False
+    assert summary["backup_creation_transfer_evidence"]["ready"] is True
+    assert summary["backup_creation_transfer_evidence"]["evidence_kind"] == (
+        "published_rust_only_backup_stop_writing_acceptance_not_storage_handoff"
+    )
+    assert summary["backup_creation_transfer_evidence"]["job_id"] == (
+        "c6c83981-d287-4f81-a9f9-2467fbe7297a"
+    )
+    assert summary["backup_creation_transfer_evidence"]["target_date"] == "2026-04-27"
+    assert summary["backup_creation_transfer_evidence"]["filename"] == "2026-04-27.tar.gz"
+    assert all(summary["backup_creation_transfer_evidence"]["checks"].values())
+    assert "storage/artifact owner flip" in summary["backup_creation_transfer_evidence"]["reason"]
     assert summary["import_closeout_boundary_evidence"]["ready"] is False
     assert summary["stop_line"] == {
         "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
@@ -144,7 +159,7 @@ def test_phase_d_current_rejects_missing_rollback_visibility():
         "rollback_supplement_export_history_visible_after_python_gateway_target"
     ] is False
     assert summary["restore_runtime_evidence"]["ready"] is True
-    assert summary["backup_creation_transfer_evidence"]["ready"] is False
+    assert summary["backup_creation_transfer_evidence"]["ready"] is True
 
 
 def test_phase_d_current_rejects_live_summary_overclaim_or_missing_nonclaim():
@@ -176,5 +191,23 @@ def test_phase_d_current_rejects_restore_packet_without_nonclaims():
     assert summary["restore_runtime_evidence"]["checks"][
         "restore_execution_packet_nonclaims_preserved"
     ] is False
+    assert summary["backup_creation_transfer_evidence"]["ready"] is True
+    assert summary["phase_d_backup_export_restore_current_ready"] is False
+
+
+def test_phase_d_current_rejects_backup_transfer_summary_without_nonclaims():
+    module = _load_module()
+    payload = _fixture_payload(module)
+    backup_summary = copy.deepcopy(payload["backup_creation_transfer_summary"])
+    backup_summary["non_claims"] = ["Backup storage handoff is complete."]
+
+    summary = _summary(module, backup_creation_transfer_summary=backup_summary)
+
+    assert summary["export_runtime_evidence"]["ready"] is True
+    assert summary["restore_runtime_evidence"]["ready"] is True
     assert summary["backup_creation_transfer_evidence"]["ready"] is False
+    assert summary["backup_creation_transfer_evidence"]["checks"][
+        "backup_transfer_nonclaims_preserved"
+    ] is False
+    assert summary["import_closeout_boundary_evidence"]["ready"] is False
     assert summary["phase_d_backup_export_restore_current_ready"] is False
