@@ -4738,6 +4738,9 @@ mod tests {
         assert_eq!(json["production_config"]["redis_configured"], true);
         assert_eq!(json["production_config"]["auth_secret_configured"], true);
         assert_eq!(json["production_config"]["encryption_key_configured"], true);
+        assert_eq!(json["runtime_mode"], "candidate_write");
+        assert_eq!(json["write_owner"], "hybrid");
+        assert_eq!(json["production_write_allowed"], true);
         assert_eq!(
             json["candidate_domains"],
             serde_json::json!(candidate_write_domain_names())
@@ -4748,6 +4751,13 @@ mod tests {
                 .expect("ownership_surfaces array")
                 .len(),
             9
+        );
+        assert_eq!(
+            json["route_family_readiness"]
+                .as_array()
+                .expect("route_family_readiness array")
+                .len(),
+            21
         );
         assert_eq!(
             json["observability_dimensions"],
