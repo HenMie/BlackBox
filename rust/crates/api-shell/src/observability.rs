@@ -738,7 +738,8 @@ mod tests {
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
         RuntimeObservabilityDimensions, default_runtime_job_queue_metric_names,
-        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
+        default_runtime_production_config_summary, python_runtime_gate_targets,
+        runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
     };
     use crate::{
@@ -894,5 +895,14 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
+    }
+
+    #[test]
+    fn default_runtime_production_config_summary_keeps_restore_executor_disabled() {
+        let summary = default_runtime_production_config_summary();
+
+        assert!(!summary.rust_restore_executor_enabled);
+        assert!(!summary.storage_cleanup_owner_enabled);
+        assert!(summary.provider_validation_public_https_only);
     }
 }

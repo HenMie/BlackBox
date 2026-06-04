@@ -4874,6 +4874,7 @@ mod tests {
         );
         assert_eq!(app_state.max_upload_size_mb, 50);
         assert!(!app_state.storage_cleanup_owner_enabled);
+        assert!(!app_state.rust_restore_executor_enabled);
         assert!(app_state.provider_validation_public_https_only);
         assert!(!app_state.openai_compat_litellm_enabled);
         assert_eq!(app_state.bcrypt_cost, crate::config::DEFAULT_BCRYPT_COST);
