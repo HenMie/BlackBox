@@ -4732,6 +4732,10 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json["production_config"]["database_configured"], true);
+        assert_eq!(json["production_config"]["redis_configured"], true);
+        assert_eq!(json["production_config"]["auth_secret_configured"], true);
+        assert_eq!(json["production_config"]["encryption_key_configured"], true);
         assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
