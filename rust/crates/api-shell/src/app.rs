@@ -4123,11 +4123,20 @@ mod tests {
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
         assert!(!payload.production_config.storage_cleanup_owner_enabled);
+        assert_eq!(payload.production_config.storage_path, "/app/storage");
+        assert_eq!(
+            payload.production_config.cors_origins,
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(payload.production_config.max_upload_size_mb, 50);
+        assert!(!payload.production_config.auth_secret_configured);
+        assert!(!payload.production_config.encryption_key_configured);
         assert!(
             payload
                 .production_config
                 .provider_validation_public_https_only
         );
+        assert!(!payload.production_config.openai_compat_litellm_enabled);
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
             "runtime_mode"
@@ -4192,11 +4201,20 @@ mod tests {
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
         assert!(!payload.production_config.storage_cleanup_owner_enabled);
+        assert_eq!(payload.production_config.storage_path, "/app/storage");
+        assert_eq!(
+            payload.production_config.cors_origins,
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(payload.production_config.max_upload_size_mb, 50);
+        assert!(!payload.production_config.auth_secret_configured);
+        assert!(!payload.production_config.encryption_key_configured);
         assert!(
             payload
                 .production_config
                 .provider_validation_public_https_only
         );
+        assert!(!payload.production_config.openai_compat_litellm_enabled);
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
             "runtime_mode"
