@@ -4743,6 +4743,13 @@ mod tests {
         assert_eq!(json["runtime_mode"], "read_only_parity");
         assert_eq!(json["write_owner"], "python");
         assert_eq!(json["production_write_allowed"], false);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
+        assert_eq!(json["route_family_counts"]["shadow"], 6);
+        assert_eq!(json["route_family_counts"]["disabled"], 1);
+        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
+        assert_eq!(json["ownership_surface_counts"]["python"], 9);
+        assert_eq!(json["ownership_surface_counts"]["rust"], 0);
+        assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
         assert!(
             json["route_family_counts"]["candidate_write"]
                 .as_u64()
@@ -4756,8 +4763,6 @@ mod tests {
                 .unwrap_or(0)
                 > 0
         );
-        assert_eq!(json["ownership_surface_counts"]["python"], 9);
-        assert_eq!(json["ownership_surface_counts"]["rust"], 0);
         let queue_metrics = json["job_queue_metrics"]["queues"]
             .as_array()
             .expect("queue metrics should be an array");
