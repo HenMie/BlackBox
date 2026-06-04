@@ -4129,6 +4129,30 @@ mod tests {
                 .provider_validation_public_https_only
         );
         assert_eq!(
+            payload.observability_dimensions.route_owner_mode,
+            "runtime_mode"
+        );
+        assert_eq!(
+            payload.observability_dimensions.job_owner_mode,
+            "ownership_surfaces.owner"
+        );
+        assert_eq!(
+            payload.observability_dimensions.scheduler_owner_mode,
+            "ownership_surfaces.scheduler_owner"
+        );
+        assert_eq!(
+            payload.observability_dimensions.storage_owner_mode,
+            "route_family_readiness.db_write_owner_and_stop_line"
+        );
+        assert_eq!(
+            payload.observability_dimensions.rollback_mode,
+            "route_family_readiness.rollback_target"
+        );
+        assert_eq!(
+            payload.observability_dimensions.python_fallback_usage,
+            "write_owner_and_rollback_target"
+        );
+        assert_eq!(
             payload.candidate_domains,
             vec![
                 "chat_message_stream",
@@ -4172,6 +4196,30 @@ mod tests {
             payload
                 .production_config
                 .provider_validation_public_https_only
+        );
+        assert_eq!(
+            payload.observability_dimensions.route_owner_mode,
+            "runtime_mode"
+        );
+        assert_eq!(
+            payload.observability_dimensions.job_owner_mode,
+            "ownership_surfaces.owner"
+        );
+        assert_eq!(
+            payload.observability_dimensions.scheduler_owner_mode,
+            "ownership_surfaces.scheduler_owner"
+        );
+        assert_eq!(
+            payload.observability_dimensions.storage_owner_mode,
+            "route_family_readiness.db_write_owner_and_stop_line"
+        );
+        assert_eq!(
+            payload.observability_dimensions.rollback_mode,
+            "route_family_readiness.rollback_target"
+        );
+        assert_eq!(
+            payload.observability_dimensions.python_fallback_usage,
+            "write_owner_and_rollback_target"
         );
         let backup_restore_followup = payload
             .ownership_surfaces
