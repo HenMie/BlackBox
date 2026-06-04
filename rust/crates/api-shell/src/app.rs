@@ -4586,6 +4586,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn runtime_state_endpoint_uses_live_app_state_config_summary() {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.storage_path = "/var/lib/blackbox/storage".to_string();
+        state.cors_origins = vec![
+            "https://app.example.test".to_string(),
+            "https://admin.example.test".to_string(),
+        ];
+        state.max_upload_size_mb = 75;
+        state.storage_cleanup_owner_enabled = true;
+        state.provider_validation_public_https_only = false;
+        state.openai_compat_litellm_enabled = true;
+        state.auth_settings = Some(blackbox_auth::AuthTokenSettings::hs256(
+            "test-secret",
+            15,
+            7,
+        ));
+        state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
+
+        let app = build_router(state);
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/runtime/state")
+                    .body(axum::body::Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json["runtime_mode"], "candidate_write");
+        assert_eq!(json["write_owner"], "hybrid");
+        assert_eq!(json["production_write_allowed"], true);
+        assert_eq!(
+            json["production_config"]["storage_path"],
+            "/var/lib/blackbox/storage"
+        );
+        assert_eq!(
+            json["production_config"]["cors_origins"],
+            serde_json::json!(["https://app.example.test", "https://admin.example.test"])
+        );
+        assert_eq!(json["production_config"]["max_upload_size_mb"], 75);
+        assert_eq!(
+            json["production_config"]["storage_cleanup_owner_enabled"],
+            true
+        );
+        assert_eq!(json["production_config"]["auth_secret_configured"], true);
+        assert_eq!(json["production_config"]["encryption_key_configured"], true);
+        assert_eq!(
+            json["production_config"]["provider_validation_public_https_only"],
+            false
+        );
+        assert_eq!(
+            json["production_config"]["openai_compat_litellm_enabled"],
+            true
+        );
+        assert_eq!(
+            json["observability_dimensions"]["route_owner_mode"],
+            "runtime_mode"
+        );
+        assert_eq!(
+            json["observability_dimensions"]["job_owner_mode"],
+            "ownership_surfaces.owner"
+        );
+        assert_eq!(
+            json["observability_dimensions"]["scheduler_owner_mode"],
+            "ownership_surfaces.scheduler_owner"
+        );
+        assert_eq!(
+            json["observability_dimensions"]["storage_owner_mode"],
+            "route_family_readiness.db_write_owner_and_stop_line"
+        );
+        assert_eq!(
+            json["observability_dimensions"]["rollback_mode"],
+            "route_family_readiness.rollback_target"
+        );
+        assert_eq!(
+            json["observability_dimensions"]["python_fallback_usage"],
+            "write_owner_and_rollback_target"
+        );
+    }
+
+    #[tokio::test]
     async fn router_serves_internal_runtime_state() {
         assert_runtime_state_endpoint("/_internal/runtime-state").await;
     }
