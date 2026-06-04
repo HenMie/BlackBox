@@ -4858,6 +4858,23 @@ mod tests {
         .expect("candidate write config should load");
         let app_state = build_app_state_from_config(&candidate_config)
             .expect("app state should build from api shell config");
+        assert_eq!(app_state.storage_path, "/app/backend/storage");
+        assert_eq!(
+            app_state.cors_origins,
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(app_state.max_upload_size_mb, 50);
+        assert!(!app_state.storage_cleanup_owner_enabled);
+        assert!(app_state.provider_validation_public_https_only);
+        assert!(!app_state.openai_compat_litellm_enabled);
+        assert_eq!(app_state.bcrypt_cost, crate::config::DEFAULT_BCRYPT_COST);
+        assert!(app_state.db_pool.is_some());
+        assert!(app_state.redis_client.is_some());
+        assert!(app_state.auth_settings.is_some());
+        assert_eq!(
+            app_state.encryption_key_b64.as_deref(),
+            Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        );
         let app = build_router(app_state);
         let response = app
             .oneshot(
