@@ -622,7 +622,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
                 "rust/crates/api-shell/src/media_storage_path.rs",
                 "exact `GET/OPTIONS /api/v1/media` → `RUST_API_UPSTREAM` metadata-list exception",
                 "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-                "GET `/api/v1/media/{media_id}` lookup metadata route registration",
+                "GET `/api/v1/media/{media_id}` file-serving route registration with residual delete guard",
                 "rust/crates/api-shell/src/public_api/media.rs",
                 "rust/crates/api-shell/src/public_api/mod.rs",
                 "no Rust upload/delete/file-serving route owner",

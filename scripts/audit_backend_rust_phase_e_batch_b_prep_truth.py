@@ -1067,7 +1067,7 @@ def audit_route_owner_manifest_boundary(content: str) -> dict[str, bool]:
             "prep only; no storage handoff) | Python |",
             "backend/app/routers/media.py",
             "rust/crates/api-shell/src/media_storage_path.rs",
-            "Rust also has GET `/api/v1/media/{media_id}` lookup metadata route registration, but there is no nginx exception for that lookup/file-serving path and no Rust upload/delete/file-serving route owner",
+            "Rust also has GET `/api/v1/media/{media_id}` file-serving route registration with residual delete guard, but there is no nginx exception for that file-serving path and no Rust upload/delete/file-serving route owner",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
             "no nginx exception",

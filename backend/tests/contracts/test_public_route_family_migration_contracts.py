@@ -133,7 +133,7 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "DEFAULT_API_UPSTREAM" in media["gateway_surface"]
     assert "storage/artifact handoff" in media["stop_line"]
     assert "gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler" in media["rust_public_surface"]
-    assert "direct Rust sidecar GET /api/v1/media/{media_id} lookup metadata route registration" in media["rust_public_surface"]
+    assert "direct Rust sidecar GET /api/v1/media/{media_id} file-serving route registration with residual delete guard" in media["rust_public_surface"]
     assert "upload/serve/delete route ownership" in media["stop_line"]
     assert "unauthenticated /api/v1/media/{media_id} file-serving handoff" in media["stop_line"]
     assert "route-family-complete /api/v1/media cutover" in media["stop_line"]
