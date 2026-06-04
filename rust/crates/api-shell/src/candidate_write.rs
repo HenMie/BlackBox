@@ -43,9 +43,19 @@ use crate::cleanup_plan::{
     execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
     preview_cleanup_candidate_plan,
 };
-use crate::config::ApiShellConfig;
+use crate::config::{
+    ApiShellConfig, DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_BCRYPT_COST, DEFAULT_CORS_ORIGINS,
+    DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
+    DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
+    DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_JWT_ACCESS_TTL_MINUTES, DEFAULT_JWT_REFRESH_TTL_DAYS,
+    DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
+    DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+    DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RESTORE_QUEUE_NAME,
+    DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED, DEFAULT_SECRET_KEY,
+    DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH, DEFAULT_TASK_QUEUE_NAME,
+};
 use crate::error_log_cleanup_plan::{
-    ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
     ErrorLogCleanupExecuteTask, ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError,
     ErrorLogCleanupResultPlan, ErrorLogCleanupTaskEnvelope, build_error_log_cleanup_plan,
     build_error_log_cleanup_task_envelope, error_log_cleanup_delete_sql,
@@ -705,15 +715,10 @@ pub struct MomentsDiaryCronSchedulerPreviewSummary {
 const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute";
 const MEMORY_WRITEBACK_FINALIZE_TASK_NAME: &str =
     "app.services.rag.writeback:memory_writeback_finalize_task";
-const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";
 const MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute";
-const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
 const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
-const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
-const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
 const RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute";
-const DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact";
 const ARTIFACT_WORKER_MAX_ATTEMPTS: u32 = 3;
 const ARTIFACT_WORKER_DEAD_LETTER_SUFFIX: &str = "-dead-letter";
 const PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
@@ -790,15 +795,15 @@ impl CandidateWriteConfig {
                 .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?,
         );
         let storage_path =
-            std::env::var("STORAGE_PATH").unwrap_or_else(|_| "/app/storage".to_string());
+            std::env::var("STORAGE_PATH").unwrap_or_else(|_| DEFAULT_STORAGE_PATH.to_string());
         let cors_origins = parse_cors_origins_env(
-            &std::env::var("CORS_ORIGINS").unwrap_or_else(|_| "http://localhost:3000".to_string()),
+            &std::env::var("CORS_ORIGINS").unwrap_or_else(|_| DEFAULT_CORS_ORIGINS.join(",")),
         );
         let max_upload_size_mb = std::env::var("MAX_UPLOAD_SIZE_MB")
             .ok()
             .and_then(|value| value.parse().ok())
             .filter(|value| *value > 0)
-            .unwrap_or(50);
+            .unwrap_or(DEFAULT_MAX_UPLOAD_SIZE_MB);
         let rust_role = std::env::var("BLACKBOX_RUST_ROLE").ok();
         let candidate_runtime_assets_required =
             candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
@@ -826,8 +831,8 @@ impl CandidateWriteConfig {
             }
             _ => String::new(),
         };
-        let task_queue_name =
-            std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
+        let task_queue_name = std::env::var("TASKIQ_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_TASK_QUEUE_NAME.to_string());
         let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
         let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
@@ -839,18 +844,18 @@ impl CandidateWriteConfig {
         let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_RESTORE_QUEUE_NAME.to_string());
         let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
+            .unwrap_or_else(|_| DEFAULT_MOMENTS_QUEUE_NAME.to_string());
         let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
+            .unwrap_or_else(|_| DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME.to_string());
         let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::DIARY_WORKER_QUEUE_NAME.to_string());
+            .unwrap_or_else(|_| DEFAULT_DIARY_QUEUE_NAME.to_string());
         let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
+            .unwrap_or_else(|_| DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME.to_string());
         let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
-            .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
+            .unwrap_or_else(|_| DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
         let error_log_cleanup_dead_letter_queue_name =
             std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
-                .unwrap_or_else(|_| ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
+                .unwrap_or_else(|_| DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -858,7 +863,7 @@ impl CandidateWriteConfig {
                     "1" | "true" | "yes" | "on"
                 )
             })
-            .unwrap_or(false);
+            .unwrap_or(DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED);
         let storage_cleanup_owner_enabled = std::env::var("RUST_STORAGE_CLEANUP_OWNER_ENABLED")
             .map(|raw| {
                 matches!(
@@ -866,7 +871,7 @@ impl CandidateWriteConfig {
                     "1" | "true" | "yes" | "on"
                 )
             })
-            .unwrap_or(false);
+            .unwrap_or(DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED);
         let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED")
             .map(|raw| {
                 matches!(
@@ -874,7 +879,7 @@ impl CandidateWriteConfig {
                     "1" | "true" | "yes" | "on"
                 )
             })
-            .unwrap_or(false);
+            .unwrap_or(DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED);
         let provider_validation_public_https_only =
             std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY")
                 .map(|raw| {
@@ -883,21 +888,21 @@ impl CandidateWriteConfig {
                         "1" | "true" | "yes" | "on"
                     )
                 })
-                .unwrap_or(true);
+                .unwrap_or(DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY);
         let auth_secret_key =
-            std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
+            std::env::var("SECRET_KEY").unwrap_or_else(|_| DEFAULT_SECRET_KEY.to_string());
         let auth_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(15);
+            .unwrap_or(DEFAULT_JWT_ACCESS_TTL_MINUTES);
         let auth_refresh_ttl_days = std::env::var("JWT_REFRESH_TTL_DAYS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(7);
+            .unwrap_or(DEFAULT_JWT_REFRESH_TTL_DAYS);
         let bcrypt_cost = std::env::var("BCRYPT_COST")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(12);
+            .unwrap_or(DEFAULT_BCRYPT_COST);
         Ok(Self {
             database_url,
             storage_path,
@@ -6730,6 +6735,9 @@ mod tests {
     use super::*;
     use crate::MemoryTableFillEmbeddingCandidate;
     use crate::cleanup_plan::CleanupCandidateFile;
+    use crate::error_log_cleanup_plan::{
+        ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
+    };
     use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
     use std::sync::{Arc, Mutex};
 
