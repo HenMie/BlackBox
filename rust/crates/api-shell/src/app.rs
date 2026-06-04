@@ -4617,6 +4617,11 @@ mod tests {
         let readiness = json["route_family_readiness"]
             .as_array()
             .expect("route_family_readiness should be an array");
+        assert_eq!(readiness.len(), 21);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
+        assert_eq!(json["route_family_counts"]["shadow"], 6);
+        assert_eq!(json["route_family_counts"]["disabled"], 1);
+        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
         assert!(readiness.iter().any(|route| {
             route["route_family"] == "/api/v1/auth" && route["readiness"] == "candidate_write"
         }));
