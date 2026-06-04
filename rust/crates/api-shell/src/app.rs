@@ -3424,7 +3424,9 @@ mod tests {
     };
     use crate::config::{ApiShellConfig, ApiShellConfigParts};
     use crate::observability::{
-        RUNTIME_JOB_QUEUE_METRICS_STOP_LINE, RUNTIME_SCHEDULER_METRICS_STOP_LINE,
+        RUNTIME_JOB_OWNER_MODE, RUNTIME_JOB_QUEUE_METRICS_STOP_LINE, RUNTIME_PYTHON_FALLBACK_USAGE,
+        RUNTIME_ROLLBACK_MODE, RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_METRICS_STOP_LINE,
+        RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
         default_runtime_production_config_summary, runtime_observability_dimensions,
     };
     use crate::runtime_state_payload;
@@ -4793,6 +4795,30 @@ mod tests {
         assert_eq!(
             json["scheduler_metrics"]["stop_line"],
             RUNTIME_SCHEDULER_METRICS_STOP_LINE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["route_owner_mode"],
+            RUNTIME_ROUTE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["job_owner_mode"],
+            RUNTIME_JOB_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["scheduler_owner_mode"],
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["storage_owner_mode"],
+            RUNTIME_STORAGE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["rollback_mode"],
+            RUNTIME_ROLLBACK_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["python_fallback_usage"],
+            RUNTIME_PYTHON_FALLBACK_USAGE
         );
         assert_eq!(
             json,
