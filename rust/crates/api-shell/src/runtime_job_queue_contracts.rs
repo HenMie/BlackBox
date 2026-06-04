@@ -323,6 +323,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
 mod tests {
     use std::{fs, path::PathBuf};
 
+    use crate::config::{DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME};
     use crate::default_runtime_job_queue_metric_names;
 
     use super::{RuntimeJobQueueContracts, runtime_job_queue_contracts};
@@ -400,6 +401,82 @@ mod tests {
         assert_eq!(
             lookup("maintenance_error_log_cleanup"),
             defaults.error_log_cleanup_queue_name
+        );
+    }
+
+    #[test]
+    fn runtime_job_queue_contracts_keep_restore_executor_and_scheduler_truth_explicit() {
+        let contracts = runtime_job_queue_contracts();
+
+        let lookup = |domain: &str| {
+            contracts
+                .contracts
+                .iter()
+                .find(|contract| contract.domain == domain)
+                .expect("job queue contract should exist")
+        };
+
+        let restore_trigger = lookup("restore_trigger_to_python_taskiq");
+        assert_eq!(restore_trigger.queue, DEFAULT_TASK_QUEUE_NAME);
+        assert!(
+            restore_trigger
+                .producer_owner
+                .contains("RUST_RESTORE_EXECUTOR_ENABLED is false")
+        );
+        assert_eq!(
+            restore_trigger.consumer_owner,
+            "python TaskIQ restore worker"
+        );
+        assert_eq!(
+            restore_trigger.rollback_target,
+            "Python POST /api/v1/data/restore router and restore_user_task"
+        );
+        assert!(
+            restore_trigger
+                .in_flight_rollback_policy
+                .contains("already-enqueued Python restore_user_task jobs remain on Python")
+        );
+        assert!(
+            restore_trigger
+                .dual_completion_window
+                .contains("must not run in parallel")
+        );
+
+        let restore_executor = lookup("restore_artifact_execute");
+        assert_eq!(restore_executor.queue, DEFAULT_RESTORE_QUEUE_NAME);
+        assert!(
+            restore_executor
+                .producer_owner
+                .contains("RUST_RESTORE_EXECUTOR_ENABLED=true")
+        );
+        assert_eq!(
+            restore_executor.consumer_owner,
+            "rust restore-worker candidate path"
+        );
+        assert_eq!(
+            restore_executor.status_owner,
+            "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue"
+        );
+        assert_eq!(
+            restore_executor.rollback_target,
+            "Python restore_user_task and Python POST /api/v1/data/restore router"
+        );
+        assert!(
+            restore_executor
+                .stop_line
+                .contains("flag-gated Rust worker path only")
+        );
+
+        let scheduler_domains = lookup("python_scheduler_cron_domains");
+        assert!(
+            scheduler_domains
+                .stop_line
+                .contains("Rust has no production scheduler owner")
+        );
+        assert!(
+            scheduler_domains
+                .rollback_target
+                .contains("Python TaskIQ scheduler")
         );
     }
 }
