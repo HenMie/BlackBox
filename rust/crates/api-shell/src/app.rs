@@ -4834,6 +4834,10 @@ mod tests {
                 .unwrap_or_default()
                 .contains("do not prove containers are stopped")
         );
+        assert_eq!(
+            json["observability_dimensions"],
+            serde_json::json!(runtime_observability_dimensions())
+        );
     }
 
     #[tokio::test]
