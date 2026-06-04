@@ -4448,6 +4448,25 @@ mod tests {
             "300000 ms Rust moments worker visibility window contract"
         );
         assert_eq!(
+            moments.retry_policy,
+            "3-attempt Rust moments worker contract with retry delay; no live worker promotion proven"
+        );
+        assert_eq!(
+            moments.dead_letter,
+            format!(
+                "{} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven",
+                default_job_queue_names.moments_dead_letter_queue_name
+            )
+        );
+        assert_eq!(
+            moments.in_flight_rollback_policy,
+            "drain: future active Rust moments envelopes must finish/retry/dead-letter before Python moment_publish_task or moment_ai_reply_task rollback handles new jobs"
+        );
+        assert_eq!(
+            moments.dual_completion_window,
+            "forbidden: Python moment_publish_task/moment_ai_reply_task and a future Rust moments worker must not both create or close out the same AIMoment/AIMomentInteraction identity"
+        );
+        assert_eq!(
             moments.rollback_target,
             "Python moment_publish_task / moment_ai_reply_task"
         );
@@ -4471,6 +4490,25 @@ mod tests {
             diary.visibility_timeout,
             "300000 ms Rust diary worker visibility window contract"
         );
+        assert_eq!(
+            diary.retry_policy,
+            "3-attempt Rust diary worker contract with retry delay; no live worker promotion proven"
+        );
+        assert_eq!(
+            diary.dead_letter,
+            format!(
+                "{} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven",
+                default_job_queue_names.diary_dead_letter_queue_name
+            )
+        );
+        assert_eq!(
+            diary.in_flight_rollback_policy,
+            "drain: future active Rust diary envelopes must finish/retry/dead-letter before Python diary_generation_task rollback handles new jobs"
+        );
+        assert_eq!(
+            diary.dual_completion_window,
+            "forbidden: Python diary_generation_task and a future Rust diary worker must not both create or close out the same user_id/character_id/target_date diary identity"
+        );
         assert_eq!(diary.rollback_target, "Python diary_generation_task");
         assert!(diary.stop_line.contains("not LLM generation"));
         assert_eq!(
@@ -4490,6 +4528,25 @@ mod tests {
         assert_eq!(
             maintenance.visibility_timeout,
             "300000 ms Rust maintenance worker visibility window contract"
+        );
+        assert_eq!(
+            maintenance.retry_policy,
+            "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted"
+        );
+        assert_eq!(
+            maintenance.dead_letter,
+            format!(
+                "{} queue receives failed envelopes after 3 attempts; live operational promotion still not proven",
+                default_job_queue_names.error_log_cleanup_dead_letter_queue_name
+            )
+        );
+        assert_eq!(
+            maintenance.in_flight_rollback_policy,
+            "drain: active Rust cleanup envelopes finish/retry/dead-letter before Python cleanup rollback handles new retention cleanup requests"
+        );
+        assert_eq!(
+            maintenance.dual_completion_window,
+            "forbidden: Python cleanup_error_logs_task and Rust maintenance worker must not both delete for the same retention_days/requested_at cleanup envelope"
         );
         assert_eq!(
             maintenance.rollback_target,
