@@ -338,6 +338,27 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  blackbox-rust-backup-cron-scheduler-once:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_BUILD_TARGET:-rust-backup-cron-scheduler-once-runtime}
+    image: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_IMAGE:-chouann/blackbox-rust-backup-cron-scheduler-once:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler-once
+      PYTHON_BACKUP_CRON_ENABLED: "false"
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
   blackbox-rust-restore-worker:
     build:
       context: .

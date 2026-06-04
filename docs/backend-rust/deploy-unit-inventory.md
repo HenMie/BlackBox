@@ -16,8 +16,9 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `gateway-runtime`, `rust-api-runtime`,
     `rust-memory-writeback-worker-runtime`,
     `rust-memory-rebuild-worker-runtime`,
-    `rust-export-worker-runtime`, and
-    `rust-backup-worker-runtime`
+    `rust-export-worker-runtime`,
+    `rust-backup-worker-runtime`, and
+    `rust-backup-cron-scheduler-once-runtime`
   - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
     `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
     independently taggable artifacts without changing the shared filesystem
@@ -27,7 +28,7 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
     `rust-memory-rebuild-worker`, `rust-export-worker`,
-    `rust-backup-worker`, and `all`
+    `rust-backup-worker`, `rust-backup-cron-scheduler-once`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for the current narrow
     candidate-write internals (`CHAT_API_UPSTREAM`,
@@ -47,8 +48,9 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `blackbox-gateway`, `blackbox-rust-api`,
     `blackbox-rust-memory-writeback-worker`,
     `blackbox-rust-memory-rebuild-worker`,
-    `blackbox-rust-export-worker`, and
-    `blackbox-rust-backup-worker`
+    `blackbox-rust-export-worker`,
+    `blackbox-rust-backup-worker`, and the one-shot scheduler lane
+    `blackbox-rust-backup-cron-scheduler-once`
   - each runtime service now points at its own Docker build target
     (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
     (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
@@ -72,9 +74,11 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     runtime services can be force-recreated with `docker compose --env-file
     <effective-env> up -d --no-deps --force-recreate <service>` while the other
     runtime services and dependency services keep their container ids
-  - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker` and
-    `blackbox-rust-backup-worker`, so both artifact worker lanes still need
-    their own no-deps restart evidence
+  - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker`,
+    `blackbox-rust-backup-worker`, and the one-shot
+    `blackbox-rust-backup-cron-scheduler-once` runtime lane, so both artifact
+    worker lanes still need their own no-deps restart evidence while the
+    one-shot lane stays outside the restart-drill shape
     before claiming restart coverage for every current runtime unit
   - the linked `.omx/artifacts/.../compose-effective.env` captures the
     compose-safe env rewrite needed because `.env.dev` is host-oriented
@@ -118,6 +122,7 @@ path:
 8. `blackbox-rust-memory-rebuild-worker`
 9. `blackbox-rust-export-worker`
 10. `blackbox-rust-backup-worker`
+11. `blackbox-rust-backup-cron-scheduler-once` (one-shot scheduler lane)
 
 Current remaining limitations:
 
@@ -131,6 +136,8 @@ Current remaining limitations:
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
 - `blackbox-rust-export-worker` and `blackbox-rust-backup-worker` no-deps restart evidence are still missing from
   the older 2026-03-31 drill
+- `blackbox-rust-backup-cron-scheduler-once` is a one-shot runtime unit and is
+  intentionally not part of the no-deps restart proof shape
 - the new restart drill proves **service-scoped force-recreate / no-deps
   restartability**, but it does **not** yet prove image-tag rollback across
   two different release versions

@@ -25,21 +25,24 @@ service” snapshot at the compose / entrypoint layer:
   `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`,
   `blackbox-rust-memory-writeback-worker`,
   `blackbox-rust-memory-rebuild-worker`,
-  `blackbox-rust-export-worker`, and
-  `blackbox-rust-backup-worker`
+  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, and the
+  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit
 - `docker-entrypoint.sh` now exposes matching role-specific launch paths
 - `nginx.conf` now carries env-driven upstream selection for the current narrow
   Rust candidate-write domains
 - `Dockerfile`, `docker-compose.yml`, CI, and release workflow now define
   per-unit runtime targets and publication paths for API / worker / scheduler /
   frontend / gateway / Rust API / Rust memory-writeback worker /
-  Rust memory-rebuild worker / Rust export worker / Rust backup worker
+  Rust memory-rebuild worker / Rust export worker / Rust backup worker /
+  Rust backup-cron scheduler-once
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md` proves that the
   pre-artifact-worker runtime services can be force-recreated with a `--no-deps`
   service-scoped compose action while the other runtime services and
   dependency services keep their container ids; it predates
-  `blackbox-rust-export-worker` and `blackbox-rust-backup-worker`, so both
-  artifact worker lanes still need their own restart evidence
+  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, and the
+  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit, so both
+  artifact worker lanes still need their own restart evidence while the
+  one-shot lane stays outside the restart-drill shape
   and the drill script now has per-service image override + image-id capture
   support ready for a future published-tag rollback rehearsal, including
   baseline-vs-rollback image separation for the selected runtime units

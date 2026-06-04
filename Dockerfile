@@ -118,6 +118,10 @@ FROM runtime-base AS rust-backup-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-backup-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-backup-worker
 
+FROM runtime-base AS rust-backup-cron-scheduler-once-runtime
+LABEL io.blackbox.runtime-unit="rust-backup-cron-scheduler-once"
+ENV BLACKBOX_RUNTIME_ROLE=rust-backup-cron-scheduler-once
+
 FROM runtime-base AS rust-restore-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-restore-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker

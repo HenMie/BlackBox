@@ -31,6 +31,7 @@ ALL_RUNTIME_SERVICES = [
     "blackbox-rust-memory-rebuild-worker",
     "blackbox-rust-export-worker",
     "blackbox-rust-backup-worker",
+    "blackbox-rust-backup-cron-scheduler-once",
     "blackbox-rust-restore-worker",
 ]
 TRANSIENT_MANIFEST_ERROR_FRAGMENTS = (

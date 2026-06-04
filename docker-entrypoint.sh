@@ -129,6 +129,14 @@ run_rust_backup_worker() {
   exec blackbox-rust-api
 }
 
+run_rust_backup_cron_scheduler_once() {
+  export BLACKBOX_RUST_ROLE="backup-cron-scheduler-once"
+  export PYTHON_BACKUP_CRON_ENABLED="${PYTHON_BACKUP_CRON_ENABLED:-false}"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
+  exec blackbox-rust-api
+}
+
 run_rust_restore_worker() {
   export BLACKBOX_RUST_ROLE="restore-worker"
   export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
@@ -277,6 +285,9 @@ case "$ROLE" in
     ;;
   rust-backup-worker)
     run_rust_backup_worker
+    ;;
+  rust-backup-cron-scheduler-once)
+    run_rust_backup_cron_scheduler_once
     ;;
   rust-restore-worker)
     run_rust_restore_worker

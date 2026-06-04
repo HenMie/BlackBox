@@ -51,11 +51,15 @@ def test_parse_runtime_services_accepts_csv_and_defaults_to_auth_lane():
         "blackbox-gateway",
     ]
     assert "blackbox-rust-backup-worker" in module.ALL_RUNTIME_SERVICES
+    assert "blackbox-rust-backup-cron-scheduler-once" in module.ALL_RUNTIME_SERVICES
     assert "blackbox-rust-restore-worker" in module.ALL_RUNTIME_SERVICES
     assert module.parse_runtime_services(raw_csv="blackbox-api,blackbox-gateway") == [
         "blackbox-api",
         "blackbox-gateway",
     ]
+    assert module.parse_runtime_services(
+        raw_csv="blackbox-rust-backup-cron-scheduler-once"
+    ) == ["blackbox-rust-backup-cron-scheduler-once"]
 
 
 def test_build_runtime_images_uses_requested_namespace():
@@ -151,6 +155,10 @@ def test_runtime_target_for_service_matches_release_workflow_target_names():
     assert (
         module.runtime_target_for_service("blackbox-rust-backup-worker")
         == "rust-backup-worker-runtime"
+    )
+    assert (
+        module.runtime_target_for_service("blackbox-rust-backup-cron-scheduler-once")
+        == "rust-backup-cron-scheduler-once-runtime"
     )
     assert (
         module.runtime_target_for_service("blackbox-rust-restore-worker")

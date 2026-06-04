@@ -55,6 +55,7 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "blackbox-rust-memory-rebuild-worker:",
         "blackbox-rust-export-worker:",
         "blackbox-rust-backup-worker:",
+        "blackbox-rust-backup-cron-scheduler-once:",
     ]
     for service in required_services:
         assert service in content
@@ -69,6 +70,7 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert "BLACKBOX_RUNTIME_ROLE: rust-memory-rebuild-worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-export-worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-backup-worker" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler-once" in content
     assert "target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}" in content
     assert "target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}" in content
     assert "target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}" in content
@@ -91,6 +93,17 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "target: ${BLACKBOX_RUST_BACKUP_WORKER_BUILD_TARGET:-"
         "rust-backup-worker-runtime}" in content
     )
+    assert (
+        "target: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_BUILD_TARGET:-"
+        "rust-backup-cron-scheduler-once-runtime}" in content
+    )
+    assert 'restart: "no"' in content
+    assert 'PYTHON_BACKUP_CRON_ENABLED: "false"' in content
+    assert (
+        "image: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_IMAGE:-"
+        "chouann/blackbox-rust-backup-cron-scheduler-once:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
 
     assert "image: ${BLACKBOX_API_IMAGE:-chouann/blackbox-api:${BLACKBOX_VERSION:-latest}}" in content
     assert "image: ${BLACKBOX_GATEWAY_IMAGE:-chouann/blackbox-gateway:${BLACKBOX_VERSION:-latest}}" in content
@@ -110,6 +123,7 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert "FROM runtime-base AS rust-memory-rebuild-worker-runtime" in content
     assert "FROM runtime-base AS rust-export-worker-runtime" in content
     assert "FROM runtime-base AS rust-backup-worker-runtime" in content
+    assert "FROM runtime-base AS rust-backup-cron-scheduler-once-runtime" in content
     assert "COPY rust/crates ./crates" in content
     assert "COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json" in content
     assert "RUN cargo build --release -p blackbox-api-shell" in content
@@ -118,6 +132,7 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-rebuild-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-export-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-backup-worker"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-backup-cron-scheduler-once"' in content
 
 
 def test_entrypoint_exposes_role_specific_launch_paths():
@@ -134,6 +149,7 @@ def test_entrypoint_exposes_role_specific_launch_paths():
         "rust-memory-rebuild-worker)",
         "rust-export-worker)",
         "rust-backup-worker)",
+        "rust-backup-cron-scheduler-once)",
     ]
     for case in required_cases:
         assert case in content
@@ -145,6 +161,9 @@ def test_entrypoint_exposes_role_specific_launch_paths():
     assert 'BLACKBOX_RUST_ROLE="memory-rebuild-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="export-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="backup-worker"' in content
+    assert 'BLACKBOX_RUST_ROLE="backup-cron-scheduler-once"' in content
+    assert "run_rust_backup_cron_scheduler_once()" in content
+    assert "PYTHON_BACKUP_CRON_ENABLED" in content
     assert 'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
     assert "${AUTH_API_UPSTREAM}" in content
 
@@ -221,6 +240,8 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "each runtime service now has its own healthcheck" in content
     assert "runtime-base-plus-per-unit-target topology" in content
     assert "runtime units now have independent build targets and release tags" in content
+    assert "blackbox-rust-backup-cron-scheduler-once" in content
+    assert "one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "service-scoped `docker compose ..." in content
     assert "per-service `BLACKBOX_*_IMAGE` overrides" in normalized_content
@@ -243,6 +264,8 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     assert "blackbox-rust-memory-rebuild-worker" in content
     assert "blackbox-rust-export-worker" in content
     assert "blackbox-rust-backup-worker" in content
+    assert "blackbox-rust-backup-cron-scheduler-once" in content
+    assert "one-shot scheduler lane" in normalized_content
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
@@ -271,6 +294,7 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "blackbox-rust-memory-rebuild-worker" in content
     assert "blackbox-gateway" in content
     assert "blackbox-rust-export-worker" not in content
+    assert "blackbox-rust-backup-cron-scheduler-once" not in content
     assert "postgres" in content
     assert "redis" in content
     assert "changed container id" in content
@@ -331,6 +355,7 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "- rust-memory-rebuild-worker-runtime" in ci
     assert "- rust-export-worker-runtime" in ci
     assert "- rust-backup-worker-runtime" in ci
+    assert "- rust-backup-cron-scheduler-once-runtime" in ci
     assert "target: ${{ matrix.runtime_target }}" in ci
 
     assert "runtime_target: api-runtime" in release
@@ -343,6 +368,8 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "image_suffix: rust-export-worker" in release
     assert "runtime_target: rust-backup-worker-runtime" in release
     assert "image_suffix: rust-backup-worker" in release
+    assert "runtime_target: rust-backup-cron-scheduler-once-runtime" in release
+    assert "image_suffix: rust-backup-cron-scheduler-once" in release
     assert "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in release
     assert "target: ${{ matrix.runtime_target }}" in release
 

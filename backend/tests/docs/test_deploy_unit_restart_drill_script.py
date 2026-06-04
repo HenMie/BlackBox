@@ -38,6 +38,7 @@ def test_runtime_services_match_current_split_runtime_units():
         "blackbox-rust-restore-worker",
         "blackbox-gateway",
     ]
+    assert "blackbox-rust-backup-cron-scheduler-once" not in module.RUNTIME_SERVICES
     assert module.DEPENDENCY_SERVICES == ["postgres", "redis"]
 
 
