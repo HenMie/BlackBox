@@ -1859,13 +1859,14 @@ Run
 `python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit`
 to confirm the G007 observability/security gate stays independently
 machine-verifiable: request-id propagation and unhandled-error persistence stay
-machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, and exact
-error-report create contracts; admin audit/error-log surfaces remain bounded
-hybrid sidecars below cleanup runtime transfer; provider custom `base_url`
-validation stays public HTTPS-only, blocks localhost/private-network targets,
-rejects embedded credentials, and keeps trusted success semantics narrow; and
-credential crypto parity stays locked to AES-256-GCM with a 32-byte base64 key,
-12-byte nonce, base64(nonce+ciphertext+tag), and shared key-hint contracts.
+machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, runtime-state
+`storage_owner` shape, and exact error-report create contracts; admin
+audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime
+transfer; provider custom `base_url` validation stays public HTTPS-only,
+blocks localhost/private-network targets, rejects embedded credentials, and
+keeps trusted success semantics narrow; and credential crypto parity stays
+locked to AES-256-GCM with a 32-byte base64 key, 12-byte nonce,
+base64(nonce+ciphertext+tag), and shared key-hint contracts.
 
 This verification maps observability/security gate truth only:
 

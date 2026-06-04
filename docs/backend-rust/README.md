@@ -2161,13 +2161,14 @@ work:
    `/api` cutover, and **not** Python retirement.
 39f. `audit_backend_rust_observability_security_gate_truth.py` now makes the
    G007 observability/security gate truth executable across request-id
-   propagation and unhandled-error persistence, admin audit/error-log sidecars,
-   provider public HTTPS-only custom `base_url` validation, and AES-256-GCM
-   credential crypto parity before any route-family cutover readiness claim. It
-   ties `RequestContextMiddleware`, `ErrorLog`, exact error-report create
-   contracts, admin audit/error-log bounded hybrid routes, provider validation
-   parity fixtures, and `rust/crates/auth/src/crypto.rs` to the Phase 6
-   row-level stop-lines. This is **not** production security sign-off,
+   propagation and unhandled-error persistence, runtime-state `storage_owner`
+   shape, admin audit/error-log sidecars, provider public HTTPS-only custom
+   `base_url` validation, and AES-256-GCM credential crypto parity before any
+   route-family cutover readiness claim. It ties `RequestContextMiddleware`,
+   `ErrorLog`, exact error-report create contracts, runtime-state ownership
+   payload shape, admin audit/error-log bounded hybrid routes, provider
+   validation parity fixtures, and `rust/crates/auth/src/crypto.rs` to the
+   Phase 6 row-level stop-lines. This is **not** production security sign-off,
    **not** full provider/model/prompt/settings cutover, **not** admin/error-log
    cleanup runtime transfer, **not** broad public `/api` cutover, and **not**
    Python retirement.

@@ -16,6 +16,11 @@ ERROR_LOG_MODEL = REPO_ROOT / "backend/app/models/error_log.py"
 ERROR_REPORT_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/error_report_contracts.json"
 ERROR_REPORT_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/error_report_contracts.rs"
 RUST_PUBLIC_ERROR_REPORTS = REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
+RUST_OBSERVABILITY = REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+RUST_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+RUNTIME_OBSERVABILITY_PROBE = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/runtime_observability_probe.rs"
+)
 
 ADMIN_AUDIT_SCRIPT = REPO_ROOT / "scripts/audit_backend_rust_admin_owner_truth.py"
 ERROR_REPORT_AUDIT_SCRIPT = REPO_ROOT / "scripts/audit_backend_rust_error_report_contract_truth.py"
@@ -529,6 +534,44 @@ def audit_existing_audit_chain(
     }
 
 
+def audit_runtime_state_storage_owner_shape(
+    *,
+    rust_observability: str,
+    rust_app: str,
+    runtime_observability_probe: str,
+) -> dict[str, bool]:
+    normalized_observability = _normalize(rust_observability)
+    normalized_app = _normalize(rust_app)
+    normalized_probe = _normalize(runtime_observability_probe)
+    return {
+        "runtime_state_payload_exposes_explicit_storage_owner_field": _has_all(
+            normalized_observability,
+            "pub struct RuntimeRouteFamilyReadiness {",
+            "pub storage_owner: String,",
+            "storage_owner: contract.storage_owner,",
+            "RUNTIME_STORAGE_OWNER_MODE: &str = \"route_family_readiness.storage_owner\"",
+            "runtime_state_payload_exposes_explicit_storage_owner_field",
+            "assert_eq!(export_trigger.storage_owner, \"Python\");",
+            "assert_eq!(backup_trigger.storage_owner, \"Python\");",
+        ),
+        "runtime_state_endpoint_keeps_storage_owner_shape_live": _has_all(
+            normalized_app,
+            "async fn runtime_state_endpoint(State(state): State<AppState>) -> Json<RuntimeStatePayload>",
+            "runtime_state_payload_with_config(",
+            "route_family_readiness",
+            "backup_trigger[\"storage_owner\"]",
+            "serde_json::to_value(expected).expect(\"expected state payload should serialize\")",
+            "assert_eq!(backup_trigger[\"storage_owner\"], \"Python\");",
+        ),
+        "runtime_observability_probe_keeps_storage_owner_mode_mapped_to_route_family_readiness": _has_all(
+            normalized_probe,
+            '"storage_owner_mode": "route_family_readiness.storage_owner"',
+            '"rollback_mode": "route_family_readiness.rollback_target"',
+            "runtime_state_payload_with_config(",
+        ),
+    }
+
+
 def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme_section = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     verification_section = _section(
@@ -542,6 +585,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "`audit_backend_rust_observability_security_gate_truth.py`",
             "G007 observability/security gate truth executable",
             "request-id propagation and unhandled-error persistence",
+            "runtime-state `storage_owner` shape",
             "admin audit/error-log sidecars",
             "public HTTPS-only custom `base_url` validation",
             "AES-256-GCM credential crypto parity",
@@ -552,7 +596,8 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
         "verification_indexes_observability_security_gate_truth_command": _has_all(
             verification_normalized,
             "python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit",
-            "request-id propagation and unhandled-error persistence stay machine-verifiable",
+            "request-id propagation and unhandled-error persistence stay machine-verifiable through",
+            "runtime-state `storage_owner` shape, and exact error-report create contracts",
             "admin audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime transfer",
             "provider custom `base_url` validation stays public HTTPS-only",
             "credential crypto parity stays locked to AES-256-GCM",
@@ -661,6 +706,9 @@ def build_summary(
     error_report_fixture: dict[str, Any],
     error_report_contracts_rs: str,
     rust_public_error_reports: str,
+    rust_observability: str,
+    rust_app: str,
+    runtime_observability_probe: str,
     admin_audit_script: str,
     error_report_audit_script: str,
     provider_credentials_audit_script: str,
@@ -715,6 +763,11 @@ def build_summary(
         auth_compat_test=auth_compat_test,
         crypto_service_test=crypto_service_test,
     )
+    runtime_state_storage_owner = audit_runtime_state_storage_owner_shape(
+        rust_observability=rust_observability,
+        rust_app=rust_app,
+        runtime_observability_probe=runtime_observability_probe,
+    )
     route_boundaries = audit_route_owner_observability_security_boundaries(
         route_fixture=public_route_family_fixture,
         route_owner_manifest=route_owner_manifest,
@@ -740,6 +793,9 @@ def build_summary(
         "admin_audit_error_log_surface_ready": _ready(admin_error_log),
         "provider_base_url_security_ready": _ready(provider_security),
         "credential_crypto_parity_ready": _ready(credential_crypto),
+        "runtime_state_storage_owner_shape_ready": _ready(
+            runtime_state_storage_owner
+        ),
         "route_owner_observability_security_boundaries_ready": _ready(route_boundaries),
         "existing_audit_chain_ready": _ready(existing_chain),
         "docs_index_ready": _ready(docs_index),
@@ -754,6 +810,7 @@ def build_summary(
             stop_line["admin_audit_error_log_surface_ready"],
             stop_line["provider_base_url_security_ready"],
             stop_line["credential_crypto_parity_ready"],
+            stop_line["runtime_state_storage_owner_shape_ready"],
             stop_line["route_owner_observability_security_boundaries_ready"],
             stop_line["existing_audit_chain_ready"],
             stop_line["docs_index_ready"],
@@ -803,6 +860,7 @@ def build_summary(
             "admin_audit_error_log_surface": admin_error_log,
             "provider_base_url_security": provider_security,
             "credential_crypto_parity": credential_crypto,
+            "runtime_state_storage_owner_shape": runtime_state_storage_owner,
             "route_owner_observability_security_boundaries": route_boundaries,
             "existing_audit_chain": existing_chain,
             "docs_index": docs_index,
@@ -812,10 +870,11 @@ def build_summary(
         "stop_line": stop_line,
         "conclusion": (
             "G007 observability/security gate truth is executable: request-id "
-            "propagation and unhandled-error persistence, bounded admin audit/error-log "
-            "surfaces, public HTTPS-only provider custom base_url validation, and "
-            "AES-256-GCM credential crypto parity are machine-verifiable. This remains "
-            "a gate proof only: no production security sign-off, full provider/model/"
+            "propagation and unhandled-error persistence, runtime-state "
+            "storage_owner shape, bounded admin audit/error-log surfaces, public "
+            "HTTPS-only provider custom base_url validation, and AES-256-GCM "
+            "credential crypto parity are machine-verifiable. This remains a gate "
+            "proof only: no production security sign-off, full provider/model/"
             "prompt/settings cutover, admin/error-log cleanup runtime transfer, broad "
             "/api cutover, or Python retirement is claimed."
         ),
@@ -848,6 +907,9 @@ def main() -> int:
         error_report_fixture=_read_json(ERROR_REPORT_FIXTURE),
         error_report_contracts_rs=_read(ERROR_REPORT_CONTRACTS_RS),
         rust_public_error_reports=_read(RUST_PUBLIC_ERROR_REPORTS),
+        rust_observability=_read(RUST_OBSERVABILITY),
+        rust_app=_read(RUST_APP),
+        runtime_observability_probe=_read(RUNTIME_OBSERVABILITY_PROBE),
         admin_audit_script=_read(ADMIN_AUDIT_SCRIPT),
         error_report_audit_script=_read(ERROR_REPORT_AUDIT_SCRIPT),
         provider_credentials_audit_script=_read(PROVIDER_CREDENTIALS_AUDIT_SCRIPT),
