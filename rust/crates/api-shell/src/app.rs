@@ -4698,6 +4698,11 @@ mod tests {
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
         assert_eq!(
+            json["observability_dimensions"],
+            serde_json::to_value(runtime_observability_dimensions())
+                .expect("observability dimensions should serialize")
+        );
+        assert_eq!(
             json,
             serde_json::to_value(expected).expect("expected state payload should serialize")
         );
