@@ -4467,6 +4467,16 @@ mod tests {
         );
         assert!(memory.stop_line.contains("table_fill/all"));
         assert!(media.traffic_owner.starts_with("hybrid"));
+        assert_eq!(
+            media.gateway_surface,
+            "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; /api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+        );
+        assert_eq!(media.storage_owner, "Python");
+        assert_eq!(
+            media.rollback_target,
+            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM"
+        );
+        assert!(!media.cutover_ready);
         assert!(media.stop_line.contains("storage/artifact handoff"));
         let provider = contracts
             .iter()
