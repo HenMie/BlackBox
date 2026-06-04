@@ -4635,6 +4635,11 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json["observability_dimensions"],
+            serde_json::to_value(runtime_observability_dimensions())
+                .expect("observability dimensions should serialize")
+        );
         let route_family_readiness = json["route_family_readiness"]
             .as_array()
             .expect("route_family_readiness array");
