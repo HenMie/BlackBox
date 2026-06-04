@@ -3336,6 +3336,7 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
 impl AppState {
     #[cfg(test)]
     pub fn test_stub(ownership_mode: RuntimeMode) -> Self {
+        let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
         Self {
             ownership_mode,
             candidate_write: None,
@@ -3349,20 +3350,19 @@ impl AppState {
             provider_validation_public_https_only: true,
             openai_compat_litellm_enabled: false,
             storage_cleanup_owner_enabled: false,
-            task_queue_name: "taskiq".to_string(),
-            memory_writeback_queue_name: "rust-memory-writeback".to_string(),
-            memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
-            export_queue_name: "rust-export-artifact".to_string(),
-            backup_queue_name: "rust-backup-artifact".to_string(),
-            restore_queue_name: "rust-restore-artifact".to_string(),
-            moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
-            moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
-                .to_string(),
-            diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
-            diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
-            error_log_cleanup_queue_name: crate::ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
-            error_log_cleanup_dead_letter_queue_name:
-                crate::ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),
+            task_queue_name: default_job_queue_names.task_queue_name,
+            memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
+            memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
+            export_queue_name: default_job_queue_names.export_queue_name,
+            backup_queue_name: default_job_queue_names.backup_queue_name,
+            restore_queue_name: default_job_queue_names.restore_queue_name,
+            moments_queue_name: default_job_queue_names.moments_queue_name,
+            moments_dead_letter_queue_name: default_job_queue_names.moments_dead_letter_queue_name,
+            diary_queue_name: default_job_queue_names.diary_queue_name,
+            diary_dead_letter_queue_name: default_job_queue_names.diary_dead_letter_queue_name,
+            error_log_cleanup_queue_name: default_job_queue_names.error_log_cleanup_queue_name,
+            error_log_cleanup_dead_letter_queue_name: default_job_queue_names
+                .error_log_cleanup_dead_letter_queue_name,
             db_pool: None,
             redis_client: None,
             auth_settings: None,
