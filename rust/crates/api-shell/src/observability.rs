@@ -742,7 +742,8 @@ mod tests {
         RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
         default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
         python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
-        runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
+        runtime_observability_dimensions, runtime_route_family_readiness,
+        runtime_scheduler_metric_targets, runtime_state_payload,
     };
     use crate::config::{
         DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
@@ -959,6 +960,29 @@ mod tests {
         assert_eq!(
             RUNTIME_STORAGE_OWNER_MODE,
             "route_family_readiness.storage_owner"
+        );
+    }
+
+    #[test]
+    fn runtime_route_family_readiness_keeps_media_shadow_boundary_visible() {
+        let media = runtime_route_family_readiness()
+            .into_iter()
+            .find(|route| route.route_family == "/api/v1/media")
+            .expect("media readiness should exist");
+
+        assert_eq!(media.readiness, "shadow");
+        assert!(
+            media
+                .traffic_owner
+                .contains("metadata-list exact GET/OPTIONS -> Rust")
+        );
+        assert!(media.db_write_owner.contains("metadata-list read only"));
+        assert_eq!(media.storage_owner, "Python");
+        assert!(media.rollback_target.contains("DEFAULT_API_UPSTREAM"));
+        assert!(
+            media
+                .stop_line
+                .contains("not upload/serve/delete route ownership")
         );
     }
 
