@@ -3336,6 +3336,8 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
 impl AppState {
     #[cfg(test)]
     pub fn test_stub(ownership_mode: RuntimeMode) -> Self {
+        let default_production_config =
+            crate::observability::default_runtime_production_config_summary();
         let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
         Self {
             ownership_mode,
@@ -3344,16 +3346,13 @@ impl AppState {
             backup_job_status_lookup: None,
             export_history_lookup: None,
             backup_list_lookup: None,
-            storage_path: crate::config::DEFAULT_STORAGE_PATH.to_string(),
-            cors_origins: crate::config::DEFAULT_CORS_ORIGINS
-                .iter()
-                .map(|origin| origin.to_string())
-                .collect(),
-            max_upload_size_mb: crate::config::DEFAULT_MAX_UPLOAD_SIZE_MB,
-            provider_validation_public_https_only:
-                crate::config::DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
-            openai_compat_litellm_enabled: crate::config::DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
-            storage_cleanup_owner_enabled: crate::config::DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
+            storage_path: default_production_config.storage_path,
+            cors_origins: default_production_config.cors_origins,
+            max_upload_size_mb: default_production_config.max_upload_size_mb,
+            provider_validation_public_https_only: default_production_config
+                .provider_validation_public_https_only,
+            openai_compat_litellm_enabled: default_production_config.openai_compat_litellm_enabled,
+            storage_cleanup_owner_enabled: default_production_config.storage_cleanup_owner_enabled,
             task_queue_name: default_job_queue_names.task_queue_name,
             memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
             memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
@@ -3420,7 +3419,9 @@ mod tests {
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
     };
     use crate::config::{ApiShellConfig, ApiShellConfigParts};
-    use crate::observability::runtime_observability_dimensions;
+    use crate::observability::{
+        default_runtime_production_config_summary, runtime_observability_dimensions,
+    };
     use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -3493,11 +3494,6 @@ mod tests {
         CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec()
-    }
-
-    fn default_runtime_production_config_summary()
-    -> crate::observability::RuntimeProductionConfigSummary {
-        crate::observability::default_runtime_production_config_summary()
     }
 
     #[async_trait]
@@ -4589,8 +4585,8 @@ mod tests {
         assert_eq!(json["write_owner"], "python");
         assert_eq!(json["production_write_allowed"], false);
         assert_eq!(
-            json["production_config"]["storage_cleanup_owner_enabled"],
-            false
+            json["production_config"],
+            serde_json::json!(crate::observability::default_runtime_production_config_summary())
         );
         assert_eq!(
             json["candidate_domains"],
