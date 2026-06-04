@@ -326,7 +326,8 @@ mod tests {
     use crate::config::{DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME};
     use crate::default_runtime_job_queue_metric_names;
 
-    use super::{RuntimeJobQueueContracts, runtime_job_queue_contracts};
+    use super::runtime_job_queue_contracts;
+    use super::{RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS, RuntimeJobQueueContracts};
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -407,6 +408,18 @@ mod tests {
     #[test]
     fn runtime_job_queue_contracts_keep_restore_executor_and_scheduler_truth_explicit() {
         let contracts = runtime_job_queue_contracts();
+        assert_eq!(
+            contracts.contracts.len(),
+            RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS.len()
+        );
+        assert_eq!(
+            contracts
+                .contracts
+                .iter()
+                .map(|contract| contract.domain.as_str())
+                .collect::<Vec<_>>(),
+            RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS
+        );
 
         let lookup = |domain: &str| {
             contracts
