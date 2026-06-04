@@ -761,9 +761,10 @@ mod tests {
                 + metrics.route_family_counts.rust_owner,
             state.route_family_readiness.len()
         );
-        assert!(metrics.route_family_counts.candidate_write > 0);
-        assert!(metrics.route_family_counts.shadow > 0);
-        assert!(metrics.route_family_counts.disabled > 0);
+        assert_eq!(metrics.route_family_counts.candidate_write, 14);
+        assert_eq!(metrics.route_family_counts.shadow, 6);
+        assert_eq!(metrics.route_family_counts.disabled, 1);
+        assert_eq!(metrics.route_family_counts.rust_owner, 0);
         assert_eq!(
             metrics.job_queue_metrics.queues.len(),
             runtime_job_queue_metric_targets(&default_runtime_job_queue_metric_names()).len()
@@ -878,8 +879,9 @@ mod tests {
         assert_eq!(metrics.runtime_mode, "candidate_write");
         assert_eq!(metrics.write_owner, "hybrid");
         assert!(metrics.production_write_allowed);
-        assert!(metrics.ownership_surface_counts.rust > 0);
+        assert_eq!(metrics.ownership_surface_counts.rust, 9);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
+        assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
     }
 
     #[test]
