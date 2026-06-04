@@ -3424,6 +3424,7 @@ mod tests {
     };
     use crate::config::{ApiShellConfig, ApiShellConfigParts};
     use crate::observability::{
+        RUNTIME_JOB_QUEUE_METRICS_STOP_LINE, RUNTIME_SCHEDULER_METRICS_STOP_LINE,
         default_runtime_production_config_summary, runtime_observability_dimensions,
     };
     use crate::runtime_state_payload;
@@ -4780,6 +4781,14 @@ mod tests {
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
                 .expect("observability dimensions should serialize")
+        );
+        assert_eq!(
+            json["job_queue_metrics"]["stop_line"],
+            RUNTIME_JOB_QUEUE_METRICS_STOP_LINE
+        );
+        assert_eq!(
+            json["scheduler_metrics"]["stop_line"],
+            RUNTIME_SCHEDULER_METRICS_STOP_LINE
         );
         assert_eq!(
             json,
