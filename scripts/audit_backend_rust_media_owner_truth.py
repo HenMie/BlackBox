@@ -642,7 +642,7 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
     return {
         "media_route_family_row_keeps_shadow_noncutover_contract": (
             media_row["phase_f_batch"]
-            == "F-E/F-F media metadata-list exact exception; upload/delete/file-serving still blocked by storage/artifact handoff"
+            == "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving registration is live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
             and _has_all(
                 media_row["phase_gate"],
                 "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
