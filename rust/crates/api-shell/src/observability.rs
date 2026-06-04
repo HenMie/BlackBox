@@ -739,10 +739,17 @@ mod tests {
     use super::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-        RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
+        RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
         default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
         python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
+    };
+    use crate::config::{
+        DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
+        DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
+        DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
+        DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
     };
     use crate::config::{
         DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
@@ -881,6 +888,28 @@ mod tests {
                 .python_runtime_gates
                 .stop_line
                 .contains("do not prove containers are stopped")
+        );
+    }
+
+    #[test]
+    fn default_runtime_job_queue_metric_names_match_config_defaults() {
+        assert_eq!(
+            default_runtime_job_queue_metric_names(),
+            RuntimeJobQueueMetricNames {
+                task_queue_name: DEFAULT_TASK_QUEUE_NAME.to_string(),
+                memory_writeback_queue_name: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
+                memory_rebuild_queue_name: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
+                export_queue_name: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
+                backup_queue_name: DEFAULT_BACKUP_QUEUE_NAME.to_string(),
+                restore_queue_name: DEFAULT_RESTORE_QUEUE_NAME.to_string(),
+                moments_queue_name: DEFAULT_MOMENTS_QUEUE_NAME.to_string(),
+                moments_dead_letter_queue_name: DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME.to_string(),
+                diary_queue_name: DEFAULT_DIARY_QUEUE_NAME.to_string(),
+                diary_dead_letter_queue_name: DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME.to_string(),
+                error_log_cleanup_queue_name: DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
+                error_log_cleanup_dead_letter_queue_name:
+                    DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),
+            }
         );
     }
 
