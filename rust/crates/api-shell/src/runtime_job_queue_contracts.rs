@@ -290,6 +290,8 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
 mod tests {
     use std::{fs, path::PathBuf};
 
+    use crate::default_runtime_job_queue_metric_names;
+
     use super::{RuntimeJobQueueContracts, runtime_job_queue_contracts};
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -306,5 +308,55 @@ mod tests {
             serde_json::from_str(&raw).expect("fixture should be valid json");
 
         assert_eq!(runtime_job_queue_contracts(), contracts);
+    }
+
+    #[test]
+    fn runtime_job_queue_contracts_keep_default_metric_queue_names_aligned() {
+        let contracts = runtime_job_queue_contracts();
+        let defaults = default_runtime_job_queue_metric_names();
+
+        let lookup = |domain: &str| {
+            contracts
+                .contracts
+                .iter()
+                .find(|contract| contract.domain == domain)
+                .expect("queue contract should exist")
+                .queue
+                .as_str()
+        };
+
+        assert_eq!(
+            lookup("memory_writeback_execute"),
+            defaults.memory_writeback_queue_name
+        );
+        assert_eq!(
+            lookup("memory_rebuild_vectors"),
+            defaults.memory_rebuild_queue_name
+        );
+        assert_eq!(
+            lookup("export_artifact_execute"),
+            defaults.export_queue_name
+        );
+        assert_eq!(
+            lookup("backup_artifact_execute"),
+            defaults.backup_queue_name
+        );
+        assert_eq!(
+            lookup("restore_trigger_to_python_taskiq"),
+            defaults.task_queue_name
+        );
+        assert_eq!(
+            lookup("restore_artifact_execute"),
+            defaults.restore_queue_name
+        );
+        assert_eq!(
+            lookup("moments_publish_ai_reply"),
+            defaults.moments_queue_name
+        );
+        assert_eq!(lookup("diary_generation"), defaults.diary_queue_name);
+        assert_eq!(
+            lookup("maintenance_error_log_cleanup"),
+            defaults.error_log_cleanup_queue_name
+        );
     }
 }
