@@ -735,8 +735,8 @@ mod tests {
     use super::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-        default_runtime_job_queue_metric_names, python_runtime_gate_targets,
-        runtime_job_queue_metric_targets, runtime_metrics_payload,
+        RuntimeObservabilityDimensions, default_runtime_job_queue_metric_names,
+        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
     };
     use crate::{
@@ -881,19 +881,16 @@ mod tests {
 
     #[test]
     fn runtime_observability_dimensions_are_centralized_truth() {
-        let dimensions = runtime_observability_dimensions();
-
-        assert_eq!(dimensions.route_owner_mode, RUNTIME_ROUTE_OWNER_MODE);
-        assert_eq!(dimensions.job_owner_mode, RUNTIME_JOB_OWNER_MODE);
         assert_eq!(
-            dimensions.scheduler_owner_mode,
-            RUNTIME_SCHEDULER_OWNER_MODE
-        );
-        assert_eq!(dimensions.storage_owner_mode, RUNTIME_STORAGE_OWNER_MODE);
-        assert_eq!(dimensions.rollback_mode, RUNTIME_ROLLBACK_MODE);
-        assert_eq!(
-            dimensions.python_fallback_usage,
-            RUNTIME_PYTHON_FALLBACK_USAGE
+            runtime_observability_dimensions(),
+            RuntimeObservabilityDimensions {
+                route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+                job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+                scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+                storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+                rollback_mode: RUNTIME_ROLLBACK_MODE,
+                python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+            }
         );
     }
 }
