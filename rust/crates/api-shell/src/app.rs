@@ -5129,6 +5129,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_registers_public_media_residual_ownership_guard_routes() {
+        let media_id = "00000000-0000-0000-0000-000000000a01";
+        for (method, path) in [
+            (Method::POST, "/api/v1/media/upload".to_string()),
+            (Method::DELETE, format!("/api/v1/media/{media_id}")),
+        ] {
+            let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+            let response = app
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("content-type", "application/json")
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+            let bytes = to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes");
+            let json: Value = serde_json::from_slice(&bytes).expect("json body");
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "current_owner": "python",
+                    "detail": "Media upload/delete/file-serving remains Python-owned for /api/v1/media",
+                    "non_claims": [
+                        "not media upload route ownership",
+                        "not media delete route ownership",
+                        "not unauthenticated file-serving handoff",
+                        "not generated-image storage ownership transfer",
+                        "not storage/artifact ownership handoff",
+                        "not broad public /api cutover",
+                        "not Python retirement"
+                    ],
+                    "required_gates": [
+                        "media upload route-owner transfer",
+                        "media delete route-owner transfer",
+                        "unauthenticated file-serving handoff approval",
+                        "generated-image storage owner transfer",
+                        "storage/artifact owner transfer",
+                        "route-owner approval",
+                        "storage-migration approval",
+                        "shadow-review approval"
+                    ],
+                    "rollback_target": "DEFAULT_API_UPSTREAM / Python media router",
+                    "rust_route_scope": "guard-only for residual public media upload/delete and owner-evidence for Rust file-serving capability; no multipart parser ownership, public upload DB write ownership, public delete ownership, generated-image storage ownership, storage/artifact handoff, or route-family cutover"
+                })
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn router_registers_public_diary_and_moments_read_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000b01";
         let moment_id = "00000000-0000-0000-0000-000000000b02";

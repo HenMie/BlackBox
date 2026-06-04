@@ -370,7 +370,7 @@ pub fn delete_media_file(
     })
 }
 
-fn resolve_existing_media_storage_path(
+pub fn resolve_existing_media_storage_path(
     storage_root: &Path,
     relative_path: &str,
 ) -> Result<Option<PathBuf>, MediaFileError> {

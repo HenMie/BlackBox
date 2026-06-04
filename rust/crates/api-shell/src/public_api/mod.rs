@@ -185,7 +185,11 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(memory::list_table_fill_schemes),
         )
         .route("/api/v1/media", get(media::list_media_assets))
-        .route("/api/v1/media/{media_id}", get(media::lookup_media_asset))
+        .route("/api/v1/media/upload", post(media::upload_ownership_guard))
+        .route(
+            "/api/v1/media/{media_id}",
+            get(media::serve_media_file).delete(media::delete_ownership_guard),
+        )
         .route("/api/v1/diary", get(diary::get_diary_by_date))
         .route("/api/v1/diary/list", get(diary::list_diary_entries))
         .route("/api/v1/diary/dates", get(diary::list_diary_dates))
