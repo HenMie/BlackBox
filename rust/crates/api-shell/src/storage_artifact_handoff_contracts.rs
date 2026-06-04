@@ -95,4 +95,58 @@ mod tests {
 
         assert_eq!(storage_artifact_handoff_contracts(), contracts);
     }
+
+    #[test]
+    fn storage_artifact_handoff_contracts_keep_media_and_cleanup_python_owned() {
+        let contracts = storage_artifact_handoff_contracts();
+        let lookup = |domain: &str| {
+            contracts
+                .contracts
+                .iter()
+                .find(|contract| contract.domain == domain)
+                .expect("storage artifact contract should exist")
+        };
+
+        let media = lookup("upload_media_generated_image");
+        assert_eq!(media.artifact_class, "uploads/media/generated images");
+        assert!(
+            media
+                .current_owner
+                .contains("Python-mounted /api/v1/media route")
+        );
+        assert!(
+            media
+                .rust_landed_scope
+                .contains("MediaAsset create/delete/list/lookup")
+        );
+        assert!(
+            media
+                .python_owned_stop_line
+                .contains("generated-image storage")
+        );
+        assert!(
+            media
+                .python_owned_stop_line
+                .contains("MediaAsset/MessageMedia route-family ownership")
+        );
+        assert!(!media.handoff_ready);
+
+        let cleanup = lookup("cleanup_authority");
+        assert_eq!(
+            cleanup.current_owner,
+            "Python cleanup authority; Rust cleanup/retention primitives and mount scaffolds are preparation context only"
+        );
+        assert!(
+            cleanup
+                .rust_landed_scope
+                .contains("candidate-write-gated retention-execute route")
+        );
+        assert!(cleanup.python_owned_stop_line.contains("current authority"));
+        assert!(
+            cleanup
+                .required_missing_gates
+                .contains(&"external_storage_signoff_verdict".to_string())
+        );
+        assert!(!cleanup.handoff_ready);
+    }
 }
