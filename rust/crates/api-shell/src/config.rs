@@ -2,6 +2,46 @@ use std::path::Path;
 
 use blackbox_runtime_kernel::{ConfigError, RuntimeMode};
 
+pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
+pub const DEFAULT_RUNTIME_MODE: &str = "shadow";
+pub const DEFAULT_DATABASE_URL: &str =
+    "postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox";
+pub const DEFAULT_REDIS_URL: &str = "redis://localhost:6379/0";
+pub const DEFAULT_STORAGE_PATH: &str = "/app/storage";
+pub const DEFAULT_CORS_ORIGINS_RAW: &str = "http://localhost:3000";
+pub const DEFAULT_CORS_ORIGINS: [&str; 1] = [DEFAULT_CORS_ORIGINS_RAW];
+pub const DEFAULT_MAX_UPLOAD_SIZE_MB_RAW: &str = "50";
+pub const DEFAULT_MAX_UPLOAD_SIZE_MB: u32 = 50;
+pub const DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED_RAW: &str = "false";
+pub const DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED: bool = false;
+pub const DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED_RAW: &str = "false";
+pub const DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED: bool = false;
+pub const DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY_RAW: &str = "true";
+pub const DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY: bool = true;
+pub const DEFAULT_TASK_QUEUE_NAME: &str = "taskiq";
+pub const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";
+pub const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
+pub const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
+pub const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
+pub const DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact";
+pub const DEFAULT_MOMENTS_QUEUE_NAME: &str = "rust-moments-worker";
+pub const DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME: &str = "rust-moments-worker-dead-letter";
+pub const DEFAULT_DIARY_QUEUE_NAME: &str = "rust-diary-worker";
+pub const DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME: &str = "rust-diary-worker-dead-letter";
+pub const DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME: &str = "rust-maintenance-error-log-cleanup";
+pub const DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME: &str =
+    "rust-maintenance-error-log-cleanup-dead-letter";
+pub const DEFAULT_SECRET_KEY: &str = "change-me-in-production";
+pub const DEFAULT_JWT_ALGORITHM: &str = "HS256";
+pub const DEFAULT_JWT_ACCESS_TTL_MINUTES_RAW: &str = "15";
+pub const DEFAULT_JWT_ACCESS_TTL_MINUTES: i64 = 15;
+pub const DEFAULT_JWT_REFRESH_TTL_DAYS_RAW: &str = "7";
+pub const DEFAULT_JWT_REFRESH_TTL_DAYS: i64 = 7;
+pub const DEFAULT_BCRYPT_COST_RAW: &str = "12";
+pub const DEFAULT_BCRYPT_COST: u32 = 12;
+pub const DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED_RAW: &str = "false";
+pub const DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED: bool = false;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeOwnershipMode {
     Disabled,
@@ -113,10 +153,10 @@ impl ApiShellConfig {
         let bind_addr = parts
             .bind_addr
             .map(str::to_owned)
-            .unwrap_or_else(|| "127.0.0.1:8080".to_string());
+            .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string());
         let ownership_mode = match parts
             .runtime_mode
-            .unwrap_or("shadow")
+            .unwrap_or(DEFAULT_RUNTIME_MODE)
             .to_ascii_lowercase()
             .as_str()
         {
@@ -130,36 +170,38 @@ impl ApiShellConfig {
                 ));
             }
         };
-        let database_url = normalize_database_url(
-            parts
-                .database_url
-                .unwrap_or("postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"),
-        )?;
-        let redis_url = required_non_empty(
-            "REDIS_URL",
-            parts.redis_url.unwrap_or("redis://localhost:6379/0"),
-        )?
-        .to_string();
-        let storage_path = normalize_storage_path(parts.storage_path.unwrap_or("/app/storage"))?;
+        let database_url =
+            normalize_database_url(parts.database_url.unwrap_or(DEFAULT_DATABASE_URL))?;
+        let redis_url =
+            required_non_empty("REDIS_URL", parts.redis_url.unwrap_or(DEFAULT_REDIS_URL))?
+                .to_string();
+        let storage_path =
+            normalize_storage_path(parts.storage_path.unwrap_or(DEFAULT_STORAGE_PATH))?;
         let cors_origins =
-            parse_cors_origins(parts.cors_origins.unwrap_or("http://localhost:3000"))?;
+            parse_cors_origins(parts.cors_origins.unwrap_or(DEFAULT_CORS_ORIGINS_RAW))?;
         let max_upload_size_mb = parse_positive_u32(
             "MAX_UPLOAD_SIZE_MB",
-            parts.max_upload_size_mb.unwrap_or("50"),
+            parts
+                .max_upload_size_mb
+                .unwrap_or(DEFAULT_MAX_UPLOAD_SIZE_MB_RAW),
         )?;
         let storage_cleanup_owner_enabled = parse_bool(
             "RUST_STORAGE_CLEANUP_OWNER_ENABLED",
-            parts.storage_cleanup_owner_enabled.unwrap_or("false"),
+            parts
+                .storage_cleanup_owner_enabled
+                .unwrap_or(DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED_RAW),
         )?;
         let rust_restore_executor_enabled = parse_bool(
             "RUST_RESTORE_EXECUTOR_ENABLED",
-            parts.rust_restore_executor_enabled.unwrap_or("false"),
+            parts
+                .rust_restore_executor_enabled
+                .unwrap_or(DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED_RAW),
         )?;
         let provider_validation_public_https_only = parse_bool(
             "PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY",
             parts
                 .provider_validation_public_https_only
-                .unwrap_or("true"),
+                .unwrap_or(DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY_RAW),
         )?;
         let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
         let task_queue_name = parts
@@ -210,21 +252,27 @@ impl ApiShellConfig {
             .error_log_cleanup_dead_letter_queue_name
             .map(str::to_owned)
             .unwrap_or(default_job_queue_names.error_log_cleanup_dead_letter_queue_name);
-        let secret_key = required_non_empty(
-            "SECRET_KEY",
-            parts.secret_key.unwrap_or("change-me-in-production"),
-        )?
-        .to_string();
-        let jwt_algorithm = parse_jwt_algorithm(parts.jwt_algorithm.unwrap_or("HS256"))?;
+        let secret_key =
+            required_non_empty("SECRET_KEY", parts.secret_key.unwrap_or(DEFAULT_SECRET_KEY))?
+                .to_string();
+        let jwt_algorithm =
+            parse_jwt_algorithm(parts.jwt_algorithm.unwrap_or(DEFAULT_JWT_ALGORITHM))?;
         let access_ttl_minutes = parse_positive_i64(
             "JWT_ACCESS_TTL_MINUTES",
-            parts.jwt_access_ttl_minutes.unwrap_or("15"),
+            parts
+                .jwt_access_ttl_minutes
+                .unwrap_or(DEFAULT_JWT_ACCESS_TTL_MINUTES_RAW),
         )?;
         let refresh_ttl_days = parse_positive_i64(
             "JWT_REFRESH_TTL_DAYS",
-            parts.jwt_refresh_ttl_days.unwrap_or("7"),
+            parts
+                .jwt_refresh_ttl_days
+                .unwrap_or(DEFAULT_JWT_REFRESH_TTL_DAYS_RAW),
         )?;
-        let bcrypt_cost = parse_positive_u32("BCRYPT_COST", parts.bcrypt_cost.unwrap_or("12"))?;
+        let bcrypt_cost = parse_positive_u32(
+            "BCRYPT_COST",
+            parts.bcrypt_cost.unwrap_or(DEFAULT_BCRYPT_COST_RAW),
+        )?;
         let encryption_key_b64 = match parts.encryption_key {
             Some(raw) if !raw.trim().is_empty() => {
                 blackbox_auth::validate_encryption_key(raw.trim()).map_err(|_| {
@@ -241,7 +289,9 @@ impl ApiShellConfig {
         };
         let openai_compat_litellm_enabled = parse_bool(
             "OPENAI_COMPAT_LITELLM_ENABLED",
-            parts.openai_compat_litellm_enabled.unwrap_or("false"),
+            parts
+                .openai_compat_litellm_enabled
+                .unwrap_or(DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED_RAW),
         )?;
 
         Ok(Self {

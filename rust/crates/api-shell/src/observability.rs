@@ -4,6 +4,16 @@ use serde::Serialize;
 use crate::{
     BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
     PublicRouteFamilyMigrationContract, RuntimeDomainOwnershipSurface,
+    config::{
+        DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_CORS_ORIGINS, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_DIARY_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME, DEFAULT_EXPORT_QUEUE_NAME,
+        DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
+        DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+        DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RESTORE_QUEUE_NAME,
+        DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH, DEFAULT_TASK_QUEUE_NAME,
+    },
     public_route_family_migration_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner,
 };
@@ -182,14 +192,17 @@ fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary
     RuntimeProductionConfigSummary {
         database_configured: false,
         redis_configured: false,
-        storage_path: "/app/storage".to_string(),
-        cors_origins: vec!["http://localhost:3000".to_string()],
-        max_upload_size_mb: 50,
-        storage_cleanup_owner_enabled: false,
+        storage_path: DEFAULT_STORAGE_PATH.to_string(),
+        cors_origins: DEFAULT_CORS_ORIGINS
+            .iter()
+            .map(|origin| origin.to_string())
+            .collect(),
+        max_upload_size_mb: DEFAULT_MAX_UPLOAD_SIZE_MB,
+        storage_cleanup_owner_enabled: DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
         auth_secret_configured: false,
         encryption_key_configured: false,
-        provider_validation_public_https_only: true,
-        openai_compat_litellm_enabled: false,
+        provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+        openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
     }
 }
 
@@ -294,18 +307,18 @@ pub fn runtime_metrics_payload_with_runtime_gates(
 
 pub fn default_runtime_job_queue_metric_names() -> RuntimeJobQueueMetricNames {
     RuntimeJobQueueMetricNames {
-        task_queue_name: "taskiq".to_string(),
-        memory_writeback_queue_name: "rust-memory-writeback".to_string(),
-        memory_rebuild_queue_name: "rust-memory-rebuild".to_string(),
-        export_queue_name: "rust-export-artifact".to_string(),
-        backup_queue_name: "rust-backup-artifact".to_string(),
-        restore_queue_name: "rust-restore-artifact".to_string(),
-        moments_queue_name: crate::MOMENTS_WORKER_QUEUE_NAME.to_string(),
-        moments_dead_letter_queue_name: crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
-        diary_queue_name: crate::DIARY_WORKER_QUEUE_NAME.to_string(),
-        diary_dead_letter_queue_name: crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
-        error_log_cleanup_queue_name: "rust-maintenance-error-log-cleanup".to_string(),
-        error_log_cleanup_dead_letter_queue_name: "rust-maintenance-error-log-cleanup-dead-letter"
+        task_queue_name: DEFAULT_TASK_QUEUE_NAME.to_string(),
+        memory_writeback_queue_name: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
+        memory_rebuild_queue_name: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
+        export_queue_name: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
+        backup_queue_name: DEFAULT_BACKUP_QUEUE_NAME.to_string(),
+        restore_queue_name: DEFAULT_RESTORE_QUEUE_NAME.to_string(),
+        moments_queue_name: DEFAULT_MOMENTS_QUEUE_NAME.to_string(),
+        moments_dead_letter_queue_name: DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME.to_string(),
+        diary_queue_name: DEFAULT_DIARY_QUEUE_NAME.to_string(),
+        diary_dead_letter_queue_name: DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME.to_string(),
+        error_log_cleanup_queue_name: DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
+        error_log_cleanup_dead_letter_queue_name: DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
             .to_string(),
     }
 }
@@ -713,7 +726,11 @@ fn route_family_readiness_flag(contract: &PublicRouteFamilyMigrationContract) ->
 mod tests {
     use blackbox_runtime_kernel::RuntimeMode;
 
-    use super::{runtime_metrics_payload, runtime_state_payload};
+    use super::{
+        default_runtime_job_queue_metric_names, python_runtime_gate_targets,
+        runtime_job_queue_metric_targets, runtime_metrics_payload,
+        runtime_scheduler_metric_targets, runtime_state_payload,
+    };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
     };
@@ -736,7 +753,10 @@ mod tests {
         assert!(metrics.route_family_counts.candidate_write > 0);
         assert!(metrics.route_family_counts.shadow > 0);
         assert!(metrics.route_family_counts.disabled > 0);
-        assert_eq!(metrics.job_queue_metrics.queues.len(), 10);
+        assert_eq!(
+            metrics.job_queue_metrics.queues.len(),
+            runtime_job_queue_metric_targets(&default_runtime_job_queue_metric_names()).len()
+        );
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "python_taskiq_shared"
                 && queue.queue_name == "taskiq"
@@ -774,7 +794,10 @@ mod tests {
                 .stop_line
                 .contains("do not prove Python TaskIQ shutdown")
         );
-        assert_eq!(metrics.scheduler_metrics.scheduler_domains.len(), 3);
+        assert_eq!(
+            metrics.scheduler_metrics.scheduler_domains.len(),
+            runtime_scheduler_metric_targets().len()
+        );
         assert!(
             metrics
                 .scheduler_metrics
@@ -814,7 +837,10 @@ mod tests {
                 .stop_line
                 .contains("do not prove Python TaskIQ scheduler shutdown")
         );
-        assert_eq!(metrics.python_runtime_gates.gates.len(), 15);
+        assert_eq!(
+            metrics.python_runtime_gates.gates.len(),
+            python_runtime_gate_targets().len()
+        );
         assert!(metrics.python_runtime_gates.gates.iter().any(|gate| {
             gate.gate == "PYTHON_RESTORE_WORKER_ENABLED"
                 && gate.domain == "restore_artifact_execute"
