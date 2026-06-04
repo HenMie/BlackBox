@@ -602,7 +602,17 @@ mod tests {
         assert_eq!(output["runtime_mode"], "shadow");
         assert_eq!(output["write_owner"], "python");
         assert!(output.get("production_config").is_some());
-        assert!(output.get("observability_dimensions").is_some());
+        assert_eq!(
+            output["observability_dimensions"],
+            serde_json::json!({
+                "route_owner_mode": "runtime_mode",
+                "job_owner_mode": "ownership_surfaces.owner",
+                "scheduler_owner_mode": "ownership_surfaces.scheduler_owner",
+                "storage_owner_mode": "route_family_readiness.db_write_owner_and_stop_line",
+                "rollback_mode": "route_family_readiness.rollback_target",
+                "python_fallback_usage": "write_owner_and_rollback_target",
+            })
+        );
         assert!(output.get("metrics").is_none());
     }
 
