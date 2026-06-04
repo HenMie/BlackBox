@@ -7,6 +7,15 @@ use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+const REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT: &str = r#"
+local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
+if removed == 0 then
+    return 0
+end
+redis.call("LPUSH", KEYS[2], ARGV[2])
+return removed
+"#;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueNames {
     pub ready_queue_name: String,
@@ -50,10 +59,14 @@ pub enum RedisReliableQueueError {
     EmptyQueueName,
     #[error("reliable queue processing key must not be empty")]
     EmptyProcessingKey,
+    #[error("reliable queue lease state does not match a claim payload")]
+    InvalidLeaseState,
     #[error("reliable queue message id does not match ack id")]
     AckMessageMismatch,
     #[error("reliable queue processing key does not match ack key")]
     AckProcessingKeyMismatch,
+    #[error("reliable queue processing entry was not found")]
+    ProcessingEntryNotFound,
     #[error(transparent)]
     Redis(#[from] redis::RedisError),
     #[error(transparent)]
@@ -115,14 +128,7 @@ impl RedisReliableQueueStore {
         ack: &ReliableQueueAck,
     ) -> Result<i64, RedisReliableQueueError> {
         validate_ack_matches_lease(lease, ack)?;
-        let payload = serde_json::to_string(&lease.message)?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        Ok(redis::cmd("LREM")
-            .arg(&self.names.processing_queue_name)
-            .arg(1)
-            .arg(payload)
-            .query_async(&mut conn)
-            .await?)
+        self.remove_processing_message(lease).await
     }
 
     pub async fn record_failure(
@@ -132,6 +138,7 @@ impl RedisReliableQueueStore {
         now_epoch_ms: i64,
         retry_delay_ms: i64,
     ) -> Result<RedisReliableQueueFailurePlan, RedisReliableQueueError> {
+        let processing_payload = serialized_processing_message_for_lease(&lease)?;
         let plan = build_redis_reliable_queue_failure_plan(
             &self.names,
             lease,
@@ -139,20 +146,63 @@ impl RedisReliableQueueStore {
             now_epoch_ms,
             retry_delay_ms,
         )?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
         match &plan {
             RedisReliableQueueFailurePlan::Retry(retry) => {
-                let _: i64 = conn
-                    .lpush(&retry.queue_name, retry.serialized_message.clone())
-                    .await?;
+                self.remove_processing_message_and_enqueue(
+                    &processing_payload,
+                    &retry.queue_name,
+                    &retry.serialized_message,
+                )
+                .await?;
             }
             RedisReliableQueueFailurePlan::DeadLetter(dead) => {
-                let _: i64 = conn
-                    .lpush(&dead.queue_name, dead.serialized_dead_letter.clone())
-                    .await?;
+                self.remove_processing_message_and_enqueue(
+                    &processing_payload,
+                    &dead.queue_name,
+                    &dead.serialized_dead_letter,
+                )
+                .await?;
             }
         }
         Ok(plan)
+    }
+
+    async fn remove_processing_message(
+        &self,
+        lease: &ReliableQueueLease,
+    ) -> Result<i64, RedisReliableQueueError> {
+        let payload = serialized_processing_message_for_lease(lease)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let removed: i64 = redis::cmd("LREM")
+            .arg(&self.names.processing_queue_name)
+            .arg(1)
+            .arg(payload)
+            .query_async(&mut conn)
+            .await?;
+        if removed == 0 {
+            return Err(RedisReliableQueueError::ProcessingEntryNotFound);
+        }
+        Ok(removed)
+    }
+
+    async fn remove_processing_message_and_enqueue(
+        &self,
+        processing_payload: &str,
+        target_queue_name: &str,
+        target_payload: &str,
+    ) -> Result<i64, RedisReliableQueueError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT)
+            .key(&self.names.processing_queue_name)
+            .key(target_queue_name)
+            .arg(processing_payload)
+            .arg(target_payload)
+            .invoke_async(&mut conn)
+            .await?;
+        if removed == 0 {
+            return Err(RedisReliableQueueError::ProcessingEntryNotFound);
+        }
+        Ok(removed)
     }
 }
 
@@ -266,6 +316,17 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
     Ok(())
 }
 
+fn serialized_processing_message_for_lease(
+    lease: &ReliableQueueLease,
+) -> Result<String, RedisReliableQueueError> {
+    let mut message = lease.message.clone();
+    message.attempts = message
+        .attempts
+        .checked_sub(1)
+        .ok_or(RedisReliableQueueError::InvalidLeaseState)?;
+    Ok(serde_json::to_string(&message)?)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -273,7 +334,8 @@ mod tests {
     use super::{
         RedisReliableQueueError, RedisReliableQueueFailurePlan, build_redis_reliable_queue_ack,
         build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
-        default_redis_reliable_queue_names, validate_ack_matches_lease,
+        default_redis_reliable_queue_names, serialized_processing_message_for_lease,
+        validate_ack_matches_lease,
     };
     use crate::reliable_queue::{build_reliable_queue_message, claim_reliable_queue_message};
 
@@ -347,6 +409,26 @@ mod tests {
             validate_ack_matches_lease(&other, &ack),
             Err(RedisReliableQueueError::AckProcessingKeyMismatch)
         ));
+    }
+
+    #[test]
+    fn reliable_queue_redis_reconstructs_processing_payload_from_lease() {
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:456",
+            json!({"job_id":"456"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let serialized = serde_json::to_string(&message).expect("message should serialize");
+        let lease = claim_reliable_queue_message(message, "export-worker-1", 1000, 10_000);
+
+        let reconstructed =
+            serialized_processing_message_for_lease(&lease).expect("lease should reconstruct");
+
+        assert_eq!(reconstructed, serialized);
     }
 
     #[test]
