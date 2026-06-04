@@ -1,6 +1,16 @@
 use serde::{Deserialize, Serialize};
 
 pub const WORKER_OWNER_FLIP_GUARD_STOP_LINE: &str = "Worker owner-flip guard is Phase 2 prep only: it turns Rust worker readiness, reliable queue or visibility-timeout readiness, retry/dead-letter policy, Python old-consumer shutdown, queue drain observation, no-dual-consumer evidence, status closeout parity, in-flight rollback policy, and rollback-target verification into an explicit decision gate before any Rust worker owner adoption; it does not stop Python workers, drain queues, switch dequeue roles, wire the reliable-queue adapter to production, execute jobs, transfer storage/artifact or auto-generation ownership, or retire Python.";
+pub const SUPPORTED_WORKER_OWNER_FLIP_DOMAINS: [&str; 8] = [
+    "memory_writeback_finalize",
+    "memory_rebuild_table_fill_all",
+    "export_artifact_execute",
+    "backup_artifact_execute",
+    "restore_executor",
+    "maintenance_error_log_cleanup",
+    "moments_publish_ai_reply",
+    "diary_generation",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkerOwnerFlipGuardInput {
@@ -72,24 +82,14 @@ pub fn evaluate_worker_owner_flip_guard(
 }
 
 fn is_supported_worker_domain(domain: &str) -> bool {
-    matches!(
-        domain,
-        "memory_writeback_finalize"
-            | "memory_rebuild_table_fill_all"
-            | "export_artifact_execute"
-            | "backup_artifact_execute"
-            | "restore_executor"
-            | "maintenance_error_log_cleanup"
-            | "moments_publish_ai_reply"
-            | "diary_generation"
-    )
+    SUPPORTED_WORKER_OWNER_FLIP_DOMAINS.contains(&domain)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        WORKER_OWNER_FLIP_GUARD_STOP_LINE, WorkerOwnerFlipGuardInput,
-        evaluate_worker_owner_flip_guard,
+        SUPPORTED_WORKER_OWNER_FLIP_DOMAINS, WORKER_OWNER_FLIP_GUARD_STOP_LINE,
+        WorkerOwnerFlipGuardInput, evaluate_worker_owner_flip_guard,
     };
 
     fn ready_input(domain: &str) -> WorkerOwnerFlipGuardInput {
@@ -148,16 +148,20 @@ mod tests {
 
     #[test]
     fn worker_owner_flip_guard_allows_only_when_every_domain_gate_is_present() {
-        for domain in [
-            "memory_writeback_finalize",
-            "memory_rebuild_table_fill_all",
-            "export_artifact_execute",
-            "backup_artifact_execute",
-            "restore_executor",
-            "maintenance_error_log_cleanup",
-            "moments_publish_ai_reply",
-            "diary_generation",
-        ] {
+        assert_eq!(
+            SUPPORTED_WORKER_OWNER_FLIP_DOMAINS,
+            [
+                "memory_writeback_finalize",
+                "memory_rebuild_table_fill_all",
+                "export_artifact_execute",
+                "backup_artifact_execute",
+                "restore_executor",
+                "maintenance_error_log_cleanup",
+                "moments_publish_ai_reply",
+                "diary_generation",
+            ]
+        );
+        for domain in SUPPORTED_WORKER_OWNER_FLIP_DOMAINS {
             let decision = evaluate_worker_owner_flip_guard(ready_input(domain));
 
             assert!(decision.rust_worker_owner_flip_allowed);
