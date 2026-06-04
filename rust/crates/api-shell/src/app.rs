@@ -4645,6 +4645,15 @@ mod tests {
             7,
         ));
         state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
+        state.db_pool = Some(
+            sqlx::postgres::PgPoolOptions::new()
+                .max_connections(1)
+                .connect_lazy("postgres://blackbox:blackbox@localhost:5432/blackbox")
+                .expect("db pool should build lazily"),
+        );
+        state.redis_client = Some(
+            redis::Client::open("redis://localhost:6379/0").expect("redis client should build"),
+        );
 
         let app = build_router(state);
         let response = app
@@ -4677,6 +4686,8 @@ mod tests {
             json["production_config"]["storage_cleanup_owner_enabled"],
             true
         );
+        assert_eq!(json["production_config"]["database_configured"], true);
+        assert_eq!(json["production_config"]["redis_configured"], true);
         assert_eq!(
             json["production_config"]["provider_validation_public_https_only"],
             false
