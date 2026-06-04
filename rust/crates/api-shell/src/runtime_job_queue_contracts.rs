@@ -441,6 +441,12 @@ mod tests {
             "python TaskIQ restore worker"
         );
         assert_eq!(
+            restore_trigger.idempotency_key,
+            "TaskIQ task payload with user_id + filename; Rust executor candidate uses job_id + filename only when explicitly enabled"
+        );
+        assert_eq!(restore_trigger.visibility_timeout, "TaskIQ/Redis semantics");
+        assert_eq!(restore_trigger.dead_letter, "not proven in Rust runtime");
+        assert_eq!(
             restore_trigger.rollback_target,
             "Python POST /api/v1/data/restore router and restore_user_task"
         );
@@ -470,6 +476,15 @@ mod tests {
             restore_executor.status_owner,
             "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue"
         );
+        assert_eq!(restore_executor.idempotency_key, "job_id + filename");
+        assert_eq!(
+            restore_executor.visibility_timeout,
+            "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented"
+        );
+        assert_eq!(
+            restore_executor.dead_letter,
+            "rust-restore-artifact-dead-letter receives failed envelopes after 3 attempts; restore storage/artifact handoff and live rollback are still not proven"
+        );
         assert_eq!(
             restore_executor.rollback_target,
             "Python restore_user_task and Python POST /api/v1/data/restore router"
@@ -490,6 +505,18 @@ mod tests {
             scheduler_domains
                 .rollback_target
                 .contains("Python TaskIQ scheduler")
+        );
+        assert_eq!(
+            scheduler_domains.idempotency_key,
+            "domain-specific Python guards; Rust scheduler lock scaffold exists but no production leader-election key is wired yet"
+        );
+        assert_eq!(
+            scheduler_domains.visibility_timeout,
+            "TaskIQ/Redis semantics"
+        );
+        assert_eq!(
+            scheduler_domains.dead_letter,
+            "not proven in Rust scheduler"
         );
     }
 }
