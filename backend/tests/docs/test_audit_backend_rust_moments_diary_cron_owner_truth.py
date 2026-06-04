@@ -474,8 +474,8 @@ def test_scheduler_owner_flip_guard_missing_diary_domain_fails_audit():
     summary = _summary(
         module,
         scheduler_owner_flip_guard=guard.replace(
-            '"backup_cron" | "moments_cron" | "diary_cron"',
-            '"backup_cron" | "moments_cron"',
+            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS.contains(&domain)",
+            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS.contains(&removed_domain)",
             1,
         ),
     )
