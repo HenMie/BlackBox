@@ -3344,12 +3344,16 @@ impl AppState {
             backup_job_status_lookup: None,
             export_history_lookup: None,
             backup_list_lookup: None,
-            storage_path: "/app/storage".to_string(),
-            cors_origins: vec!["http://localhost:3000".to_string()],
-            max_upload_size_mb: 50,
-            provider_validation_public_https_only: true,
-            openai_compat_litellm_enabled: false,
-            storage_cleanup_owner_enabled: false,
+            storage_path: crate::config::DEFAULT_STORAGE_PATH.to_string(),
+            cors_origins: crate::config::DEFAULT_CORS_ORIGINS
+                .iter()
+                .map(|origin| origin.to_string())
+                .collect(),
+            max_upload_size_mb: crate::config::DEFAULT_MAX_UPLOAD_SIZE_MB,
+            provider_validation_public_https_only:
+                crate::config::DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+            openai_compat_litellm_enabled: crate::config::DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+            storage_cleanup_owner_enabled: crate::config::DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
             task_queue_name: default_job_queue_names.task_queue_name,
             memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
             memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
@@ -3415,7 +3419,11 @@ mod tests {
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
     };
-    use crate::config::{ApiShellConfig, ApiShellConfigParts};
+    use crate::config::{
+        ApiShellConfig, ApiShellConfigParts, DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB,
+        DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+        DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
+    };
     use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -4124,21 +4132,34 @@ mod tests {
         assert_eq!(payload.runtime_mode, "shadow");
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
-        assert!(!payload.production_config.storage_cleanup_owner_enabled);
-        assert_eq!(payload.production_config.storage_path, "/app/storage");
+        assert_eq!(
+            payload.production_config.storage_cleanup_owner_enabled,
+            DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED
+        );
+        assert_eq!(payload.production_config.storage_path, DEFAULT_STORAGE_PATH);
         assert_eq!(
             payload.production_config.cors_origins,
-            vec!["http://localhost:3000".to_string()]
+            DEFAULT_CORS_ORIGINS
+                .iter()
+                .map(|origin| origin.to_string())
+                .collect::<Vec<_>>()
         );
-        assert_eq!(payload.production_config.max_upload_size_mb, 50);
+        assert_eq!(
+            payload.production_config.max_upload_size_mb,
+            DEFAULT_MAX_UPLOAD_SIZE_MB
+        );
         assert!(!payload.production_config.auth_secret_configured);
         assert!(!payload.production_config.encryption_key_configured);
-        assert!(
+        assert_eq!(
             payload
                 .production_config
-                .provider_validation_public_https_only
+                .provider_validation_public_https_only,
+            DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY
         );
-        assert!(!payload.production_config.openai_compat_litellm_enabled);
+        assert_eq!(
+            payload.production_config.openai_compat_litellm_enabled,
+            DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
+        );
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
             "runtime_mode"
@@ -4202,21 +4223,34 @@ mod tests {
         assert_eq!(payload.runtime_mode, "candidate_write");
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
-        assert!(!payload.production_config.storage_cleanup_owner_enabled);
-        assert_eq!(payload.production_config.storage_path, "/app/storage");
+        assert_eq!(
+            payload.production_config.storage_cleanup_owner_enabled,
+            DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED
+        );
+        assert_eq!(payload.production_config.storage_path, DEFAULT_STORAGE_PATH);
         assert_eq!(
             payload.production_config.cors_origins,
-            vec!["http://localhost:3000".to_string()]
+            DEFAULT_CORS_ORIGINS
+                .iter()
+                .map(|origin| origin.to_string())
+                .collect::<Vec<_>>()
         );
-        assert_eq!(payload.production_config.max_upload_size_mb, 50);
+        assert_eq!(
+            payload.production_config.max_upload_size_mb,
+            DEFAULT_MAX_UPLOAD_SIZE_MB
+        );
         assert!(!payload.production_config.auth_secret_configured);
         assert!(!payload.production_config.encryption_key_configured);
-        assert!(
+        assert_eq!(
             payload
                 .production_config
-                .provider_validation_public_https_only
+                .provider_validation_public_https_only,
+            DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY
         );
-        assert!(!payload.production_config.openai_compat_litellm_enabled);
+        assert_eq!(
+            payload.production_config.openai_compat_litellm_enabled,
+            DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
+        );
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
             "runtime_mode"
@@ -4265,6 +4299,7 @@ mod tests {
     fn parity_contracts_payload_reports_runtime_job_queue_boundaries() {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
+        let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
 
         assert_eq!(
             contracts.len(),
@@ -4335,6 +4370,14 @@ mod tests {
             scheduler_handoff
                 .stop_line
                 .contains("does not transfer scheduler ownership")
+        );
+        assert_eq!(
+            restore_trigger.queue,
+            default_job_queue_names.task_queue_name
+        );
+        assert_eq!(
+            restore_artifact.queue,
+            default_job_queue_names.restore_queue_name
         );
         assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
         assert!(table_fill.stop_line.contains("table_fill/all"));
