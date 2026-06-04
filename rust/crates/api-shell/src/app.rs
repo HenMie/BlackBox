@@ -3424,6 +3424,10 @@ mod tests {
         DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
     };
+    use crate::observability::{
+        RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
+        RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
+    };
     use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -4162,27 +4166,27 @@ mod tests {
         );
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
-            "runtime_mode"
+            RUNTIME_ROUTE_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.job_owner_mode,
-            "ownership_surfaces.owner"
+            RUNTIME_JOB_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.scheduler_owner_mode,
-            "ownership_surfaces.scheduler_owner"
+            RUNTIME_SCHEDULER_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.storage_owner_mode,
-            "route_family_readiness.db_write_owner_and_stop_line"
+            RUNTIME_STORAGE_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.rollback_mode,
-            "route_family_readiness.rollback_target"
+            RUNTIME_ROLLBACK_MODE
         );
         assert_eq!(
             payload.observability_dimensions.python_fallback_usage,
-            "write_owner_and_rollback_target"
+            RUNTIME_PYTHON_FALLBACK_USAGE
         );
         assert_eq!(
             payload.candidate_domains,
@@ -4253,27 +4257,27 @@ mod tests {
         );
         assert_eq!(
             payload.observability_dimensions.route_owner_mode,
-            "runtime_mode"
+            RUNTIME_ROUTE_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.job_owner_mode,
-            "ownership_surfaces.owner"
+            RUNTIME_JOB_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.scheduler_owner_mode,
-            "ownership_surfaces.scheduler_owner"
+            RUNTIME_SCHEDULER_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.storage_owner_mode,
-            "route_family_readiness.db_write_owner_and_stop_line"
+            RUNTIME_STORAGE_OWNER_MODE
         );
         assert_eq!(
             payload.observability_dimensions.rollback_mode,
-            "route_family_readiness.rollback_target"
+            RUNTIME_ROLLBACK_MODE
         );
         assert_eq!(
             payload.observability_dimensions.python_fallback_usage,
-            "write_owner_and_rollback_target"
+            RUNTIME_PYTHON_FALLBACK_USAGE
         );
         let backup_restore_followup = payload
             .ownership_surfaces
@@ -4782,27 +4786,27 @@ mod tests {
         );
         assert_eq!(
             json["observability_dimensions"]["route_owner_mode"],
-            "runtime_mode"
+            RUNTIME_ROUTE_OWNER_MODE
         );
         assert_eq!(
             json["observability_dimensions"]["job_owner_mode"],
-            "ownership_surfaces.owner"
+            RUNTIME_JOB_OWNER_MODE
         );
         assert_eq!(
             json["observability_dimensions"]["scheduler_owner_mode"],
-            "ownership_surfaces.scheduler_owner"
+            RUNTIME_SCHEDULER_OWNER_MODE
         );
         assert_eq!(
             json["observability_dimensions"]["storage_owner_mode"],
-            "route_family_readiness.db_write_owner_and_stop_line"
+            RUNTIME_STORAGE_OWNER_MODE
         );
         assert_eq!(
             json["observability_dimensions"]["rollback_mode"],
-            "route_family_readiness.rollback_target"
+            RUNTIME_ROLLBACK_MODE
         );
         assert_eq!(
             json["observability_dimensions"]["python_fallback_usage"],
-            "write_owner_and_rollback_target"
+            RUNTIME_PYTHON_FALLBACK_USAGE
         );
     }
 
