@@ -4648,6 +4648,10 @@ mod tests {
             .find(|item| item["route_family"] == "/api/v1/data backup trigger")
             .expect("backup trigger readiness should exist");
         assert_eq!(
+            backup_trigger["rollback_target"],
+            "Python POST /api/v1/data/backup, backup_user_task, and backup_cron_task"
+        );
+        assert_eq!(
             json,
             serde_json::to_value(expected).expect("expected state payload should serialize")
         );
