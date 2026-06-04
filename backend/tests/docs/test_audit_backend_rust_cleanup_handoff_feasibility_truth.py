@@ -260,6 +260,32 @@ def test_cleanup_handoff_current_summary_rejects_incomplete_old_cleaner_observat
     ] is False
 
 
+def test_cleanup_handoff_current_summary_rejects_duplicate_old_cleaner_classes():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_handoff_summary=_cleanup_handoff_summary(
+            old_cleanup_path_disabled_observations=[
+                {"artifact_class": "backup_artifact", "old_cleanup_disabled": True},
+                {"artifact_class": "backup_artifact", "old_cleanup_disabled": True},
+                {"artifact_class": "export_artifact", "old_cleanup_disabled": True},
+                {"artifact_class": "restore_artifact", "old_cleanup_disabled": True},
+                {
+                    "artifact_class": "upload_media_generated_image",
+                    "old_cleanup_disabled": True,
+                },
+            ],
+        ),
+    )
+
+    assert summary["cleanup_handoff_current"][
+        "old_cleanup_path_disabled_observations_ready"
+    ] is False
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_current_evidence_ready"
+    ] is False
+
+
 def test_cleanup_handoff_current_summary_rejects_downstream_overclaim():
     module = _load_module()
     summary = _summary(

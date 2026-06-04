@@ -150,17 +150,24 @@ def cleanup_handoff_current_summary_gates(
             for domain in ARTIFACT_DOMAIN_ORDER
         )
     )
+    old_cleanup_observations = cleanup_handoff_summary.get(
+        "old_cleanup_path_disabled_observations"
+    )
+    observed_old_cleanup_classes = (
+        {
+            observation.get("artifact_class")
+            for observation in old_cleanup_observations
+            if isinstance(observation, dict)
+            and observation.get("old_cleanup_disabled") is True
+            and isinstance(observation.get("artifact_class"), str)
+        }
+        if isinstance(old_cleanup_observations, list)
+        else set()
+    )
     old_cleanup_ready = (
-        isinstance(
-            cleanup_handoff_summary.get("old_cleanup_path_disabled_observations"),
-            list,
-        )
-        and len(
-            cleanup_handoff_summary.get(
-                "old_cleanup_path_disabled_observations", []
-            )
-        )
-        >= len(ARTIFACT_DOMAIN_ORDER)
+        isinstance(old_cleanup_observations, list)
+        and len(old_cleanup_observations) == len(ARTIFACT_DOMAIN_ORDER)
+        and observed_old_cleanup_classes == set(ARTIFACT_DOMAIN_ORDER)
         and isinstance(stop_line, dict)
         and stop_line.get("old_cleanup_path_disabled_ready") is True
     )
