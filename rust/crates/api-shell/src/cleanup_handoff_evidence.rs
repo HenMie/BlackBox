@@ -381,6 +381,23 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_handoff_evidence_rejects_blank_external_signoff_refs() {
+        let mut input = ready_input();
+        input.external_storage_signoff_verdict.approved = true;
+        input.external_storage_signoff_verdict.approver_ref.clear();
+        input.external_storage_signoff_verdict.evidence_ref.clear();
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+    }
+
+    #[test]
     fn cleanup_handoff_evidence_tracks_partial_backup_class_readiness_without_global_claim() {
         let input = CleanupHandoffEvidenceInput {
             domain: "cleanup_authority".to_string(),
