@@ -4326,6 +4326,14 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "moments_publish_ai_reply")
             .expect("moments_publish_ai_reply queue contract should exist");
+        let diary = contracts
+            .iter()
+            .find(|contract| contract.domain == "diary_generation")
+            .expect("diary_generation queue contract should exist");
+        let maintenance = contracts
+            .iter()
+            .find(|contract| contract.domain == "maintenance_error_log_cleanup")
+            .expect("maintenance_error_log_cleanup queue contract should exist");
         let table_fill = contracts
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
@@ -4444,6 +4452,50 @@ mod tests {
             "Python moment_publish_task / moment_ai_reply_task"
         );
         assert!(moments.stop_line.contains("not LLM generation"));
+        assert_eq!(diary.queue, default_job_queue_names.diary_queue_name);
+        assert!(diary.producer_owner.contains("not production-wired"));
+        assert!(
+            diary
+                .consumer_owner
+                .contains("Python diary_generation_task")
+        );
+        assert_eq!(
+            diary.status_owner,
+            "future Rust AIDiaryEntry closeout contract; Python remains current closeout owner"
+        );
+        assert_eq!(
+            diary.idempotency_key,
+            "diary_generation:{target_date}:{user_id}:{character_id}"
+        );
+        assert_eq!(
+            diary.visibility_timeout,
+            "300000 ms Rust diary worker visibility window contract"
+        );
+        assert_eq!(diary.rollback_target, "Python diary_generation_task");
+        assert!(diary.stop_line.contains("not LLM generation"));
+        assert_eq!(
+            maintenance.queue,
+            default_job_queue_names.error_log_cleanup_queue_name
+        );
+        assert_eq!(maintenance.producer_owner, "Rust admin cleanup trigger");
+        assert!(
+            maintenance
+                .consumer_owner
+                .contains("Rust maintenance worker")
+        );
+        assert_eq!(
+            maintenance.idempotency_key,
+            "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}"
+        );
+        assert_eq!(
+            maintenance.visibility_timeout,
+            "300000 ms Rust maintenance worker visibility window contract"
+        );
+        assert_eq!(
+            maintenance.rollback_target,
+            "Python admin cleanup route and Python TaskIQ worker"
+        );
+        assert!(maintenance.stop_line.contains("broad admin ownership"));
         assert_eq!(
             restore_trigger.queue,
             default_job_queue_names.task_queue_name
