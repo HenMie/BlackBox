@@ -4636,6 +4636,31 @@ mod tests {
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
         assert_eq!(
+            json["production_config"]["storage_path"],
+            "/var/lib/blackbox/storage"
+        );
+        assert_eq!(
+            json["production_config"]["cors_origins"],
+            serde_json::json!(["https://app.example.test", "https://admin.example.test"])
+        );
+        assert_eq!(json["production_config"]["max_upload_size_mb"], 75);
+        assert_eq!(
+            json["production_config"]["storage_cleanup_owner_enabled"],
+            true
+        );
+        assert_eq!(
+            json["production_config"]["rust_restore_executor_enabled"],
+            true
+        );
+        assert_eq!(
+            json["production_config"]["provider_validation_public_https_only"],
+            false
+        );
+        assert_eq!(
+            json["production_config"]["openai_compat_litellm_enabled"],
+            true
+        );
+        assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
                 .expect("observability dimensions should serialize")
