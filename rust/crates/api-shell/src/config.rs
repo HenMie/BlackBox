@@ -510,7 +510,41 @@ fn parse_bool(name: &'static str, raw: &str) -> Result<bool, ConfigError> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{LazyLock, Mutex};
+
     use super::{ApiShellConfig, ApiShellConfigParts, RuntimeOwnershipMode};
+
+    static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in self.saved.iter().rev() {
+                if let Some(value) = value {
+                    // Test-only process env restore, serialized by ENV_LOCK.
+                    unsafe { std::env::set_var(key, value) };
+                } else {
+                    // Test-only process env restore, serialized by ENV_LOCK.
+                    unsafe { std::env::remove_var(key) };
+                }
+            }
+        }
+    }
+
+    fn with_test_env(vars: &[(&'static str, &'static str)]) -> EnvGuard {
+        let saved = vars
+            .iter()
+            .map(|(key, _)| (*key, std::env::var(key).ok()))
+            .collect::<Vec<_>>();
+        for (key, value) in vars {
+            // Test-only process env mutation, serialized by ENV_LOCK.
+            unsafe { std::env::set_var(key, value) };
+        }
+        EnvGuard { saved }
+    }
 
     #[test]
     fn defaults_to_shadow_mode() {
@@ -714,6 +748,100 @@ mod tests {
             config.error_log_cleanup_dead_letter_queue_name,
             "cleanup-dl-custom"
         );
+    }
+
+    #[test]
+    fn maps_full_runtime_config_from_env_semantics() {
+        let _env_lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
+        let _guard = with_test_env(&[
+            ("RUST_RUNTIME_MODE", "candidate_write"),
+            ("RUST_API_BIND_ADDR", "0.0.0.0:9000"),
+            (
+                "DATABASE_URL",
+                "postgresql+asyncpg://user:pass@postgres:5432/app",
+            ),
+            ("REDIS_URL", "redis://redis:6379/4"),
+            ("STORAGE_PATH", "/app/backend/storage"),
+            (
+                "CORS_ORIGINS",
+                r#"["https://app.example.test","https://admin.example.test"]"#,
+            ),
+            ("MAX_UPLOAD_SIZE_MB", "75"),
+            ("RUST_STORAGE_CLEANUP_OWNER_ENABLED", "true"),
+            ("RUST_RESTORE_EXECUTOR_ENABLED", "true"),
+            ("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY", "false"),
+            ("TASKIQ_QUEUE_NAME", "taskiq-custom"),
+            ("RUST_MEMORY_WRITEBACK_QUEUE_NAME", "writeback-custom"),
+            ("RUST_MEMORY_REBUILD_QUEUE_NAME", "rebuild-custom"),
+            ("RUST_EXPORT_QUEUE_NAME", "export-custom"),
+            ("RUST_BACKUP_QUEUE_NAME", "backup-custom"),
+            ("RUST_RESTORE_QUEUE_NAME", "restore-custom"),
+            ("RUST_MOMENTS_QUEUE_NAME", "moments-custom"),
+            ("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME", "moments-dl-custom"),
+            ("RUST_DIARY_QUEUE_NAME", "diary-custom"),
+            ("RUST_DIARY_DEAD_LETTER_QUEUE_NAME", "diary-dl-custom"),
+            ("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME", "cleanup-custom"),
+            (
+                "RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
+                "cleanup-dl-custom",
+            ),
+            ("SECRET_KEY", "secret"),
+            ("JWT_ALGORITHM", "HS256"),
+            ("JWT_ACCESS_TTL_MINUTES", "30"),
+            ("JWT_REFRESH_TTL_DAYS", "14"),
+            ("BCRYPT_COST", "13"),
+            (
+                "ENCRYPTION_KEY",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            ),
+            ("OPENAI_COMPAT_LITELLM_ENABLED", "true"),
+        ]);
+        let config = ApiShellConfig::from_env().expect("config should load");
+
+        assert_eq!(config.bind_addr, "0.0.0.0:9000");
+        assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
+        assert_eq!(
+            config.database_url,
+            "postgres://user:pass@postgres:5432/app"
+        );
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.storage_path, "/app/backend/storage");
+        assert_eq!(
+            config.cors_origins,
+            vec![
+                "https://app.example.test".to_string(),
+                "https://admin.example.test".to_string()
+            ]
+        );
+        assert_eq!(config.max_upload_size_mb, 75);
+        assert!(config.storage_cleanup_owner_enabled);
+        assert!(config.rust_restore_executor_enabled);
+        assert!(!config.provider_validation_public_https_only);
+        assert_eq!(config.task_queue_name, "taskiq-custom");
+        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
+        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
+        assert_eq!(config.export_queue_name, "export-custom");
+        assert_eq!(config.backup_queue_name, "backup-custom");
+        assert_eq!(config.restore_queue_name, "restore-custom");
+        assert_eq!(config.moments_queue_name, "moments-custom");
+        assert_eq!(config.moments_dead_letter_queue_name, "moments-dl-custom");
+        assert_eq!(config.diary_queue_name, "diary-custom");
+        assert_eq!(config.diary_dead_letter_queue_name, "diary-dl-custom");
+        assert_eq!(config.error_log_cleanup_queue_name, "cleanup-custom");
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
+        );
+        assert_eq!(config.auth.secret_key, "secret");
+        assert_eq!(config.auth.jwt_algorithm, "HS256");
+        assert_eq!(config.auth.access_ttl_minutes, 30);
+        assert_eq!(config.auth.refresh_ttl_days, 14);
+        assert_eq!(config.auth.bcrypt_cost, 13);
+        assert_eq!(
+            config.auth.encryption_key_b64.as_deref(),
+            Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        );
+        assert!(config.provider.openai_compat_litellm_enabled);
     }
 
     #[test]
