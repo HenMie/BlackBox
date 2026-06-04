@@ -3471,7 +3471,8 @@ mod tests {
         MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
     };
     use blackbox_runtime_kernel::{
-        ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
+        CandidateWriteDomain, ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode,
+        TokenUsageLedgerWrite,
     };
 
     #[derive(Default)]
@@ -3493,6 +3494,12 @@ mod tests {
         let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
         state.storage_path = storage_path.to_string();
         state
+    }
+
+    fn candidate_write_domain_names() -> Vec<&'static str> {
+        CandidateWriteDomain::ALL
+            .map(CandidateWriteDomain::as_str)
+            .to_vec()
     }
 
     #[async_trait]
@@ -4188,17 +4195,7 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(
-            payload.candidate_domains,
-            vec![
-                "chat_message_stream",
-                "token_usage_ledger",
-                "memory_writeback",
-                "export_artifact",
-                "backup_artifact",
-                "restore_trigger",
-            ]
-        );
+        assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
         let backup_shadow = payload
             .ownership_surfaces
@@ -5843,14 +5840,7 @@ mod tests {
                 .provider_adapter_kinds
                 .contains(&"openai_compat_litellm")
         );
-        let expected_candidate_domains = vec![
-            "chat_message_stream",
-            "token_usage_ledger",
-            "memory_writeback",
-            "export_artifact",
-            "backup_artifact",
-            "restore_trigger",
-        ];
+        let expected_candidate_domains = candidate_write_domain_names();
         assert_eq!(payload.candidate_write_domains, expected_candidate_domains);
         assert_eq!(
             payload
@@ -6469,14 +6459,7 @@ mod tests {
         );
         assert_eq!(
             json["candidate_write_domains"],
-            serde_json::json!([
-                "chat_message_stream",
-                "token_usage_ledger",
-                "memory_writeback",
-                "export_artifact",
-                "backup_artifact",
-                "restore_trigger"
-            ])
+            serde_json::json!(candidate_write_domain_names())
         );
         assert_eq!(
             json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][0]["domain"],
