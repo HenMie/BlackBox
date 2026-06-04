@@ -4774,6 +4774,24 @@ mod tests {
         assert!(!app_state.rust_restore_executor_enabled);
         assert!(app_state.provider_validation_public_https_only);
         assert!(!app_state.openai_compat_litellm_enabled);
+        assert_eq!(app_state.task_queue_name, "taskiq-custom");
+        assert_eq!(app_state.memory_writeback_queue_name, "writeback-custom");
+        assert_eq!(app_state.memory_rebuild_queue_name, "rebuild-custom");
+        assert_eq!(app_state.export_queue_name, "export-custom");
+        assert_eq!(app_state.backup_queue_name, "backup-custom");
+        assert_eq!(app_state.restore_queue_name, "restore-custom");
+        assert_eq!(app_state.moments_queue_name, "moments-custom");
+        assert_eq!(
+            app_state.moments_dead_letter_queue_name,
+            "moments-dl-custom"
+        );
+        assert_eq!(app_state.diary_queue_name, "diary-custom");
+        assert_eq!(app_state.diary_dead_letter_queue_name, "diary-dl-custom");
+        assert_eq!(app_state.error_log_cleanup_queue_name, "cleanup-custom");
+        assert_eq!(
+            app_state.error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
+        );
         assert_eq!(app_state.bcrypt_cost, crate::config::DEFAULT_BCRYPT_COST);
         assert!(app_state.db_pool.is_some());
         assert!(app_state.redis_client.is_some());
