@@ -4571,6 +4571,38 @@ mod tests {
         assert!(memory.stop_line.contains("table_fill/all"));
         assert!(media.traffic_owner.starts_with("hybrid"));
         assert_eq!(
+            media.phase_f_batch,
+            "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving registration is live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
+        );
+        assert!(
+            media
+                .phase_gate
+                .contains("Phase 5 storage/artifact split gate")
+        );
+        assert_eq!(media.python_router, "backend/app/routers/media.py");
+        assert!(
+            media
+                .rust_public_surface
+                .contains("no Rust media upload/delete/file-serving route owner")
+        );
+        assert_eq!(media.readiness_mode, "shadow");
+        assert_eq!(
+            media.route_owner_approval,
+            "pending_external_approval_no_owner_movement"
+        );
+        assert_eq!(
+            media.job_semantics_approval,
+            "pending_external_approval_no_owner_movement"
+        );
+        assert_eq!(
+            media.storage_migration_approval,
+            "pending_external_approval_no_owner_movement"
+        );
+        assert_eq!(
+            media.shadow_review_approval,
+            "pending_external_approval_no_owner_movement"
+        );
+        assert_eq!(
             media.nginx_env_knob,
             "RUST_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback"
         );
