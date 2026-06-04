@@ -714,6 +714,9 @@ mod tests {
     use blackbox_runtime_kernel::RuntimeMode;
 
     use super::{runtime_metrics_payload, runtime_state_payload};
+    use crate::{
+        BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
+    };
 
     #[test]
     fn runtime_metrics_report_mode_owner_and_route_family_counts() {
@@ -778,8 +781,30 @@ mod tests {
                 .scheduler_domains
                 .iter()
                 .any(|domain| {
-                    domain.domain == "moments_cron"
+                    domain.domain == BACKUP_CRON_SCHEDULER_DOMAIN
+                        && domain.lock_key_pattern == "rust:scheduler-lock:backup_cron:*"
+                        && domain.observation_status == "redis_not_configured"
+                })
+        );
+        assert!(
+            metrics
+                .scheduler_metrics
+                .scheduler_domains
+                .iter()
+                .any(|domain| {
+                    domain.domain == MOMENTS_CRON_SCHEDULER_DOMAIN
                         && domain.lock_key_pattern == "rust:scheduler-lock:moments_cron:*"
+                        && domain.observation_status == "redis_not_configured"
+                })
+        );
+        assert!(
+            metrics
+                .scheduler_metrics
+                .scheduler_domains
+                .iter()
+                .any(|domain| {
+                    domain.domain == DIARY_CRON_SCHEDULER_DOMAIN
+                        && domain.lock_key_pattern == "rust:scheduler-lock:diary_cron:*"
                         && domain.observation_status == "redis_not_configured"
                 })
         );
