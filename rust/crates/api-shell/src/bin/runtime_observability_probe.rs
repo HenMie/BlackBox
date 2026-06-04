@@ -1,5 +1,10 @@
 use std::env;
 
+use blackbox_api_shell::config::{
+    DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
+    DEFAULT_STORAGE_PATH,
+};
 use blackbox_api_shell::{
     RuntimeJobQueueMetricNames, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
     RuntimeStatePayload, default_runtime_job_queue_metric_names,
@@ -74,14 +79,17 @@ fn default_options() -> ProbeOptions {
         output_mode: OutputMode::Bundle,
         database_configured: false,
         redis_configured: false,
-        storage_path: "/app/storage".to_string(),
-        cors_origins: vec!["http://localhost:3000".to_string()],
-        max_upload_size_mb: 50,
-        storage_cleanup_owner_enabled: false,
+        storage_path: DEFAULT_STORAGE_PATH.to_string(),
+        cors_origins: DEFAULT_CORS_ORIGINS
+            .iter()
+            .map(|origin| origin.to_string())
+            .collect(),
+        max_upload_size_mb: DEFAULT_MAX_UPLOAD_SIZE_MB,
+        storage_cleanup_owner_enabled: DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
         auth_secret_configured: false,
         encryption_key_configured: false,
-        provider_validation_public_https_only: true,
-        openai_compat_litellm_enabled: false,
+        provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+        openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
         task_queue_name: default_job_queue_names.task_queue_name,
         memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
         memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
@@ -309,7 +317,7 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
     if options.cors_origins.is_empty() {
         options
             .cors_origins
-            .push("http://localhost:3000".to_string());
+            .push(DEFAULT_CORS_ORIGINS[0].to_string());
     }
 
     Ok(options)
@@ -384,6 +392,10 @@ fn main() -> Result<(), DynError> {
 #[cfg(test)]
 mod tests {
     use super::{OutputMode, materialize_bundle, parse_args};
+    use blackbox_api_shell::config::{
+        DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_PATH,
+    };
+    use blackbox_api_shell::default_runtime_job_queue_metric_names;
 
     fn to_args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_string()).collect()
@@ -396,18 +408,26 @@ mod tests {
 
         assert_eq!(bundle.state.runtime_mode, "shadow");
         assert_eq!(bundle.state.write_owner, "python");
-        assert!(
+        assert_eq!(
             bundle
                 .state
                 .production_config
-                .provider_validation_public_https_only
+                .provider_validation_public_https_only,
+            DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY
         );
-        assert_eq!(bundle.state.production_config.storage_path, "/app/storage");
+        assert_eq!(
+            bundle.state.production_config.storage_path,
+            DEFAULT_STORAGE_PATH
+        );
         assert_eq!(
             bundle.state.production_config.cors_origins,
-            vec!["http://localhost:3000"]
+            DEFAULT_CORS_ORIGINS
+                .iter()
+                .map(|origin| origin.to_string())
+                .collect::<Vec<_>>()
         );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
+        let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
             bundle
                 .metrics
@@ -417,7 +437,7 @@ mod tests {
                 .find(|queue| queue.domain == "memory_writeback_execute")
                 .expect("memory_writeback_execute queue should exist")
                 .queue_name,
-            "rust-memory-writeback"
+            default_job_queue_names.memory_writeback_queue_name
         );
         assert_eq!(
             bundle
@@ -465,7 +485,7 @@ mod tests {
         assert_eq!(
             bundle.state.production_config.cors_origins,
             vec![
-                "http://localhost:3000".to_string(),
+                DEFAULT_CORS_ORIGINS[0].to_string(),
                 "https://app.example.test".to_string(),
                 "https://admin.example.test".to_string()
             ]
@@ -482,6 +502,7 @@ mod tests {
         );
         assert!(bundle.state.production_config.openai_compat_litellm_enabled);
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
+        let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
             bundle
                 .metrics
@@ -491,7 +512,7 @@ mod tests {
                 .find(|queue| queue.domain == "backup_artifact_execute")
                 .expect("backup_artifact_execute queue should exist")
                 .queue_name,
-            "rust-backup-artifact"
+            default_job_queue_names.backup_queue_name
         );
         assert!(bundle.metrics.ownership_surface_counts.rust > 0);
     }
