@@ -608,7 +608,7 @@ mod tests {
                 "route_owner_mode": "runtime_mode",
                 "job_owner_mode": "ownership_surfaces.owner",
                 "scheduler_owner_mode": "ownership_surfaces.scheduler_owner",
-                "storage_owner_mode": "route_family_readiness.db_write_owner_and_stop_line",
+                "storage_owner_mode": "route_family_readiness.storage_owner",
                 "rollback_mode": "route_family_readiness.rollback_target",
                 "python_fallback_usage": "write_owner_and_rollback_target",
             })
@@ -631,7 +631,7 @@ mod tests {
                 "route_owner_mode": "runtime_mode",
                 "job_owner_mode": "ownership_surfaces.owner",
                 "scheduler_owner_mode": "ownership_surfaces.scheduler_owner",
-                "storage_owner_mode": "route_family_readiness.db_write_owner_and_stop_line",
+                "storage_owner_mode": "route_family_readiness.storage_owner",
                 "rollback_mode": "route_family_readiness.rollback_target",
                 "python_fallback_usage": "write_owner_and_rollback_target",
             })

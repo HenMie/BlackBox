@@ -24,7 +24,7 @@ pub const PYTHON_RUNTIME_GATES_STOP_LINE: &str = "Python runtime gate metrics ar
 pub const RUNTIME_ROUTE_OWNER_MODE: &str = "runtime_mode";
 pub const RUNTIME_JOB_OWNER_MODE: &str = "ownership_surfaces.owner";
 pub const RUNTIME_SCHEDULER_OWNER_MODE: &str = "ownership_surfaces.scheduler_owner";
-pub const RUNTIME_STORAGE_OWNER_MODE: &str = "route_family_readiness.db_write_owner_and_stop_line";
+pub const RUNTIME_STORAGE_OWNER_MODE: &str = "route_family_readiness.storage_owner";
 pub const RUNTIME_ROLLBACK_MODE: &str = "route_family_readiness.rollback_target";
 pub const RUNTIME_PYTHON_FALLBACK_USAGE: &str = "write_owner_and_rollback_target";
 
@@ -46,6 +46,7 @@ pub struct RuntimeRouteFamilyReadiness {
     pub readiness: &'static str,
     pub traffic_owner: String,
     pub db_write_owner: String,
+    pub storage_owner: String,
     pub rollback_target: String,
     pub stop_line: String,
 }
@@ -692,6 +693,7 @@ pub fn runtime_route_family_readiness() -> Vec<RuntimeRouteFamilyReadiness> {
                 readiness,
                 traffic_owner: contract.traffic_owner,
                 db_write_owner: contract.db_write_owner,
+                storage_owner: contract.storage_owner,
                 rollback_target: contract.rollback_target,
                 stop_line: contract.stop_line,
             }
@@ -897,6 +899,28 @@ mod tests {
                 rollback_mode: RUNTIME_ROLLBACK_MODE,
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
+        );
+    }
+
+    #[test]
+    fn runtime_state_payload_exposes_explicit_storage_owner_field() {
+        let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
+        let export_trigger = payload
+            .route_family_readiness
+            .iter()
+            .find(|route| route.route_family == "/api/v1/data export trigger + download")
+            .expect("export trigger/download readiness should exist");
+        let backup_trigger = payload
+            .route_family_readiness
+            .iter()
+            .find(|route| route.route_family == "/api/v1/data backup trigger")
+            .expect("backup trigger readiness should exist");
+
+        assert_eq!(export_trigger.storage_owner, "Python");
+        assert_eq!(backup_trigger.storage_owner, "Python");
+        assert_eq!(
+            RUNTIME_STORAGE_OWNER_MODE,
+            "route_family_readiness.storage_owner"
         );
     }
 
