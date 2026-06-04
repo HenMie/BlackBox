@@ -4322,6 +4322,10 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "scheduler_handoff_evidence")
             .expect("scheduler_handoff_evidence queue contract should exist");
+        let moments = contracts
+            .iter()
+            .find(|contract| contract.domain == "moments_publish_ai_reply")
+            .expect("moments_publish_ai_reply queue contract should exist");
         let table_fill = contracts
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
@@ -4416,6 +4420,30 @@ mod tests {
                 .stop_line
                 .contains("does not transfer scheduler ownership")
         );
+        assert_eq!(moments.queue, default_job_queue_names.moments_queue_name);
+        assert!(moments.producer_owner.contains("not production-wired"));
+        assert!(
+            moments
+                .consumer_owner
+                .contains("Python moment_publish_task")
+        );
+        assert_eq!(
+            moments.status_owner,
+            "future Rust AIMoment/AIMomentInteraction closeout contract; Python remains current closeout owner"
+        );
+        assert_eq!(
+            moments.idempotency_key,
+            "moment_publish:{request_key}:{user_id}:{character_id}:{trigger_type} or moment_ai_reply:{interaction_id}"
+        );
+        assert_eq!(
+            moments.visibility_timeout,
+            "300000 ms Rust moments worker visibility window contract"
+        );
+        assert_eq!(
+            moments.rollback_target,
+            "Python moment_publish_task / moment_ai_reply_task"
+        );
+        assert!(moments.stop_line.contains("not LLM generation"));
         assert_eq!(
             restore_trigger.queue,
             default_job_queue_names.task_queue_name
