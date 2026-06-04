@@ -4914,6 +4914,20 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json["runtime_mode"], "candidate_write");
+        assert_eq!(json["write_owner"], "hybrid");
+        assert_eq!(json["production_write_allowed"], true);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
+        assert_eq!(json["route_family_counts"]["shadow"], 6);
+        assert_eq!(json["route_family_counts"]["disabled"], 1);
+        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
+        assert_eq!(json["ownership_surface_counts"]["rust"], 9);
+        assert_eq!(json["ownership_surface_counts"]["python"], 0);
+        assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
+        assert_eq!(
+            json["observability_dimensions"],
+            serde_json::json!(runtime_observability_dimensions())
+        );
         let queue_metrics = json["job_queue_metrics"]["queues"]
             .as_array()
             .expect("queue metrics should be an array");
