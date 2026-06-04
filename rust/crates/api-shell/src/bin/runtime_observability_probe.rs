@@ -377,21 +377,29 @@ fn materialize_bundle(options: &ProbeOptions) -> RuntimeObservabilityProbeBundle
     RuntimeObservabilityProbeBundle { state, metrics }
 }
 
+fn materialize_output(options: &ProbeOptions) -> serde_json::Value {
+    match options.output_mode {
+        OutputMode::Bundle => serde_json::to_value(materialize_bundle(options))
+            .expect("bundle output should serialize"),
+        OutputMode::State => serde_json::to_value(materialize_bundle(options).state)
+            .expect("state output should serialize"),
+        OutputMode::Metrics => serde_json::to_value(materialize_bundle(options).metrics)
+            .expect("metrics output should serialize"),
+    }
+}
+
 fn main() -> Result<(), DynError> {
     let options = parse_args(&env::args().skip(1).collect::<Vec<_>>())?;
-    let output = match options.output_mode {
-        OutputMode::Bundle => serde_json::to_value(materialize_bundle(&options))?,
-        OutputMode::State => serde_json::to_value(materialize_bundle(&options).state)?,
-        OutputMode::Metrics => serde_json::to_value(materialize_bundle(&options).metrics)?,
-    };
-
-    println!("{}", serde_json::to_string_pretty(&output)?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&materialize_output(&options))?
+    );
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{OutputMode, materialize_bundle, parse_args};
+    use super::{OutputMode, materialize_bundle, materialize_output, parse_args};
     use blackbox_api_shell::config::{
         DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_PATH,
     };
@@ -570,5 +578,32 @@ mod tests {
         assert_eq!(lookup("diary_generation"), "diary-custom");
         assert_eq!(lookup("maintenance_error_log_cleanup"), "cleanup-custom");
         assert_eq!(lookup("python_taskiq_shared"), "taskiq-custom");
+    }
+
+    #[test]
+    fn state_only_output_materializes_state_shape() {
+        let options = parse_args(&to_args(&["--state-only"])).expect("state-only should parse");
+        let output = materialize_output(&options);
+
+        assert_eq!(output["runtime_mode"], "shadow");
+        assert_eq!(output["write_owner"], "python");
+        assert!(output.get("production_config").is_some());
+        assert!(output.get("observability_dimensions").is_some());
+        assert!(output.get("metrics").is_none());
+    }
+
+    #[test]
+    fn metrics_only_output_materializes_metrics_shape() {
+        let options = parse_args(&to_args(&["--metrics-only"])).expect("metrics-only should parse");
+        let output = materialize_output(&options);
+
+        assert_eq!(output["runtime_mode"], "shadow");
+        assert_eq!(output["write_owner"], "python");
+        assert!(output.get("route_family_counts").is_some());
+        assert!(output.get("ownership_surface_counts").is_some());
+        assert!(output.get("job_queue_metrics").is_some());
+        assert!(output.get("scheduler_metrics").is_some());
+        assert!(output.get("python_runtime_gates").is_some());
+        assert!(output.get("production_config").is_none());
     }
 }
