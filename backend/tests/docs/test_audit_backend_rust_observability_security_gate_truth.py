@@ -43,6 +43,13 @@ def _summary(module, **overrides):
         "rust_public_error_reports": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/error_reports.rs"
         ).read_text(),
+        "rust_observability": (
+            REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+        ).read_text(),
+        "rust_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "runtime_observability_probe": (
+            REPO_ROOT / "rust/crates/api-shell/src/bin/runtime_observability_probe.rs"
+        ).read_text(),
         "admin_audit_script": (
             REPO_ROOT / "scripts/audit_backend_rust_admin_owner_truth.py"
         ).read_text(),
@@ -116,6 +123,7 @@ def test_repo_observability_security_gate_truth_audit_is_ready():
         "admin_audit_error_log_surface_ready": True,
         "provider_base_url_security_ready": True,
         "credential_crypto_parity_ready": True,
+        "runtime_state_storage_owner_shape_ready": True,
         "route_owner_observability_security_boundaries_ready": True,
         "existing_audit_chain_ready": True,
         "docs_index_ready": True,

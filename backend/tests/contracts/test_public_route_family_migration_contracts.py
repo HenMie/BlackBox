@@ -235,3 +235,47 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "not full provider/prompt/model/settings write ownership transfer" in provider["stop_line"]
     assert "not broad /api cutover" in provider["stop_line"]
     assert "public HTTPS-only custom base_url validation" in provider["stop_line"]
+
+
+def test_public_route_family_matrix_keeps_media_residual_routes_explicit():
+    media = _row("/api/v1/media")
+
+    assert media["phase_f_batch"] == (
+        "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving "
+        "registration is live with residual delete guard, while upload/delete "
+        "remain Python-owned at the gateway boundary"
+    )
+    assert media["readiness_mode"] == "shadow"
+    assert media["traffic_owner"] == (
+        "hybrid (metadata-list exact GET/OPTIONS -> Rust; Python router still owns "
+        "upload/delete/file-serving/generated-image runtime)"
+    )
+    assert media["db_owner"].startswith(
+        "Python public writes; Rust metadata-list read only"
+    )
+    assert media["db_write_owner"].startswith(
+        "Python public writes; Rust metadata-list read only"
+    )
+    assert media["storage_owner"] == "Python"
+    assert media["storage_artifact_owner"] == "Python"
+    assert media["rollback_target"] == (
+        "Python via removing the exact /api/v1/media nginx exception or routing it "
+        "to DEFAULT_API_UPSTREAM"
+    )
+    assert "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match" in media[
+        "gateway_surface"
+    ]
+    assert "/api/v1/media/{media_id}" in media["gateway_surface"]
+    assert "DEFAULT_API_UPSTREAM" in media["gateway_surface"]
+    assert (
+        "direct Rust sidecar GET /api/v1/media/{media_id} file-serving route "
+        "registration with residual delete guard"
+        in media["rust_public_surface"]
+    )
+    assert "no Rust media upload/delete/file-serving route owner" in media[
+        "rust_public_surface"
+    ]
+    assert "upload/serve/delete route ownership" in media["stop_line"]
+    assert "generated-image storage" in media["stop_line"]
+    assert "storage/artifact handoff" in media["stop_line"]
+    assert "route-family-complete /api/v1/media cutover" in media["stop_line"]
