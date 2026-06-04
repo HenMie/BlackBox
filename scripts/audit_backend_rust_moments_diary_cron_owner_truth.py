@@ -19,6 +19,7 @@ MOMENTS_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/moment
 MOMENTS_DIARY_CRON_SCHEDULE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
 )
+SCHEDULER_DOMAINS_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
 CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 SCHEDULER_OWNER_FLIP_GUARD = (
@@ -216,13 +217,13 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
     }
 
 
-def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
+def audit_moments_diary_cron_schedule_rs(
+    content: str, scheduler_domains: str
+) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "moments_diary_cron_schedule_declares_prep_plan_symbols": _has_all(
             normalized,
-            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
-            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
             "pub const MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE: &str =",
             "pub struct MomentsCronCandidate",
             "pub struct DiaryCronCandidate",
@@ -237,6 +238,13 @@ def audit_moments_diary_cron_schedule_rs(content: str) -> dict[str, bool]:
             "pub fn moments_cron_schedule_key(target_minute: &str) -> String",
             "pub fn diary_cron_schedule_key(target_minute: &str) -> String",
             "fn validate_acquired_lease_matches_schedule_plan(",
+        )
+        and _has_all(
+            scheduler_domains,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [",
         ),
         "moments_diary_cron_schedule_materializes_candidate_dispatch_and_lease_inputs": _has_all(
             normalized,
@@ -351,20 +359,17 @@ def audit_moments_diary_cron_scheduler_preview_source(
     }
 
 
-def audit_scheduler_owner_flip_guard(content: str) -> dict[str, bool]:
+def audit_scheduler_owner_flip_guard(
+    content: str, scheduler_domains: str
+) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "scheduler_owner_flip_guard_declares_moments_diary_cron_gate": _has_all(
             normalized,
             "pub const SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE: &str =",
-            "pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [",
             "pub struct SchedulerOwnerFlipGuardInput",
             "pub struct SchedulerOwnerFlipGuardDecision",
             "pub fn evaluate_scheduler_owner_flip_guard(",
-            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS.contains(&domain)",
-            "BACKUP_CRON_SCHEDULER_DOMAIN",
-            "MOMENTS_CRON_SCHEDULER_DOMAIN",
-            "DIARY_CRON_SCHEDULER_DOMAIN",
             "job_semantics_adr_approved: bool",
             "rust_scheduler_runtime_ready: bool",
             "live_scheduler_uniqueness_proven: bool",
@@ -374,6 +379,17 @@ def audit_scheduler_owner_flip_guard(content: str) -> dict[str, bool]:
             "in_flight_duplicate_policy_recorded: bool",
             "rollback_target_verified: bool",
             "rust_scheduler_owner_flip_allowed: bool",
+        )
+        and _has_all(
+            scheduler_domains,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [",
+        )
+        and _has_all(
+            normalized,
+            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS.contains(&domain)",
         ),
         "scheduler_owner_flip_guard_stop_line_keeps_moments_diary_nonclaims_explicit": _has_all(
             normalized,
@@ -797,6 +813,7 @@ def build_summary(
     moments_router: str,
     moments_public_api_rs: str,
     moments_diary_cron_schedule_rs: str,
+    scheduler_domains_rs: str,
     candidate_write_rs: str,
     main_rs: str,
     scheduler_owner_flip_guard: str,
@@ -814,13 +831,13 @@ def build_summary(
     backend_config_checks = audit_backend_config(backend_config)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
     moments_diary_cron_schedule_checks = audit_moments_diary_cron_schedule_rs(
-        moments_diary_cron_schedule_rs
+        moments_diary_cron_schedule_rs, scheduler_domains_rs
     )
     moments_diary_cron_scheduler_preview_checks = (
         audit_moments_diary_cron_scheduler_preview_source(candidate_write_rs, main_rs)
     )
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
-        scheduler_owner_flip_guard
+        scheduler_owner_flip_guard, scheduler_domains_rs
     )
     public_handler_checks = audit_public_handler_prep(
         diary_router=diary_router,
@@ -919,6 +936,7 @@ def build_summary(
             "moments_diary_cron_schedule_rs": display_path(
                 MOMENTS_DIARY_CRON_SCHEDULE_RS
             ),
+            "scheduler_domains_rs": display_path(SCHEDULER_DOMAINS_RS),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "main_rs": display_path(MAIN_RS),
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
@@ -976,6 +994,7 @@ def main() -> int:
         moments_router=_read(MOMENTS_ROUTER),
         moments_public_api_rs=_read(MOMENTS_PUBLIC_API_RS),
         moments_diary_cron_schedule_rs=_read(MOMENTS_DIARY_CRON_SCHEDULE_RS),
+        scheduler_domains_rs=_read(SCHEDULER_DOMAINS_RS),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         main_rs=_read(MAIN_RS),
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
