@@ -411,10 +411,15 @@ fn main() -> Result<(), DynError> {
 #[cfg(test)]
 mod tests {
     use super::{OutputMode, materialize_bundle, materialize_output, parse_args};
+    use blackbox_api_shell::RuntimeObservabilityDimensions;
     use blackbox_api_shell::config::{
         DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_PATH,
     };
     use blackbox_api_shell::default_runtime_job_queue_metric_names;
+    use blackbox_api_shell::observability::{
+        RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
+        RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
+    };
 
     fn to_args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_string()).collect()
@@ -446,6 +451,17 @@ mod tests {
                 .map(|origin| origin.to_string())
                 .collect::<Vec<_>>()
         );
+        assert_eq!(
+            bundle.state.observability_dimensions,
+            RuntimeObservabilityDimensions {
+                route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+                job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+                scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+                storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+                rollback_mode: RUNTIME_ROLLBACK_MODE,
+                python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+            }
+        );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
@@ -458,6 +474,17 @@ mod tests {
                 .expect("memory_writeback_execute queue should exist")
                 .queue_name,
             default_job_queue_names.memory_writeback_queue_name
+        );
+        assert_eq!(
+            bundle.metrics.observability_dimensions,
+            RuntimeObservabilityDimensions {
+                route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+                job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+                scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+                storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+                rollback_mode: RUNTIME_ROLLBACK_MODE,
+                python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+            }
         );
         assert_eq!(
             bundle
@@ -523,6 +550,17 @@ mod tests {
                 .provider_validation_public_https_only
         );
         assert!(bundle.state.production_config.openai_compat_litellm_enabled);
+        assert_eq!(
+            bundle.state.observability_dimensions,
+            RuntimeObservabilityDimensions {
+                route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+                job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+                scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+                storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+                rollback_mode: RUNTIME_ROLLBACK_MODE,
+                python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+            }
+        );
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
@@ -535,6 +573,17 @@ mod tests {
                 .expect("backup_artifact_execute queue should exist")
                 .queue_name,
             default_job_queue_names.backup_queue_name
+        );
+        assert_eq!(
+            bundle.metrics.observability_dimensions,
+            RuntimeObservabilityDimensions {
+                route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+                job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+                scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+                storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+                rollback_mode: RUNTIME_ROLLBACK_MODE,
+                python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+            }
         );
         assert!(bundle.metrics.ownership_surface_counts.rust > 0);
     }
