@@ -4175,6 +4175,30 @@ mod tests {
             payload.observability_dimensions,
             runtime_observability_dimensions()
         );
+        assert_eq!(
+            payload.observability_dimensions.route_owner_mode,
+            RUNTIME_ROUTE_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.job_owner_mode,
+            RUNTIME_JOB_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.scheduler_owner_mode,
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.storage_owner_mode,
+            RUNTIME_STORAGE_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.rollback_mode,
+            RUNTIME_ROLLBACK_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.python_fallback_usage,
+            RUNTIME_PYTHON_FALLBACK_USAGE
+        );
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
         let backup_shadow = payload
@@ -4217,6 +4241,30 @@ mod tests {
         assert_eq!(
             payload.observability_dimensions,
             runtime_observability_dimensions()
+        );
+        assert_eq!(
+            payload.observability_dimensions.route_owner_mode,
+            RUNTIME_ROUTE_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.job_owner_mode,
+            RUNTIME_JOB_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.scheduler_owner_mode,
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.storage_owner_mode,
+            RUNTIME_STORAGE_OWNER_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.rollback_mode,
+            RUNTIME_ROLLBACK_MODE
+        );
+        assert_eq!(
+            payload.observability_dimensions.python_fallback_usage,
+            RUNTIME_PYTHON_FALLBACK_USAGE
         );
         let backup_restore_followup = payload
             .ownership_surfaces
@@ -4668,6 +4716,30 @@ mod tests {
             serde_json::to_value(runtime_observability_dimensions())
                 .expect("observability dimensions should serialize")
         );
+        assert_eq!(
+            json["observability_dimensions"]["route_owner_mode"],
+            RUNTIME_ROUTE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["job_owner_mode"],
+            RUNTIME_JOB_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["scheduler_owner_mode"],
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["storage_owner_mode"],
+            RUNTIME_STORAGE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["rollback_mode"],
+            RUNTIME_ROLLBACK_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["python_fallback_usage"],
+            RUNTIME_PYTHON_FALLBACK_USAGE
+        );
         let route_family_readiness = json["route_family_readiness"]
             .as_array()
             .expect("route_family_readiness array");
@@ -4954,6 +5026,30 @@ mod tests {
             .expect("maintenance_error_log_cleanup queue should exist");
         assert_eq!(cleanup_queue["queue_name"], "cleanup-custom");
         assert_eq!(cleanup_queue["dead_letter_queue_name"], "cleanup-dl-custom");
+        assert_eq!(
+            json["observability_dimensions"]["route_owner_mode"],
+            RUNTIME_ROUTE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["job_owner_mode"],
+            RUNTIME_JOB_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["scheduler_owner_mode"],
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["storage_owner_mode"],
+            RUNTIME_STORAGE_OWNER_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["rollback_mode"],
+            RUNTIME_ROLLBACK_MODE
+        );
+        assert_eq!(
+            json["observability_dimensions"]["python_fallback_usage"],
+            RUNTIME_PYTHON_FALLBACK_USAGE
+        );
         assert_eq!(json["route_family_counts"]["disabled"], 1);
         assert_eq!(json["route_family_counts"]["shadow"], 6);
         assert_eq!(json["route_family_counts"]["candidate_write"], 14);
