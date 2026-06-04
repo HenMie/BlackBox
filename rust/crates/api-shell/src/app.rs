@@ -5064,9 +5064,23 @@ mod tests {
             .iter()
             .find(|item| item["route_family"] == "/api/v1/data backup trigger")
             .expect("backup trigger readiness should exist");
+        let media = route_family_readiness
+            .iter()
+            .find(|item| item["route_family"] == "/api/v1/media")
+            .expect("media readiness should exist");
         assert_eq!(
             backup_trigger["rollback_target"],
             "Python POST /api/v1/data/backup, backup_user_task, and backup_cron_task"
+        );
+        assert_eq!(media["readiness"], "shadow");
+        assert_eq!(media["storage_owner"], "Python");
+        assert_eq!(
+            media["traffic_owner"],
+            "hybrid (metadata-list exact GET/OPTIONS -> Rust; Python router still owns upload/delete/file-serving/generated-image runtime)"
+        );
+        assert_eq!(
+            media["rollback_target"],
+            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM"
         );
         assert_eq!(
             json,
