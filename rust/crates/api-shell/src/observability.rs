@@ -754,6 +754,10 @@ mod tests {
         let metrics = runtime_metrics_payload(RuntimeMode::ReadOnlyParity);
 
         assert_eq!(metrics.runtime_mode, "read_only_parity");
+        assert_eq!(
+            metrics.observability_dimensions,
+            runtime_observability_dimensions()
+        );
         assert_eq!(metrics.write_owner, "python");
         assert!(!metrics.production_write_allowed);
         assert_eq!(state.route_family_readiness.len(), 21);
