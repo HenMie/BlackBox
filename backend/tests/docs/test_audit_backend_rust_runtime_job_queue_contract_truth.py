@@ -29,6 +29,7 @@ def _summary(module, **overrides):
         "runtime_job_queue_contracts_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
         ).read_text(),
+        "config_rs": (REPO_ROOT / "rust/crates/api-shell/src/config.rs").read_text(),
         "runtime_job_queue_fixture": (
             REPO_ROOT
             / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
@@ -925,8 +926,8 @@ def test_worker_owner_flip_guard_missing_backup_domain_fails_audit():
     summary = _summary(
         module,
         worker_owner_flip_guard_rs=guard.replace(
-            '| "backup_artifact_execute"',
-            '"backup_worker_domain_removed"',
+            '"backup_artifact_execute",',
+            '"backup_worker_domain_removed",',
             1,
         ),
     )
