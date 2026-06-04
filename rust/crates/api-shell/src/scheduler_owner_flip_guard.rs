@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn scheduler_owner_flip_guard_blocks_current_missing_evidence() {
         let decision = evaluate_scheduler_owner_flip_guard(SchedulerOwnerFlipGuardInput {
-            domain: "backup_cron".to_string(),
+            domain: BACKUP_CRON_SCHEDULER_DOMAIN.to_string(),
             job_semantics_adr_approved: false,
             rust_scheduler_runtime_ready: false,
             live_scheduler_uniqueness_proven: false,
@@ -148,6 +148,7 @@ mod tests {
         ] {
             let decision = evaluate_scheduler_owner_flip_guard(ready_input(domain));
 
+            assert_eq!(decision.domain, domain);
             assert!(decision.rust_scheduler_owner_flip_allowed);
             assert!(decision.missing_evidence.is_empty());
             assert!(
