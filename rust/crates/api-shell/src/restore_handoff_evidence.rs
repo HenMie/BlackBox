@@ -252,6 +252,38 @@ mod tests {
     }
 
     #[test]
+    fn restore_handoff_evidence_keeps_python_owner_and_rollback_policy_explicit() {
+        let decision = evaluate_restore_handoff_evidence(ready_input());
+
+        assert_eq!(
+            decision.current_owner,
+            "Python restore_user_task, restore/import closeout, uploads extraction, and storage/artifact rollback"
+        );
+        assert!(
+            decision
+                .required_rollback_policy
+                .contains("without dual consumers")
+        );
+        assert!(
+            decision
+                .required_rollback_policy
+                .contains("orphaned uploads")
+        );
+        assert!(
+            decision
+                .required_rollback_policy
+                .contains("before restore runtime or storage ownership is transferred")
+        );
+        assert!(decision.stop_line.contains("does not stop Python workers"));
+        assert!(decision.stop_line.contains("mutate uploads"));
+        assert!(
+            decision
+                .stop_line
+                .contains("complete storage/artifact handoff")
+        );
+    }
+
+    #[test]
     fn restore_handoff_stop_line_is_non_runtime_handoff() {
         assert!(RESTORE_HANDOFF_EVIDENCE_STOP_LINE.contains("Phase 3 decision evidence only"));
         assert!(RESTORE_HANDOFF_EVIDENCE_STOP_LINE.contains("restore_executor worker handoff"));
