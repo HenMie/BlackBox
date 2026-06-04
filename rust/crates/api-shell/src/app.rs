@@ -13789,6 +13789,80 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_blank_cleanup_signoff_refs_in_candidate_write_mode() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = serde_json::json!({
+            "domain": "cleanup_authority",
+            "artifact_write_observations": [
+                {
+                    "artifact_class": "backup_artifact",
+                    "rust_write_evidence_ref": "backup Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "backup Rust list evidence",
+                    "old_owner_stop_writing_evidence_ref": "backup Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "export_artifact",
+                    "rust_write_evidence_ref": "export Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "export Rust list evidence",
+                    "old_owner_stop_writing_evidence_ref": "export Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "restore_artifact",
+                    "rust_write_evidence_ref": "restore Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "restore Rust stage-and-swap evidence",
+                    "old_owner_stop_writing_evidence_ref": "restore Python stop-writing evidence"
+                },
+                {
+                    "artifact_class": "upload_media_generated_image",
+                    "rust_write_evidence_ref": "media Rust write evidence",
+                    "rust_discover_or_serve_evidence_ref": "media Rust serve evidence",
+                    "old_owner_stop_writing_evidence_ref": "media Python stop-writing evidence"
+                }
+            ],
+            "old_cleanup_path_disabled_evidence_ref": "Python cleanup disabled evidence",
+            "rollback_discoverability_after_real_handoff": {
+                "python_rollback_list_evidence_ref": "Python rollback list evidence",
+                "python_rollback_read_or_serve_evidence_ref": "Python rollback read/serve evidence",
+                "no_duplicate_deletion_or_orphan_evidence_ref": "no duplicate deletion evidence",
+                "same_artifacts_checked": true
+            },
+            "external_storage_signoff_verdict": {
+                "approved": true,
+                "approver_ref": "",
+                "evidence_ref": ""
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["cleanup_handoff_evidence_ready"], false);
+        assert!(
+            json["missing_evidence"]
+                .as_array()
+                .expect("missing evidence array")
+                .iter()
+                .any(|value| {
+                    value.as_str() == Some("external storage sign-off verdict is missing")
+                })
+        );
+    }
+
+    #[tokio::test]
     async fn router_rejects_handoff_evaluator_routes_outside_candidate_write_mode() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let scheduler_body = serde_json::json!({
