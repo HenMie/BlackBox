@@ -240,6 +240,7 @@ pub struct AppState {
     pub provider_validation_public_https_only: bool,
     pub openai_compat_litellm_enabled: bool,
     pub storage_cleanup_owner_enabled: bool,
+    pub rust_restore_executor_enabled: bool,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
     pub memory_rebuild_queue_name: String,
@@ -1019,6 +1020,7 @@ fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
         cors_origins: state.cors_origins.clone(),
         max_upload_size_mb: state.max_upload_size_mb,
         storage_cleanup_owner_enabled: state.storage_cleanup_owner_enabled,
+        rust_restore_executor_enabled: state.rust_restore_executor_enabled,
         auth_secret_configured: state.auth_settings.is_some(),
         encryption_key_configured: state.encryption_key_b64.is_some(),
         provider_validation_public_https_only: state.provider_validation_public_https_only,
@@ -1230,6 +1232,7 @@ pub fn build_app_state_from_config(
         provider_validation_public_https_only: config.provider_validation_public_https_only,
         openai_compat_litellm_enabled: config.openai_compat_litellm_enabled,
         storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
+        rust_restore_executor_enabled: config.rust_restore_executor_enabled,
         task_queue_name: config.task_queue_name.clone(),
         memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
         memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
@@ -3353,6 +3356,7 @@ impl AppState {
                 .provider_validation_public_https_only,
             openai_compat_litellm_enabled: default_production_config.openai_compat_litellm_enabled,
             storage_cleanup_owner_enabled: default_production_config.storage_cleanup_owner_enabled,
+            rust_restore_executor_enabled: default_production_config.rust_restore_executor_enabled,
             task_queue_name: default_job_queue_names.task_queue_name,
             memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
             memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
@@ -4637,6 +4641,7 @@ mod tests {
         ];
         state.max_upload_size_mb = 75;
         state.storage_cleanup_owner_enabled = true;
+        state.rust_restore_executor_enabled = true;
         state.provider_validation_public_https_only = false;
         state.openai_compat_litellm_enabled = true;
         state.auth_settings = Some(blackbox_auth::AuthTokenSettings::hs256(
@@ -4684,6 +4689,10 @@ mod tests {
         assert_eq!(json["production_config"]["max_upload_size_mb"], 75);
         assert_eq!(
             json["production_config"]["storage_cleanup_owner_enabled"],
+            true
+        );
+        assert_eq!(
+            json["production_config"]["rust_restore_executor_enabled"],
             true
         );
         assert_eq!(json["production_config"]["database_configured"], true);

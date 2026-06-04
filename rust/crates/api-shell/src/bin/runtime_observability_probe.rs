@@ -2,8 +2,8 @@ use std::env;
 
 use blackbox_api_shell::config::{
     DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
-    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
-    DEFAULT_STORAGE_PATH,
+    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
+    DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
 };
 use blackbox_api_shell::{
     RuntimeJobQueueMetricNames, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
@@ -33,6 +33,7 @@ struct ProbeOptions {
     cors_origins: Vec<String>,
     max_upload_size_mb: u32,
     storage_cleanup_owner_enabled: bool,
+    rust_restore_executor_enabled: bool,
     auth_secret_configured: bool,
     encryption_key_configured: bool,
     provider_validation_public_https_only: bool,
@@ -59,7 +60,7 @@ struct RuntimeObservabilityProbeBundle {
 
 fn usage() -> &'static str {
     "usage:
-  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
+  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--rust-restore-executor-enabled|--no-rust-restore-executor-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
 }
 
 fn parse_runtime_mode(raw: &str) -> Result<RuntimeMode, DynError> {
@@ -86,6 +87,7 @@ fn default_options() -> ProbeOptions {
             .collect(),
         max_upload_size_mb: DEFAULT_MAX_UPLOAD_SIZE_MB,
         storage_cleanup_owner_enabled: DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
+        rust_restore_executor_enabled: DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
         auth_secret_configured: false,
         encryption_key_configured: false,
         provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
@@ -169,6 +171,14 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
             }
             "--no-storage-cleanup-owner-enabled" => {
                 options.storage_cleanup_owner_enabled = false;
+                idx += 1;
+            }
+            "--rust-restore-executor-enabled" => {
+                options.rust_restore_executor_enabled = true;
+                idx += 1;
+            }
+            "--no-rust-restore-executor-enabled" => {
+                options.rust_restore_executor_enabled = false;
                 idx += 1;
             }
             "--auth-secret-configured" => {
@@ -354,6 +364,7 @@ fn materialize_runtime_production_config_summary(
         cors_origins: options.cors_origins.clone(),
         max_upload_size_mb: options.max_upload_size_mb,
         storage_cleanup_owner_enabled: options.storage_cleanup_owner_enabled,
+        rust_restore_executor_enabled: options.rust_restore_executor_enabled,
         auth_secret_configured: options.auth_secret_configured,
         encryption_key_configured: options.encryption_key_configured,
         provider_validation_public_https_only: options.provider_validation_public_https_only,
@@ -416,6 +427,7 @@ mod tests {
 
         assert_eq!(bundle.state.runtime_mode, "shadow");
         assert_eq!(bundle.state.write_owner, "python");
+        assert!(!bundle.state.production_config.rust_restore_executor_enabled);
         assert_eq!(
             bundle
                 .state
@@ -472,6 +484,7 @@ mod tests {
             "--max-upload-size-mb",
             "75",
             "--storage-cleanup-owner-enabled",
+            "--rust-restore-executor-enabled",
             "--auth-secret-configured",
             "--encryption-key-configured",
             "--no-provider-validation-public-https-only",
@@ -500,6 +513,7 @@ mod tests {
         );
         assert_eq!(bundle.state.production_config.max_upload_size_mb, 75);
         assert!(bundle.state.production_config.storage_cleanup_owner_enabled);
+        assert!(bundle.state.production_config.rust_restore_executor_enabled);
         assert!(bundle.state.production_config.auth_secret_configured);
         assert!(bundle.state.production_config.encryption_key_configured);
         assert!(
