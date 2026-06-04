@@ -1,14 +1,7 @@
-use crate::{
-    BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
-};
+use crate::scheduler_domains::SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE: &str = "Scheduler owner-flip guard is Phase 2 prep only: it turns job-semantics approval, live scheduler uniqueness, old-emitter shutdown, no-dual-scheduler, rollback behavior, and rollback-target evidence into an explicit decision gate before any backup/moments/diary Rust scheduler takeover; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer artifact or auto-generation ownership, or retire Python.";
-pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [
-    BACKUP_CRON_SCHEDULER_DOMAIN,
-    MOMENTS_CRON_SCHEDULER_DOMAIN,
-    DIARY_CRON_SCHEDULER_DOMAIN,
-];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerOwnerFlipGuardInput {
@@ -82,11 +75,12 @@ fn is_supported_cron_domain(domain: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE, SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS,
-        SchedulerOwnerFlipGuardInput, evaluate_scheduler_owner_flip_guard,
+        SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE, SchedulerOwnerFlipGuardInput,
+        evaluate_scheduler_owner_flip_guard,
     };
-    use crate::{
+    use crate::scheduler_domains::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
+        SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS,
     };
 
     fn ready_input(domain: &str) -> SchedulerOwnerFlipGuardInput {

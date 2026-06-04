@@ -1,13 +1,11 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::scheduler_domains::{DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN};
 use crate::scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseRequest,
     build_scheduler_lease_request,
 };
-
-pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = "moments_cron";
-pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = "diary_cron";
 pub const MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE: &str = "Moments/diary cron schedule plan is Phase 2 prep only: it materializes Rust-side moments/diary cron candidate dispatch inputs plus scheduler lease input and only allows candidate dispatch after an acquired scheduler lease decision, but it does not query active users or characters, evaluate Python auto-rule semantics in production, call LLMs, write AIMoment or AIDiaryEntry rows, enqueue or execute publish/generation workers, replace Python TaskIQ scheduler, prove live duplicate suppression, transfer auto-post or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,14 +252,14 @@ fn build_diary_cron_start_plan(
 mod tests {
     use uuid::uuid;
 
+    use crate::scheduler_domains::{DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN};
     use crate::scheduler_lock::{
         SchedulerLeaseDecision, SchedulerLeaseObservation, build_scheduler_lease_request,
         decide_scheduler_lease, scheduler_lock_key,
     };
 
     use super::{
-        DIARY_CRON_SCHEDULER_DOMAIN, DiaryCronCandidate, MOMENTS_CRON_SCHEDULER_DOMAIN,
-        MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate,
+        DiaryCronCandidate, MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate,
         MomentsDiaryCronSchedulePlanError, MomentsDiaryCronStartRequest,
         build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
         build_moments_diary_cron_lease_gated_dispatch_plan, diary_cron_schedule_key,

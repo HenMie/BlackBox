@@ -2,12 +2,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::candidate_write::CandidateBackupStartRequest;
+use crate::scheduler_domains::BACKUP_CRON_SCHEDULER_DOMAIN;
 use crate::scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseRequest,
     build_scheduler_lease_request,
 };
-
-pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = "backup_cron";
 pub const BACKUP_CRON_SCHEDULE_STOP_LINE: &str = "Backup cron schedule plan is Phase 2 prep only: it materializes Rust-side candidate backup-start requests plus scheduler lease input and only allows candidate dispatch after an acquired scheduler lease decision, but it does not query active users, write AsyncJob rows, enqueue backup workers, replace Python TaskIQ scheduler, prove live duplicate suppression, transfer backup artifact ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,15 +139,15 @@ fn validate_acquired_lease_matches_schedule_plan(
 mod tests {
     use uuid::uuid;
 
+    use crate::scheduler_domains::BACKUP_CRON_SCHEDULER_DOMAIN;
     use crate::scheduler_lock::{
         SchedulerLeaseDecision, SchedulerLeaseObservation, build_scheduler_lease_request,
         decide_scheduler_lease, scheduler_lock_key,
     };
 
     use super::{
-        BACKUP_CRON_SCHEDULE_STOP_LINE, BACKUP_CRON_SCHEDULER_DOMAIN, BackupCronSchedulePlanError,
-        backup_cron_schedule_key, build_backup_cron_lease_gated_dispatch_plan,
-        build_backup_cron_schedule_plan,
+        BACKUP_CRON_SCHEDULE_STOP_LINE, BackupCronSchedulePlanError, backup_cron_schedule_key,
+        build_backup_cron_lease_gated_dispatch_plan, build_backup_cron_schedule_plan,
     };
 
     #[test]

@@ -13,6 +13,7 @@ BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 BACKEND_CONFIG = REPO_ROOT / "backend/app/config.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
 BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+SCHEDULER_DOMAINS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
 SCHEDULER_OWNER_FLIP_GUARD = (
     REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
 )
@@ -159,12 +160,28 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
     }
 
 
+def audit_scheduler_domains(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "scheduler_domains_centralizes_supported_cron_constants": _has_all(
+            normalized,
+            'pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = "backup_cron";',
+            'pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = "moments_cron";',
+            'pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = "diary_cron";',
+            "pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [",
+            "BACKUP_CRON_SCHEDULER_DOMAIN,",
+            "MOMENTS_CRON_SCHEDULER_DOMAIN,",
+            "DIARY_CRON_SCHEDULER_DOMAIN,",
+        )
+    }
+
+
 def audit_backup_cron_schedule(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "backup_cron_schedule_declares_prep_plan_symbols": _has_all(
             normalized,
-            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "use crate::scheduler_domains::BACKUP_CRON_SCHEDULER_DOMAIN;",
             "pub const BACKUP_CRON_SCHEDULE_STOP_LINE: &str =",
             "pub struct BackupCronSchedulePlan",
             "pub struct BackupCronUserStartPlan",
@@ -217,14 +234,11 @@ def audit_scheduler_owner_flip_guard(content: str) -> dict[str, bool]:
         "scheduler_owner_flip_guard_declares_backup_cron_gate": _has_all(
             normalized,
             "pub const SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE: &str =",
-            "pub const SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS: [&str; 3] = [",
+            "use crate::scheduler_domains::SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS;",
             "pub struct SchedulerOwnerFlipGuardInput",
             "pub struct SchedulerOwnerFlipGuardDecision",
             "pub fn evaluate_scheduler_owner_flip_guard(",
             "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS.contains(&domain)",
-            "BACKUP_CRON_SCHEDULER_DOMAIN",
-            "MOMENTS_CRON_SCHEDULER_DOMAIN",
-            "DIARY_CRON_SCHEDULER_DOMAIN",
             "job_semantics_adr_approved: bool",
             "rust_scheduler_runtime_ready: bool",
             "live_scheduler_uniqueness_proven: bool",
@@ -527,6 +541,7 @@ def build_summary(
     backend_config: str,
     taskiq_scheduler: str,
     backup_cron_schedule: str,
+    scheduler_domains: str,
     scheduler_owner_flip_guard: str,
     candidate_write_rs: str,
     main_rs: str,
@@ -541,6 +556,7 @@ def build_summary(
     backup_catalog_checks = audit_backup_catalog(backup_catalog)
     backend_config_checks = audit_backend_config(backend_config)
     scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
+    scheduler_domains_checks = audit_scheduler_domains(scheduler_domains)
     backup_cron_schedule_checks = audit_backup_cron_schedule(backup_cron_schedule)
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
         scheduler_owner_flip_guard
@@ -563,6 +579,7 @@ def build_summary(
         "backup_catalog_ready": all(backup_catalog_checks.values()),
         "backend_config_ready": all(backend_config_checks.values()),
         "taskiq_scheduler_ready": all(scheduler_checks.values()),
+        "scheduler_domains_ready": all(scheduler_domains_checks.values()),
         "backup_cron_schedule_ready": all(backup_cron_schedule_checks.values()),
         "scheduler_owner_flip_guard_ready": all(
             scheduler_owner_flip_guard_checks.values()
@@ -631,6 +648,7 @@ def build_summary(
             "backend_config": display_path(BACKEND_CONFIG),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
+            "scheduler_domains": display_path(SCHEDULER_DOMAINS),
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "main_rs": display_path(MAIN_RS),
@@ -648,6 +666,7 @@ def build_summary(
             "backup_catalog": backup_catalog_checks,
             "backend_config": backend_config_checks,
             "taskiq_scheduler": scheduler_checks,
+            "scheduler_domains": scheduler_domains_checks,
             "backup_cron_schedule": backup_cron_schedule_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "backup_cron_scheduler_once": backup_cron_scheduler_once_checks,
@@ -681,6 +700,7 @@ def main() -> int:
         backend_config=_read(BACKEND_CONFIG),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
         backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
+        scheduler_domains=_read(SCHEDULER_DOMAINS),
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         main_rs=_read(MAIN_RS),
