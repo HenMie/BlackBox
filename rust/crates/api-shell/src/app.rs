@@ -3388,6 +3388,7 @@ mod tests {
         AppState, build_app_state_from_config, build_router, health_payload,
         parity_contracts_payload,
     };
+    use crate::BACKUP_CRON_SCHEDULER_DOMAIN;
     use crate::candidate_write::CandidateWriteConfig;
     use crate::candidate_write::{
         CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
@@ -4818,7 +4819,7 @@ mod tests {
             .as_array()
             .expect("scheduler metrics should be an array");
         assert!(scheduler_metrics.iter().any(|domain| {
-            domain["domain"] == "backup_cron"
+            domain["domain"] == BACKUP_CRON_SCHEDULER_DOMAIN
                 && domain["schedule_key_shape"] == "backup:{target_date}"
                 && domain["lock_key_pattern"] == "rust:scheduler-lock:backup_cron:*"
                 && domain["observed_active_locks"].is_null()
