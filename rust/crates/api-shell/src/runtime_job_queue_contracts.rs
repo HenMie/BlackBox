@@ -323,7 +323,9 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use crate::config::{DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME};
+    use crate::config::{
+        DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME, DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
+    };
     use crate::default_runtime_job_queue_metric_names;
 
     use super::runtime_job_queue_contracts;
@@ -517,6 +519,87 @@ mod tests {
         assert_eq!(
             scheduler_domains.dead_letter,
             "not proven in Rust scheduler"
+        );
+    }
+
+    #[test]
+    fn runtime_job_queue_contracts_keep_cleanup_and_scaffold_prepared_but_not_owned() {
+        let contracts = runtime_job_queue_contracts();
+        let lookup = |domain: &str| {
+            contracts
+                .contracts
+                .iter()
+                .find(|contract| contract.domain == domain)
+                .expect("job queue contract should exist")
+        };
+
+        let cleanup = lookup("maintenance_error_log_cleanup");
+        assert_eq!(cleanup.queue, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME);
+        assert!(
+            cleanup
+                .consumer_owner
+                .contains("Rust maintenance worker candidate path")
+        );
+        assert_eq!(
+            cleanup.rollback_target,
+            "Python admin cleanup route and Python TaskIQ worker"
+        );
+        assert!(
+            cleanup
+                .dual_completion_window
+                .contains("must not both delete")
+        );
+        assert!(cleanup.stop_line.contains("Python stop-consuming"));
+        assert!(cleanup.stop_line.contains("broad admin ownership"));
+
+        let reliable_queue = lookup("reliable_queue_scaffold");
+        assert_eq!(reliable_queue.queue, "rust-reliable-queue-scaffold");
+        assert!(
+            reliable_queue
+                .producer_owner
+                .contains("adapter candidate only")
+        );
+        assert!(reliable_queue.rollback_target.contains(
+            "current BRPOP/ListQueueBroker paths remain production rollback/current path"
+        ));
+        assert!(reliable_queue.stop_line.contains("does not replace TaskIQ"));
+        assert!(
+            reliable_queue
+                .stop_line
+                .contains("any broad production job runtime")
+        );
+
+        let scheduler_scaffold = lookup("scheduler_lock_scaffold");
+        assert_eq!(scheduler_scaffold.queue, "rust-scheduler-lock-scaffold");
+        assert!(
+            scheduler_scaffold
+                .producer_owner
+                .contains("Python TaskIQ scheduler remains production producer")
+        );
+        assert_eq!(
+            scheduler_scaffold.rollback_target,
+            "Python TaskIQ scheduler remains current production and rollback path"
+        );
+        assert!(
+            scheduler_scaffold
+                .stop_line
+                .contains("does not replace Python TaskIQ scheduler")
+        );
+
+        let scheduler_handoff = lookup("scheduler_handoff_evidence");
+        assert!(
+            scheduler_handoff
+                .stop_line
+                .contains("does not transfer scheduler ownership")
+        );
+        assert!(
+            scheduler_handoff
+                .dual_completion_window
+                .contains("must prove no-dual-scheduler")
+        );
+        assert_eq!(
+            scheduler_handoff.rollback_target,
+            "Python TaskIQ scheduler remains current production and rollback path"
         );
     }
 }
