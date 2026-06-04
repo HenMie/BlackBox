@@ -4519,13 +4519,33 @@ mod tests {
         assert!(memory.stop_line.contains("table_fill/all"));
         assert!(media.traffic_owner.starts_with("hybrid"));
         assert_eq!(
+            media.nginx_env_knob,
+            "RUST_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback"
+        );
+        assert_eq!(
             media.gateway_surface,
             "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; /api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM"
         );
+        assert_eq!(
+            media.db_owner,
+            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership"
+        );
+        assert_eq!(
+            media.db_write_owner,
+            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership"
+        );
+        assert_eq!(media.job_owner, "Python/generated-image pipeline");
+        assert_eq!(media.job_emitter_owner, "Python/generated-image pipeline");
+        assert_eq!(media.storage_artifact_owner, "Python");
         assert_eq!(media.storage_owner, "Python");
         assert_eq!(
             media.rollback_target,
             "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM"
+        );
+        assert!(
+            media
+                .parity_status
+                .contains("metadata-list hybrid exception")
         );
         assert!(!media.cutover_ready);
         assert!(media.stop_line.contains("storage/artifact handoff"));
