@@ -297,6 +297,8 @@ def audit_moments_diary_cron_scheduler_preview_source(
             candidate,
             "pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str =",
             "pub struct MomentsDiaryCronSchedulerPreviewSummary",
+            "pub moments_schedule_key: String",
+            "pub diary_schedule_key: String",
             "pub async fn run_moments_diary_cron_scheduler_preview(",
             "fn moments_diary_cron_scheduler_skip_reason(",
             "runtime_mode_not_candidate_write",
@@ -305,6 +307,13 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "PYTHON_MOMENTS_CRON_ENABLED",
             "PYTHON_DIARY_CRON_ENABLED",
             '"moments-diary-cron-scheduler-preview"',
+        ),
+        "preview_role_keeps_schedule_key_traceability": _has_all(
+            candidate,
+            "let moments_schedule_key = moments_cron_schedule_key(&target_minute);",
+            "let diary_schedule_key = diary_cron_schedule_key(&target_minute);",
+            "moments_schedule_key,",
+            "diary_schedule_key,",
         ),
         "preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue": _has_all(
             candidate,
@@ -839,6 +848,9 @@ def build_summary(
         "moments_diary_cron_scheduler_preview_ready": all(
             moments_diary_cron_scheduler_preview_checks.values()
         ),
+        "moments_diary_cron_scheduler_preview_traceability_ready": moments_diary_cron_scheduler_preview_checks[
+            "preview_role_keeps_schedule_key_traceability"
+        ],
         "scheduler_owner_flip_guard_ready": all(
             scheduler_owner_flip_guard_checks.values()
         ),
@@ -878,7 +890,10 @@ def build_summary(
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
             "verification before any serial scheduler owner flip; any Rust cron-runtime handoff remains out "
-            "of scope."
+            "of scope. The Rust moments/diary cron scheduler-preview summary now "
+            "also carries explicit moments/diary schedule-key traceability so the "
+            "lease keys are visible in emitted evidence instead of only being "
+            "implicit in helper reconstruction."
         )
     else:
         conclusion = (

@@ -77,6 +77,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "taskiq_scheduler_ready": True,
         "moments_diary_cron_schedule_ready": True,
         "moments_diary_cron_scheduler_preview_ready": True,
+        "moments_diary_cron_scheduler_preview_traceability_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "public_handler_prep_ready": True,
         "public_route_family_contract_ready": True,
@@ -235,6 +236,24 @@ def test_moments_diary_cron_summary_rejects_generation_handoff_overclaim():
     assert summary["moments_diary_cron_current"][
         "moments_diary_cron_nonclaims_preserved"
     ] is False
+
+
+def test_moments_diary_cron_scheduler_preview_source_requires_schedule_key_traceability():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "let moments_schedule_key = moments_cron_schedule_key(&target_minute);",
+            "let removed_moments_schedule_key = moments_cron_schedule_key(&target_minute);",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_role_keeps_schedule_key_traceability"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
     assert summary["moments_diary_cron_current"][
         "moments_diary_cron_current_ready"
     ] is False
@@ -741,8 +760,8 @@ def test_moments_diary_cron_scheduler_preview_overclaim_fails_audit():
     summary = _summary(
         module,
         candidate_write_rs=candidate_write.replace(
-            "returns lease-gated dispatch previews without enqueueing workers",
-            "enqueues production workers after scheduler handoff",
+            "calling LLMs",
+            "calling production workers",
             1,
         ),
     )

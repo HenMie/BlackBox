@@ -80,6 +80,7 @@ use crate::restore_archive::{
 use crate::restore_closeout_plan::plan_restore_runtime_closeout_for_task;
 use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
 use crate::validate_candidate_memory_rebuild_runtime_start_mode;
+use crate::{backup_cron_schedule_key, diary_cron_schedule_key, moments_cron_schedule_key};
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
@@ -662,6 +663,7 @@ pub struct BackupCronSchedulerOnceSummary {
     pub status: String,
     pub reason: Option<String>,
     pub target_date: String,
+    pub schedule_key: String,
     pub scheduler_owner_id: String,
     pub active_user_count: usize,
     pub dispatch_allowed: bool,
@@ -691,6 +693,8 @@ pub struct MomentsDiaryCronSchedulerPreviewSummary {
     pub reason: Option<String>,
     pub target_minute: String,
     pub target_date: String,
+    pub moments_schedule_key: String,
+    pub diary_schedule_key: String,
     pub scheduler_owner_id: String,
     pub moments: MomentsDiaryCronSchedulerPreviewDomainSummary,
     pub diary: MomentsDiaryCronSchedulerPreviewDomainSummary,
@@ -6142,12 +6146,14 @@ fn backup_cron_scheduler_lease_ttl_ms() -> i64 {
 fn skipped_backup_cron_scheduler_summary(
     reason: &'static str,
     target_date: String,
+    schedule_key: String,
     scheduler_owner_id: String,
 ) -> BackupCronSchedulerOnceSummary {
     BackupCronSchedulerOnceSummary {
         status: "skipped".to_string(),
         reason: Some(reason.to_string()),
         target_date,
+        schedule_key,
         scheduler_owner_id,
         active_user_count: 0,
         dispatch_allowed: false,
@@ -6199,6 +6205,7 @@ pub async fn run_backup_cron_scheduler_once(
     config: &CandidateWriteConfig,
 ) -> Result<BackupCronSchedulerOnceSummary, CandidateWriteError> {
     let target_date = backup_cron_scheduler_target_date();
+    let schedule_key = backup_cron_schedule_key(&target_date);
     let scheduler_owner_id = backup_cron_scheduler_owner_id();
     if let Some(reason) = backup_cron_scheduler_skip_reason(
         config.runtime_mode,
@@ -6207,6 +6214,7 @@ pub async fn run_backup_cron_scheduler_once(
         return Ok(skipped_backup_cron_scheduler_summary(
             reason,
             target_date,
+            schedule_key,
             scheduler_owner_id,
         ));
     }
@@ -6251,6 +6259,7 @@ pub async fn run_backup_cron_scheduler_once(
             status: "duplicate_suppressed".to_string(),
             reason: Some("scheduler_lease_not_acquired".to_string()),
             target_date,
+            schedule_key,
             scheduler_owner_id,
             active_user_count: schedule_plan.starts.len(),
             dispatch_allowed: false,
@@ -6272,6 +6281,7 @@ pub async fn run_backup_cron_scheduler_once(
         status: if failed == 0 { "ok" } else { "partial_error" }.to_string(),
         reason: None,
         target_date,
+        schedule_key,
         scheduler_owner_id,
         active_user_count: schedule_plan.starts.len(),
         dispatch_allowed: true,
@@ -6348,6 +6358,8 @@ fn skipped_moments_diary_cron_scheduler_summary(
     reason: &'static str,
     target_minute: String,
     target_date: String,
+    moments_schedule_key: String,
+    diary_schedule_key: String,
     scheduler_owner_id: String,
 ) -> MomentsDiaryCronSchedulerPreviewSummary {
     MomentsDiaryCronSchedulerPreviewSummary {
@@ -6355,6 +6367,8 @@ fn skipped_moments_diary_cron_scheduler_summary(
         reason: Some(reason.to_string()),
         target_minute,
         target_date,
+        moments_schedule_key,
+        diary_schedule_key,
         scheduler_owner_id,
         moments: skipped_moments_diary_cron_domain_summary(
             crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
@@ -6449,6 +6463,8 @@ pub async fn run_moments_diary_cron_scheduler_preview(
 ) -> Result<MomentsDiaryCronSchedulerPreviewSummary, CandidateWriteError> {
     let target_minute = moments_diary_cron_scheduler_target_minute();
     let target_date = moments_diary_cron_scheduler_target_date();
+    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
+    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
     let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
     if let Some(reason) = moments_diary_cron_scheduler_skip_reason(
         config.runtime_mode,
@@ -6459,6 +6475,8 @@ pub async fn run_moments_diary_cron_scheduler_preview(
             reason,
             target_minute,
             target_date,
+            moments_schedule_key,
+            diary_schedule_key,
             scheduler_owner_id,
         ));
     }
@@ -6550,6 +6568,8 @@ pub async fn run_moments_diary_cron_scheduler_preview(
         },
         target_minute,
         target_date,
+        moments_schedule_key,
+        diary_schedule_key,
         scheduler_owner_id,
         moments,
         diary,
@@ -6850,6 +6870,25 @@ mod tests {
     }
 
     #[test]
+    fn backup_cron_scheduler_summary_keeps_schedule_key_traceability() {
+        let summary = skipped_backup_cron_scheduler_summary(
+            "python_backup_cron_not_disabled",
+            "2026-05-14".to_string(),
+            backup_cron_schedule_key("2026-05-14"),
+            "scheduler-a".to_string(),
+        );
+
+        assert_eq!(summary.schedule_key, "backup:2026-05-14");
+        assert_eq!(summary.target_date, "2026-05-14");
+        assert_eq!(summary.scheduler_owner_id, "scheduler-a");
+        assert!(
+            summary
+                .stop_line
+                .contains("Phase 2 candidate scheduler lane only")
+        );
+    }
+
+    #[test]
     fn candidate_write_config_requires_assets_for_moments_diary_cron_scheduler_preview_role() {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
@@ -6907,6 +6946,29 @@ mod tests {
                 Some("0")
             ),
             None
+        );
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_summary_keeps_schedule_key_traceability() {
+        let summary = skipped_moments_diary_cron_scheduler_summary(
+            "python_moments_cron_not_disabled",
+            "2026-05-14T12:30Z".to_string(),
+            "2026-05-14".to_string(),
+            moments_cron_schedule_key("2026-05-14T12:30Z"),
+            diary_cron_schedule_key("2026-05-14T12:30Z"),
+            "scheduler-a".to_string(),
+        );
+
+        assert_eq!(summary.moments_schedule_key, "moments:2026-05-14T12:30Z");
+        assert_eq!(summary.diary_schedule_key, "diary:2026-05-14T12:30Z");
+        assert_eq!(summary.target_minute, "2026-05-14T12:30Z");
+        assert_eq!(summary.target_date, "2026-05-14");
+        assert_eq!(summary.scheduler_owner_id, "scheduler-a");
+        assert!(
+            summary
+                .stop_line
+                .contains("returns lease-gated dispatch previews without enqueueing workers")
         );
     }
 

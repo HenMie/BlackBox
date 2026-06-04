@@ -281,12 +281,19 @@ def audit_backup_cron_scheduler_once_source(
             candidate,
             "pub const BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE: &str =",
             "pub struct BackupCronSchedulerOnceSummary",
+            "pub schedule_key: String",
             "pub async fn run_backup_cron_scheduler_once(",
             "fn backup_cron_scheduler_skip_reason(",
             "runtime_mode_not_candidate_write",
             "python_backup_cron_not_disabled",
             "PYTHON_BACKUP_CRON_ENABLED",
             '"backup-cron-scheduler-once"',
+        ),
+        "scheduler_once_role_keeps_schedule_key_traceability": _has_all(
+            candidate,
+            "let schedule_key = backup_cron_schedule_key(&target_date);",
+            "schedule_key,",
+            "backup_cron_schedule_key(&target_date)",
         ),
         "scheduler_once_role_acquires_lease_before_candidate_dispatch": _has_all(
             scheduler_once_body,
@@ -559,6 +566,9 @@ def build_summary(
         "backup_cron_scheduler_once_ready": all(
             backup_cron_scheduler_once_checks.values()
         ),
+        "backup_cron_scheduler_once_traceability_ready": backup_cron_scheduler_once_checks[
+            "scheduler_once_role_keeps_schedule_key_traceability"
+        ],
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase5_blockers_ready": all(phase5_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -598,7 +608,10 @@ def build_summary(
             "verification before any serial scheduler owner flip, and backup artifact "
             "creation/cleanup/storage ownership, "
             "production scheduler integration, and Python retirement remain out of "
-            "scope until a later handoff."
+            "scope until a later handoff. The Rust backup cron scheduler-once "
+            "summary now also carries explicit schedule-key traceability so the "
+            "lease key is visible in emitted evidence instead of only being implicit "
+            "in helper reconstruction."
         )
     else:
         conclusion = (

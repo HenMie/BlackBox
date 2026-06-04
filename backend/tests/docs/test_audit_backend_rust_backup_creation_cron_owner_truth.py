@@ -68,6 +68,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
         "backup_cron_schedule_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "backup_cron_scheduler_once_ready": True,
+        "backup_cron_scheduler_once_traceability_ready": True,
         "route_owner_manifest_ready": True,
         "phase5_blockers_ready": True,
         "phase3_execution_plan_ready": True,
@@ -207,6 +208,24 @@ def test_backup_creation_cron_summary_rejects_scheduler_handoff_overclaim():
     assert summary["backup_creation_cron_current"][
         "backup_creation_cron_current_ready"
     ] is False
+
+
+def test_backup_cron_scheduler_once_source_requires_schedule_key_traceability():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "let schedule_key = backup_cron_schedule_key(&target_date);",
+            "let removed_schedule_key = backup_cron_schedule_key(&target_date);",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["backup_cron_scheduler_once"][
+        "scheduler_once_role_keeps_schedule_key_traceability"
+    ] is False
+    assert summary["stop_line"]["backup_cron_scheduler_once_ready"] is False
 
 
 def test_backup_service_missing_cleanup_call_fails_audit():
