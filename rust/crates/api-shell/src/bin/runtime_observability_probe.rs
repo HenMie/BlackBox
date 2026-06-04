@@ -1,8 +1,10 @@
 use std::env;
 
 use blackbox_api_shell::{
-    RuntimeMetricsPayload, RuntimeProductionConfigSummary, RuntimeStatePayload,
-    runtime_metrics_payload, runtime_state_payload_with_config,
+    RuntimeJobQueueMetricNames, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
+    RuntimeStatePayload, default_runtime_job_queue_metric_names,
+    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_job_queue_metrics,
+    runtime_state_payload_with_config,
 };
 use blackbox_runtime_kernel::RuntimeMode;
 use serde::Serialize;
@@ -30,6 +32,18 @@ struct ProbeOptions {
     encryption_key_configured: bool,
     provider_validation_public_https_only: bool,
     openai_compat_litellm_enabled: bool,
+    task_queue_name: String,
+    memory_writeback_queue_name: String,
+    memory_rebuild_queue_name: String,
+    export_queue_name: String,
+    backup_queue_name: String,
+    restore_queue_name: String,
+    moments_queue_name: String,
+    moments_dead_letter_queue_name: String,
+    diary_queue_name: String,
+    diary_dead_letter_queue_name: String,
+    error_log_cleanup_queue_name: String,
+    error_log_cleanup_dead_letter_queue_name: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -40,7 +54,7 @@ struct RuntimeObservabilityProbeBundle {
 
 fn usage() -> &'static str {
     "usage:
-  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled]"
+  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
 }
 
 fn parse_runtime_mode(raw: &str) -> Result<RuntimeMode, DynError> {
@@ -54,6 +68,7 @@ fn parse_runtime_mode(raw: &str) -> Result<RuntimeMode, DynError> {
 }
 
 fn default_options() -> ProbeOptions {
+    let default_job_queue_names = default_runtime_job_queue_metric_names();
     ProbeOptions {
         mode: RuntimeMode::Shadow,
         output_mode: OutputMode::Bundle,
@@ -67,6 +82,19 @@ fn default_options() -> ProbeOptions {
         encryption_key_configured: false,
         provider_validation_public_https_only: true,
         openai_compat_litellm_enabled: false,
+        task_queue_name: default_job_queue_names.task_queue_name,
+        memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
+        memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
+        export_queue_name: default_job_queue_names.export_queue_name,
+        backup_queue_name: default_job_queue_names.backup_queue_name,
+        restore_queue_name: default_job_queue_names.restore_queue_name,
+        moments_queue_name: default_job_queue_names.moments_queue_name,
+        moments_dead_letter_queue_name: default_job_queue_names.moments_dead_letter_queue_name,
+        diary_queue_name: default_job_queue_names.diary_queue_name,
+        diary_dead_letter_queue_name: default_job_queue_names.diary_dead_letter_queue_name,
+        error_log_cleanup_queue_name: default_job_queue_names.error_log_cleanup_queue_name,
+        error_log_cleanup_dead_letter_queue_name: default_job_queue_names
+            .error_log_cleanup_dead_letter_queue_name,
     }
 }
 
@@ -167,6 +195,108 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
                 options.openai_compat_litellm_enabled = false;
                 idx += 1;
             }
+            "--task-queue-name" => {
+                let value = args
+                    .get(idx + 1)
+                    .ok_or_else(|| format!("missing value after --task-queue-name\n{}", usage()))?;
+                options.task_queue_name = value.clone();
+                idx += 2;
+            }
+            "--memory-writeback-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --memory-writeback-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.memory_writeback_queue_name = value.clone();
+                idx += 2;
+            }
+            "--memory-rebuild-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --memory-rebuild-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.memory_rebuild_queue_name = value.clone();
+                idx += 2;
+            }
+            "--export-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --export-queue-name\n{}", usage())
+                })?;
+                options.export_queue_name = value.clone();
+                idx += 2;
+            }
+            "--backup-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --backup-queue-name\n{}", usage())
+                })?;
+                options.backup_queue_name = value.clone();
+                idx += 2;
+            }
+            "--restore-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --restore-queue-name\n{}", usage())
+                })?;
+                options.restore_queue_name = value.clone();
+                idx += 2;
+            }
+            "--moments-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --moments-queue-name\n{}", usage())
+                })?;
+                options.moments_queue_name = value.clone();
+                idx += 2;
+            }
+            "--moments-dead-letter-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --moments-dead-letter-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.moments_dead_letter_queue_name = value.clone();
+                idx += 2;
+            }
+            "--diary-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --diary-queue-name\n{}", usage())
+                })?;
+                options.diary_queue_name = value.clone();
+                idx += 2;
+            }
+            "--diary-dead-letter-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --diary-dead-letter-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.diary_dead_letter_queue_name = value.clone();
+                idx += 2;
+            }
+            "--error-log-cleanup-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --error-log-cleanup-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.error_log_cleanup_queue_name = value.clone();
+                idx += 2;
+            }
+            "--error-log-cleanup-dead-letter-queue-name" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!(
+                        "missing value after --error-log-cleanup-dead-letter-queue-name\n{}",
+                        usage()
+                    )
+                })?;
+                options.error_log_cleanup_dead_letter_queue_name = value.clone();
+                idx += 2;
+            }
             "-h" | "--help" => {
                 return Err(usage().into());
             }
@@ -183,6 +313,27 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
     }
 
     Ok(options)
+}
+
+fn materialize_runtime_job_queue_metric_names(
+    options: &ProbeOptions,
+) -> RuntimeJobQueueMetricNames {
+    RuntimeJobQueueMetricNames {
+        task_queue_name: options.task_queue_name.clone(),
+        memory_writeback_queue_name: options.memory_writeback_queue_name.clone(),
+        memory_rebuild_queue_name: options.memory_rebuild_queue_name.clone(),
+        export_queue_name: options.export_queue_name.clone(),
+        backup_queue_name: options.backup_queue_name.clone(),
+        restore_queue_name: options.restore_queue_name.clone(),
+        moments_queue_name: options.moments_queue_name.clone(),
+        moments_dead_letter_queue_name: options.moments_dead_letter_queue_name.clone(),
+        diary_queue_name: options.diary_queue_name.clone(),
+        diary_dead_letter_queue_name: options.diary_dead_letter_queue_name.clone(),
+        error_log_cleanup_queue_name: options.error_log_cleanup_queue_name.clone(),
+        error_log_cleanup_dead_letter_queue_name: options
+            .error_log_cleanup_dead_letter_queue_name
+            .clone(),
+    }
 }
 
 fn materialize_runtime_production_config_summary(
@@ -207,7 +358,14 @@ fn materialize_bundle(options: &ProbeOptions) -> RuntimeObservabilityProbeBundle
         options.mode,
         materialize_runtime_production_config_summary(options),
     );
-    let metrics = runtime_metrics_payload(options.mode);
+    let metrics = runtime_metrics_payload_with_job_queue_metrics(
+        options.mode,
+        runtime_job_queue_metrics_with_status(
+            materialize_runtime_job_queue_metric_names(options),
+            "redis_not_configured",
+            Some("redis client is not configured for this metrics payload".to_string()),
+        ),
+    );
     RuntimeObservabilityProbeBundle { state, metrics }
 }
 
@@ -250,6 +408,17 @@ mod tests {
             vec!["http://localhost:3000"]
         );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
+        assert_eq!(
+            bundle
+                .metrics
+                .job_queue_metrics
+                .queues
+                .iter()
+                .find(|queue| queue.domain == "memory_writeback_execute")
+                .expect("memory_writeback_execute queue should exist")
+                .queue_name,
+            "rust-memory-writeback"
+        );
         assert_eq!(
             bundle
                 .metrics
@@ -313,6 +482,72 @@ mod tests {
         );
         assert!(bundle.state.production_config.openai_compat_litellm_enabled);
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
+        assert_eq!(
+            bundle
+                .metrics
+                .job_queue_metrics
+                .queues
+                .iter()
+                .find(|queue| queue.domain == "backup_artifact_execute")
+                .expect("backup_artifact_execute queue should exist")
+                .queue_name,
+            "rust-backup-artifact"
+        );
         assert!(bundle.metrics.ownership_surface_counts.rust > 0);
+    }
+
+    #[test]
+    fn bundle_output_materializes_custom_job_queue_names() {
+        let options = parse_args(&to_args(&[
+            "--task-queue-name",
+            "taskiq-custom",
+            "--memory-writeback-queue-name",
+            "writeback-custom",
+            "--memory-rebuild-queue-name",
+            "rebuild-custom",
+            "--export-queue-name",
+            "export-custom",
+            "--backup-queue-name",
+            "backup-custom",
+            "--restore-queue-name",
+            "restore-custom",
+            "--moments-queue-name",
+            "moments-custom",
+            "--moments-dead-letter-queue-name",
+            "moments-dl-custom",
+            "--diary-queue-name",
+            "diary-custom",
+            "--diary-dead-letter-queue-name",
+            "diary-dl-custom",
+            "--error-log-cleanup-queue-name",
+            "cleanup-custom",
+            "--error-log-cleanup-dead-letter-queue-name",
+            "cleanup-dl-custom",
+        ]))
+        .expect("custom args should parse");
+
+        let bundle = materialize_bundle(&options);
+
+        let lookup = |domain: &str| {
+            bundle
+                .metrics
+                .job_queue_metrics
+                .queues
+                .iter()
+                .find(|queue| queue.domain == domain)
+                .expect("queue contract should exist")
+                .queue_name
+                .clone()
+        };
+
+        assert_eq!(lookup("memory_writeback_execute"), "writeback-custom");
+        assert_eq!(lookup("memory_rebuild_vectors"), "rebuild-custom");
+        assert_eq!(lookup("export_artifact_execute"), "export-custom");
+        assert_eq!(lookup("backup_artifact_execute"), "backup-custom");
+        assert_eq!(lookup("restore_artifact_execute"), "restore-custom");
+        assert_eq!(lookup("moments_publish_ai_reply"), "moments-custom");
+        assert_eq!(lookup("diary_generation"), "diary-custom");
+        assert_eq!(lookup("maintenance_error_log_cleanup"), "cleanup-custom");
+        assert_eq!(lookup("python_taskiq_shared"), "taskiq-custom");
     }
 }
