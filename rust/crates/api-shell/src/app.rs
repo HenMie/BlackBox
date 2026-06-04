@@ -3424,10 +3424,7 @@ mod tests {
         DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
     };
-    use crate::observability::{
-        RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
-        RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-    };
+    use crate::observability::runtime_observability_dimensions;
     use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -4172,28 +4169,8 @@ mod tests {
             DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
         );
         assert_eq!(
-            payload.observability_dimensions.route_owner_mode,
-            RUNTIME_ROUTE_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.job_owner_mode,
-            RUNTIME_JOB_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.scheduler_owner_mode,
-            RUNTIME_SCHEDULER_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.storage_owner_mode,
-            RUNTIME_STORAGE_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.rollback_mode,
-            RUNTIME_ROLLBACK_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.python_fallback_usage,
-            RUNTIME_PYTHON_FALLBACK_USAGE
+            payload.observability_dimensions,
+            runtime_observability_dimensions()
         );
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
@@ -4253,28 +4230,8 @@ mod tests {
             DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
         );
         assert_eq!(
-            payload.observability_dimensions.route_owner_mode,
-            RUNTIME_ROUTE_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.job_owner_mode,
-            RUNTIME_JOB_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.scheduler_owner_mode,
-            RUNTIME_SCHEDULER_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.storage_owner_mode,
-            RUNTIME_STORAGE_OWNER_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.rollback_mode,
-            RUNTIME_ROLLBACK_MODE
-        );
-        assert_eq!(
-            payload.observability_dimensions.python_fallback_usage,
-            RUNTIME_PYTHON_FALLBACK_USAGE
+            payload.observability_dimensions,
+            runtime_observability_dimensions()
         );
         let backup_restore_followup = payload
             .ownership_surfaces
@@ -4782,28 +4739,8 @@ mod tests {
             true
         );
         assert_eq!(
-            json["observability_dimensions"]["route_owner_mode"],
-            RUNTIME_ROUTE_OWNER_MODE
-        );
-        assert_eq!(
-            json["observability_dimensions"]["job_owner_mode"],
-            RUNTIME_JOB_OWNER_MODE
-        );
-        assert_eq!(
-            json["observability_dimensions"]["scheduler_owner_mode"],
-            RUNTIME_SCHEDULER_OWNER_MODE
-        );
-        assert_eq!(
-            json["observability_dimensions"]["storage_owner_mode"],
-            RUNTIME_STORAGE_OWNER_MODE
-        );
-        assert_eq!(
-            json["observability_dimensions"]["rollback_mode"],
-            RUNTIME_ROLLBACK_MODE
-        );
-        assert_eq!(
-            json["observability_dimensions"]["python_fallback_usage"],
-            RUNTIME_PYTHON_FALLBACK_USAGE
+            json["observability_dimensions"],
+            serde_json::json!(runtime_observability_dimensions())
         );
     }
 

@@ -212,7 +212,7 @@ fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary
     }
 }
 
-fn runtime_observability_dimensions() -> RuntimeObservabilityDimensions {
+pub(crate) fn runtime_observability_dimensions() -> RuntimeObservabilityDimensions {
     RuntimeObservabilityDimensions {
         route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
         job_owner_mode: RUNTIME_JOB_OWNER_MODE,
