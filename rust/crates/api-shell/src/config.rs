@@ -34,6 +34,18 @@ pub struct ApiShellConfig {
     pub storage_cleanup_owner_enabled: bool,
     pub rust_restore_executor_enabled: bool,
     pub provider_validation_public_https_only: bool,
+    pub task_queue_name: String,
+    pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
+    pub backup_queue_name: String,
+    pub restore_queue_name: String,
+    pub moments_queue_name: String,
+    pub moments_dead_letter_queue_name: String,
+    pub diary_queue_name: String,
+    pub diary_dead_letter_queue_name: String,
+    pub error_log_cleanup_queue_name: String,
+    pub error_log_cleanup_dead_letter_queue_name: String,
     pub provider: ApiShellProviderConfig,
 }
 
@@ -64,6 +76,18 @@ pub struct ApiShellConfigParts<'a> {
     pub storage_cleanup_owner_enabled: Option<&'a str>,
     pub rust_restore_executor_enabled: Option<&'a str>,
     pub provider_validation_public_https_only: Option<&'a str>,
+    pub task_queue_name: Option<&'a str>,
+    pub memory_writeback_queue_name: Option<&'a str>,
+    pub memory_rebuild_queue_name: Option<&'a str>,
+    pub export_queue_name: Option<&'a str>,
+    pub backup_queue_name: Option<&'a str>,
+    pub restore_queue_name: Option<&'a str>,
+    pub moments_queue_name: Option<&'a str>,
+    pub moments_dead_letter_queue_name: Option<&'a str>,
+    pub diary_queue_name: Option<&'a str>,
+    pub diary_dead_letter_queue_name: Option<&'a str>,
+    pub error_log_cleanup_queue_name: Option<&'a str>,
+    pub error_log_cleanup_dead_letter_queue_name: Option<&'a str>,
     pub secret_key: Option<&'a str>,
     pub jwt_algorithm: Option<&'a str>,
     pub jwt_access_ttl_minutes: Option<&'a str>,
@@ -137,6 +161,55 @@ impl ApiShellConfig {
                 .provider_validation_public_https_only
                 .unwrap_or("true"),
         )?;
+        let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
+        let task_queue_name = parts
+            .task_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.task_queue_name);
+        let memory_writeback_queue_name = parts
+            .memory_writeback_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.memory_writeback_queue_name);
+        let memory_rebuild_queue_name = parts
+            .memory_rebuild_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.memory_rebuild_queue_name);
+        let export_queue_name = parts
+            .export_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.export_queue_name);
+        let backup_queue_name = parts
+            .backup_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.backup_queue_name);
+        let restore_queue_name = parts
+            .restore_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.restore_queue_name);
+        let moments_queue_name = parts
+            .moments_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.moments_queue_name);
+        let moments_dead_letter_queue_name = parts
+            .moments_dead_letter_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.moments_dead_letter_queue_name);
+        let diary_queue_name = parts
+            .diary_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.diary_queue_name);
+        let diary_dead_letter_queue_name = parts
+            .diary_dead_letter_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.diary_dead_letter_queue_name);
+        let error_log_cleanup_queue_name = parts
+            .error_log_cleanup_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.error_log_cleanup_queue_name);
+        let error_log_cleanup_dead_letter_queue_name = parts
+            .error_log_cleanup_dead_letter_queue_name
+            .map(str::to_owned)
+            .unwrap_or(default_job_queue_names.error_log_cleanup_dead_letter_queue_name);
         let secret_key = required_non_empty(
             "SECRET_KEY",
             parts.secret_key.unwrap_or("change-me-in-production"),
@@ -190,6 +263,18 @@ impl ApiShellConfig {
             storage_cleanup_owner_enabled,
             rust_restore_executor_enabled,
             provider_validation_public_https_only,
+            task_queue_name,
+            memory_writeback_queue_name,
+            memory_rebuild_queue_name,
+            export_queue_name,
+            backup_queue_name,
+            restore_queue_name,
+            moments_queue_name,
+            moments_dead_letter_queue_name,
+            diary_queue_name,
+            diary_dead_letter_queue_name,
+            error_log_cleanup_queue_name,
+            error_log_cleanup_dead_letter_queue_name,
             provider: ApiShellProviderConfig {
                 openai_compat_litellm_enabled,
             },
@@ -209,6 +294,20 @@ impl ApiShellConfig {
         let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED").ok();
         let provider_validation_public_https_only =
             std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY").ok();
+        let task_queue_name = std::env::var("TASKIQ_QUEUE_NAME").ok();
+        let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME").ok();
+        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME").ok();
+        let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME").ok();
+        let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME").ok();
+        let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME").ok();
+        let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME").ok();
+        let moments_dead_letter_queue_name =
+            std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME").ok();
+        let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME").ok();
+        let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME").ok();
+        let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME").ok();
+        let error_log_cleanup_dead_letter_queue_name =
+            std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME").ok();
         let secret_key = std::env::var("SECRET_KEY").ok();
         let jwt_algorithm = std::env::var("JWT_ALGORITHM").ok();
         let jwt_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES").ok();
@@ -227,6 +326,19 @@ impl ApiShellConfig {
             storage_cleanup_owner_enabled: storage_cleanup_owner_enabled.as_deref(),
             rust_restore_executor_enabled: rust_restore_executor_enabled.as_deref(),
             provider_validation_public_https_only: provider_validation_public_https_only.as_deref(),
+            task_queue_name: task_queue_name.as_deref(),
+            memory_writeback_queue_name: memory_writeback_queue_name.as_deref(),
+            memory_rebuild_queue_name: memory_rebuild_queue_name.as_deref(),
+            export_queue_name: export_queue_name.as_deref(),
+            backup_queue_name: backup_queue_name.as_deref(),
+            restore_queue_name: restore_queue_name.as_deref(),
+            moments_queue_name: moments_queue_name.as_deref(),
+            moments_dead_letter_queue_name: moments_dead_letter_queue_name.as_deref(),
+            diary_queue_name: diary_queue_name.as_deref(),
+            diary_dead_letter_queue_name: diary_dead_letter_queue_name.as_deref(),
+            error_log_cleanup_queue_name: error_log_cleanup_queue_name.as_deref(),
+            error_log_cleanup_dead_letter_queue_name: error_log_cleanup_dead_letter_queue_name
+                .as_deref(),
             secret_key: secret_key.as_deref(),
             jwt_algorithm: jwt_algorithm.as_deref(),
             jwt_access_ttl_minutes: jwt_access_ttl_minutes.as_deref(),
@@ -374,6 +486,30 @@ mod tests {
         assert!(!config.storage_cleanup_owner_enabled);
         assert!(!config.rust_restore_executor_enabled);
         assert!(config.provider_validation_public_https_only);
+        assert_eq!(config.task_queue_name, "taskiq");
+        assert_eq!(config.memory_writeback_queue_name, "rust-memory-writeback");
+        assert_eq!(config.memory_rebuild_queue_name, "rust-memory-rebuild");
+        assert_eq!(config.export_queue_name, "rust-export-artifact");
+        assert_eq!(config.backup_queue_name, "rust-backup-artifact");
+        assert_eq!(config.restore_queue_name, "rust-restore-artifact");
+        assert_eq!(config.moments_queue_name, "rust-moments-worker");
+        assert_eq!(
+            config.moments_dead_letter_queue_name,
+            "rust-moments-worker-dead-letter"
+        );
+        assert_eq!(config.diary_queue_name, "rust-diary-worker");
+        assert_eq!(
+            config.diary_dead_letter_queue_name,
+            "rust-diary-worker-dead-letter"
+        );
+        assert_eq!(
+            config.error_log_cleanup_queue_name,
+            "rust-maintenance-error-log-cleanup"
+        );
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            "rust-maintenance-error-log-cleanup-dead-letter"
+        );
         assert!(!config.provider.openai_compat_litellm_enabled);
     }
 
@@ -492,6 +628,42 @@ mod tests {
         .expect("config should load");
 
         assert!(!config.provider_validation_public_https_only);
+    }
+
+    #[test]
+    fn maps_runtime_queue_names_from_env_semantics() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            task_queue_name: Some("taskiq-custom"),
+            memory_writeback_queue_name: Some("writeback-custom"),
+            memory_rebuild_queue_name: Some("rebuild-custom"),
+            export_queue_name: Some("export-custom"),
+            backup_queue_name: Some("backup-custom"),
+            restore_queue_name: Some("restore-custom"),
+            moments_queue_name: Some("moments-custom"),
+            moments_dead_letter_queue_name: Some("moments-dl-custom"),
+            diary_queue_name: Some("diary-custom"),
+            diary_dead_letter_queue_name: Some("diary-dl-custom"),
+            error_log_cleanup_queue_name: Some("cleanup-custom"),
+            error_log_cleanup_dead_letter_queue_name: Some("cleanup-dl-custom"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert_eq!(config.task_queue_name, "taskiq-custom");
+        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
+        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
+        assert_eq!(config.export_queue_name, "export-custom");
+        assert_eq!(config.backup_queue_name, "backup-custom");
+        assert_eq!(config.restore_queue_name, "restore-custom");
+        assert_eq!(config.moments_queue_name, "moments-custom");
+        assert_eq!(config.moments_dead_letter_queue_name, "moments-dl-custom");
+        assert_eq!(config.diary_queue_name, "diary-custom");
+        assert_eq!(config.diary_dead_letter_queue_name, "diary-dl-custom");
+        assert_eq!(config.error_log_cleanup_queue_name, "cleanup-custom");
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
+        );
     }
 
     #[test]

@@ -750,31 +750,6 @@ impl CandidateWriteConfig {
             }
             None => String::new(),
         };
-        let task_queue_name =
-            std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
-        let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
-        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
-        let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
-        let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
-        let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_RESTORE_QUEUE_NAME.to_string());
-        let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::MOMENTS_WORKER_QUEUE_NAME.to_string());
-        let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
-        let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::DIARY_WORKER_QUEUE_NAME.to_string());
-        let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string());
-        let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
-            .unwrap_or_else(|_| ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
-        let error_log_cleanup_dead_letter_queue_name =
-            std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
-                .unwrap_or_else(|_| ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
 
         Ok(Self {
             database_url: config.database_url.clone(),
@@ -782,18 +757,20 @@ impl CandidateWriteConfig {
             cors_origins: config.cors_origins.clone(),
             max_upload_size_mb: config.max_upload_size_mb,
             runtime_mode,
-            task_queue_name,
-            memory_writeback_queue_name,
-            memory_rebuild_queue_name,
-            export_queue_name,
-            backup_queue_name,
-            restore_queue_name,
-            moments_queue_name,
-            moments_dead_letter_queue_name,
-            diary_queue_name,
-            diary_dead_letter_queue_name,
-            error_log_cleanup_queue_name,
-            error_log_cleanup_dead_letter_queue_name,
+            task_queue_name: config.task_queue_name.clone(),
+            memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
+            memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
+            export_queue_name: config.export_queue_name.clone(),
+            backup_queue_name: config.backup_queue_name.clone(),
+            restore_queue_name: config.restore_queue_name.clone(),
+            moments_queue_name: config.moments_queue_name.clone(),
+            moments_dead_letter_queue_name: config.moments_dead_letter_queue_name.clone(),
+            diary_queue_name: config.diary_queue_name.clone(),
+            diary_dead_letter_queue_name: config.diary_dead_letter_queue_name.clone(),
+            error_log_cleanup_queue_name: config.error_log_cleanup_queue_name.clone(),
+            error_log_cleanup_dead_letter_queue_name: config
+                .error_log_cleanup_dead_letter_queue_name
+                .clone(),
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
@@ -6804,6 +6781,60 @@ mod tests {
         assert_eq!(
             config.diary_dead_letter_queue_name,
             crate::DIARY_WORKER_DEAD_LETTER_QUEUE_NAME
+        );
+        assert_eq!(
+            config.error_log_cleanup_queue_name,
+            ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
+    }
+
+    #[test]
+    fn candidate_write_config_uses_api_shell_runtime_queue_names() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                task_queue_name: Some("taskiq-custom"),
+                memory_writeback_queue_name: Some("writeback-custom"),
+                memory_rebuild_queue_name: Some("rebuild-custom"),
+                export_queue_name: Some("export-custom"),
+                backup_queue_name: Some("backup-custom"),
+                restore_queue_name: Some("restore-custom"),
+                moments_queue_name: Some("moments-custom"),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("diary-dl-custom"),
+                error_log_cleanup_queue_name: Some("cleanup-custom"),
+                error_log_cleanup_dead_letter_queue_name: Some("cleanup-dl-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        assert_eq!(config.task_queue_name, "taskiq-custom");
+        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
+        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
+        assert_eq!(config.export_queue_name, "export-custom");
+        assert_eq!(config.backup_queue_name, "backup-custom");
+        assert_eq!(config.restore_queue_name, "restore-custom");
+        assert_eq!(config.moments_queue_name, "moments-custom");
+        assert_eq!(config.moments_dead_letter_queue_name, "moments-dl-custom");
+        assert_eq!(config.diary_queue_name, "diary-custom");
+        assert_eq!(config.diary_dead_letter_queue_name, "diary-dl-custom");
+        assert_eq!(config.error_log_cleanup_queue_name, "cleanup-custom");
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
         );
     }
 
