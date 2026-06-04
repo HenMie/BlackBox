@@ -1,3 +1,6 @@
+use crate::{
+    BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
+};
 use serde::{Deserialize, Serialize};
 
 pub const SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE: &str = "Scheduler owner-flip guard is Phase 2 prep only: it turns job-semantics approval, live scheduler uniqueness, old-emitter shutdown, no-dual-scheduler, rollback behavior, and rollback-target evidence into an explicit decision gate before any backup/moments/diary Rust scheduler takeover; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer artifact or auto-generation ownership, or retire Python.";
@@ -68,7 +71,10 @@ pub fn evaluate_scheduler_owner_flip_guard(
 }
 
 fn is_supported_cron_domain(domain: &str) -> bool {
-    matches!(domain, "backup_cron" | "moments_cron" | "diary_cron")
+    matches!(
+        domain,
+        BACKUP_CRON_SCHEDULER_DOMAIN | MOMENTS_CRON_SCHEDULER_DOMAIN | DIARY_CRON_SCHEDULER_DOMAIN
+    )
 }
 
 #[cfg(test)]
@@ -76,6 +82,9 @@ mod tests {
     use super::{
         SCHEDULER_OWNER_FLIP_GUARD_STOP_LINE, SchedulerOwnerFlipGuardInput,
         evaluate_scheduler_owner_flip_guard,
+    };
+    use crate::{
+        BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
     };
 
     fn ready_input(domain: &str) -> SchedulerOwnerFlipGuardInput {
@@ -132,7 +141,11 @@ mod tests {
 
     #[test]
     fn scheduler_owner_flip_guard_allows_only_when_every_domain_gate_is_present() {
-        for domain in ["backup_cron", "moments_cron", "diary_cron"] {
+        for domain in [
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            MOMENTS_CRON_SCHEDULER_DOMAIN,
+            DIARY_CRON_SCHEDULER_DOMAIN,
+        ] {
             let decision = evaluate_scheduler_owner_flip_guard(ready_input(domain));
 
             assert!(decision.rust_scheduler_owner_flip_allowed);
