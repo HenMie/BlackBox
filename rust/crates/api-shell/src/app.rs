@@ -4888,6 +4888,25 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        let queues = json["job_queue_metrics"]["queues"]
+            .as_array()
+            .expect("job queues array");
+        let writeback_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "memory_writeback_execute")
+            .expect("memory_writeback_execute queue should exist");
+        assert_eq!(writeback_queue["queue_name"], "writeback-custom");
+        let restore_trigger_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "restore_trigger_to_python_taskiq")
+            .expect("restore_trigger_to_python_taskiq queue should exist");
+        assert_eq!(restore_trigger_queue["queue_name"], "taskiq-custom");
+        let cleanup_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "maintenance_error_log_cleanup")
+            .expect("maintenance_error_log_cleanup queue should exist");
+        assert_eq!(cleanup_queue["queue_name"], "cleanup-custom");
+        assert_eq!(cleanup_queue["dead_letter_queue_name"], "cleanup-dl-custom");
         assert_eq!(
             json,
             serde_json::to_value(expected).expect("expected metrics payload should serialize")
