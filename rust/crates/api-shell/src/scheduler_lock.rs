@@ -159,6 +159,9 @@ mod tests {
         SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,
         build_scheduler_lease_request, decide_scheduler_lease, scheduler_lock_key,
     };
+    use crate::{
+        BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
+    };
 
     #[test]
     fn scheduler_lease_request_requires_domain_schedule_owner_and_positive_ttl() {
@@ -195,7 +198,7 @@ mod tests {
     #[test]
     fn scheduler_lease_acquires_when_no_active_lock_exists() {
         let request = build_scheduler_lease_request(
-            "backup_cron",
+            BACKUP_CRON_SCHEDULER_DOMAIN,
             "daily:2026-05-14",
             "scheduler-a",
             1000,
@@ -207,7 +210,7 @@ mod tests {
 
         match decision {
             SchedulerLeaseDecision::Acquired { lease } => {
-                assert_eq!(lease.domain, "backup_cron");
+                assert_eq!(lease.domain, BACKUP_CRON_SCHEDULER_DOMAIN);
                 assert_eq!(lease.schedule_key, "daily:2026-05-14");
                 assert_eq!(lease.owner_id, "scheduler-a");
                 assert_eq!(lease.run_at_epoch_ms, 1000);
@@ -226,11 +229,16 @@ mod tests {
 
     #[test]
     fn scheduler_lease_suppresses_duplicate_while_lock_is_active() {
-        let request =
-            build_scheduler_lease_request("moments_cron", "minute:123", "scheduler-b", 123, 10_000)
-                .expect("request should build");
+        let request = build_scheduler_lease_request(
+            MOMENTS_CRON_SCHEDULER_DOMAIN,
+            "minute:123",
+            "scheduler-b",
+            123,
+            10_000,
+        )
+        .expect("request should build");
         let existing = SchedulerLeaseObservation {
-            lock_key: scheduler_lock_key("moments_cron", "minute:123", 123),
+            lock_key: scheduler_lock_key(MOMENTS_CRON_SCHEDULER_DOMAIN, "minute:123", 123),
             owner_id: "scheduler-a".to_string(),
             expires_at_epoch_ms: 20_000,
         };
@@ -249,11 +257,16 @@ mod tests {
 
     #[test]
     fn scheduler_lease_reports_expired_lock_as_retryable_without_claiming_it() {
-        let request =
-            build_scheduler_lease_request("diary_cron", "minute:456", "scheduler-b", 456, 10_000)
-                .expect("request should build");
+        let request = build_scheduler_lease_request(
+            DIARY_CRON_SCHEDULER_DOMAIN,
+            "minute:456",
+            "scheduler-b",
+            456,
+            10_000,
+        )
+        .expect("request should build");
         let existing = SchedulerLeaseObservation {
-            lock_key: scheduler_lock_key("diary_cron", "minute:456", 456),
+            lock_key: scheduler_lock_key(DIARY_CRON_SCHEDULER_DOMAIN, "minute:456", 456),
             owner_id: "scheduler-a".to_string(),
             expires_at_epoch_ms: 20_000,
         };
