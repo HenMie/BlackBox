@@ -4339,6 +4339,16 @@ mod tests {
             restore_trigger.consumer_owner,
             "python TaskIQ restore worker"
         );
+        assert_eq!(
+            restore_trigger.idempotency_key,
+            "TaskIQ task payload with user_id + filename; Rust executor candidate uses job_id + filename only when explicitly enabled"
+        );
+        assert_eq!(restore_trigger.visibility_timeout, "TaskIQ/Redis semantics");
+        assert_eq!(restore_trigger.dead_letter, "not proven in Rust runtime");
+        assert_eq!(
+            restore_trigger.rollback_target,
+            "Python POST /api/v1/data/restore router and restore_user_task"
+        );
         assert!(
             restore_trigger
                 .stop_line
@@ -4349,6 +4359,31 @@ mod tests {
             default_job_queue_names.restore_queue_name
         );
         assert_eq!(restore_artifact.task_name, "rust.restore.execute");
+        assert_eq!(
+            restore_artifact.producer_owner,
+            "rust exact-match restore trigger only when RUST_RESTORE_EXECUTOR_ENABLED=true"
+        );
+        assert_eq!(
+            restore_artifact.consumer_owner,
+            "rust restore-worker candidate path"
+        );
+        assert_eq!(
+            restore_artifact.status_owner,
+            "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue"
+        );
+        assert_eq!(restore_artifact.idempotency_key, "job_id + filename");
+        assert_eq!(
+            restore_artifact.visibility_timeout,
+            "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented"
+        );
+        assert_eq!(
+            restore_artifact.dead_letter,
+            "rust-restore-artifact-dead-letter receives failed envelopes after 3 attempts; restore storage/artifact handoff and live rollback are still not proven"
+        );
+        assert_eq!(
+            restore_artifact.rollback_target,
+            "Python restore_user_task and Python POST /api/v1/data/restore router"
+        );
         assert!(
             restore_artifact
                 .stop_line
@@ -4360,6 +4395,9 @@ mod tests {
                 .idempotency_key
                 .contains("no production leader-election key is wired yet")
         );
+        assert_eq!(scheduler.visibility_timeout, "TaskIQ/Redis semantics");
+        assert_eq!(scheduler.dead_letter, "not proven in Rust scheduler");
+        assert_eq!(scheduler.rollback_target, "Python TaskIQ scheduler");
         assert_eq!(
             scheduler_lock.task_name,
             "rust.scheduler_lock.acquire_or_suppress_duplicate"
@@ -4368,6 +4406,10 @@ mod tests {
         assert_eq!(
             scheduler_handoff.task_name,
             "rust.scheduler_handoff.evaluate"
+        );
+        assert_eq!(
+            scheduler_handoff.dead_letter,
+            "n/a evidence packet; no production scheduler dead-letter lane"
         );
         assert!(
             scheduler_handoff
@@ -4383,10 +4425,20 @@ mod tests {
             default_job_queue_names.restore_queue_name
         );
         assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
+        assert_eq!(
+            table_fill.idempotency_key,
+            "Python active-job/advisory-lock guard before enqueue"
+        );
+        assert_eq!(table_fill.visibility_timeout, "TaskIQ/Redis semantics");
+        assert_eq!(table_fill.dead_letter, "not proven in Rust runtime");
         assert!(table_fill.stop_line.contains("table_fill/all"));
         assert_eq!(
             table_fill_handoff.task_name,
             "rust.memory_rebuild.table_fill_handoff.evaluate"
+        );
+        assert_eq!(
+            table_fill_handoff.rollback_target,
+            "Python memory_rebuild_task table_fill/all branch remains current production and rollback path"
         );
         assert!(
             table_fill_handoff
