@@ -754,6 +754,7 @@ mod tests {
         assert_eq!(metrics.runtime_mode, "read_only_parity");
         assert_eq!(metrics.write_owner, "python");
         assert!(!metrics.production_write_allowed);
+        assert_eq!(state.route_family_readiness.len(), 21);
         assert_eq!(
             metrics.route_family_counts.disabled
                 + metrics.route_family_counts.shadow
