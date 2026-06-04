@@ -213,7 +213,7 @@
       "queue": "rust-reliable-queue-scaffold",
       "task_name": "rust.reliable_queue.claim_ack_retry_dead_letter",
       "producer_owner": "rust Redis reliable-queue adapter candidate only; not wired to production workers",
-      "consumer_owner": "rust Redis reliable-queue adapter candidate can RPOPLPUSH into a processing queue, ack with LREM, and LPUSH retry/dead-letter plans; export/backup and maintenance cleanup still use bounded candidate retry/dead-letter queues while other workers use current Redis list/BRPOP queues",
+      "consumer_owner": "rust Redis reliable-queue adapter candidate can RPOPLPUSH into a processing queue, remove processing entries with LREM on ack/failure, and LPUSH retry/dead-letter plans after failure removal; export/backup and maintenance cleanup still use bounded candidate retry/dead-letter queues while other workers use current Redis list/BRPOP queues",
       "status_owner": "n/a scaffold; no production AsyncJob mutation",
       "idempotency_key": "required message field; validated before enqueue shape is accepted and preserved across Redis claim/retry plans",
       "retry_policy": "pure Rust claim/failure disposition plus Redis adapter candidate supports retry until max_attempts then dead-letter",
