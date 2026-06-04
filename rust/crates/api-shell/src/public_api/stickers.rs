@@ -121,6 +121,16 @@ pub struct StickerMatchResult {
     pub score: f64,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct StickerAutoTagOwnershipGuard {
+    pub detail: &'static str,
+    pub current_owner: &'static str,
+    pub rust_route_scope: &'static str,
+    pub rollback_target: &'static str,
+    pub required_gates: Vec<&'static str>,
+    pub non_claims: Vec<&'static str>,
+}
+
 #[derive(Debug, Clone)]
 struct StickerPackRow {
     id: Uuid,
@@ -194,10 +204,26 @@ fn validate_sticker_file_size(file_size: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn unsupported_auto_tag_owner_error() -> ApiError {
-    ApiError {
-        status: StatusCode::NOT_IMPLEMENTED,
-        detail: "Vision auto-tag generation remains Python-owned for stickers".to_string(),
+fn auto_tag_ownership_guard() -> StickerAutoTagOwnershipGuard {
+    StickerAutoTagOwnershipGuard {
+        detail: "Vision auto-tag generation remains Python-owned for stickers",
+        current_owner: "python",
+        rust_route_scope: "guard-only; no Vision request, provider call, media read, tag generation, DB write, or storage/artifact ownership",
+        rollback_target: "DEFAULT_API_UPSTREAM / Python sticker auto-tag route",
+        required_gates: vec![
+            "Vision runtime owner transfer",
+            "MediaAsset storage/artifact owner transfer",
+            "route-owner approval",
+            "job-semantics approval",
+            "storage-migration approval",
+            "shadow-review approval",
+        ],
+        non_claims: vec![
+            "not Vision auto-tag runtime transfer",
+            "not MediaAsset storage/artifact ownership transfer",
+            "not broad public /api cutover",
+            "not Python retirement",
+        ],
     }
 }
 
@@ -555,10 +581,15 @@ pub async fn delete_sticker(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn auto_tag(Json(body): Json<AutoTagRequest>) -> Result<StatusCode, ApiError> {
+pub async fn auto_tag(
+    Json(body): Json<AutoTagRequest>,
+) -> Result<(StatusCode, Json<StickerAutoTagOwnershipGuard>), ApiError> {
     validate_auto_tag_locale(&body.locale)?;
     let _ = body.media_asset_id;
-    Err(unsupported_auto_tag_owner_error())
+    Ok((
+        StatusCode::NOT_IMPLEMENTED,
+        Json(auto_tag_ownership_guard()),
+    ))
 }
 
 pub async fn search_stickers(
@@ -625,9 +656,9 @@ mod tests {
     use super::{
         AutoTagRequest, NullablePatchField, StickerCreate, StickerMatchQuery, StickerPackCreate,
         StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate, add_sticker, auto_tag,
-        best_sticker_match, compute_match_score, create_pack, escaped_like_pattern, get_pack,
-        list_packs, match_sticker, next_cover_url, next_sticker_tags, search_stickers, update_pack,
-        validate_sticker_file_size,
+        auto_tag_ownership_guard, best_sticker_match, compute_match_score, create_pack,
+        escaped_like_pattern, get_pack, list_packs, match_sticker, next_cover_url,
+        next_sticker_tags, search_stickers, update_pack, validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -868,17 +899,38 @@ mod tests {
 
     #[tokio::test]
     async fn auto_tag_remains_python_owned_guard() {
-        let err = auto_tag(Json(AutoTagRequest {
+        let (status, Json(guard)) = auto_tag(Json(AutoTagRequest {
             media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
                 .expect("uuid should parse"),
             locale: "zh-CN".to_string(),
         }))
         .await
-        .expect_err("auto-tag should remain guarded");
-        assert_eq!(err.status, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(
-            err.detail,
-            "Vision auto-tag generation remains Python-owned for stickers"
+        .expect("auto-tag should return structured guard");
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(guard, auto_tag_ownership_guard());
+        assert_eq!(guard.current_owner, "python");
+        assert!(
+            guard
+                .rust_route_scope
+                .contains("no Vision request, provider call, media read")
         );
+        assert!(
+            guard
+                .non_claims
+                .contains(&"not MediaAsset storage/artifact ownership transfer")
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_tag_guard_validates_locale_before_owner_response() {
+        let err = auto_tag(Json(AutoTagRequest {
+            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
+                .expect("uuid should parse"),
+            locale: "fr".to_string(),
+        }))
+        .await
+        .expect_err("invalid locale should be rejected before owner guard");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "locale must be zh-CN or en");
     }
 }

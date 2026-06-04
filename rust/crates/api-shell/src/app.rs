@@ -5376,7 +5376,24 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({
-                "detail": "Vision auto-tag generation remains Python-owned for stickers"
+                "current_owner": "python",
+                "detail": "Vision auto-tag generation remains Python-owned for stickers",
+                "non_claims": [
+                    "not Vision auto-tag runtime transfer",
+                    "not MediaAsset storage/artifact ownership transfer",
+                    "not broad public /api cutover",
+                    "not Python retirement"
+                ],
+                "required_gates": [
+                    "Vision runtime owner transfer",
+                    "MediaAsset storage/artifact owner transfer",
+                    "route-owner approval",
+                    "job-semantics approval",
+                    "storage-migration approval",
+                    "shadow-review approval"
+                ],
+                "rollback_target": "DEFAULT_API_UPSTREAM / Python sticker auto-tag route",
+                "rust_route_scope": "guard-only; no Vision request, provider call, media read, tag generation, DB write, or storage/artifact ownership"
             })
         );
     }
