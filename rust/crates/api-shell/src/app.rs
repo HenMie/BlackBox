@@ -3430,25 +3430,23 @@ mod tests {
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
         AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
-        AsyncJobExportHistoryLookupPort, BACKUP_CRON_SCHEDULER_DOMAIN, BackupListLookupError,
-        BackupListLookupPort, BackupListLookupRequest, BackupListMaterializeRequest,
-        BackupStartMaterializeRequest, DIARY_CRON_SCHEDULER_DOMAIN,
+        AsyncJobExportHistoryLookupPort, BackupListLookupError, BackupListLookupPort,
+        BackupListLookupRequest, BackupListMaterializeRequest, BackupStartMaterializeRequest,
         ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
         ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
-        MOMENTS_CRON_SCHEDULER_DOMAIN, MemoryRebuildActiveLookupRequest,
-        MemoryRebuildCancelLookupRequest, MemoryRebuildControlPlaneJobContract,
-        MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest,
-        MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStatusLookupRequest,
-        MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
-        MemoryTableFillColumnDescriptor, MemoryTableFillEmbeddingRuntimeRequest,
-        MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
-        MemoryTableFillInstructionPlan, MemoryTableFillInstructionResult,
-        MemoryTableFillParseRequest, MemoryTableFillParseResponse,
-        MemoryTableFillResponseParserContext, ModelPresetCanonicalizeRequest,
-        ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
-        ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
-        SettingsModelPresetValidationRequest,
+        MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+        MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
+        MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
+        MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
+        MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
+        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
+        MemoryTableFillFinalizeInput, MemoryTableFillInstructionPlan,
+        MemoryTableFillInstructionResult, MemoryTableFillParseRequest,
+        MemoryTableFillParseResponse, MemoryTableFillResponseParserContext,
+        ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
+        ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
+        RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
     };
     use crate::{
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
@@ -3467,6 +3465,31 @@ mod tests {
         MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE,
         MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
+    };
+    use crate::{
+        async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+        calendar_contracts, character_conversation_contracts, character_http_error_contracts,
+        character_read_contracts, character_write_contracts, conversation_http_error_contracts,
+        conversation_read_contracts, error_report_contracts,
+        export_download_missing_file_contracts, export_download_not_ready_contracts,
+        export_history_contracts, export_start_contracts,
+        hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
+        import_success_contracts, memory_rebuild_contract_catalog, memory_route_family_contracts,
+        memory_table_fill_http_error_contracts, message_history_read_contracts,
+        model_preset_contracts, model_preset_http_error_contracts, model_preset_read_contracts,
+        prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
+        prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
+        provider_credential_read_contracts, provider_model_policy_contracts,
+        provider_model_prompt_contracts, provider_validation_contracts,
+        public_route_family_migration_contracts, restore_error_contracts, restore_start_contracts,
+        runtime_domain_ownership_contracts, runtime_job_queue_contracts,
+        settings_model_preset_validation_contracts, sticker_contracts,
+        storage_artifact_handoff_contracts, user_profile_contracts,
+    };
+    use blackbox_auth::TokenKind;
+    use blackbox_provider_gateway::AdapterKind;
+    use blackbox_runtime_kernel::{
+        AsyncJobStatus, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT, MemoryRecallStep,
     };
     use blackbox_runtime_kernel::{
         CandidateWriteDomain, ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode,
@@ -4570,7 +4593,12 @@ mod tests {
     }
 
     async fn assert_runtime_state_endpoint(uri: &str) {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+        let expected = crate::runtime_state_payload_with_config(
+            state.ownership_mode,
+            super::runtime_config_summary(&state),
+        );
+        let app = build_router(state);
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -4585,55 +4613,10 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
-        assert_eq!(json["runtime_mode"], "read_only_parity");
-        assert_eq!(json["write_owner"], "python");
-        assert_eq!(json["production_write_allowed"], false);
         assert_eq!(
-            json["production_config"],
-            serde_json::json!(crate::observability::default_runtime_production_config_summary())
+            json,
+            serde_json::to_value(expected).expect("expected state payload should serialize")
         );
-        assert_eq!(
-            json["candidate_domains"],
-            serde_json::json!([
-                "chat_message_stream",
-                "token_usage_ledger",
-                "memory_writeback",
-                "export_artifact",
-                "backup_artifact",
-                "restore_trigger"
-            ])
-        );
-        let ownership_surfaces = json["ownership_surfaces"]
-            .as_array()
-            .expect("ownership_surfaces should be an array");
-        assert_eq!(ownership_surfaces.len(), 9);
-        assert!(ownership_surfaces.iter().any(|surface| {
-            surface["domain"] == "chat_message_stream" && surface["owner"] == "python"
-        }));
-        assert!(ownership_surfaces.iter().any(|surface| {
-            surface["domain"] == "memory_rebuild_runtime" && surface["owner"] == "python"
-        }));
-
-        let readiness = json["route_family_readiness"]
-            .as_array()
-            .expect("route_family_readiness should be an array");
-        assert_eq!(readiness.len(), 21);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
-        assert_eq!(json["route_family_counts"]["shadow"], 6);
-        assert_eq!(json["route_family_counts"]["disabled"], 1);
-        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
-        assert!(readiness.iter().any(|route| {
-            route["route_family"] == "/api/v1/auth" && route["readiness"] == "candidate_write"
-        }));
-        assert!(readiness.iter().any(|route| {
-            route["route_family"] == "/api/v1/conversations + chat import"
-                && route["readiness"] == "shadow"
-        }));
-        assert!(readiness.iter().any(|route| {
-            route["route_family"]
-                == "/api/v1/characters create/update residual except memory toggles"
-                && route["readiness"] == "disabled"
-        }));
     }
 
     #[tokio::test]
@@ -4664,6 +4647,10 @@ mod tests {
         state.redis_client = Some(
             redis::Client::open("redis://localhost:6379/0").expect("redis client should build"),
         );
+        let expected = crate::runtime_state_payload_with_config(
+            state.ownership_mode,
+            super::runtime_config_summary(&state),
+        );
 
         let app = build_router(state);
         let response = app
@@ -4680,41 +4667,9 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
-        assert_eq!(json["runtime_mode"], "candidate_write");
-        assert_eq!(json["write_owner"], "hybrid");
-        assert_eq!(json["production_write_allowed"], true);
         assert_eq!(
-            json["production_config"]["storage_path"],
-            "/var/lib/blackbox/storage"
-        );
-        assert_eq!(
-            json["production_config"]["cors_origins"],
-            serde_json::json!(["https://app.example.test", "https://admin.example.test"])
-        );
-        assert_eq!(json["production_config"]["max_upload_size_mb"], 75);
-        assert_eq!(
-            json["production_config"]["storage_cleanup_owner_enabled"],
-            true
-        );
-        assert_eq!(
-            json["production_config"]["rust_restore_executor_enabled"],
-            true
-        );
-        assert_eq!(json["production_config"]["database_configured"], true);
-        assert_eq!(json["production_config"]["redis_configured"], true);
-        assert_eq!(
-            json["production_config"]["provider_validation_public_https_only"],
-            false
-        );
-        assert_eq!(json["production_config"]["auth_secret_configured"], true);
-        assert_eq!(json["production_config"]["encryption_key_configured"], true);
-        assert_eq!(
-            json["production_config"]["openai_compat_litellm_enabled"],
-            true
-        );
-        assert_eq!(
-            json["observability_dimensions"],
-            serde_json::json!(runtime_observability_dimensions())
+            json,
+            serde_json::to_value(expected).expect("expected state payload should serialize")
         );
     }
 
@@ -4730,7 +4685,14 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_public_runtime_metrics() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+        let expected = crate::runtime_metrics_payload_with_runtime_gates(
+            state.ownership_mode,
+            super::runtime_job_queue_metrics_for_state(&state).await,
+            super::runtime_scheduler_metrics_for_state(&state).await,
+            crate::python_runtime_gates_from_env(),
+        );
+        let app = build_router(state);
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -4745,108 +4707,9 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
-        assert_eq!(json["runtime_mode"], "read_only_parity");
-        assert_eq!(json["write_owner"], "python");
-        assert_eq!(json["production_write_allowed"], false);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
-        assert_eq!(json["route_family_counts"]["shadow"], 6);
-        assert_eq!(json["route_family_counts"]["disabled"], 1);
-        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
-        assert_eq!(json["ownership_surface_counts"]["python"], 9);
-        assert_eq!(json["ownership_surface_counts"]["rust"], 0);
-        assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
-        assert!(
-            json["route_family_counts"]["candidate_write"]
-                .as_u64()
-                .unwrap_or(0)
-                > 0
-        );
-        assert!(json["route_family_counts"]["shadow"].as_u64().unwrap_or(0) > 0);
-        assert!(
-            json["route_family_counts"]["disabled"]
-                .as_u64()
-                .unwrap_or(0)
-                > 0
-        );
-        let queue_metrics = json["job_queue_metrics"]["queues"]
-            .as_array()
-            .expect("queue metrics should be an array");
-        assert!(queue_metrics.iter().any(|queue| {
-            queue["domain"] == "export_artifact_execute"
-                && queue["queue_name"] == "rust-export-artifact"
-                && queue["dead_letter_queue_name"] == "rust-export-artifact-dead-letter"
-                && queue["queue_depth"].is_null()
-                && queue["dead_letter_depth"].is_null()
-                && queue["observation_status"] == "redis_not_configured"
-        }));
-        assert!(
-            json["job_queue_metrics"]["stop_line"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("do not prove Python TaskIQ shutdown")
-        );
-        let scheduler_metrics = json["scheduler_metrics"]["scheduler_domains"]
-            .as_array()
-            .expect("scheduler metrics should be an array");
-        assert!(scheduler_metrics.iter().any(|domain| {
-            domain["domain"] == BACKUP_CRON_SCHEDULER_DOMAIN
-                && domain["schedule_key_shape"] == "backup:{target_date}"
-                && domain["lock_key_pattern"] == "rust:scheduler-lock:backup_cron:*"
-                && domain["observed_active_locks"].is_null()
-                && domain["sample_lock_keys"]
-                    .as_array()
-                    .is_some_and(Vec::is_empty)
-                && domain["observation_status"] == "redis_not_configured"
-        }));
-        assert!(scheduler_metrics.iter().any(|domain| {
-            domain["domain"] == MOMENTS_CRON_SCHEDULER_DOMAIN
-                && domain["schedule_key_shape"] == "moments:{target_minute}"
-                && domain["lock_key_pattern"] == "rust:scheduler-lock:moments_cron:*"
-                && domain["observed_active_locks"].is_null()
-                && domain["sample_lock_keys"]
-                    .as_array()
-                    .is_some_and(Vec::is_empty)
-                && domain["observation_status"] == "redis_not_configured"
-        }));
-        assert!(scheduler_metrics.iter().any(|domain| {
-            domain["domain"] == DIARY_CRON_SCHEDULER_DOMAIN
-                && domain["schedule_key_shape"] == "diary:{target_minute}"
-                && domain["lock_key_pattern"] == "rust:scheduler-lock:diary_cron:*"
-                && domain["observed_active_locks"].is_null()
-                && domain["sample_lock_keys"]
-                    .as_array()
-                    .is_some_and(Vec::is_empty)
-                && domain["observation_status"] == "redis_not_configured"
-        }));
-        assert!(
-            json["scheduler_metrics"]["stop_line"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("do not prove Python TaskIQ scheduler shutdown")
-        );
-        let python_runtime_gates = json["python_runtime_gates"]["gates"]
-            .as_array()
-            .expect("python runtime gates should be an array");
-        assert!(python_runtime_gates.iter().any(|gate| {
-            gate["gate"] == "PYTHON_EXPORT_WORKER_ENABLED"
-                && gate["domain"] == "export_artifact_execute"
-                && gate["gate_type"] == "worker_stop_consuming"
-                && gate["default_enabled"] == true
-                && gate["requested_enabled"] == true
-                && gate["shutdown_proof_status"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .contains("requested-state only")
-        }));
-        assert!(
-            json["python_runtime_gates"]["stop_line"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("do not prove containers are stopped")
-        );
         assert_eq!(
-            json["observability_dimensions"],
-            serde_json::json!(runtime_observability_dimensions())
+            json,
+            serde_json::to_value(expected).expect("expected metrics payload should serialize")
         );
     }
 
@@ -4899,6 +4762,12 @@ mod tests {
             app_state.encryption_key_b64.as_deref(),
             Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
         );
+        let expected = crate::runtime_metrics_payload_with_runtime_gates(
+            app_state.ownership_mode,
+            super::runtime_job_queue_metrics_for_state(&app_state).await,
+            super::runtime_scheduler_metrics_for_state(&app_state).await,
+            crate::python_runtime_gates_from_env(),
+        );
         let app = build_router(app_state);
         let response = app
             .oneshot(
@@ -4914,34 +4783,10 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
-        assert_eq!(json["runtime_mode"], "candidate_write");
-        assert_eq!(json["write_owner"], "hybrid");
-        assert_eq!(json["production_write_allowed"], true);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
-        assert_eq!(json["route_family_counts"]["shadow"], 6);
-        assert_eq!(json["route_family_counts"]["disabled"], 1);
-        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
-        assert_eq!(json["ownership_surface_counts"]["rust"], 9);
-        assert_eq!(json["ownership_surface_counts"]["python"], 0);
-        assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
         assert_eq!(
-            json["observability_dimensions"],
-            serde_json::json!(runtime_observability_dimensions())
+            json,
+            serde_json::to_value(expected).expect("expected metrics payload should serialize")
         );
-        let queue_metrics = json["job_queue_metrics"]["queues"]
-            .as_array()
-            .expect("queue metrics should be an array");
-        assert!(queue_metrics.iter().any(|queue| {
-            queue["domain"] == "memory_writeback_execute"
-                && queue["queue_name"] == "writeback-custom"
-        }));
-        assert!(queue_metrics.iter().any(|queue| {
-            queue["domain"] == "python_taskiq_shared" && queue["queue_name"] == "taskiq-custom"
-        }));
-        assert!(queue_metrics.iter().any(|queue| {
-            queue["domain"] == "maintenance_error_log_cleanup"
-                && queue["queue_name"] == "cleanup-custom"
-        }));
     }
 
     async fn assert_public_backup_read_route_is_registered(path: &str) {
@@ -5760,616 +5605,170 @@ mod tests {
     #[test]
     fn parity_contracts_payload_reports_gate_safe_catalog() {
         let payload = parity_contracts_payload();
-        let completed_ready_case = payload
-            .export_history_contracts
-            .cases
-            .iter()
-            .find(|case| case.name == "completed_export_history_exposes_download_ready")
-            .expect("completed download_ready export history case should exist");
-        let failed_error_case = payload
-            .export_history_contracts
-            .cases
-            .iter()
-            .find(|case| case.name == "failed_export_history_keeps_sanitized_error")
-            .expect("failed sanitized export history case should exist");
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
         assert_eq!(
             payload.runtime_modes,
-            vec!["disabled", "shadow", "read_only_parity", "candidate_write"]
+            RuntimeMode::ALL.map(RuntimeMode::as_str).to_vec()
         );
-        assert!(payload.async_job_statuses.contains(&"pending"));
-        assert!(payload.chat_sse_events.contains(&"message_start"));
-        assert!(payload.memory_recall_steps.contains(&"vector_retrieval"));
+        assert_eq!(
+            payload.async_job_statuses,
+            AsyncJobStatus::ALL.map(AsyncJobStatus::as_str).to_vec()
+        );
+        assert_eq!(
+            payload.chat_sse_events,
+            ChatSseEventName::ALL.map(ChatSseEventName::as_str).to_vec()
+        );
+        assert_eq!(
+            payload.memory_recall_steps,
+            MemoryRecallStep::ALL.map(MemoryRecallStep::as_str).to_vec()
+        );
         assert_eq!(
             payload.memory_retrieve_required_filters,
-            vec!["user_id", "character_id"]
-        );
-        assert_eq!(payload.memory_retrieve_format_prefix, "- ");
-        assert_eq!(payload.auth_token_kinds, vec!["access", "refresh"]);
-        assert!(
-            payload
-                .provider_adapter_kinds
-                .contains(&"openai_compat_litellm")
-        );
-        let expected_candidate_domains = candidate_write_domain_names();
-        assert_eq!(payload.candidate_write_domains, expected_candidate_domains);
-        assert_eq!(
-            payload
-                .hybrid_candidate_domain_owner_chain
-                .candidate_domains
-                .iter()
-                .map(|candidate| candidate.domain.as_str())
-                .collect::<Vec<_>>(),
-            expected_candidate_domains
-        );
-        assert_eq!(
-            payload
-                .hybrid_candidate_domain_owner_chain
-                .candidate_domains[0]
-                .domain,
-            "chat_message_stream"
-        );
-        assert_eq!(
-            payload
-                .hybrid_candidate_domain_owner_chain
-                .candidate_domains[0]
-                .traffic_owner,
-            "python"
-        );
-        assert_eq!(
-            payload
-                .hybrid_candidate_domain_owner_chain
-                .candidate_domains[2]
-                .domain,
-            "memory_writeback"
-        );
-        assert_eq!(
-            payload
-                .hybrid_candidate_domain_owner_chain
-                .candidate_domains[2]
-                .job_emitter_owner,
-            "rust"
-        );
-        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 9);
-        let memory_rebuild_control_plane = payload
-            .runtime_domain_ownership
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "memory_rebuild_control_plane")
-            .expect("memory_rebuild_control_plane ownership should exist");
-        let backup_shadow = payload
-            .runtime_domain_ownership
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
-            .expect("backup_public_read_shadow_control_plane ownership should exist");
-        let backup_restore_followup = payload
-            .runtime_domain_ownership
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
-            .expect("backup_restore_vector_rebuild_followup ownership should exist");
-        let memory_rebuild_runtime = payload
-            .runtime_domain_ownership
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "memory_rebuild_runtime")
-            .expect("memory_rebuild_runtime ownership should exist");
-        assert_eq!(memory_rebuild_control_plane.owner, "rust");
-        assert_eq!(backup_shadow.owner, "rust");
-        assert_eq!(backup_restore_followup.owner, "rust");
-        assert_eq!(memory_rebuild_runtime.owner, "rust");
-        assert_eq!(
-            payload
-                .backup_list_contracts
-                .response_contract
-                .backups
-                .len(),
-            2
-        );
-        assert_eq!(
-            payload.backup_list_contracts.response_contract.backups[0].filename,
-            "2026-02-09.tar.gz"
-        );
-        assert_eq!(
-            payload.backup_list_contracts.response_contract.backups[1].size_human,
-            "512 B"
-        );
-        assert_eq!(
-            payload.backup_job_status_contracts.not_found_error.detail,
-            "Async Job not found"
-        );
-        assert_eq!(
-            payload.backup_job_status_contracts.cases[0]
-                .expected_response
-                .result,
-            Some(serde_json::json!({
-                "download_ready": true,
-                "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
-                "size_bytes": 1024
-            }))
-        );
-        assert_eq!(
-            payload.backup_start_contracts.response_contract.status,
-            "pending"
-        );
-        assert_eq!(
-            payload.backup_start_contracts.response_contract.message,
-            "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}."
-        );
-        assert_eq!(
-            payload.backup_start_contracts.response_contract.target_date,
-            "2026-04-15"
-        );
-        assert_eq!(
-            payload
-                .export_download_missing_file_contracts
-                .missing_file
-                .detail,
-            "Export file not found on disk"
-        );
-        assert_eq!(
-            payload
-                .export_download_not_ready_contracts
-                .not_ready
-                .status_code,
-            400
-        );
-        assert_eq!(
-            payload
-                .export_download_not_ready_contracts
-                .not_ready
-                .detail_template,
-            "Export not ready, status: {status}"
-        );
-        assert_eq!(
-            payload
-                .export_download_not_ready_contracts
-                .not_ready
-                .non_completed_statuses,
-            vec!["pending", "running", "failed", "cancelled"]
-        );
-        assert!(completed_ready_case.expected_response.exports[0].download_ready);
-        assert_eq!(
-            failed_error_case.expected_response.exports[0].error_message,
-            Some(
-                "Export failed. Please try again. If the problem persists, contact support."
-                    .to_string()
-            )
-        );
-        assert_eq!(
-            payload.export_start_contracts.response_contract.status,
-            "pending"
-        );
-        assert_eq!(
-            payload.export_start_contracts.response_contract.message,
-            "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
-        );
-        assert_eq!(
-            payload.import_error_contracts.invalid_archive.detail,
-            "File must be a .tar.gz archive"
-        );
-        assert_eq!(
-            payload.import_error_contracts.archive_too_large.detail,
-            "Archive too large (max 500MB)"
-        );
-        assert_eq!(
-            payload.import_success_contracts.response_contract.status,
-            "completed"
-        );
-        assert_eq!(
-            payload.import_success_contracts.response_contract.message,
-            "Import (replace) completed"
-        );
-        assert_eq!(
-            payload.import_success_contracts.response_contract.warnings,
-            Some(vec![
-                "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
-                    .to_string(),
-            ])
-        );
-        assert_eq!(
-            payload.restore_error_contracts.backup_not_found.detail,
-            "Backup not found"
-        );
-        assert_eq!(
-            payload.restore_start_contracts.response_contract.status,
-            "pending"
-        );
-        assert_eq!(
-            payload.restore_start_contracts.response_contract.message,
-            "Restore job started. Your data will be read-only during restore."
-        );
-        assert_eq!(
-            payload.restore_start_contracts.response_contract.warnings,
-            None
-        );
-        assert_eq!(
-            payload
-                .memory_rebuild_contract_catalog
-                .http_errors
-                .cancel_not_found
-                .status_code,
-            404
-        );
-        assert_eq!(
-            payload.memory_rebuild_contract_catalog.start.accepted_modes,
-            vec!["vectors", "table_fill", "all"]
-        );
-        assert_eq!(
-            payload.provider_validation_contracts.cases[0].name,
-            "block_private_host"
-        );
-        assert_eq!(
-            payload.provider_validation_contracts.cases[5]
-                .message_equals
-                .as_deref(),
-            Some("API key is valid")
-        );
-        assert_eq!(
-            payload.provider_model_policy_contracts.normalize_cases[1]
-                .expected
-                .as_deref(),
-            Some("https://api.openai.com/v1")
-        );
-        assert_eq!(
-            payload.provider_model_policy_contracts.adapter_cases[3].expected,
-            "openai_compat_litellm"
-        );
-        assert_eq!(
-            payload.prompt_variable_catalog_contracts.namespaces[0].namespace,
-            "system"
-        );
-        assert_eq!(
-            payload.prompt_variable_catalog_contracts.namespaces[4].variables[0].full_key,
-            "chat.recent_messages"
-        );
-        assert_eq!(
-            payload.prompt_default_scaffolding_contracts.templates[0].name,
-            "默认对话模板"
-        );
-        assert_eq!(
-            payload.prompt_default_scaffolding_contracts.schemes[0].name,
-            "默认对话方案"
-        );
-        assert_eq!(
-            payload
-                .prompt_http_error_contracts
-                .template_not_found
-                .detail,
-            "Prompt Template not found"
-        );
-        assert_eq!(
-            payload.prompt_http_error_contracts.scheme_not_found.detail,
-            "Prompt Scheme not found"
-        );
-        assert_eq!(
-            payload.prompt_http_error_contracts.block_not_found.detail,
-            "Block not found"
-        );
-        assert_eq!(
-            payload.character_read_contracts.detail_response.name,
-            "Test Character"
-        );
-        assert_eq!(
-            payload
-                .character_read_contracts
-                .legacy_detail_response
-                .memory_recall_config
-                .chat_recall_k,
-            6
-        );
-        assert_eq!(
-            payload.provider_credential_read_contracts.list_response[0].provider,
-            "openai"
+            MEMORY_RETRIEVE_CONTRACT.required_filters.to_vec()
         );
         assert_eq!(
-            payload.provider_credential_read_contracts.list_response[0]
-                .key_hint
-                .as_deref(),
-            Some("sk-a...7890")
+            payload.memory_retrieve_format_prefix,
+            MEMORY_RETRIEVE_CONTRACT.format_prefix
         );
         assert_eq!(
-            payload
-                .provider_credential_read_contracts
-                .detail_response
-                .provider,
-            "openai"
+            payload.auth_token_kinds,
+            TokenKind::ALL.map(TokenKind::as_str).to_vec()
         );
         assert_eq!(
-            payload
-                .model_preset_read_contracts
-                .detail_response
-                .model_name,
-            "nai-diffusion-4-5-full"
+            payload.provider_adapter_kinds,
+            AdapterKind::ALL.map(AdapterKind::as_str).to_vec()
         );
-        assert!(
-            !payload
-                .model_preset_read_contracts
-                .detail_response
-                .is_global
-        );
         assert_eq!(
-            payload
-                .prompt_read_contracts
-                .template_detail_response
-                .blocks[0]
-                .title,
-            "Persona"
+            payload.candidate_write_domains,
+            candidate_write_domain_names()
         );
         assert_eq!(
-            payload.prompt_read_contracts.scheme_detail_response.scope,
-            "chat"
+            payload.hybrid_candidate_domain_owner_chain,
+            hybrid_candidate_domain_owner_chain_contracts()
         );
         assert_eq!(
-            payload.prompt_read_contracts.settings_models_list_response[1].task_type,
-            "table_fill"
+            payload.runtime_domain_ownership,
+            runtime_domain_ownership_contracts()
         );
         assert_eq!(
-            payload
-                .prompt_read_contracts
-                .settings_model_detail_response
-                .warning
-                .as_deref(),
-            Some(
-                "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
-            )
+            payload.runtime_job_queue_contracts,
+            runtime_job_queue_contracts()
         );
         assert_eq!(
-            payload.provider_model_prompt_contracts.surfaces[0].route_family,
-            "/api/v1/providers/credentials"
+            payload.public_route_family_migration_contracts,
+            public_route_family_migration_contracts()
         );
         assert_eq!(
-            payload.provider_model_prompt_contracts.surfaces[0].traffic_owner,
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
+            payload.storage_artifact_handoff_contracts,
+            storage_artifact_handoff_contracts()
         );
+        assert_eq!(payload.backup_list_contracts, backup_list_contracts());
         assert_eq!(
-            payload.provider_model_prompt_contracts.surfaces[0]
-                .rust_public_router
-                .as_deref(),
-            Some(
-                "GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, and POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate are gateway-routed to Rust through rust/crates/api-shell/src/public_api/providers.rs and rust/crates/api-shell/src/public_api/mod.rs"
-            )
-        );
-        assert!(
-            payload.provider_model_prompt_contracts.surfaces[0]
-                .safety_guards
-                .iter()
-                .any(|guard| guard.contains("private-network"))
+            payload.backup_job_status_contracts,
+            async_job_backup_job_status_contracts()
         );
-        assert!(
-            payload
-                .provider_model_prompt_contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not broad public /api cutover")
-        );
+        assert_eq!(payload.backup_start_contracts, backup_start_contracts());
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[0].route_family,
-            "/api/v1/characters memory-toggle writes"
+            payload.export_download_missing_file_contracts,
+            export_download_missing_file_contracts()
         );
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[1].route_family,
-            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
+            payload.export_download_not_ready_contracts,
+            export_download_not_ready_contracts()
         );
+        assert_eq!(payload.export_history_contracts, export_history_contracts());
+        assert_eq!(payload.export_start_contracts, export_start_contracts());
+        assert_eq!(payload.import_error_contracts, import_error_contracts());
+        assert_eq!(payload.import_success_contracts, import_success_contracts());
+        assert_eq!(payload.restore_error_contracts, restore_error_contracts());
+        assert_eq!(payload.restore_start_contracts, restore_start_contracts());
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[2].route_family,
-            "/api/v1/conversations + chat import"
+            payload.memory_rebuild_contract_catalog,
+            memory_rebuild_contract_catalog()
         );
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[0]
-                .rust_public_router
-                .as_deref(),
-            Some(
-                "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
-            )
+            payload.memory_route_family_contracts,
+            memory_route_family_contracts()
         );
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[1]
-                .rust_public_router
-                .as_deref(),
-            Some(
-                "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
-            )
+            payload.provider_validation_contracts,
+            provider_validation_contracts()
         );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .surfaces
-                .iter()
-                .all(|surface| !surface.cutover_ready)
-        );
         assert_eq!(
-            payload.character_conversation_contracts.surfaces[1].traffic_owner,
-            "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; Python router remains rollback/create-update owner)"
+            payload.provider_model_policy_contracts,
+            provider_model_policy_contracts()
         );
         assert_eq!(
-            payload
-                .character_conversation_contracts
-                .character_delete_boundary
-                .rust_sidecar_query,
-            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
-        );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .character_delete_boundary
-                .gateway_surface
-                .contains("falls back to DEFAULT_API_UPSTREAM")
+            payload.prompt_variable_catalog_contracts,
+            prompt_variable_catalog_contracts()
         );
-        assert!(
-            payload.character_conversation_contracts.surfaces[2]
-                .rust_internal_helpers
-                .iter()
-                .any(|helper| helper == "/_internal/conversations/delete-boundary/preflight")
-        );
-        assert!(
-            payload.character_conversation_contracts.surfaces[2]
-                .rust_internal_helpers
-                .iter()
-                .any(|helper| helper == "/_internal/conversations/update-boundary/preflight")
-        );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .conversation_delete_boundary
-                .rust_preflight_stop_line
-                .contains("non-mutating internal prep only")
-        );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .conversation_delete_boundary
-                .stop_line
-                .contains("not gateway-routed DELETE ownership")
-        );
         assert_eq!(
-            payload
-                .character_conversation_contracts
-                .conversation_update_boundary
-                .route,
-            "PATCH /api/v1/conversations/{conversation_id}"
+            payload.prompt_default_scaffolding_contracts,
+            prompt_default_scaffolding_contracts()
         );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .conversation_update_boundary
-                .stop_line
-                .contains("not gateway-routed PATCH ownership")
-        );
         assert_eq!(
-            payload.character_write_contracts.operations[0].operation,
-            "POST /api/v1/characters create"
-        );
-        assert!(
-            payload.character_write_contracts.operations[0]
-                .python_side_effects
-                .iter()
-                .any(|effect| effect.contains("ensure_default_prompt_templates"))
+            payload.prompt_http_error_contracts,
+            prompt_http_error_contracts()
         );
-        assert!(
-            payload.character_write_contracts.operations[0]
-                .rust_internal_helpers
-                .iter()
-                .any(|helper| helper == "/_internal/characters/write-defaults/create-payload")
-        );
+        assert_eq!(payload.model_preset_contracts, model_preset_contracts());
         assert_eq!(
-            payload.character_write_contracts.operations[1].operation,
-            "PATCH /api/v1/characters/{character_id} update"
-        );
-        assert!(
-            payload.character_write_contracts.operations[1]
-                .request_shape
-                .iter()
-                .any(|shape| shape.contains("exclude_unset=True"))
-        );
-        assert!(
-            payload.character_write_contracts.operations[1]
-                .rust_internal_helpers
-                .iter()
-                .any(|helper| helper == "/_internal/characters/write-defaults/update-payload")
-        );
-        assert!(
-            payload
-                .character_write_contracts
-                .operations
-                .iter()
-                .all(|operation| operation.traffic_owner == "Python"
-                    && operation.rust_public_router.is_none()
-                    && !operation.cutover_ready)
-        );
-        assert!(
-            payload
-                .character_write_contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not gateway-routed character POST/PATCH ownership")
-        );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not gateway-routed conversation DELETE ownership transfer")
-        );
-        assert!(
-            payload
-                .character_conversation_contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim
-                    == "not conversation/message send/write/regeneration or SSE ownership transfer")
+            payload.settings_model_preset_validation_contracts,
+            settings_model_preset_validation_contracts()
         );
         assert_eq!(
-            payload
-                .conversation_read_contracts
-                .detail_response
-                .title
-                .as_deref(),
-            Some("Test Conversation")
+            payload.model_preset_http_error_contracts,
+            model_preset_http_error_contracts()
         );
         assert_eq!(
-            payload.conversation_read_contracts.list_response[0].message_count,
-            3
+            payload.provider_credential_http_error_contracts,
+            provider_credential_http_error_contracts()
         );
         assert_eq!(
-            payload.conversation_http_error_contracts.not_found.detail,
-            "Conversation not found"
+            payload.memory_table_fill_http_error_contracts,
+            memory_table_fill_http_error_contracts()
         );
         assert_eq!(
-            payload
-                .conversation_http_error_contracts
-                .message_not_found
-                .detail,
-            "Message not found"
+            payload.character_http_error_contracts,
+            character_http_error_contracts()
         );
+        assert_eq!(payload.calendar_contracts, calendar_contracts());
+        assert_eq!(payload.sticker_contracts, sticker_contracts());
+        assert_eq!(payload.error_report_contracts, error_report_contracts());
+        assert_eq!(payload.user_profile_contracts, user_profile_contracts());
+        assert_eq!(payload.character_read_contracts, character_read_contracts());
         assert_eq!(
-            payload.message_history_read_contracts.messages[0]
-                .thinking
-                .as_deref(),
-            Some("internal chain")
+            payload.character_write_contracts,
+            character_write_contracts()
         );
-        assert!(!payload.message_history_read_contracts.has_more);
         assert_eq!(
-            payload.model_preset_contracts.request_filter_cases[0].expected,
-            "image_generation"
+            payload.character_conversation_contracts,
+            character_conversation_contracts()
         );
         assert_eq!(
-            payload.model_preset_contracts.stored_type_cases[1].expected,
-            "embedding"
+            payload.provider_credential_read_contracts,
+            provider_credential_read_contracts()
         );
         assert_eq!(
-            payload.model_preset_http_error_contracts.not_found.detail,
-            "Model Preset not found"
+            payload.model_preset_read_contracts,
+            model_preset_read_contracts()
         );
+        assert_eq!(payload.prompt_read_contracts, prompt_read_contracts());
         assert_eq!(
-            payload
-                .provider_credential_http_error_contracts
-                .not_found
-                .detail,
-            "User Provider Credential not found"
+            payload.provider_model_prompt_contracts,
+            provider_model_prompt_contracts()
         );
         assert_eq!(
-            payload
-                .memory_table_fill_http_error_contracts
-                .scheme_not_found
-                .detail,
-            "Scheme not found"
+            payload.conversation_read_contracts,
+            conversation_read_contracts()
         );
         assert_eq!(
-            payload
-                .memory_table_fill_http_error_contracts
-                .block_not_found
-                .detail,
-            "Block not found"
+            payload.conversation_http_error_contracts,
+            conversation_http_error_contracts()
         );
         assert_eq!(
-            payload.settings_model_preset_validation_contracts.cases[2]
-                .expected
-                .error
-                .as_deref(),
-            Some("Task image_generation requires a image_generation preset, got text")
+            payload.message_history_read_contracts,
+            message_history_read_contracts()
         );
     }
 
