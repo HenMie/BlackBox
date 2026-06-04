@@ -18,6 +18,25 @@ pub struct RuntimeJobQueueContract {
     pub stop_line: String,
 }
 
+pub const RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS: [&str; 16] = [
+    "memory_writeback_execute",
+    "memory_writeback_finalize",
+    "memory_rebuild_vectors",
+    "export_artifact_execute",
+    "backup_artifact_execute",
+    "restore_trigger_to_python_taskiq",
+    "restore_artifact_execute",
+    "python_scheduler_cron_domains",
+    "moments_publish_ai_reply",
+    "diary_generation",
+    "memory_rebuild_table_fill_all",
+    "memory_rebuild_table_fill_handoff_evidence",
+    "maintenance_error_log_cleanup",
+    "reliable_queue_scaffold",
+    "scheduler_lock_scaffold",
+    "scheduler_handoff_evidence",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeJobQueueContracts {
     pub contracts: Vec<RuntimeJobQueueContract>,
@@ -306,6 +325,16 @@ mod tests {
             .expect("fixture should exist");
         let contracts: RuntimeJobQueueContracts =
             serde_json::from_str(&raw).expect("fixture should be valid json");
+        let actual_domains = contracts
+            .contracts
+            .iter()
+            .map(|contract| contract.domain.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            actual_domains.as_slice(),
+            &crate::runtime_job_queue_contracts::RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS
+        );
 
         assert_eq!(runtime_job_queue_contracts(), contracts);
     }

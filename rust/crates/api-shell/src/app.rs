@@ -4266,7 +4266,10 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.runtime_job_queue_contracts.contracts;
 
-        assert_eq!(contracts.len(), 16);
+        assert_eq!(
+            contracts.len(),
+            crate::runtime_job_queue_contracts::RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS.len()
+        );
         let restore_trigger = contracts
             .iter()
             .find(|contract| contract.domain == "restore_trigger_to_python_taskiq")
