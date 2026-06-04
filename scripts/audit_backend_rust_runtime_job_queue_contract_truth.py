@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
 )
+CONFIG_RS = REPO_ROOT / "rust/crates/api-shell/src/config.rs"
 RELIABLE_QUEUE_RS = REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
 RELIABLE_QUEUE_REDIS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/reliable_queue_redis.rs"
@@ -988,23 +989,45 @@ def audit_error_log_cleanup_handoff_evidence_source(source: str) -> dict[str, bo
     }
 
 
-def audit_candidate_write_queue_source(source: str) -> dict[str, bool]:
+def audit_candidate_write_queue_source(source: str, config: str) -> dict[str, bool]:
     return {
         "task_names_and_default_queues_match_contract": _has_all(
             source,
             'MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute"',
-            'DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback"',
             'MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute"',
-            'DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild"',
             'EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute"',
-            'DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact"',
             'BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute"',
-            'DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact"',
             'RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute"',
-            'DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact"',
             'PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
             "MEMORY_WRITEBACK_FINALIZE_TASK_NAME",
             "app.services.rag.writeback:memory_writeback_finalize_task",
+            "DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME",
+            "DEFAULT_MEMORY_REBUILD_QUEUE_NAME",
+            "DEFAULT_EXPORT_QUEUE_NAME",
+            "DEFAULT_BACKUP_QUEUE_NAME",
+            "DEFAULT_RESTORE_QUEUE_NAME",
+            "DEFAULT_TASK_QUEUE_NAME",
+            "DEFAULT_MOMENTS_QUEUE_NAME",
+            "DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME",
+            "DEFAULT_DIARY_QUEUE_NAME",
+            "DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME",
+            "DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME",
+            "DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
+        ),
+        "shared_config_source_keeps_queue_defaults_centralized": _has_all(
+            config,
+            'pub const DEFAULT_TASK_QUEUE_NAME: &str = "taskiq";',
+            'pub const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";',
+            'pub const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";',
+            'pub const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";',
+            'pub const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";',
+            'pub const DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact";',
+            'pub const DEFAULT_MOMENTS_QUEUE_NAME: &str = "rust-moments-worker";',
+            'pub const DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME: &str = "rust-moments-worker-dead-letter";',
+            'pub const DEFAULT_DIARY_QUEUE_NAME: &str = "rust-diary-worker";',
+            'pub const DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME: &str = "rust-diary-worker-dead-letter";',
+            'pub const DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME: &str = "rust-maintenance-error-log-cleanup";',
+            'pub const DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME: &str =',
         ),
         "redis_list_semantics_are_explicit": _has_all(
             source,
@@ -1666,6 +1689,7 @@ def runtime_job_queue_handoff_current_summary_gates(
 def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
+    config_rs: str,
     reliable_queue_rs: str,
     reliable_queue_redis_rs: str,
     scheduler_lock_rs: str,
@@ -1739,7 +1763,10 @@ def build_summary(
     moments_diary_worker_contracts_audit = audit_moments_diary_worker_contracts_source(
         moments_diary_worker_contracts_rs
     )
-    candidate_write_audit = audit_candidate_write_queue_source(candidate_write_rs)
+    candidate_write_audit = audit_candidate_write_queue_source(
+        candidate_write_rs,
+        config_rs,
+    )
     rust_parity_audit = audit_rust_parity_surface(app_rs, main_rs)
     python_taskiq_audit = audit_python_taskiq_truth(
         backend_config,
@@ -1838,10 +1865,11 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "env_example": display_path(ENV_EXAMPLE),
             "env_dev_example": display_path(ENV_DEV_EXAMPLE),
-            "runtime_job_queue_handoff_current_summary": display_path(
-                RUNTIME_JOB_QUEUE_HANDOFF_CURRENT_SUMMARY
-            ),
-        },
+        "runtime_job_queue_handoff_current_summary": display_path(
+            RUNTIME_JOB_QUEUE_HANDOFF_CURRENT_SUMMARY
+        ),
+        "config_rs": display_path(CONFIG_RS),
+    },
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
             "reliable_queue_scaffold_source": reliable_queue_audit,
@@ -1897,6 +1925,7 @@ def main() -> int:
     args = parse_args()
     summary = build_summary(
         runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
+        config_rs=_read(CONFIG_RS),
         reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
         reliable_queue_redis_rs=_read(RELIABLE_QUEUE_REDIS_RS),
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),

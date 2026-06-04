@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+use crate::config::{
+    DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
+    DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
+    DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
+    DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+    DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeJobQueueContract {
     pub domain: String,
@@ -47,7 +55,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
         contracts: vec![
             RuntimeJobQueueContract {
                 domain: "memory_writeback_execute".to_string(),
-                queue: "rust-memory-writeback".to_string(),
+                queue: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
                 task_name: "rust.memory_writeback.execute".to_string(),
                 producer_owner: "rust candidate_write".to_string(),
                 consumer_owner: "rust memory-writeback-worker".to_string(),
@@ -63,7 +71,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "memory_writeback_finalize".to_string(),
-                queue: "taskiq".to_string(),
+                queue: DEFAULT_TASK_QUEUE_NAME.to_string(),
                 task_name: "app.services.rag.writeback:memory_writeback_finalize_task".to_string(),
                 producer_owner: "rust memory-writeback-worker".to_string(),
                 consumer_owner: "python TaskIQ worker".to_string(),
@@ -79,7 +87,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "memory_rebuild_vectors".to_string(),
-                queue: "rust-memory-rebuild".to_string(),
+                queue: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
                 task_name: "rust.memory_rebuild.execute".to_string(),
                 producer_owner: "rust candidate_write memory_rebuild_runtime start".to_string(),
                 consumer_owner: "rust memory-rebuild-worker".to_string(),
@@ -95,7 +103,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "export_artifact_execute".to_string(),
-                queue: "rust-export-artifact".to_string(),
+                queue: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
                 task_name: "rust.export.execute".to_string(),
                 producer_owner: "rust public/internal export start".to_string(),
                 consumer_owner: "rust export-worker".to_string(),
@@ -111,7 +119,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "backup_artifact_execute".to_string(),
-                queue: "rust-backup-artifact".to_string(),
+                queue: DEFAULT_BACKUP_QUEUE_NAME.to_string(),
                 task_name: "rust.backup.execute".to_string(),
                 producer_owner: "rust public/manual and cron backup start".to_string(),
                 consumer_owner: "rust backup-worker".to_string(),
@@ -127,7 +135,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "restore_trigger_to_python_taskiq".to_string(),
-                queue: "taskiq".to_string(),
+                queue: DEFAULT_TASK_QUEUE_NAME.to_string(),
                 task_name: "app.services.backup:restore_user_task".to_string(),
                 producer_owner: "rust exact-match restore trigger when candidate_write is enabled and RUST_RESTORE_EXECUTOR_ENABLED is false".to_string(),
                 consumer_owner: "python TaskIQ restore worker".to_string(),
@@ -143,7 +151,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "restore_artifact_execute".to_string(),
-                queue: "rust-restore-artifact".to_string(),
+                queue: DEFAULT_RESTORE_QUEUE_NAME.to_string(),
                 task_name: "rust.restore.execute".to_string(),
                 producer_owner: "rust exact-match restore trigger only when RUST_RESTORE_EXECUTOR_ENABLED=true".to_string(),
                 consumer_owner: "rust restore-worker candidate path".to_string(),
@@ -175,7 +183,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "moments_publish_ai_reply".to_string(),
-                queue: "rust-moments-worker".to_string(),
+                queue: DEFAULT_MOMENTS_QUEUE_NAME.to_string(),
                 task_name: "rust.moments.publish.execute / rust.moments.ai_reply.execute".to_string(),
                 producer_owner: "rust moments cron lease-gated dispatch plan or future Rust moments interaction emitter; not production-wired".to_string(),
                 consumer_owner: "rust moments worker contract only; Python moment_publish_task and moment_ai_reply_task remain production owners".to_string(),
@@ -183,7 +191,9 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 idempotency_key: "moment_publish:{request_key}:{user_id}:{character_id}:{trigger_type} or moment_ai_reply:{interaction_id}".to_string(),
                 retry_policy: "3-attempt Rust moments worker contract with retry delay; no live worker promotion proven".to_string(),
                 visibility_timeout: "300000 ms Rust moments worker visibility window contract".to_string(),
-                dead_letter: "rust-moments-worker-dead-letter receives failed envelopes after 3 attempts; live stop-consuming handoff not proven".to_string(),
+                dead_letter: format!(
+                    "{DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven"
+                ),
                 rollback_target: "Python moment_publish_task / moment_ai_reply_task".to_string(),
                 in_flight_rollback_policy: "drain: future active Rust moments envelopes must finish/retry/dead-letter before Python moment_publish_task or moment_ai_reply_task rollback handles new jobs".to_string(),
                 dual_completion_window: "forbidden: Python moment_publish_task/moment_ai_reply_task and a future Rust moments worker must not both create or close out the same AIMoment/AIMomentInteraction identity".to_string(),
@@ -191,7 +201,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "diary_generation".to_string(),
-                queue: "rust-diary-worker".to_string(),
+                queue: DEFAULT_DIARY_QUEUE_NAME.to_string(),
                 task_name: "rust.diary.generate.execute".to_string(),
                 producer_owner: "rust diary cron lease-gated dispatch plan; not production-wired".to_string(),
                 consumer_owner: "rust diary worker contract only; Python diary_generation_task remains production owner".to_string(),
@@ -199,7 +209,9 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 idempotency_key: "diary_generation:{target_date}:{user_id}:{character_id}".to_string(),
                 retry_policy: "3-attempt Rust diary worker contract with retry delay; no live worker promotion proven".to_string(),
                 visibility_timeout: "300000 ms Rust diary worker visibility window contract".to_string(),
-                dead_letter: "rust-diary-worker-dead-letter receives failed envelopes after 3 attempts; live stop-consuming handoff not proven".to_string(),
+                dead_letter: format!(
+                    "{DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven"
+                ),
                 rollback_target: "Python diary_generation_task".to_string(),
                 in_flight_rollback_policy: "drain: future active Rust diary envelopes must finish/retry/dead-letter before Python diary_generation_task rollback handles new jobs".to_string(),
                 dual_completion_window: "forbidden: Python diary_generation_task and a future Rust diary worker must not both create or close out the same user_id/character_id/target_date diary identity".to_string(),
@@ -207,7 +219,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "memory_rebuild_table_fill_all".to_string(),
-                queue: "taskiq".to_string(),
+                queue: DEFAULT_TASK_QUEUE_NAME.to_string(),
                 task_name: "app.services.memory_rebuild:memory_rebuild_task".to_string(),
                 producer_owner: "python memory router and restore follow-up".to_string(),
                 consumer_owner: "python TaskIQ worker".to_string(),
@@ -239,7 +251,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
             },
             RuntimeJobQueueContract {
                 domain: "maintenance_error_log_cleanup".to_string(),
-                queue: "rust-maintenance-error-log-cleanup".to_string(),
+                queue: DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
                 task_name: "rust.maintenance.error_log_cleanup.execute".to_string(),
                 producer_owner: "Rust admin cleanup trigger".to_string(),
                 consumer_owner: "Rust maintenance worker candidate path".to_string(),
@@ -247,7 +259,9 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 idempotency_key: "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}".to_string(),
                 retry_policy: "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted".to_string(),
                 visibility_timeout: "300000 ms Rust maintenance worker visibility window contract".to_string(),
-                dead_letter: "rust-maintenance-error-log-cleanup-dead-letter queue receives failed envelopes after 3 attempts; live operational promotion still not proven".to_string(),
+                dead_letter: format!(
+                    "{DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME} queue receives failed envelopes after 3 attempts; live operational promotion still not proven"
+                ),
                 rollback_target: "Python admin cleanup route and Python TaskIQ worker".to_string(),
                 in_flight_rollback_policy: "drain: active Rust cleanup envelopes finish/retry/dead-letter before Python cleanup rollback handles new retention cleanup requests".to_string(),
                 dual_completion_window: "forbidden: Python cleanup_error_logs_task and Rust maintenance worker must not both delete for the same retention_days/requested_at cleanup envelope".to_string(),
