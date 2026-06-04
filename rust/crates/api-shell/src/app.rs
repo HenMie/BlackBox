@@ -4739,6 +4739,17 @@ mod tests {
         assert_eq!(json["production_config"]["auth_secret_configured"], true);
         assert_eq!(json["production_config"]["encryption_key_configured"], true);
         assert_eq!(
+            json["candidate_domains"],
+            serde_json::json!(candidate_write_domain_names())
+        );
+        assert_eq!(
+            json["ownership_surfaces"]
+                .as_array()
+                .expect("ownership_surfaces array")
+                .len(),
+            9
+        );
+        assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
                 .expect("observability dimensions should serialize")
