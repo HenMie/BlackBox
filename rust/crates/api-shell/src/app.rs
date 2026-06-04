@@ -3384,7 +3384,11 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    use super::{AppState, build_router, health_payload, parity_contracts_payload};
+    use super::{
+        AppState, build_app_state_from_config, build_router, health_payload,
+        parity_contracts_payload,
+    };
+    use crate::candidate_write::CandidateWriteConfig;
     use crate::candidate_write::{
         CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
@@ -3411,6 +3415,7 @@ mod tests {
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
     };
+    use crate::config::{ApiShellConfig, ApiShellConfigParts};
     use crate::runtime_state_payload;
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -4782,6 +4787,68 @@ mod tests {
                 .unwrap_or_default()
                 .contains("do not prove containers are stopped")
         );
+    }
+
+    #[tokio::test]
+    async fn runtime_metrics_endpoint_uses_api_shell_runtime_queue_config() {
+        let api_config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("candidate_write"),
+            database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
+            redis_url: Some("redis://redis:6379/4"),
+            storage_path: Some("/app/backend/storage"),
+            secret_key: Some("secret"),
+            encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            task_queue_name: Some("taskiq-custom"),
+            memory_writeback_queue_name: Some("writeback-custom"),
+            memory_rebuild_queue_name: Some("rebuild-custom"),
+            export_queue_name: Some("export-custom"),
+            backup_queue_name: Some("backup-custom"),
+            restore_queue_name: Some("restore-custom"),
+            moments_queue_name: Some("moments-custom"),
+            moments_dead_letter_queue_name: Some("moments-dl-custom"),
+            diary_queue_name: Some("diary-custom"),
+            diary_dead_letter_queue_name: Some("diary-dl-custom"),
+            error_log_cleanup_queue_name: Some("cleanup-custom"),
+            error_log_cleanup_dead_letter_queue_name: Some("cleanup-dl-custom"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("api shell config should load");
+        let candidate_config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("maintenance-worker".to_string()),
+        )
+        .expect("candidate write config should load");
+        let app_state = build_app_state_from_config(&candidate_config)
+            .expect("app state should build from api shell config");
+        let app = build_router(app_state);
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/runtime/metrics")
+                    .body(axum::body::Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        let queue_metrics = json["job_queue_metrics"]["queues"]
+            .as_array()
+            .expect("queue metrics should be an array");
+        assert!(queue_metrics.iter().any(|queue| {
+            queue["domain"] == "memory_writeback_execute"
+                && queue["queue_name"] == "writeback-custom"
+        }));
+        assert!(queue_metrics.iter().any(|queue| {
+            queue["domain"] == "python_taskiq_shared" && queue["queue_name"] == "taskiq-custom"
+        }));
+        assert!(queue_metrics.iter().any(|queue| {
+            queue["domain"] == "maintenance_error_log_cleanup"
+                && queue["queue_name"] == "cleanup-custom"
+        }));
     }
 
     async fn assert_public_backup_read_route_is_registered(path: &str) {
