@@ -4334,7 +4334,10 @@ mod tests {
             .find(|contract| contract.domain == "memory_rebuild_table_fill_handoff_evidence")
             .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
 
-        assert_eq!(restore_trigger.queue, "taskiq");
+        assert_eq!(
+            restore_trigger.queue,
+            default_job_queue_names.task_queue_name
+        );
         assert_eq!(
             restore_trigger.consumer_owner,
             "python TaskIQ restore worker"
@@ -4344,7 +4347,10 @@ mod tests {
                 .stop_line
                 .contains("RUST_RESTORE_EXECUTOR_ENABLED")
         );
-        assert_eq!(restore_artifact.queue, "rust-restore-artifact");
+        assert_eq!(
+            restore_artifact.queue,
+            default_job_queue_names.restore_queue_name
+        );
         assert_eq!(restore_artifact.task_name, "rust.restore.execute");
         assert!(
             restore_artifact
