@@ -266,9 +266,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaAssetRow, list_media_assets, list_media_assets_query, lookup_media_asset,
-        lookup_media_asset_query, residual_ownership_guard, response_from_row, serve_media_file,
-        serve_media_file_query, upload_ownership_guard,
+        MediaAssetRow, delete_ownership_guard, list_media_assets, list_media_assets_query,
+        lookup_media_asset, lookup_media_asset_query, residual_ownership_guard, response_from_row,
+        serve_media_file, serve_media_file_query, upload_ownership_guard,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -384,6 +384,24 @@ mod tests {
             guard
                 .non_claims
                 .contains(&"not storage/artifact ownership handoff")
+        );
+    }
+
+    #[tokio::test]
+    async fn media_residual_delete_guard_keeps_python_owner_visible() {
+        let (status, Json(guard)) = delete_ownership_guard(Path(
+            Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
+        ))
+        .await;
+
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(guard, residual_ownership_guard());
+        assert_eq!(guard.current_owner, "python");
+        assert!(guard.rust_route_scope.contains("public delete ownership"));
+        assert!(
+            guard
+                .non_claims
+                .contains(&"not media delete route ownership")
         );
     }
 
