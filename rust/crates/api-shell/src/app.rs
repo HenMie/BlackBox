@@ -3388,7 +3388,6 @@ mod tests {
         AppState, build_app_state_from_config, build_router, health_payload,
         parity_contracts_payload,
     };
-    use crate::BACKUP_CRON_SCHEDULER_DOMAIN;
     use crate::candidate_write::CandidateWriteConfig;
     use crate::candidate_write::{
         CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
@@ -3421,23 +3420,25 @@ mod tests {
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
         AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
-        AsyncJobExportHistoryLookupPort, BackupListLookupError, BackupListLookupPort,
-        BackupListLookupRequest, BackupListMaterializeRequest, BackupStartMaterializeRequest,
+        AsyncJobExportHistoryLookupPort, BACKUP_CRON_SCHEDULER_DOMAIN, BackupListLookupError,
+        BackupListLookupPort, BackupListLookupRequest, BackupListMaterializeRequest,
+        BackupStartMaterializeRequest, DIARY_CRON_SCHEDULER_DOMAIN,
         ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
         ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
-        MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-        MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
-        MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-        MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
-        MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
-        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-        MemoryTableFillFinalizeInput, MemoryTableFillInstructionPlan,
-        MemoryTableFillInstructionResult, MemoryTableFillParseRequest,
-        MemoryTableFillParseResponse, MemoryTableFillResponseParserContext,
-        ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
-        ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
-        RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
+        MOMENTS_CRON_SCHEDULER_DOMAIN, MemoryRebuildActiveLookupRequest,
+        MemoryRebuildCancelLookupRequest, MemoryRebuildControlPlaneJobContract,
+        MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest,
+        MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStatusLookupRequest,
+        MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
+        MemoryTableFillColumnDescriptor, MemoryTableFillEmbeddingRuntimeRequest,
+        MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
+        MemoryTableFillInstructionPlan, MemoryTableFillInstructionResult,
+        MemoryTableFillParseRequest, MemoryTableFillParseResponse,
+        MemoryTableFillResponseParserContext, ModelPresetCanonicalizeRequest,
+        ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
+        ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
+        SettingsModelPresetValidationRequest,
     };
     use crate::{
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
@@ -4822,6 +4823,26 @@ mod tests {
             domain["domain"] == BACKUP_CRON_SCHEDULER_DOMAIN
                 && domain["schedule_key_shape"] == "backup:{target_date}"
                 && domain["lock_key_pattern"] == "rust:scheduler-lock:backup_cron:*"
+                && domain["observed_active_locks"].is_null()
+                && domain["sample_lock_keys"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                && domain["observation_status"] == "redis_not_configured"
+        }));
+        assert!(scheduler_metrics.iter().any(|domain| {
+            domain["domain"] == MOMENTS_CRON_SCHEDULER_DOMAIN
+                && domain["schedule_key_shape"] == "moments:{target_minute}"
+                && domain["lock_key_pattern"] == "rust:scheduler-lock:moments_cron:*"
+                && domain["observed_active_locks"].is_null()
+                && domain["sample_lock_keys"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                && domain["observation_status"] == "redis_not_configured"
+        }));
+        assert!(scheduler_metrics.iter().any(|domain| {
+            domain["domain"] == DIARY_CRON_SCHEDULER_DOMAIN
+                && domain["schedule_key_shape"] == "diary:{target_minute}"
+                && domain["lock_key_pattern"] == "rust:scheduler-lock:diary_cron:*"
                 && domain["observed_active_locks"].is_null()
                 && domain["sample_lock_keys"]
                     .as_array()
