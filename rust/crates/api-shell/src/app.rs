@@ -4907,6 +4907,13 @@ mod tests {
             .expect("maintenance_error_log_cleanup queue should exist");
         assert_eq!(cleanup_queue["queue_name"], "cleanup-custom");
         assert_eq!(cleanup_queue["dead_letter_queue_name"], "cleanup-dl-custom");
+        assert_eq!(json["route_family_counts"]["disabled"], 1);
+        assert_eq!(json["route_family_counts"]["shadow"], 6);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
+        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
+        assert_eq!(json["ownership_surface_counts"]["python"], 0);
+        assert_eq!(json["ownership_surface_counts"]["rust"], 9);
+        assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
         assert_eq!(
             json,
             serde_json::to_value(expected).expect("expected metrics payload should serialize")
