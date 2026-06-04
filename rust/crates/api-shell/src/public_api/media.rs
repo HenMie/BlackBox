@@ -116,7 +116,7 @@ fn response_from_row(row: MediaAssetRow) -> MediaAssetResponse {
 
 fn residual_ownership_guard() -> MediaResidualOwnershipGuard {
     MediaResidualOwnershipGuard {
-        detail: "Media upload/delete/file-serving remains Python-owned for /api/v1/media",
+        detail: "Media upload/delete remain Python-owned for /api/v1/media; Rust file-serving capability is registered separately with a residual delete guard",
         current_owner: "python",
         rust_route_scope: "guard-only for residual public media upload/delete and owner-evidence for Rust file-serving capability; no multipart parser ownership, public upload DB write ownership, public delete ownership, generated-image storage ownership, storage/artifact handoff, or route-family cutover",
         rollback_target: "DEFAULT_API_UPSTREAM / Python media router",

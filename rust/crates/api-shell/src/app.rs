@@ -5463,7 +5463,7 @@ mod tests {
                 json,
                 serde_json::json!({
                     "current_owner": "python",
-                    "detail": "Media upload/delete/file-serving remains Python-owned for /api/v1/media",
+                    "detail": "Media upload/delete remain Python-owned for /api/v1/media; Rust file-serving capability is registered separately with a residual delete guard",
                     "non_claims": [
                         "not media upload route ownership",
                         "not media delete route ownership",
