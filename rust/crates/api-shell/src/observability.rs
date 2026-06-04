@@ -739,10 +739,15 @@ mod tests {
     use super::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-        RuntimeObservabilityDimensions, default_runtime_job_queue_metric_names,
-        default_runtime_production_config_summary, python_runtime_gate_targets,
-        runtime_job_queue_metric_targets, runtime_metrics_payload,
+        RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
+        default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
+        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
+    };
+    use crate::config::{
+        DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+        DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
+        DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
@@ -929,11 +934,28 @@ mod tests {
     }
 
     #[test]
-    fn default_runtime_production_config_summary_keeps_restore_executor_disabled() {
+    fn default_runtime_production_config_summary_matches_config_defaults() {
         let summary = default_runtime_production_config_summary();
 
-        assert!(!summary.rust_restore_executor_enabled);
-        assert!(!summary.storage_cleanup_owner_enabled);
-        assert!(summary.provider_validation_public_https_only);
+        assert_eq!(
+            summary,
+            RuntimeProductionConfigSummary {
+                database_configured: false,
+                redis_configured: false,
+                storage_path: DEFAULT_STORAGE_PATH.to_string(),
+                cors_origins: DEFAULT_CORS_ORIGINS
+                    .iter()
+                    .map(|origin| origin.to_string())
+                    .collect(),
+                max_upload_size_mb: DEFAULT_MAX_UPLOAD_SIZE_MB,
+                storage_cleanup_owner_enabled: DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
+                rust_restore_executor_enabled: DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
+                auth_secret_configured: false,
+                encryption_key_configured: false,
+                provider_validation_public_https_only:
+                    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+                openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+            }
+        );
     }
 }
