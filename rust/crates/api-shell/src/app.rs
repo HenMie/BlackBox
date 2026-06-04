@@ -3369,7 +3369,7 @@ impl AppState {
             db_pool: None,
             redis_client: None,
             auth_settings: None,
-            bcrypt_cost: 12,
+            bcrypt_cost: crate::config::DEFAULT_BCRYPT_COST,
             encryption_key_b64: None,
         }
     }
