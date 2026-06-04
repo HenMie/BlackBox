@@ -4184,6 +4184,11 @@ mod tests {
             .iter()
             .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
             .expect("backup_restore_vector_rebuild_followup ownership should exist");
+        let backup_trigger = payload
+            .route_family_readiness
+            .iter()
+            .find(|route| route.route_family == "/api/v1/data backup trigger")
+            .expect("backup trigger readiness should exist");
         let memory_rebuild_runtime = payload
             .ownership_surfaces
             .iter()
@@ -4192,6 +4197,7 @@ mod tests {
         assert_eq!(payload.ownership_surfaces[0].owner, "python");
         assert_eq!(backup_shadow.owner, "python");
         assert_eq!(backup_restore_followup.owner, "python");
+        assert_eq!(backup_trigger.storage_owner, "Python");
         assert_eq!(memory_rebuild_runtime.owner, "python");
     }
 
@@ -4214,6 +4220,11 @@ mod tests {
             .iter()
             .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
             .expect("backup_restore_vector_rebuild_followup ownership should exist");
+        let export_trigger = payload
+            .route_family_readiness
+            .iter()
+            .find(|route| route.route_family == "/api/v1/data export trigger + download")
+            .expect("export trigger/download readiness should exist");
         let memory_rebuild_runtime = payload
             .ownership_surfaces
             .iter()
@@ -4225,6 +4236,7 @@ mod tests {
             .find(|surface| surface.domain == "chat_message_stream")
             .expect("chat_message_stream ownership should exist");
         assert_eq!(backup_restore_followup.owner, "rust");
+        assert_eq!(export_trigger.storage_owner, "Python");
         assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(chat_write.owner, "rust");
     }
@@ -4613,10 +4625,18 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        let route_family_readiness = json["route_family_readiness"]
+            .as_array()
+            .expect("route_family_readiness array");
+        let backup_trigger = route_family_readiness
+            .iter()
+            .find(|item| item["route_family"] == "/api/v1/data backup trigger")
+            .expect("backup trigger readiness should exist");
         assert_eq!(
             json,
             serde_json::to_value(expected).expect("expected state payload should serialize")
         );
+        assert_eq!(backup_trigger["storage_owner"], "Python");
     }
 
     #[tokio::test]
