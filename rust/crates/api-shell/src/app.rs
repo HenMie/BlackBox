@@ -4414,14 +4414,90 @@ mod tests {
             scheduler_lock.task_name,
             "rust.scheduler_lock.acquire_or_suppress_duplicate"
         );
+        assert_eq!(
+            scheduler_lock.producer_owner,
+            "rust scaffold only; Python TaskIQ scheduler remains production producer"
+        );
+        assert_eq!(
+            scheduler_lock.consumer_owner,
+            "n/a scheduler lock scaffold; no cron domain consumes through Rust scheduler yet"
+        );
+        assert_eq!(
+            scheduler_lock.status_owner,
+            "n/a scaffold; no production AsyncJob or cron status mutation"
+        );
+        assert_eq!(
+            scheduler_lock.idempotency_key,
+            "domain + schedule_key + run_at_epoch_ms lock key validates duplicate-suppression shape"
+        );
+        assert_eq!(
+            scheduler_lock.retry_policy,
+            "expired lock reports retryable decision without claiming production scheduler ownership"
+        );
+        assert_eq!(
+            scheduler_lock.visibility_timeout,
+            "Rust Redis adapter can materialize SET PX NX lock writes; not wired to production cron"
+        );
+        assert_eq!(
+            scheduler_lock.dead_letter,
+            "n/a scaffold; no production scheduler dead-letter lane"
+        );
+        assert_eq!(
+            scheduler_lock.rollback_target,
+            "Python TaskIQ scheduler remains current production and rollback path"
+        );
+        assert_eq!(
+            scheduler_lock.in_flight_rollback_policy,
+            "fail: scaffold has no production in-flight work; any production adoption must define duplicate-suppression rollback before wiring cron"
+        );
+        assert_eq!(
+            scheduler_lock.dual_completion_window,
+            "forbidden by contract only: scaffold adoption must not run alongside Python TaskIQ scheduler for the same schedule_key without a live lease owner proof"
+        );
         assert!(scheduler_lock.stop_line.contains("Phase 2 prep only"));
         assert_eq!(
             scheduler_handoff.task_name,
             "rust.scheduler_handoff.evaluate"
         );
         assert_eq!(
+            scheduler_handoff.producer_owner,
+            "operator/leader decision packet for backup_cron / moments_cron / diary_cron; not production-wired"
+        );
+        assert_eq!(
+            scheduler_handoff.consumer_owner,
+            "Rust scheduler owner-flip guard evaluator only; Python TaskIQ scheduler remains current production and rollback producer"
+        );
+        assert_eq!(
+            scheduler_handoff.status_owner,
+            "n/a decision evidence packet; no production AsyncJob or cron status mutation"
+        );
+        assert_eq!(
+            scheduler_handoff.idempotency_key,
+            "domain + schedule_key + run_at_epoch_ms + rust_scheduler_owner_id evidence tuple"
+        );
+        assert_eq!(
+            scheduler_handoff.retry_policy,
+            "n/a evidence packet; rollback policy must be recorded before any scheduler owner flip"
+        );
+        assert_eq!(
+            scheduler_handoff.visibility_timeout,
+            "n/a evidence packet; live scheduler uniqueness observation must include lock key and duplicate suppression evidence"
+        );
+        assert_eq!(
             scheduler_handoff.dead_letter,
             "n/a evidence packet; no production scheduler dead-letter lane"
+        );
+        assert_eq!(
+            scheduler_handoff.rollback_target,
+            "Python TaskIQ scheduler remains current production and rollback path"
+        );
+        assert_eq!(
+            scheduler_handoff.in_flight_rollback_policy,
+            "fail: evidence packet has no production in-flight work; any scheduler adoption must record suppress/drain behavior for duplicate schedule_key runs before wiring cron"
+        );
+        assert_eq!(
+            scheduler_handoff.dual_completion_window,
+            "forbidden by contract only: backup/moments/diary Rust scheduler adoption must prove no-dual-scheduler for the same schedule_key before owner flip"
         );
         assert!(
             scheduler_handoff
