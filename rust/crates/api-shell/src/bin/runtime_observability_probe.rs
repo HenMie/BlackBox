@@ -625,6 +625,17 @@ mod tests {
         assert_eq!(output["write_owner"], "python");
         assert!(output.get("route_family_counts").is_some());
         assert!(output.get("ownership_surface_counts").is_some());
+        assert_eq!(
+            output["observability_dimensions"],
+            serde_json::json!({
+                "route_owner_mode": "runtime_mode",
+                "job_owner_mode": "ownership_surfaces.owner",
+                "scheduler_owner_mode": "ownership_surfaces.scheduler_owner",
+                "storage_owner_mode": "route_family_readiness.db_write_owner_and_stop_line",
+                "rollback_mode": "route_family_readiness.rollback_target",
+                "python_fallback_usage": "write_owner_and_rollback_target",
+            })
+        );
         assert!(output.get("job_queue_metrics").is_some());
         assert!(output.get("scheduler_metrics").is_some());
         assert!(output.get("python_runtime_gates").is_some());
