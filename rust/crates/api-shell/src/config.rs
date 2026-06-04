@@ -546,6 +546,18 @@ mod tests {
         EnvGuard { saved }
     }
 
+    fn with_cleared_test_env(vars: &[&'static str]) -> EnvGuard {
+        let saved = vars
+            .iter()
+            .map(|key| (*key, std::env::var(key).ok()))
+            .collect::<Vec<_>>();
+        for key in vars {
+            // Test-only process env mutation, serialized by ENV_LOCK.
+            unsafe { std::env::remove_var(key) };
+        }
+        EnvGuard { saved }
+    }
+
     #[test]
     fn defaults_to_shadow_mode() {
         let config = ApiShellConfig::from_parts(None, None).expect("config should load");
@@ -842,6 +854,47 @@ mod tests {
             Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
         );
         assert!(config.provider.openai_compat_litellm_enabled);
+    }
+
+    #[test]
+    fn from_env_without_overrides_matches_default_shadow_config() {
+        let _env_lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
+        let _guard = with_cleared_test_env(&[
+            "RUST_API_BIND_ADDR",
+            "RUST_RUNTIME_MODE",
+            "DATABASE_URL",
+            "REDIS_URL",
+            "STORAGE_PATH",
+            "CORS_ORIGINS",
+            "MAX_UPLOAD_SIZE_MB",
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED",
+            "RUST_RESTORE_EXECUTOR_ENABLED",
+            "PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY",
+            "TASKIQ_QUEUE_NAME",
+            "RUST_MEMORY_WRITEBACK_QUEUE_NAME",
+            "RUST_MEMORY_REBUILD_QUEUE_NAME",
+            "RUST_EXPORT_QUEUE_NAME",
+            "RUST_BACKUP_QUEUE_NAME",
+            "RUST_RESTORE_QUEUE_NAME",
+            "RUST_MOMENTS_QUEUE_NAME",
+            "RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME",
+            "RUST_DIARY_QUEUE_NAME",
+            "RUST_DIARY_DEAD_LETTER_QUEUE_NAME",
+            "RUST_ERROR_LOG_CLEANUP_QUEUE_NAME",
+            "RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
+            "SECRET_KEY",
+            "JWT_ALGORITHM",
+            "JWT_ACCESS_TTL_MINUTES",
+            "JWT_REFRESH_TTL_DAYS",
+            "BCRYPT_COST",
+            "ENCRYPTION_KEY",
+            "OPENAI_COMPAT_LITELLM_ENABLED",
+        ]);
+
+        let from_env = ApiShellConfig::from_env().expect("config should load");
+        let from_parts = ApiShellConfig::from_parts(None, None).expect("config should load");
+
+        assert_eq!(from_env, from_parts);
     }
 
     #[test]
