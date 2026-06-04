@@ -3419,11 +3419,7 @@ mod tests {
         CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
         RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
     };
-    use crate::config::{
-        ApiShellConfig, ApiShellConfigParts, DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB,
-        DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
-        DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
-    };
+    use crate::config::{ApiShellConfig, ApiShellConfigParts};
     use crate::observability::runtime_observability_dimensions;
     use crate::runtime_state_payload;
     use crate::{
@@ -3497,6 +3493,11 @@ mod tests {
         CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec()
+    }
+
+    fn default_runtime_production_config_summary()
+    -> crate::observability::RuntimeProductionConfigSummary {
+        crate::observability::default_runtime_production_config_summary()
     }
 
     #[async_trait]
@@ -4141,32 +4142,8 @@ mod tests {
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
         assert_eq!(
-            payload.production_config.storage_cleanup_owner_enabled,
-            DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED
-        );
-        assert_eq!(payload.production_config.storage_path, DEFAULT_STORAGE_PATH);
-        assert_eq!(
-            payload.production_config.cors_origins,
-            DEFAULT_CORS_ORIGINS
-                .iter()
-                .map(|origin| origin.to_string())
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            payload.production_config.max_upload_size_mb,
-            DEFAULT_MAX_UPLOAD_SIZE_MB
-        );
-        assert!(!payload.production_config.auth_secret_configured);
-        assert!(!payload.production_config.encryption_key_configured);
-        assert_eq!(
-            payload
-                .production_config
-                .provider_validation_public_https_only,
-            DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY
-        );
-        assert_eq!(
-            payload.production_config.openai_compat_litellm_enabled,
-            DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
+            payload.production_config,
+            default_runtime_production_config_summary()
         );
         assert_eq!(
             payload.observability_dimensions,
@@ -4202,32 +4179,8 @@ mod tests {
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
         assert_eq!(
-            payload.production_config.storage_cleanup_owner_enabled,
-            DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED
-        );
-        assert_eq!(payload.production_config.storage_path, DEFAULT_STORAGE_PATH);
-        assert_eq!(
-            payload.production_config.cors_origins,
-            DEFAULT_CORS_ORIGINS
-                .iter()
-                .map(|origin| origin.to_string())
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            payload.production_config.max_upload_size_mb,
-            DEFAULT_MAX_UPLOAD_SIZE_MB
-        );
-        assert!(!payload.production_config.auth_secret_configured);
-        assert!(!payload.production_config.encryption_key_configured);
-        assert_eq!(
-            payload
-                .production_config
-                .provider_validation_public_https_only,
-            DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY
-        );
-        assert_eq!(
-            payload.production_config.openai_compat_litellm_enabled,
-            DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED
+            payload.production_config,
+            default_runtime_production_config_summary()
         );
         assert_eq!(
             payload.observability_dimensions,

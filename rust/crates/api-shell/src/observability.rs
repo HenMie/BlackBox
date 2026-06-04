@@ -194,7 +194,7 @@ pub fn runtime_state_payload_with_config(
     }
 }
 
-fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary {
+pub(crate) fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary {
     RuntimeProductionConfigSummary {
         database_configured: false,
         redis_configured: false,
