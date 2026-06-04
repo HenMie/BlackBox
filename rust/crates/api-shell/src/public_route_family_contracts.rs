@@ -444,7 +444,7 @@ pub fn public_route_family_migration_contracts() -> PublicRouteFamilyMigrationCo
             },
             PublicRouteFamilyMigrationContract {
                 route_family: "/api/v1/media".to_string(),
-                phase_f_batch: "F-E/F-F media metadata-list exact exception; upload/delete/file-serving still blocked by storage/artifact handoff".to_string(),
+                phase_f_batch: "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving registration is live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary".to_string(),
                 phase_gate: "G005 per-family flip gate requires Phase 1 DB/migration gate; Phase 3 G004 schema-only route-owner proof; Phase 6 observability/security gate before cutover_ready may become true; Phase 2 runtime/scheduler gate required before any job or scheduler owner change; row-specific gate: Phase 5 storage/artifact split gate before media-family completion".to_string(),
                 python_router: "backend/app/routers/media.py".to_string(),
                 rust_public_surface: "media asset/upload/path/link prep helpers, gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler in rust/crates/api-shell/src/public_api/media.rs and rust/crates/api-shell/src/public_api/mod.rs, direct Rust sidecar GET /api/v1/media/{media_id} file-serving route registration with residual delete guard and no nginx exception, and candidate public-list/serve/delete guards only; no Rust media upload/delete/file-serving route owner".to_string(),
