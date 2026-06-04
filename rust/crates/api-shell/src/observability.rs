@@ -21,6 +21,12 @@ use crate::{
 pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue-depth/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
 pub const RUNTIME_SCHEDULER_METRICS_STOP_LINE: &str = "Runtime scheduler metrics are read-only scheduler-lock target observations for Phase 2 operational visibility only; they do not prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, scheduler ownership transfer, old-emitter shutdown, broad /api cutover, or Python retirement.";
 pub const PYTHON_RUNTIME_GATES_STOP_LINE: &str = "Python runtime gate metrics are environment-level requested-state observations for Phase 2 only; they do not prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, scheduler ownership transferred, broad /api cutover, or Python retirement.";
+pub const RUNTIME_ROUTE_OWNER_MODE: &str = "runtime_mode";
+pub const RUNTIME_JOB_OWNER_MODE: &str = "ownership_surfaces.owner";
+pub const RUNTIME_SCHEDULER_OWNER_MODE: &str = "ownership_surfaces.scheduler_owner";
+pub const RUNTIME_STORAGE_OWNER_MODE: &str = "route_family_readiness.db_write_owner_and_stop_line";
+pub const RUNTIME_ROLLBACK_MODE: &str = "route_family_readiness.rollback_target";
+pub const RUNTIME_PYTHON_FALLBACK_USAGE: &str = "write_owner_and_rollback_target";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeStatePayload {
@@ -208,12 +214,12 @@ fn default_runtime_production_config_summary() -> RuntimeProductionConfigSummary
 
 fn runtime_observability_dimensions() -> RuntimeObservabilityDimensions {
     RuntimeObservabilityDimensions {
-        route_owner_mode: "runtime_mode",
-        job_owner_mode: "ownership_surfaces.owner",
-        scheduler_owner_mode: "ownership_surfaces.scheduler_owner",
-        storage_owner_mode: "route_family_readiness.db_write_owner_and_stop_line",
-        rollback_mode: "route_family_readiness.rollback_target",
-        python_fallback_usage: "write_owner_and_rollback_target",
+        route_owner_mode: RUNTIME_ROUTE_OWNER_MODE,
+        job_owner_mode: RUNTIME_JOB_OWNER_MODE,
+        scheduler_owner_mode: RUNTIME_SCHEDULER_OWNER_MODE,
+        storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
+        rollback_mode: RUNTIME_ROLLBACK_MODE,
+        python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
     }
 }
 
@@ -727,9 +733,11 @@ mod tests {
     use blackbox_runtime_kernel::RuntimeMode;
 
     use super::{
+        RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
+        RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
         default_runtime_job_queue_metric_names, python_runtime_gate_targets,
         runtime_job_queue_metric_targets, runtime_metrics_payload,
-        runtime_scheduler_metric_targets, runtime_state_payload,
+        runtime_observability_dimensions, runtime_scheduler_metric_targets, runtime_state_payload,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN,
@@ -869,5 +877,23 @@ mod tests {
         assert!(metrics.production_write_allowed);
         assert!(metrics.ownership_surface_counts.rust > 0);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
+    }
+
+    #[test]
+    fn runtime_observability_dimensions_are_centralized_truth() {
+        let dimensions = runtime_observability_dimensions();
+
+        assert_eq!(dimensions.route_owner_mode, RUNTIME_ROUTE_OWNER_MODE);
+        assert_eq!(dimensions.job_owner_mode, RUNTIME_JOB_OWNER_MODE);
+        assert_eq!(
+            dimensions.scheduler_owner_mode,
+            RUNTIME_SCHEDULER_OWNER_MODE
+        );
+        assert_eq!(dimensions.storage_owner_mode, RUNTIME_STORAGE_OWNER_MODE);
+        assert_eq!(dimensions.rollback_mode, RUNTIME_ROLLBACK_MODE);
+        assert_eq!(
+            dimensions.python_fallback_usage,
+            RUNTIME_PYTHON_FALLBACK_USAGE
+        );
     }
 }
