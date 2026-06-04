@@ -33,6 +33,7 @@ pub struct ApiShellConfig {
     pub max_upload_size_mb: u32,
     pub storage_cleanup_owner_enabled: bool,
     pub rust_restore_executor_enabled: bool,
+    pub provider_validation_public_https_only: bool,
     pub provider: ApiShellProviderConfig,
 }
 
@@ -62,6 +63,7 @@ pub struct ApiShellConfigParts<'a> {
     pub max_upload_size_mb: Option<&'a str>,
     pub storage_cleanup_owner_enabled: Option<&'a str>,
     pub rust_restore_executor_enabled: Option<&'a str>,
+    pub provider_validation_public_https_only: Option<&'a str>,
     pub secret_key: Option<&'a str>,
     pub jwt_algorithm: Option<&'a str>,
     pub jwt_access_ttl_minutes: Option<&'a str>,
@@ -129,6 +131,12 @@ impl ApiShellConfig {
             "RUST_RESTORE_EXECUTOR_ENABLED",
             parts.rust_restore_executor_enabled.unwrap_or("false"),
         )?;
+        let provider_validation_public_https_only = parse_bool(
+            "PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY",
+            parts
+                .provider_validation_public_https_only
+                .unwrap_or("true"),
+        )?;
         let secret_key = required_non_empty(
             "SECRET_KEY",
             parts.secret_key.unwrap_or("change-me-in-production"),
@@ -181,6 +189,7 @@ impl ApiShellConfig {
             max_upload_size_mb,
             storage_cleanup_owner_enabled,
             rust_restore_executor_enabled,
+            provider_validation_public_https_only,
             provider: ApiShellProviderConfig {
                 openai_compat_litellm_enabled,
             },
@@ -198,6 +207,8 @@ impl ApiShellConfig {
         let storage_cleanup_owner_enabled =
             std::env::var("RUST_STORAGE_CLEANUP_OWNER_ENABLED").ok();
         let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED").ok();
+        let provider_validation_public_https_only =
+            std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY").ok();
         let secret_key = std::env::var("SECRET_KEY").ok();
         let jwt_algorithm = std::env::var("JWT_ALGORITHM").ok();
         let jwt_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES").ok();
@@ -215,6 +226,7 @@ impl ApiShellConfig {
             max_upload_size_mb: max_upload_size_mb.as_deref(),
             storage_cleanup_owner_enabled: storage_cleanup_owner_enabled.as_deref(),
             rust_restore_executor_enabled: rust_restore_executor_enabled.as_deref(),
+            provider_validation_public_https_only: provider_validation_public_https_only.as_deref(),
             secret_key: secret_key.as_deref(),
             jwt_algorithm: jwt_algorithm.as_deref(),
             jwt_access_ttl_minutes: jwt_access_ttl_minutes.as_deref(),
@@ -361,6 +373,7 @@ mod tests {
         assert_eq!(config.auth.bcrypt_cost, 12);
         assert!(!config.storage_cleanup_owner_enabled);
         assert!(!config.rust_restore_executor_enabled);
+        assert!(config.provider_validation_public_https_only);
         assert!(!config.provider.openai_compat_litellm_enabled);
     }
 
@@ -471,6 +484,17 @@ mod tests {
     }
 
     #[test]
+    fn maps_provider_validation_public_https_only_flag_from_env_semantics() {
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            provider_validation_public_https_only: Some("false"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
+
+        assert!(!config.provider_validation_public_https_only);
+    }
+
+    #[test]
     fn rejects_invalid_python_env_compatible_config_values() {
         assert!(
             ApiShellConfig::from_config_parts(ApiShellConfigParts {
@@ -503,6 +527,13 @@ mod tests {
         assert!(
             ApiShellConfig::from_config_parts(ApiShellConfigParts {
                 openai_compat_litellm_enabled: Some("sometimes"),
+                ..ApiShellConfigParts::default()
+            })
+            .is_err()
+        );
+        assert!(
+            ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                provider_validation_public_https_only: Some("sometimes"),
                 ..ApiShellConfigParts::default()
             })
             .is_err()

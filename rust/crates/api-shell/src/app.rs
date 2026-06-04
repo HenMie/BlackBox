@@ -1227,7 +1227,7 @@ pub fn build_app_state_from_config(
         storage_path: config.storage_path.clone(),
         cors_origins,
         max_upload_size_mb: config.max_upload_size_mb,
-        provider_validation_public_https_only: true,
+        provider_validation_public_https_only: config.provider_validation_public_https_only,
         openai_compat_litellm_enabled: config.openai_compat_litellm_enabled,
         storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
         task_queue_name: config.task_queue_name.clone(),
@@ -4118,6 +4118,11 @@ mod tests {
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
         assert!(!payload.production_config.storage_cleanup_owner_enabled);
+        assert!(
+            payload
+                .production_config
+                .provider_validation_public_https_only
+        );
         assert_eq!(
             payload.candidate_domains,
             vec![
@@ -4158,6 +4163,11 @@ mod tests {
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
         assert!(!payload.production_config.storage_cleanup_owner_enabled);
+        assert!(
+            payload
+                .production_config
+                .provider_validation_public_https_only
+        );
         let backup_restore_followup = payload
             .ownership_surfaces
             .iter()
@@ -4635,12 +4645,12 @@ mod tests {
             json["production_config"]["storage_cleanup_owner_enabled"],
             true
         );
-        assert_eq!(json["production_config"]["auth_secret_configured"], true);
-        assert_eq!(json["production_config"]["encryption_key_configured"], true);
         assert_eq!(
             json["production_config"]["provider_validation_public_https_only"],
             false
         );
+        assert_eq!(json["production_config"]["auth_secret_configured"], true);
+        assert_eq!(json["production_config"]["encryption_key_configured"], true);
         assert_eq!(
             json["production_config"]["openai_compat_litellm_enabled"],
             true

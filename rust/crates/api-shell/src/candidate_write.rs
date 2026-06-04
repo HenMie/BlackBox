@@ -642,6 +642,7 @@ pub struct CandidateWriteConfig {
     pub openai_compat_litellm_enabled: bool,
     pub storage_cleanup_owner_enabled: bool,
     pub rust_restore_executor_enabled: bool,
+    pub provider_validation_public_https_only: bool,
     pub auth_secret_key: String,
     pub auth_access_ttl_minutes: i64,
     pub auth_refresh_ttl_days: i64,
@@ -798,6 +799,7 @@ impl CandidateWriteConfig {
             openai_compat_litellm_enabled: config.provider.openai_compat_litellm_enabled,
             storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
             rust_restore_executor_enabled: config.rust_restore_executor_enabled,
+            provider_validation_public_https_only: config.provider_validation_public_https_only,
             auth_secret_key: config.auth.secret_key.clone(),
             auth_access_ttl_minutes: config.auth.access_ttl_minutes,
             auth_refresh_ttl_days: config.auth.refresh_ttl_days,
@@ -896,6 +898,15 @@ impl CandidateWriteConfig {
                 )
             })
             .unwrap_or(false);
+        let provider_validation_public_https_only =
+            std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY")
+                .map(|raw| {
+                    matches!(
+                        raw.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
+                })
+                .unwrap_or(true);
         let auth_secret_key =
             std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
         let auth_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES")
@@ -933,6 +944,7 @@ impl CandidateWriteConfig {
             openai_compat_litellm_enabled,
             storage_cleanup_owner_enabled,
             rust_restore_executor_enabled,
+            provider_validation_public_https_only,
             auth_secret_key,
             auth_access_ttl_minutes,
             auth_refresh_ttl_days,
@@ -6782,6 +6794,7 @@ mod tests {
         assert_eq!(config.bcrypt_cost, 14);
         assert!(config.openai_compat_litellm_enabled);
         assert!(config.storage_cleanup_owner_enabled);
+        assert!(config.provider_validation_public_https_only);
         assert_eq!(config.moments_queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
         assert_eq!(
             config.moments_dead_letter_queue_name,
@@ -6819,6 +6832,27 @@ mod tests {
             config.error_log_cleanup_queue_name,
             ERROR_LOG_CLEANUP_QUEUE_NAME
         );
+    }
+
+    #[test]
+    fn candidate_write_config_uses_provider_validation_public_https_only_flag() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                provider_validation_public_https_only: Some("false"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        assert!(!config.provider_validation_public_https_only);
     }
 
     #[test]
