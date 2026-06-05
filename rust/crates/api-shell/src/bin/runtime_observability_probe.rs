@@ -462,6 +462,13 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
+        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
+        assert!(
+            bundle
+                .state
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/media".to_string())
+        );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
@@ -561,6 +568,13 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
+        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
+        assert!(
+            bundle
+                .state
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/media".to_string())
+        );
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
@@ -585,6 +599,7 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
+        assert_eq!(bundle.metrics.python_fallback_usage_route_count, 19);
         assert!(bundle.metrics.ownership_surface_counts.rust > 0);
     }
 
@@ -662,6 +677,13 @@ mod tests {
                 "python_fallback_usage": "write_owner_and_rollback_target",
             })
         );
+        assert_eq!(
+            output["python_fallback_usage_routes"]
+                .as_array()
+                .expect("python_fallback_usage_routes array")
+                .len(),
+            19
+        );
         assert!(output.get("metrics").is_none());
     }
 
@@ -685,6 +707,7 @@ mod tests {
                 "python_fallback_usage": "write_owner_and_rollback_target",
             })
         );
+        assert_eq!(output["python_fallback_usage_route_count"], 19);
         assert!(output.get("job_queue_metrics").is_some());
         assert!(output.get("scheduler_metrics").is_some());
         assert!(output.get("python_runtime_gates").is_some());

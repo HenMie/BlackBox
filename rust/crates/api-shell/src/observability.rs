@@ -36,6 +36,7 @@ pub struct RuntimeStatePayload {
     pub candidate_domains: Vec<&'static str>,
     pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
     pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
+    pub python_fallback_usage_routes: Vec<String>,
     pub production_config: RuntimeProductionConfigSummary,
     pub observability_dimensions: RuntimeObservabilityDimensions,
 }
@@ -58,6 +59,7 @@ pub struct RuntimeMetricsPayload {
     pub production_write_allowed: bool,
     pub route_family_counts: RuntimeRouteFamilyReadinessCounts,
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
+    pub python_fallback_usage_route_count: usize,
     pub job_queue_metrics: RuntimeJobQueueMetricsPayload,
     pub scheduler_metrics: RuntimeSchedulerMetricsPayload,
     pub python_runtime_gates: PythonRuntimeGatesPayload,
@@ -182,6 +184,9 @@ pub fn runtime_state_payload_with_config(
     production_config: RuntimeProductionConfigSummary,
 ) -> RuntimeStatePayload {
     let production_write_allowed = matches!(mode, RuntimeMode::CandidateWrite);
+    let route_family_readiness = runtime_route_family_readiness();
+    let python_fallback_usage_routes =
+        runtime_python_fallback_usage_routes(&route_family_readiness);
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
         write_owner: runtime_state_write_owner(production_write_allowed),
@@ -190,7 +195,8 @@ pub fn runtime_state_payload_with_config(
             .map(CandidateWriteDomain::as_str)
             .to_vec(),
         ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
-        route_family_readiness: runtime_route_family_readiness(),
+        route_family_readiness,
+        python_fallback_usage_routes,
         production_config,
         observability_dimensions: runtime_observability_dimensions(),
     }
@@ -224,6 +230,18 @@ pub(crate) fn runtime_observability_dimensions() -> RuntimeObservabilityDimensio
         rollback_mode: RUNTIME_ROLLBACK_MODE,
         python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
     }
+}
+
+fn runtime_python_fallback_usage_routes(
+    route_family_readiness: &[RuntimeRouteFamilyReadiness],
+) -> Vec<String> {
+    route_family_readiness
+        .iter()
+        .filter(|route| {
+            route.traffic_owner != "Python" && route.rollback_target.starts_with("Python")
+        })
+        .map(|route| route.route_family.clone())
+        .collect()
 }
 
 pub fn runtime_metrics_payload(mode: RuntimeMode) -> RuntimeMetricsPayload {
@@ -307,6 +325,7 @@ pub fn runtime_metrics_payload_with_runtime_gates(
         production_write_allowed: state.production_write_allowed,
         route_family_counts,
         ownership_surface_counts,
+        python_fallback_usage_route_count: state.python_fallback_usage_routes.len(),
         job_queue_metrics,
         scheduler_metrics,
         python_runtime_gates,
@@ -924,6 +943,7 @@ mod tests {
         assert_eq!(metrics.ownership_surface_counts.rust, 9);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
         assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
+        assert_eq!(metrics.python_fallback_usage_route_count, 19);
     }
 
     #[test]
@@ -960,6 +980,23 @@ mod tests {
         assert_eq!(
             RUNTIME_STORAGE_OWNER_MODE,
             "route_family_readiness.storage_owner"
+        );
+    }
+
+    #[test]
+    fn runtime_state_payload_exposes_python_fallback_usage_routes() {
+        let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
+
+        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert!(
+            payload
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/media".to_string())
+        );
+        assert!(
+            payload
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/data export trigger + download".to_string())
         );
     }
 

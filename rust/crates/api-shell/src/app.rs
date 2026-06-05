@@ -4199,6 +4199,12 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
+        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert!(
+            payload
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/media".to_string())
+        );
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
         let backup_shadow = payload
@@ -4265,6 +4271,12 @@ mod tests {
         assert_eq!(
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
+        );
+        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert!(
+            payload
+                .python_fallback_usage_routes
+                .contains(&"/api/v1/media".to_string())
         );
         let backup_restore_followup = payload
             .ownership_surfaces
@@ -5056,6 +5068,20 @@ mod tests {
         assert_eq!(
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
+        );
+        assert_eq!(
+            json["python_fallback_usage_routes"]
+                .as_array()
+                .expect("python_fallback_usage_routes array")
+                .len(),
+            19
+        );
+        assert!(
+            json["python_fallback_usage_routes"]
+                .as_array()
+                .expect("python_fallback_usage_routes array")
+                .iter()
+                .any(|route| route == "/api/v1/media")
         );
         let route_family_readiness = json["route_family_readiness"]
             .as_array()
