@@ -13737,6 +13737,7 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["cleanup_handoff_evidence_ready"], false);
+        assert_eq!(json["old_cleanup_path_disabled_evidence_ref"], "");
         assert_eq!(
             json["artifact_class_evidence"][0]["artifact_class"],
             "backup_artifact"
@@ -13976,6 +13977,10 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
+        assert_eq!(
+            cleanup_json["old_cleanup_path_disabled_evidence_ref"],
+            "Python cleanup disabled evidence"
+        );
         assert!(
             cleanup_json["error"]
                 .as_str()

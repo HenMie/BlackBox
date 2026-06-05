@@ -73,6 +73,7 @@ pub struct CleanupHandoffEvidenceDecision {
     pub artifact_class_evidence: Vec<CleanupArtifactClassEvidenceStatus>,
     pub current_owner: &'static str,
     pub required_rollback_policy: &'static str,
+    pub old_cleanup_path_disabled_evidence_ref: String,
     pub stop_line: &'static str,
 }
 
@@ -111,6 +112,7 @@ pub fn evaluate_cleanup_handoff_evidence(
         ),
         current_owner: "Python storage/artifact cleanup authority",
         required_rollback_policy: "prove Python rollback can list/read/serve the same Rust-produced artifacts without duplicate deletion or orphaned metadata before cleanup authority is transferred",
+        old_cleanup_path_disabled_evidence_ref: input.old_cleanup_path_disabled_evidence_ref,
         stop_line: CLEANUP_HANDOFF_EVIDENCE_STOP_LINE,
     }
 }
@@ -523,10 +525,15 @@ mod tests {
 
     #[test]
     fn cleanup_handoff_evidence_allows_only_complete_cleanup_authority_packet() {
-        let decision = evaluate_cleanup_handoff_evidence(ready_input());
+        let input = ready_input();
+        let decision = evaluate_cleanup_handoff_evidence(input.clone());
 
         assert!(decision.cleanup_handoff_evidence_ready);
         assert!(decision.missing_evidence.is_empty());
+        assert_eq!(
+            decision.old_cleanup_path_disabled_evidence_ref,
+            input.old_cleanup_path_disabled_evidence_ref
+        );
         assert_eq!(
             decision.required_artifact_classes,
             vec![
