@@ -4098,3 +4098,29 @@ This verification maps Phase 1 DB/migration ownership truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 - SQLx compile alone is not schema ownership
+
+## Fresh branch verification on 2026-06-05
+
+Fresh verification on the current `spike/backend-rust-planning` branch:
+
+- `python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-r0`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell config -- --nocapture`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell observability -- --nocapture`
+- `python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-r2`
+- `python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-cron-r2`
+- `python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-r2`
+- `python3 scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py --artifacts-dir .omx/artifacts/table-fill-r2`
+- `python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-r3`
+
+Result:
+
+- PASS: the public route-family matrix audit is green on current source truth.
+- PASS: Rust config and observability tests pass for the current substrate surface.
+- PASS: runtime/scheduler, backup cron, moments/diary cron, table-fill, and storage/artifact blocker audits are green at the truth-layer level.
+- NOTE: the media residual route drift called out in the plan is already closed in current code truth, so no media-route code edit was needed in this branch step.
+
+This verification maps branch-state truth only:
+
+- it does **not** prove new production owner transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
