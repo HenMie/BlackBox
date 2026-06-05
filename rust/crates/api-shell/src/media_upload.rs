@@ -15,6 +15,16 @@ use crate::media_storage_path::{
 };
 use sqlx::PgPool;
 
+const DEFAULT_ALLOWED_MIME_PREFIXES: &[&str] = &[
+    "image/",
+    "video/",
+    "audio/",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument",
+    "text/plain",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaUploadCreateRequest {
     pub user_id: Uuid,
@@ -217,13 +227,31 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
     )
 }
 
+fn resolve_allowed_mime_prefixes(allowed_mime_prefixes: &[String]) -> Vec<String> {
+    if allowed_mime_prefixes.is_empty() {
+        DEFAULT_ALLOWED_MIME_PREFIXES
+            .iter()
+            .map(|prefix| prefix.to_string())
+            .collect()
+    } else {
+        allowed_mime_prefixes.to_vec()
+    }
+}
+
 pub fn validate_media_upload_public_route_candidate(
     user_id: Uuid,
     storage_path: &str,
     mime_type: &str,
+    allowed_mime_prefixes: &[String],
     content_bytes: &[u8],
 ) -> Result<(), MediaUploadError> {
     validate_media_upload_same_user_storage_path(user_id, storage_path)?;
+    let effective_allowed_mime_prefixes = resolve_allowed_mime_prefixes(allowed_mime_prefixes);
+    if !media_mime_type_allowed(mime_type, &effective_allowed_mime_prefixes) {
+        return Err(MediaUploadError::InvalidInput(format!(
+            "File type not allowed: {mime_type}"
+        )));
+    }
     match detect_media_mime_type_from_bytes(content_bytes) {
         Some(detected_mime_type)
             if !declared_mime_type_matches_detected(mime_type, detected_mime_type) =>
@@ -249,6 +277,7 @@ pub fn materialize_media_upload_public_route_candidate_validation(
         request.user_id,
         &request.storage_path,
         &request.mime_type,
+        &request.allowed_mime_prefixes,
         &request.content_bytes,
     )?;
     Ok(MediaUploadPublicRouteCandidateValidationContract {
@@ -277,9 +306,9 @@ pub fn validate_media_upload_create_request(
             "content_bytes length must match file_size".to_string(),
         ));
     }
-    if !request.allowed_mime_prefixes.is_empty()
-        && !media_mime_type_allowed(&request.mime_type, &request.allowed_mime_prefixes)
-    {
+    let effective_allowed_mime_prefixes =
+        resolve_allowed_mime_prefixes(&request.allowed_mime_prefixes);
+    if !media_mime_type_allowed(&request.mime_type, &effective_allowed_mime_prefixes) {
         return Err(MediaUploadError::InvalidInput(format!(
             "File type not allowed: {}",
             request.mime_type
@@ -289,6 +318,7 @@ pub fn validate_media_upload_create_request(
         request.user_id,
         &request.storage_path,
         &request.mime_type,
+        &request.allowed_mime_prefixes,
         &request.content_bytes,
     )?;
     validate_media_upload_filename_matches_storage_path(&request.filename, &request.storage_path)?;
@@ -503,6 +533,22 @@ mod tests {
     }
 
     #[test]
+    fn rejects_disallowed_mime_prefix_when_allowed_prefixes_are_empty() {
+        let mut request = valid_request();
+        request.allowed_mime_prefixes.clear();
+        request.mime_type = "application/x-shellscript".to_string();
+        request.content_bytes = b"shell payload".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("empty allowed prefixes should still use the Rust default allowlist");
+        assert_eq!(
+            error.message(),
+            "File type not allowed: application/x-shellscript"
+        );
+    }
+
+    #[test]
     fn accepts_matching_png_signature() {
         let mut request = valid_request();
         request.content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -627,9 +673,29 @@ mod tests {
             user_id,
             "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
             "image/png",
+            &valid_request().allowed_mime_prefixes,
             b"\x89PNG\r\n\x1a\n",
         )
         .expect("public route candidate should pass");
+    }
+
+    #[test]
+    fn public_route_candidate_uses_default_mime_allowlist_when_prefixes_are_empty() {
+        let user_id = valid_request().user_id;
+
+        let error = validate_media_upload_public_route_candidate(
+            user_id,
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.sh",
+            "application/x-shellscript",
+            &[],
+            b"shell payload",
+        )
+        .expect_err("empty allowlist should still reject disallowed MIME types");
+
+        assert_eq!(
+            error.message(),
+            "File type not allowed: application/x-shellscript"
+        );
     }
 
     #[test]
@@ -640,6 +706,7 @@ mod tests {
             user_id,
             "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png",
             "image/png",
+            &valid_request().allowed_mime_prefixes,
             b"\x89PNG\r\n\x1a\n",
         )
         .expect_err("cross-user path should fail");
