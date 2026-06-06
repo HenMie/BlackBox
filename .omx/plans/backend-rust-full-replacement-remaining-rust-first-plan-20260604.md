@@ -145,7 +145,10 @@ Disallowed:
 Gate:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime scheduler worker queue -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell worker -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell queue -- --nocapture
 python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-r2
 python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-cron-r2
 python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-r2
