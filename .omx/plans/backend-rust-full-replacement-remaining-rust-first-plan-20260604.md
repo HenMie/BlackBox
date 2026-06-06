@@ -177,7 +177,11 @@ Python retreat action:
 Gate:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell media storage backup restore cleanup -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell media -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell storage -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell backup -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell restore -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell cleanup -- --nocapture
 python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-r3
 python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/cleanup-handoff-r3
 python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-r3
