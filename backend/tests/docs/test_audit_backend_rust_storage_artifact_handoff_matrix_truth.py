@@ -368,7 +368,7 @@ def test_manifest_claiming_media_storage_owner_rust_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff)",
+            "Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff)",
             "Rust storage owner",
             1,
         ),

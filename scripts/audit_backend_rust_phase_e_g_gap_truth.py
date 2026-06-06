@@ -157,9 +157,9 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "Python | production | Python | Python | Python | Python | Python |",
             "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
             "production metadata-list exception with candidate_write internal helpers | hybrid "
-            "(Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and "
-            "list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | "
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "(Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and "
+            "list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | "
+            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
             "storage/artifact ownership remains Python until storage ADR approval",
         ),
@@ -257,9 +257,9 @@ def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: 
             "Python | production | Python | Python | Python | Python | Python |",
             "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
             "production metadata-list exception with candidate_write internal helpers | hybrid "
-            "(Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and "
-            "list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | "
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "(Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and "
+            "list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | "
+            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
         ),
         "phase_g_gap_keeps_auth_hybrid_and_approval_nonclaims_explicit": _has_all(

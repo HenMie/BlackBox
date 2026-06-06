@@ -345,7 +345,7 @@ def test_route_manifest_missing_media_candidate_write_truth_fails_audit():
     summary = _build_summary(
         module,
         route_owner_manifest=manifest.replace(
-            "hybrid (Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python public writes/file-serving/generated-image runtime)",
+            "hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime)",
             "Python",
             1,
         ),

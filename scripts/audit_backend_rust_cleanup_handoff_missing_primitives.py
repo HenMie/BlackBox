@@ -277,7 +277,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "internal helpers | hybrid (Rust metadata-list read plus candidate_write "
             "MediaAsset upload/delete helpers and list/lookup truth; Python public "
             "writes/file-serving/generated-image runtime) | Python | n/a | Python "
-            "(Rust candidate_write file write/delete/visibility prep only; no storage "
+            "(Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage "
             "handoff) | Python | Gateway:",
             "storage/artifact ownership remains Python until storage ADR approval",
         )

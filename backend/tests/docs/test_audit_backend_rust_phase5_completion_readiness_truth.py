@@ -447,7 +447,7 @@ def test_route_owner_manifest_media_storage_owner_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "n/a | Python (Rust candidate_write file write/delete/visibility prep only; "
+            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
             "no storage handoff) | Python |",
             "n/a | Rust | Python |",
             1,

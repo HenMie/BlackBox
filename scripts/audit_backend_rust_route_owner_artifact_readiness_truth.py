@@ -202,7 +202,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | Python | production | Python | Python | "
             "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway:",
+            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway:",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
             "If storage/artifact owner changes, the storage migration ADR must be linked",
         )

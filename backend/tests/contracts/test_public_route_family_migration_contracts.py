@@ -133,7 +133,11 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "DEFAULT_API_UPSTREAM" in media["gateway_surface"]
     assert "storage/artifact handoff" in media["stop_line"]
     assert "gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler" in media["rust_public_surface"]
-    assert "direct Rust sidecar GET /api/v1/media/{media_id} file-serving route registration with residual delete guard" in media["rust_public_surface"]
+    assert (
+        "direct Rust sidecar POST /api/v1/media/upload multipart upload capability plus GET and DELETE "
+        "/api/v1/media/{media_id} file-serving/delete route registration"
+        in media["rust_public_surface"]
+    )
     assert "upload/serve/delete route ownership" in media["stop_line"]
     assert "unauthenticated /api/v1/media/{media_id} file-serving handoff" in media["stop_line"]
     assert "route-family-complete /api/v1/media cutover" in media["stop_line"]
@@ -241,8 +245,8 @@ def test_public_route_family_matrix_keeps_media_residual_routes_explicit():
     media = _row("/api/v1/media")
 
     assert media["phase_f_batch"] == (
-        "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving "
-        "registration is live with residual delete guard, while upload/delete "
+        "F-E/F-F media metadata-list exact exception; Rust sidecar upload, file-serving, "
+        "and delete registrations are live below gateway owner transfer, while upload/delete "
         "remain Python-owned at the gateway boundary"
     )
     assert media["readiness_mode"] == "shadow"
@@ -251,10 +255,10 @@ def test_public_route_family_matrix_keeps_media_residual_routes_explicit():
         "upload/delete/file-serving/generated-image runtime)"
     )
     assert media["db_owner"].startswith(
-        "Python public writes; Rust metadata-list read only"
+        "Python production public writes; Rust metadata-list read only"
     )
     assert media["db_write_owner"].startswith(
-        "Python public writes; Rust metadata-list read only"
+        "Python production public writes; Rust metadata-list read only"
     )
     assert media["storage_owner"] == "Python"
     assert media["storage_artifact_owner"] == "Python"
@@ -268,11 +272,11 @@ def test_public_route_family_matrix_keeps_media_residual_routes_explicit():
     assert "/api/v1/media/{media_id}" in media["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in media["gateway_surface"]
     assert (
-        "direct Rust sidecar GET /api/v1/media/{media_id} file-serving route "
-        "registration with residual delete guard"
+        "direct Rust sidecar POST /api/v1/media/upload multipart upload capability plus "
+        "GET and DELETE /api/v1/media/{media_id} file-serving/delete route registration"
         in media["rust_public_surface"]
     )
-    assert "no Rust media upload/delete/file-serving route owner" in media[
+    assert "no Rust media upload/delete/file-serving production route owner" in media[
         "rust_public_surface"
     ]
     assert "upload/serve/delete route ownership" in media["stop_line"]

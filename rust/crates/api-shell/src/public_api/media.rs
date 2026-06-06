@@ -21,8 +21,9 @@ use crate::media_storage_path::{
     resolve_existing_media_storage_path,
 };
 use crate::media_upload::{
-    MediaUploadCreateResponseContract, MediaUploadError, MediaUploadPublicRoutePrepareRequest,
-    create_media_upload, materialize_media_upload_public_route_prepare,
+    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadError,
+    MediaUploadPublicRoutePrepareRequest, create_media_upload, delete_media_upload,
+    materialize_media_upload_public_route_prepare,
 };
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -35,16 +36,6 @@ pub struct MediaAssetResponse {
     pub checksum: String,
     pub width: Option<i32>,
     pub height: Option<i32>,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-pub struct MediaResidualOwnershipGuard {
-    pub detail: &'static str,
-    pub current_owner: &'static str,
-    pub rust_route_scope: &'static str,
-    pub rollback_target: &'static str,
-    pub required_gates: Vec<&'static str>,
-    pub non_claims: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,6 +54,10 @@ struct MediaAssetRow {
 struct MediaFileRow {
     storage_path: String,
     mime_type: String,
+}
+
+struct MediaDeleteRow {
+    storage_path: String,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -86,6 +81,10 @@ fn serve_media_file_query() -> &'static str {
     "SELECT storage_path, mime_type FROM media_assets WHERE id = $1"
 }
 
+fn delete_media_asset_query() -> &'static str {
+    "SELECT storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
+}
+
 fn row_from_pg(row: sqlx::postgres::PgRow) -> MediaAssetRow {
     MediaAssetRow {
         id: row.get("id"),
@@ -106,6 +105,12 @@ fn file_row_from_pg(row: sqlx::postgres::PgRow) -> MediaFileRow {
     }
 }
 
+fn delete_row_from_pg(row: sqlx::postgres::PgRow) -> MediaDeleteRow {
+    MediaDeleteRow {
+        storage_path: row.get("storage_path"),
+    }
+}
+
 fn response_from_row(row: MediaAssetRow) -> MediaAssetResponse {
     MediaAssetResponse {
         id: row.id,
@@ -116,34 +121,6 @@ fn response_from_row(row: MediaAssetRow) -> MediaAssetResponse {
         checksum: row.checksum,
         width: row.width,
         height: row.height,
-    }
-}
-
-fn residual_ownership_guard() -> MediaResidualOwnershipGuard {
-    MediaResidualOwnershipGuard {
-        detail: "Media upload/delete remain Python-owned at the gateway for /api/v1/media; Rust direct sidecar upload and file-serving capabilities are registered below route-family handoff with a residual delete guard",
-        current_owner: "python",
-        rust_route_scope: "direct sidecar public media upload/file-serving capability plus residual public delete guard below gateway owner transfer; no nginx media upload route owner, public delete ownership, generated-image storage ownership, storage/artifact handoff, route-family cutover, broad /api cutover, or Python retirement",
-        rollback_target: "DEFAULT_API_UPSTREAM / Python media router",
-        required_gates: vec![
-            "media upload route-owner transfer",
-            "media delete route-owner transfer",
-            "unauthenticated file-serving handoff approval",
-            "generated-image storage owner transfer",
-            "storage/artifact owner transfer",
-            "route-owner approval",
-            "storage-migration approval",
-            "shadow-review approval",
-        ],
-        non_claims: vec![
-            "not media upload route ownership",
-            "not media delete route ownership",
-            "not unauthenticated file-serving handoff",
-            "not generated-image storage ownership transfer",
-            "not storage/artifact ownership handoff",
-            "not broad public /api cutover",
-            "not Python retirement",
-        ],
     }
 }
 
@@ -386,19 +363,44 @@ pub async fn upload_file(
     ))
 }
 
-pub async fn delete_ownership_guard(
-    Path(_asset_id): Path<Uuid>,
-) -> (StatusCode, Json<MediaResidualOwnershipGuard>) {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(residual_ownership_guard()),
+pub async fn delete_media(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(asset_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let row = sqlx::query(delete_media_asset_query())
+        .bind(asset_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to look up media asset"))?
+        .ok_or_else(|| ApiError::not_found("Media Asset not found"))?;
+    let media = delete_row_from_pg(row);
+    let response = delete_media_upload(
+        pool,
+        FsPath::new(&state.storage_path),
+        &MediaUploadDeleteRequest {
+            user_id: user.id,
+            asset_id,
+            storage_path: media.storage_path,
+        },
     )
+    .await
+    .map_err(map_media_upload_error)?;
+
+    if !response.asset.asset_deleted {
+        return Err(ApiError::internal(
+            "Rust media upload delete did not delete visible asset",
+        ));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
 mod tests {
     use axum::{
-        Json,
         body::Body,
         extract::{Path, Request, State},
         http::StatusCode,
@@ -407,9 +409,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaAssetRow, delete_ownership_guard, list_media_assets, list_media_assets_query,
-        lookup_media_asset, lookup_media_asset_query, map_media_upload_error,
-        parse_public_upload_multipart, read_public_upload_file, residual_ownership_guard,
+        MediaAssetRow, delete_media, delete_media_asset_query, list_media_assets,
+        list_media_assets_query, lookup_media_asset, lookup_media_asset_query,
+        map_media_upload_error, parse_public_upload_multipart, read_public_upload_file,
         response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
         upload_file,
     };
@@ -543,22 +545,19 @@ mod tests {
         assert!(!query.contains("DELETE"));
     }
 
-    #[tokio::test]
-    async fn media_residual_delete_guard_keeps_python_owner_visible() {
-        let (status, Json(guard)) = delete_ownership_guard(Path(
-            Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
-        ))
-        .await;
+    #[test]
+    fn media_asset_delete_query_keeps_same_user_lookup_before_composite_delete() {
+        let query = delete_media_asset_query();
 
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(guard, residual_ownership_guard());
-        assert_eq!(guard.current_owner, "python");
-        assert!(guard.rust_route_scope.contains("public delete ownership"));
-        assert!(
-            guard
-                .non_claims
-                .contains(&"not media delete route ownership")
+        assert_eq!(
+            query,
+            "SELECT storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
         );
+        assert!(query.contains("storage_path"));
+        assert!(query.contains("user_id = $2"));
+        assert!(!query.contains("SELECT *"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
     }
 
     #[test]
@@ -658,6 +657,22 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_media_valid_request_reaches_db_pool_boundary_after_same_user_gate_shape() {
+        let err = delete_media(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
+            ),
+        )
+        .await
+        .expect_err("valid delete should reach db pool boundary without configured DB");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

@@ -188,7 +188,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/media/upload", post(media::upload_file))
         .route(
             "/api/v1/media/{media_id}",
-            get(media::serve_media_file).delete(media::delete_ownership_guard),
+            get(media::serve_media_file).delete(media::delete_media),
         )
         .route("/api/v1/diary", get(diary::get_diary_by_date))
         .route("/api/v1/diary/list", get(diary::list_diary_entries))

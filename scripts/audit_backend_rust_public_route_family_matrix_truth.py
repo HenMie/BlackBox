@@ -292,7 +292,7 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "not broad /api cutover",
             "metadata-list hybrid exception",
             "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match",
-            "Rust sidecar upload and file-serving registrations are live with residual delete guard",
+            "Rust sidecar upload, file-serving, and delete registrations are live below gateway owner transfer",
             "upload/delete remain Python-owned at the gateway boundary",
             "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, /api/v1/moments/feed, and /api/v1/moments/{moment_id}/interactions read handlers",
             "diary generation, moments like/comment/generate, cron/scheduler remain Python",
@@ -462,7 +462,7 @@ def audit_rust_public_routes(
             "get(memory::list_table_fill_schemes)",
             '.route("/api/v1/media", get(media::list_media_assets))',
             '.route("/api/v1/media/upload", post(media::upload_file))',
-            '.route( "/api/v1/media/{media_id}", get(media::serve_media_file).delete(media::delete_ownership_guard), )',
+            '.route( "/api/v1/media/{media_id}", get(media::serve_media_file).delete(media::delete_media), )',
             '"/api/v1/media/{media_id}"',
             '.route("/api/v1/diary", get(diary::get_diary_by_date))',
             '.route("/api/v1/diary/list", get(diary::list_diary_entries))',
@@ -512,7 +512,7 @@ def audit_rust_public_routes(
         and normalized.count('"/api/v1/media/{media_id}"') == 1
         and '.route("/api/v1/media", get(media::list_media_assets))' in normalized
         and '.route("/api/v1/media/upload", post(media::upload_file))' in normalized
-        and '.route( "/api/v1/media/{media_id}", get(media::serve_media_file).delete(media::delete_ownership_guard), )' in normalized
+        and '.route( "/api/v1/media/{media_id}", get(media::serve_media_file).delete(media::delete_media), )' in normalized
         and "post(diary::" not in public_mod
         and "patch(diary::" not in public_mod
         and "delete(diary::" not in public_mod
@@ -818,7 +818,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "conversation read routes are now rollback-scoped GET/OPTIONS Rust gateway exceptions while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned",
             "memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, media upload/delete/file-serving and storage/artifact ownership, moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup worker/runtime route families remain Python-owned",
             "memory GET/OPTIONS reads plus exact vector-clear DELETE are now gateway-routed to Rust for vector list/page/detail, table-scheme list, table-fill scheme list, and vector clear",
-            "media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar file-serving route registration with residual delete guard in",
+            "media now has a gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list exception plus direct Rust sidecar file-serving/delete route registration in",
             "media now also has a direct Rust sidecar POST /api/v1/media/upload multipart upload registration below gateway owner transfer",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
@@ -855,11 +855,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "remaining public route-family matrix",
-            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS plus exact DELETE hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus file-serving route registration with residual delete guard, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions",
+            "character memory-toggle write hybrid exception, character list/detail GET/OPTIONS plus exact DELETE hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus direct sidecar file-serving/delete route registrations, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions",
             "conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust",
             "production gateway traffic remains Python-owned outside the listed exceptions",
             "chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned",
-            "media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar file-serving route registration with residual delete guard",
+            "media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar file-serving/delete route registration",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
             "moments/diary GET/OPTIONS read-only hybrid exceptions",
