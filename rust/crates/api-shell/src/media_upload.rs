@@ -266,7 +266,16 @@ fn is_wav_fmt_chunk_header(content_bytes: &[u8]) -> bool {
 }
 
 fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
-    if content_bytes.len() < 12 || &content_bytes[4..8] != b"ftyp" {
+    if content_bytes.len() < 16 || &content_bytes[4..8] != b"ftyp" {
+        return None;
+    }
+    let box_size = u32::from_be_bytes([
+        content_bytes[0],
+        content_bytes[1],
+        content_bytes[2],
+        content_bytes[3],
+    ]) as usize;
+    if box_size < 16 || content_bytes.len() < box_size {
         return None;
     }
     match &content_bytes[8..12] {
@@ -926,6 +935,15 @@ mod tests {
         b"\xff\xf1\x50\x80\x00\xff\xfc".to_vec()
     }
 
+    fn minimal_ftyp_box(brand: &[u8]) -> Vec<u8> {
+        assert_eq!(brand.len(), 4);
+        let mut content_bytes = 16_u32.to_be_bytes().to_vec();
+        content_bytes.extend_from_slice(b"ftyp");
+        content_bytes.extend_from_slice(brand);
+        content_bytes.extend_from_slice(&0_u32.to_be_bytes());
+        content_bytes
+    }
+
     fn webp_vp8x_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
         let mut payload = vec![0; 10];
         let stored_width = width.checked_sub(1).expect("width must be positive");
@@ -1281,7 +1299,7 @@ mod tests {
         request.storage_path =
             "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.avif".to_string();
         request.mime_type = "image/avif".to_string();
-        request.content_bytes = b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_ftyp_box(b"avif");
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1528,7 +1546,7 @@ mod tests {
     #[test]
     fn accepts_matching_common_video_and_audio_signatures() {
         for (mime_type, content_bytes) in [
-            ("video/mp4", b"\x00\x00\x00\x18ftypmp42".to_vec()),
+            ("video/mp4", minimal_ftyp_box(b"mp42")),
             (
                 "video/webm",
                 b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec(),
@@ -1540,10 +1558,7 @@ mod tests {
             ("audio/wav", minimal_wav_fmt_chunk_bytes()),
             ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
             ("audio/aac", minimal_adts_aac_frame_bytes()),
-            (
-                "audio/mp4",
-                b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec(),
-            ),
+            ("audio/mp4", minimal_ftyp_box(b"M4A ")),
         ] {
             let mut request = valid_request();
             request.mime_type = mime_type.to_string();
@@ -1560,7 +1575,7 @@ mod tests {
         for brand in [b"mp41", b"mp42", b"isom", b"iso2", b"avc1", b"M4V "] {
             let mut request = valid_request();
             request.mime_type = "video/mp4".to_string();
-            request.content_bytes = [b"\x00\x00\x00\x18ftyp".as_slice(), brand.as_slice()].concat();
+            request.content_bytes = minimal_ftyp_box(brand);
             request.file_size = request.content_bytes.len() as i64;
             refresh_checksum(&mut request);
 
@@ -1609,7 +1624,7 @@ mod tests {
     fn accepts_audio_m4a_alias_for_mp4_audio_container_signature() {
         let mut request = valid_request();
         request.mime_type = "audio/x-m4a".to_string();
-        request.content_bytes = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_ftyp_box(b"M4A ");
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1685,7 +1700,7 @@ mod tests {
     fn rejects_m4a_container_signature_when_claimed_as_video_mp4() {
         let mut request = valid_request();
         request.mime_type = "video/mp4".to_string();
-        request.content_bytes = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_ftyp_box(b"M4A ");
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1701,7 +1716,7 @@ mod tests {
     fn rejects_avif_container_signature_when_claimed_as_video_mp4() {
         let mut request = valid_request();
         request.mime_type = "video/mp4".to_string();
-        request.content_bytes = b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_ftyp_box(b"avif");
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1895,12 +1910,28 @@ mod tests {
     fn rejects_unknown_ftyp_brand_when_claimed_as_video_mp4() {
         let mut request = valid_request();
         request.mime_type = "video/mp4".to_string();
-        request.content_bytes = b"\x00\x00\x00\x18ftypzzzz\x00\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_ftyp_box(b"zzzz");
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown ftyp brand should not pass as mp4 video");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_ftyp_box_size_drift_when_claimed_as_video_mp4() {
+        let mut request = valid_request();
+        request.mime_type = "video/mp4".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypmp42".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("ftyp box size drift should not pass as mp4 video");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
