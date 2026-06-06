@@ -127,7 +127,7 @@ def test_repo_media_owner_truth_audit_is_ready():
     assert "media/image owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
-    assert "PNG sized IHDR/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC metadata-block-header signatures" in summary["conclusion"]
+    assert "PNG sized IHDR/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header plus laced payload/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC metadata-block-header signatures" in summary["conclusion"]
     assert "direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
     assert summary["media_current"] == {
         "media_current_ready": False,

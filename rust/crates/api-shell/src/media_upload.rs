@@ -347,10 +347,19 @@ fn is_webp_container_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_ogg_page_header(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 27
-        && content_bytes.starts_with(b"OggS")
-        && content_bytes[4] == 0
-        && content_bytes.len() >= 27 + usize::from(content_bytes[26])
+    if content_bytes.len() < 27 || !content_bytes.starts_with(b"OggS") || content_bytes[4] != 0 {
+        return false;
+    }
+    let page_segments = usize::from(content_bytes[26]);
+    let segment_table_end = 27 + page_segments;
+    if content_bytes.len() < segment_table_end {
+        return false;
+    }
+    let payload_len: usize = content_bytes[27..segment_table_end]
+        .iter()
+        .map(|segment_len| usize::from(*segment_len))
+        .sum();
+    content_bytes.len() >= segment_table_end + payload_len
 }
 
 fn is_flac_stream_marker(content_bytes: &[u8]) -> bool {
@@ -1081,7 +1090,9 @@ mod tests {
         content_bytes.push(0);
         content_bytes.push(2);
         content_bytes.extend_from_slice(&[0; 20]);
-        content_bytes.push(0);
+        content_bytes.push(1);
+        content_bytes.push(3);
+        content_bytes.extend_from_slice(b"OpS");
         content_bytes
     }
 
@@ -1902,6 +1913,28 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("ogg capture pattern without page header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_ogg_page_with_missing_laced_payload_when_claimed_as_ogg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/ogg".to_string();
+        let mut content_bytes = b"OggS".to_vec();
+        content_bytes.push(0);
+        content_bytes.push(2);
+        content_bytes.extend_from_slice(&[0; 20]);
+        content_bytes.push(1);
+        content_bytes.push(3);
+        request.content_bytes = content_bytes;
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("ogg page without declared laced payload should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
