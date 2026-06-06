@@ -202,8 +202,16 @@ fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
     match &content_bytes[8..12] {
         b"avif" => Some("image/avif"),
         b"M4A " | b"M4B " | b"M4P " => Some("audio/mp4"),
-        _ => Some("video/mp4"),
+        brand if is_mp4_video_brand(brand) => Some("video/mp4"),
+        _ => None,
     }
+}
+
+fn is_mp4_video_brand(brand: &[u8]) -> bool {
+    matches!(
+        brand,
+        b"mp41" | b"mp42" | b"isom" | b"iso2" | b"avc1" | b"M4V "
+    )
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -1332,6 +1340,20 @@ mod tests {
     }
 
     #[test]
+    fn accepts_common_mp4_video_container_brands() {
+        for brand in [b"mp41", b"mp42", b"isom", b"iso2", b"avc1", b"M4V "] {
+            let mut request = valid_request();
+            request.mime_type = "video/mp4".to_string();
+            request.content_bytes = [b"\x00\x00\x00\x18ftyp".as_slice(), brand.as_slice()].concat();
+            request.file_size = request.content_bytes.len() as i64;
+            refresh_checksum(&mut request);
+
+            validate_media_upload_create_request(&request)
+                .expect("known mp4 video container brand should pass");
+        }
+    }
+
+    #[test]
     fn accepts_audio_wav_alias_for_wav_signature() {
         let mut request = valid_request();
         request.mime_type = "audio/x-wav".to_string();
@@ -1540,6 +1562,22 @@ mod tests {
                 "content_bytes do not match mime_type: unknown signature"
             );
         }
+    }
+
+    #[test]
+    fn rejects_unknown_ftyp_brand_when_claimed_as_video_mp4() {
+        let mut request = valid_request();
+        request.mime_type = "video/mp4".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypzzzz\x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("unknown ftyp brand should not pass as mp4 video");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]
