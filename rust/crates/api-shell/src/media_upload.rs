@@ -256,7 +256,7 @@ fn is_id3v2_header(content_bytes: &[u8]) -> bool {
     let tag_size = size_bytes
         .iter()
         .fold(0usize, |size, byte| (size << 7) | usize::from(*byte));
-    content_bytes.len() >= 10 + tag_size
+    tag_size > 0 && content_bytes.len() >= 10 + tag_size
 }
 
 fn is_wav_fmt_chunk_header(content_bytes: &[u8]) -> bool {
@@ -1889,6 +1889,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("id3 capture pattern without v2 header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_id3v2_header_without_declared_payload_when_claimed_as_mpeg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/mpeg".to_string();
+        request.content_bytes = b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("id3v2 header without declared payload should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
