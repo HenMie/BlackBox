@@ -481,6 +481,13 @@ pub fn materialize_media_upload_public_route_prepare(
     .map_err(|err| MediaUploadError::InvalidInput(err.message()))?
     .storage_path;
 
+    let (width, height) = match (request.width, request.height) {
+        (None, None) => detect_image_dimensions_from_bytes(&request.content_bytes)
+            .map(|(width, height)| (Some(width), Some(height)))
+            .unwrap_or((None, None)),
+        _ => (request.width, request.height),
+    };
+
     let upload_request = MediaUploadCreateRequest {
         user_id: request.user_id,
         filename: request.filename.clone(),
@@ -492,8 +499,8 @@ pub fn materialize_media_upload_public_route_prepare(
             .checksum
             .clone()
             .unwrap_or_else(|| compute_media_upload_sha256_hex(&request.content_bytes)),
-        width: request.width,
-        height: request.height,
+        width,
+        height,
         content_bytes: request.content_bytes.clone(),
     };
 
@@ -827,6 +834,59 @@ mod tests {
             response.upload_request.checksum,
             "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
         );
+    }
+
+    #[test]
+    fn public_route_prepare_derives_detected_image_dimensions_when_client_omits_them() {
+        let mut request = valid_request();
+        request.content_bytes = png_bytes_with_dimensions(17, 19);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = None;
+        request.height = None;
+
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: None,
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect("prepare should derive dimensions from supported image bytes");
+
+        assert_eq!(response.upload_request.width, Some(17));
+        assert_eq!(response.upload_request.height, Some(19));
+    }
+
+    #[test]
+    fn public_route_prepare_preserves_unpaired_dimension_rejection() {
+        let mut request = valid_request();
+        request.content_bytes = png_bytes_with_dimensions(17, 19);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(17);
+        request.height = None;
+
+        let error = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: None,
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect_err("prepare should not silently repair unpaired caller dimensions");
+
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
     }
 
     #[test]

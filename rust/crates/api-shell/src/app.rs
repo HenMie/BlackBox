@@ -11199,10 +11199,8 @@ mod tests {
             "filename": "some/path/photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 8,
-            "width": 1,
-            "height": 2,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+            "file_size": 24,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2]
         });
 
         let response = app
@@ -11238,8 +11236,10 @@ mod tests {
         assert_eq!(json["upload_request"]["mime_type"], "image/png");
         assert_eq!(
             json["upload_request"]["checksum"],
-            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+            "967e258f1514a60e362e5df5bb1066fe1494fc2c8828c8d7d7e7f9f08e47e2c8"
         );
+        assert_eq!(json["upload_request"]["width"], 1);
+        assert_eq!(json["upload_request"]["height"], 2);
         assert!(
             json["upload_request"]["storage_path"]
                 .as_str()
