@@ -4677,11 +4677,11 @@ mod tests {
         );
         assert_eq!(
             maintenance.visibility_timeout,
-            "300000 ms Rust maintenance worker visibility window contract"
+            "Redis BRPOPLPUSH claims into rust-maintenance-error-log-cleanup-processing and writes a 300000 ms lease deadline into rust-maintenance-error-log-cleanup-processing-deadline; successful execution removes the processing payload and clears the processing-deadline index; failed candidate envelopes are removed from processing, cleared from processing-deadline, and then retried/dead-lettered; malformed or wrong-task processing payloads are removed into rust-maintenance-error-log-cleanup-dead-letter with diagnostic metadata and clear the processing-deadline index; expired processing-deadline entries move one processing payload back to rust-maintenance-error-log-cleanup per worker-loop iteration before the next blocking claim"
         );
         assert_eq!(
             maintenance.retry_policy,
-            "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted"
+            "Rust candidate worker has processing-queue ack plus 3-attempt retry/dead-letter message contract; live operational promotion still not proven"
         );
         assert_eq!(
             maintenance.dead_letter,
@@ -5424,7 +5424,19 @@ mod tests {
             .find(|queue| queue["domain"] == "maintenance_error_log_cleanup")
             .expect("maintenance_error_log_cleanup queue should exist");
         assert_eq!(cleanup_queue["queue_name"], "cleanup-custom");
+        assert_eq!(
+            cleanup_queue["processing_queue_name"],
+            "cleanup-custom-processing"
+        );
+        assert_eq!(
+            cleanup_queue["processing_deadline_set_name"],
+            "cleanup-custom-processing-deadline"
+        );
         assert_eq!(cleanup_queue["dead_letter_queue_name"], "cleanup-dl-custom");
+        assert_eq!(
+            cleanup_queue["retry_policy"],
+            "processing queue ack plus 3-attempt retry then maintenance cleanup dead-letter queue"
+        );
         let export_queue = queues
             .iter()
             .find(|queue| queue["domain"] == "export_artifact_execute")

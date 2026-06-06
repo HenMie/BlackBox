@@ -56,8 +56,9 @@ use crate::config::{
     DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH, DEFAULT_TASK_QUEUE_NAME,
 };
 use crate::error_log_cleanup_plan::{
-    ErrorLogCleanupExecuteTask, ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError,
-    ErrorLogCleanupResultPlan, ErrorLogCleanupTaskEnvelope, build_error_log_cleanup_plan,
+    ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
+    ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError, ErrorLogCleanupResultPlan,
+    ErrorLogCleanupTaskEnvelope, build_error_log_cleanup_plan,
     build_error_log_cleanup_task_envelope, error_log_cleanup_delete_sql,
     materialize_error_log_cleanup_failure_disposition, materialize_error_log_cleanup_result,
     parse_error_log_cleanup_task_envelope_full,
@@ -4086,6 +4087,10 @@ fn artifact_worker_processing_deadline_epoch_ms(now_epoch_ms: i64) -> i64 {
     now_epoch_ms.saturating_add(ARTIFACT_WORKER_VISIBILITY_TIMEOUT_MS)
 }
 
+fn error_log_cleanup_processing_deadline_epoch_ms(now_epoch_ms: i64) -> i64 {
+    now_epoch_ms.saturating_add(ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum ArtifactWorkerFailureDisposition<T> {
     Retry(QueuedTaskEnvelope<T>),
@@ -4110,8 +4115,34 @@ enum ArtifactWorkerDequeue<T> {
     Invalid(InvalidArtifactWorkerLease),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct ErrorLogCleanupWorkerLease {
+    envelope: ErrorLogCleanupTaskEnvelope,
+    serialized_processing_payload: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct InvalidErrorLogCleanupWorkerLease {
+    serialized_processing_payload: String,
+    error: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum ErrorLogCleanupWorkerDequeue {
+    Lease(ErrorLogCleanupWorkerLease),
+    Invalid(InvalidErrorLogCleanupWorkerLease),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct InvalidArtifactWorkerDeadLetter {
+    task_name: Option<String>,
+    raw_payload: String,
+    error: String,
+    failed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct InvalidErrorLogCleanupWorkerDeadLetter {
     task_name: Option<String>,
     raw_payload: String,
     error: String,
@@ -4199,6 +4230,8 @@ struct RedisMemoryRebuildWorkerQueue {
 struct RedisErrorLogCleanupWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    processing_queue_name: String,
+    processing_deadline_set_name: String,
     dead_letter_queue_name: String,
 }
 
@@ -4374,6 +4407,26 @@ fn invalid_artifact_worker_dead_letter_payload(
     .map_err(CandidateWriteError::Serialization)
 }
 
+fn invalid_error_log_cleanup_worker_dead_letter_payload(
+    lease: &InvalidErrorLogCleanupWorkerLease,
+) -> Result<String, CandidateWriteError> {
+    let task_name = serde_json::from_str::<Value>(&lease.serialized_processing_payload)
+        .ok()
+        .and_then(|payload| {
+            payload
+                .get("task_name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    serde_json::to_string(&InvalidErrorLogCleanupWorkerDeadLetter {
+        task_name,
+        raw_payload: lease.serialized_processing_payload.clone(),
+        error: lease.error.chars().take(500).collect(),
+        failed_at: Utc::now(),
+    })
+    .map_err(CandidateWriteError::Serialization)
+}
+
 async fn dead_letter_invalid_artifact_worker_payload(
     client: &redis::Client,
     processing_queue_name: &str,
@@ -4406,44 +4459,143 @@ impl RedisErrorLogCleanupWorkerQueue {
         dead_letter_queue_name: impl Into<String>,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
+        let queue_name = queue_name.into();
         Ok(Self {
             client,
-            queue_name: queue_name.into(),
+            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+            processing_deadline_set_name: format!(
+                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+            ),
+            queue_name,
             dead_letter_queue_name: dead_letter_queue_name.into(),
         })
     }
 
     async fn dequeue_error_log_cleanup(
         &self,
-    ) -> Result<ErrorLogCleanupTaskEnvelope, CandidateWriteError> {
+    ) -> Result<ErrorLogCleanupWorkerDequeue, CandidateWriteError> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+        let payload: String = redis::cmd("BRPOPLPUSH")
             .arg(&self.queue_name)
+            .arg(&self.processing_queue_name)
             .arg(0)
             .query_async(&mut conn)
             .await?;
-        parse_error_log_cleanup_task_envelope_full(&payload)
-            .map_err(map_error_log_cleanup_plan_error)
+        let deadline_epoch_ms =
+            error_log_cleanup_processing_deadline_epoch_ms(Utc::now().timestamp_millis());
+        let _: i64 = conn
+            .zadd(
+                &self.processing_deadline_set_name,
+                &payload,
+                deadline_epoch_ms,
+            )
+            .await?;
+        let envelope = match parse_error_log_cleanup_task_envelope_full(&payload) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                return Ok(ErrorLogCleanupWorkerDequeue::Invalid(
+                    InvalidErrorLogCleanupWorkerLease {
+                        serialized_processing_payload: payload,
+                        error: format!(
+                            "error-log cleanup payload failed validation after processing claim: {error:?}"
+                        ),
+                    },
+                ));
+            }
+        };
+        Ok(ErrorLogCleanupWorkerDequeue::Lease(
+            ErrorLogCleanupWorkerLease {
+                envelope,
+                serialized_processing_payload: payload,
+            },
+        ))
+    }
+
+    async fn requeue_one_expired_error_log_cleanup_processing_payload(
+        &self,
+    ) -> Result<Option<String>, CandidateWriteError> {
+        requeue_one_expired_artifact_worker_processing_payload(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+        )
+        .await
+    }
+
+    async fn dead_letter_invalid_error_log_cleanup(
+        &self,
+        lease: InvalidErrorLogCleanupWorkerLease,
+    ) -> Result<(), CandidateWriteError> {
+        let target_payload = invalid_error_log_cleanup_worker_dead_letter_payload(&lease)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT)
+            .key(&self.processing_queue_name)
+            .key(&self.dead_letter_queue_name)
+            .key(&self.processing_deadline_set_name)
+            .arg(lease.serialized_processing_payload)
+            .arg(target_payload)
+            .invoke_async(&mut conn)
+            .await?;
+        if removed == 0 {
+            return Err(CandidateWriteError::InvalidInput(
+                "error-log cleanup invalid processing payload was not found for dead-letter"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn ack_error_log_cleanup(
+        &self,
+        lease: ErrorLogCleanupWorkerLease,
+    ) -> Result<(), CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let removed: i64 = redis::Script::new(REMOVE_PROCESSING_ARTIFACT_SCRIPT)
+            .key(&self.processing_queue_name)
+            .key(&self.processing_deadline_set_name)
+            .arg(lease.serialized_processing_payload)
+            .invoke_async(&mut conn)
+            .await?;
+        if removed == 0 {
+            return Err(CandidateWriteError::InvalidInput(
+                "error-log cleanup processing payload was not found for ack".to_string(),
+            ));
+        }
+        Ok(())
     }
 
     async fn handle_error_log_cleanup_failure(
         &self,
-        envelope: ErrorLogCleanupTaskEnvelope,
+        lease: ErrorLogCleanupWorkerLease,
         error: &CandidateWriteError,
     ) -> Result<(), CandidateWriteError> {
         let disposition =
-            materialize_error_log_cleanup_failure_disposition(envelope, error.to_string())
+            materialize_error_log_cleanup_failure_disposition(lease.envelope, error.to_string())
                 .map_err(map_error_log_cleanup_plan_error)?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        match disposition {
+        let (target_queue_name, target_payload) = match disposition {
             ErrorLogCleanupFailureDisposition::Retry(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
+                (&self.queue_name, serde_json::to_string(&envelope)?)
             }
-            ErrorLogCleanupFailureDisposition::DeadLetter(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
-            }
+            ErrorLogCleanupFailureDisposition::DeadLetter(envelope) => (
+                &self.dead_letter_queue_name,
+                serde_json::to_string(&envelope)?,
+            ),
+        };
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT)
+            .key(&self.processing_queue_name)
+            .key(target_queue_name)
+            .key(&self.processing_deadline_set_name)
+            .arg(lease.serialized_processing_payload)
+            .arg(target_payload)
+            .invoke_async(&mut conn)
+            .await?;
+        if removed == 0 {
+            return Err(CandidateWriteError::InvalidInput(
+                "error-log cleanup processing payload was not found for retry/dead-letter"
+                    .to_string(),
+            ));
         }
         Ok(())
     }
@@ -7036,11 +7188,20 @@ pub async fn run_maintenance_worker(
     )?;
 
     loop {
-        let envelope = queue.dequeue_error_log_cleanup().await?;
-        if let Err(err) = execute_error_log_cleanup_runtime(&pool, &envelope.kwargs).await {
-            queue
-                .handle_error_log_cleanup_failure(envelope, &err)
-                .await?;
+        let _ = queue
+            .requeue_one_expired_error_log_cleanup_processing_payload()
+            .await?;
+        let lease = match queue.dequeue_error_log_cleanup().await? {
+            ErrorLogCleanupWorkerDequeue::Lease(lease) => lease,
+            ErrorLogCleanupWorkerDequeue::Invalid(lease) => {
+                queue.dead_letter_invalid_error_log_cleanup(lease).await?;
+                continue;
+            }
+        };
+        if let Err(err) = execute_error_log_cleanup_runtime(&pool, &lease.envelope.kwargs).await {
+            queue.handle_error_log_cleanup_failure(lease, &err).await?;
+        } else {
+            queue.ack_error_log_cleanup(lease).await?;
         }
     }
 }
@@ -8965,6 +9126,56 @@ mod tests {
     }
 
     #[test]
+    fn error_log_cleanup_worker_queue_names_include_processing_deadline_and_dead_letter_lanes() {
+        assert_eq!(ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, 300_000);
+        assert_eq!(
+            error_log_cleanup_processing_deadline_epoch_ms(1_700_000_000_000),
+            1_700_000_300_000
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
+                ERROR_LOG_CLEANUP_QUEUE_NAME, ARTIFACT_WORKER_PROCESSING_SUFFIX
+            ),
+            "rust-maintenance-error-log-cleanup-processing"
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
+                ERROR_LOG_CLEANUP_QUEUE_NAME, ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX
+            ),
+            "rust-maintenance-error-log-cleanup-processing-deadline"
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
+                ERROR_LOG_CLEANUP_QUEUE_NAME, ARTIFACT_WORKER_DEAD_LETTER_SUFFIX
+            ),
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
+
+        let queue = RedisErrorLogCleanupWorkerQueue::new(
+            "redis://127.0.0.1/",
+            ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),
+        )
+        .expect("queue names should build without connecting");
+        assert_eq!(queue.queue_name, "rust-maintenance-error-log-cleanup");
+        assert_eq!(
+            queue.processing_queue_name,
+            "rust-maintenance-error-log-cleanup-processing"
+        );
+        assert_eq!(
+            queue.processing_deadline_set_name,
+            "rust-maintenance-error-log-cleanup-processing-deadline"
+        );
+        assert_eq!(
+            queue.dead_letter_queue_name,
+            "rust-maintenance-error-log-cleanup-dead-letter"
+        );
+    }
+
+    #[test]
     fn artifact_worker_processing_removal_scripts_clear_deadline_index() {
         assert!(REMOVE_PROCESSING_ARTIFACT_SCRIPT.contains("LREM"));
         assert!(REMOVE_PROCESSING_ARTIFACT_SCRIPT.contains("ZREM"));
@@ -9148,6 +9359,56 @@ mod tests {
             dead_letter
                 .error
                 .contains("export payload failed to parse after processing claim")
+        );
+    }
+
+    #[test]
+    fn invalid_error_log_cleanup_dead_letter_payload_keeps_raw_payload_and_task_name() {
+        let mut payload = serde_json::to_value(
+            crate::error_log_cleanup_plan::build_error_log_cleanup_task_envelope(30, 1_700_000_000)
+                .expect("cleanup envelope should build"),
+        )
+        .expect("payload should serialize");
+        payload["task_name"] = json!("rust.maintenance.cleanup.unexpected");
+        let raw_payload = serde_json::to_string(&payload).expect("payload should serialize");
+        let invalid = InvalidErrorLogCleanupWorkerLease {
+            serialized_processing_payload: raw_payload.clone(),
+            error: "error-log cleanup payload failed validation after processing claim: UnexpectedTaskName"
+                .to_string(),
+        };
+
+        let dead_letter_payload = invalid_error_log_cleanup_worker_dead_letter_payload(&invalid)
+            .expect("dead letter payload");
+        let dead_letter: InvalidErrorLogCleanupWorkerDeadLetter =
+            serde_json::from_str(&dead_letter_payload).expect("dead letter should parse");
+
+        assert_eq!(
+            dead_letter.task_name.as_deref(),
+            Some("rust.maintenance.cleanup.unexpected")
+        );
+        assert_eq!(dead_letter.raw_payload, raw_payload);
+        assert!(dead_letter.error.contains("UnexpectedTaskName"));
+    }
+
+    #[test]
+    fn invalid_error_log_cleanup_dead_letter_payload_handles_malformed_json() {
+        let invalid = InvalidErrorLogCleanupWorkerLease {
+            serialized_processing_payload: "{not-json".to_string(),
+            error: "error-log cleanup payload failed validation after processing claim: eof"
+                .to_string(),
+        };
+
+        let dead_letter_payload = invalid_error_log_cleanup_worker_dead_letter_payload(&invalid)
+            .expect("dead letter payload");
+        let dead_letter: InvalidErrorLogCleanupWorkerDeadLetter =
+            serde_json::from_str(&dead_letter_payload).expect("dead letter should parse");
+
+        assert_eq!(dead_letter.task_name, None);
+        assert_eq!(dead_letter.raw_payload, "{not-json");
+        assert!(
+            dead_letter
+                .error
+                .contains("error-log cleanup payload failed validation after processing claim")
         );
     }
 

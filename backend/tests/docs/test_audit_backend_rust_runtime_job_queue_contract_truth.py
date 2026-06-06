@@ -927,6 +927,57 @@ def test_candidate_write_missing_artifact_worker_requeue_loop_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_missing_cleanup_worker_dequeue_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "ErrorLogCleanupWorkerDequeue",
+            "RemovedCleanupWorkerDequeued",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_cleanup_expired_requeue_loop_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "requeue_one_expired_error_log_cleanup_processing_payload",
+            "cleanup_processing_requeue_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_cleanup_ack_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "ack_error_log_cleanup",
+            "ack_cleanup_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (

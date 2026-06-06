@@ -1839,11 +1839,11 @@ work:
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
    in-flight rollback policy and dual-completion stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
-   export/backup/restore artifact workers now have Rust candidate
-   retry/dead-letter queue materialization plus processing-deadline lease-index
-   materialization/cleanup and one-expired-payload pre-claim requeue, and
-   error-log cleanup now has Rust candidate
-   retry/dead-letter queue materialization; worker owner-flip guard is Phase 2
+   export/backup/restore artifact workers and maintenance cleanup now have Rust
+   candidate retry/dead-letter queue materialization plus processing-deadline
+   lease-index materialization/cleanup and one-expired-payload pre-claim
+   requeue, and error-log cleanup still remains below live operational
+   promotion; worker owner-flip guard is Phase 2
    prep only and requires Rust worker readiness, reliable queue or
    visibility-timeout readiness, retry/dead-letter policy, Python old-consumer
    shutdown proof, queue drain observation, no-dual-consumer evidence, status

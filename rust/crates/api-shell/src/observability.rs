@@ -518,14 +518,20 @@ pub fn runtime_job_queue_metric_targets(
         RuntimeJobQueueMetric {
             domain: "maintenance_error_log_cleanup",
             queue_name: names.error_log_cleanup_queue_name.clone(),
-            processing_queue_name: None,
-            processing_deadline_set_name: None,
+            processing_queue_name: Some(format!(
+                "{}-processing",
+                names.error_log_cleanup_queue_name
+            )),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.error_log_cleanup_queue_name
+            )),
             dead_letter_queue_name: Some(names.error_log_cleanup_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
             processing_deadline_depth: None,
             dead_letter_depth: None,
-            retry_policy: "3-attempt retry then maintenance cleanup dead-letter queue",
+            retry_policy: "processing queue ack plus 3-attempt retry then maintenance cleanup dead-letter queue",
             observation_status: "not_observed".to_string(),
             error: None,
         },

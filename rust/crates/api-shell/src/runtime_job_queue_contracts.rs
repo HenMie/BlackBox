@@ -257,15 +257,15 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 consumer_owner: "Rust maintenance worker candidate path".to_string(),
                 status_owner: "Rust deleted-count result contract; no public job status endpoint".to_string(),
                 idempotency_key: "maintenance_error_log_cleanup:{retention_days}:{requested_at_epoch_seconds}".to_string(),
-                retry_policy: "Rust candidate worker has 3-attempt message contract; live retry/dead-letter store still not promoted".to_string(),
-                visibility_timeout: "300000 ms Rust maintenance worker visibility window contract".to_string(),
+                retry_policy: "Rust candidate worker has processing-queue ack plus 3-attempt retry/dead-letter message contract; live operational promotion still not proven".to_string(),
+                visibility_timeout: "Redis BRPOPLPUSH claims into rust-maintenance-error-log-cleanup-processing and writes a 300000 ms lease deadline into rust-maintenance-error-log-cleanup-processing-deadline; successful execution removes the processing payload and clears the processing-deadline index; failed candidate envelopes are removed from processing, cleared from processing-deadline, and then retried/dead-lettered; malformed or wrong-task processing payloads are removed into rust-maintenance-error-log-cleanup-dead-letter with diagnostic metadata and clear the processing-deadline index; expired processing-deadline entries move one processing payload back to rust-maintenance-error-log-cleanup per worker-loop iteration before the next blocking claim".to_string(),
                 dead_letter: format!(
                     "{DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME} queue receives failed envelopes after 3 attempts; live operational promotion still not proven"
                 ),
                 rollback_target: "Python admin cleanup route and Python TaskIQ worker".to_string(),
                 in_flight_rollback_policy: "drain: active Rust cleanup envelopes finish/retry/dead-letter before Python cleanup rollback handles new retention cleanup requests".to_string(),
                 dual_completion_window: "forbidden: Python cleanup_error_logs_task and Rust maintenance worker must not both delete for the same retention_days/requested_at cleanup envelope".to_string(),
-                stop_line: "Maintenance cleanup now has Rust trigger/worker candidate path with retry/dead-letter queue materialization, but Python stop-consuming, scheduler transfer, live operational proof, broad admin ownership, and Python retirement remain unproven.".to_string(),
+                stop_line: "Maintenance cleanup now has Rust trigger/worker candidate path with processing-deadline lease-index and retry/dead-letter queue materialization, but Python stop-consuming, scheduler transfer, live operational proof, broad admin ownership, and Python retirement remain unproven.".to_string(),
             },
             RuntimeJobQueueContract {
                 domain: "reliable_queue_scaffold".to_string(),

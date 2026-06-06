@@ -172,7 +172,15 @@ def test_runtime_job_queue_contract_identifies_rust_worker_lanes_without_handoff
     )
     assert maintenance_cleanup["queue"] == "rust-maintenance-error-log-cleanup"
     assert maintenance_cleanup["consumer_owner"] == "Rust maintenance worker candidate path"
+    assert "rust-maintenance-error-log-cleanup-processing" in maintenance_cleanup[
+        "visibility_timeout"
+    ]
+    assert "rust-maintenance-error-log-cleanup-processing-deadline" in maintenance_cleanup[
+        "visibility_timeout"
+    ]
+    assert "processing-queue ack" in maintenance_cleanup["retry_policy"]
     assert "Python stop-consuming" in maintenance_cleanup["stop_line"]
+    assert "processing-deadline lease-index" in maintenance_cleanup["stop_line"]
     assert "retry/dead-letter queue materialization" in maintenance_cleanup["stop_line"]
     assert "live operational proof" in maintenance_cleanup["stop_line"]
     assert "Python retirement remain unproven" in maintenance_cleanup["stop_line"]
