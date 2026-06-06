@@ -322,10 +322,7 @@ fn is_flac_stream_marker(content_bytes: &[u8]) -> bool {
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
-    let Some((first, rest)) = content_bytes.split_first() else {
-        return false;
-    };
-    let [second, third, ..] = rest else {
+    let [first, second, third, _fourth, ..] = content_bytes else {
         return false;
     };
     if *first != 0xff || (*second & 0xe0) != 0xe0 {
@@ -335,11 +332,70 @@ fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
     let layer = (*second >> 1) & 0x03;
     let bitrate_index = (*third >> 4) & 0x0f;
     let sample_rate_index = (*third >> 2) & 0x03;
-    mpeg_version != 0x01
-        && layer != 0x00
-        && bitrate_index != 0x00
-        && bitrate_index != 0x0f
-        && sample_rate_index != 0x03
+    if mpeg_version == 0x01
+        || layer == 0x00
+        || bitrate_index == 0x00
+        || bitrate_index == 0x0f
+        || sample_rate_index == 0x03
+    {
+        return false;
+    }
+    let Some(bitrate_kbps) = mpeg_audio_bitrate_kbps(mpeg_version, layer, bitrate_index) else {
+        return false;
+    };
+    let Some(sample_rate_hz) = mpeg_audio_sample_rate_hz(mpeg_version, sample_rate_index) else {
+        return false;
+    };
+    let bitrate_bps = usize::from(bitrate_kbps) * 1000;
+    let padding = usize::from((*third >> 1) & 0x01);
+    let frame_length = match layer {
+        0x03 => ((12 * bitrate_bps / sample_rate_hz) + padding) * 4,
+        0x02 => (144 * bitrate_bps / sample_rate_hz) + padding,
+        0x01 if mpeg_version == 0x03 => (144 * bitrate_bps / sample_rate_hz) + padding,
+        0x01 => (72 * bitrate_bps / sample_rate_hz) + padding,
+        _ => return false,
+    };
+    frame_length >= 4 && content_bytes.len() >= frame_length
+}
+
+fn mpeg_audio_bitrate_kbps(mpeg_version: u8, layer: u8, bitrate_index: u8) -> Option<u16> {
+    let table_index = usize::from(bitrate_index.checked_sub(1)?);
+    match (mpeg_version == 0x03, layer) {
+        (true, 0x03) => Some(
+            [
+                32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+            ][table_index],
+        ),
+        (true, 0x02) => Some(
+            [
+                32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+            ][table_index],
+        ),
+        (true, 0x01) => Some(
+            [
+                32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+            ][table_index],
+        ),
+        (false, 0x03) => Some(
+            [
+                32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+            ][table_index],
+        ),
+        (false, 0x02 | 0x01) => {
+            Some([8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][table_index])
+        }
+        _ => None,
+    }
+}
+
+fn mpeg_audio_sample_rate_hz(mpeg_version: u8, sample_rate_index: u8) -> Option<usize> {
+    let table_index = usize::from(sample_rate_index);
+    match mpeg_version {
+        0x03 => Some([44_100, 48_000, 32_000][table_index]),
+        0x02 => Some([22_050, 24_000, 16_000][table_index]),
+        0x00 => Some([11_025, 12_000, 8_000][table_index]),
+        _ => None,
+    }
 }
 
 fn validate_media_upload_same_user_storage_path(
@@ -933,6 +989,12 @@ mod tests {
 
     fn minimal_adts_aac_frame_bytes() -> Vec<u8> {
         b"\xff\xf1\x50\x80\x00\xff\xfc".to_vec()
+    }
+
+    fn minimal_mpeg_audio_frame_bytes() -> Vec<u8> {
+        let mut content_bytes = b"\xff\xfb\x90\x64".to_vec();
+        content_bytes.resize(417, 0);
+        content_bytes
     }
 
     fn minimal_ftyp_box(brand: &[u8]) -> Vec<u8> {
@@ -1555,6 +1617,7 @@ mod tests {
                 "audio/mpeg",
                 b"ID3\x04\x00\x00\x00\x00\x00\x04TAG!".to_vec(),
             ),
+            ("audio/mpeg", minimal_mpeg_audio_frame_bytes()),
             ("audio/wav", minimal_wav_fmt_chunk_bytes()),
             ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
             ("audio/aac", minimal_adts_aac_frame_bytes()),
@@ -1674,6 +1737,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("id3 capture pattern without v2 header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_mpeg_frame_header_without_complete_frame_when_claimed_as_mpeg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/mpeg".to_string();
+        request.content_bytes = b"\xff\xfb\x90\x64".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("mpeg frame header without complete frame should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
