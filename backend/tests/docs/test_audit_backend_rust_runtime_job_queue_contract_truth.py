@@ -834,6 +834,37 @@ def test_candidate_write_missing_invalid_processing_payload_dead_letter_fails_au
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_missing_artifact_processing_deadline_lane_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX",
+            "ARTIFACT_WORKER_PROCESSING_DEADLINE_REMOVED",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_artifact_deadline_zrem_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace('redis.call("ZREM"', 'redis.call("ZCARD"'),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (

@@ -720,14 +720,25 @@ const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute";
 const ARTIFACT_WORKER_MAX_ATTEMPTS: u32 = 3;
+const ARTIFACT_WORKER_VISIBILITY_TIMEOUT_MS: i64 = 300_000;
 const ARTIFACT_WORKER_DEAD_LETTER_SUFFIX: &str = "-dead-letter";
 const ARTIFACT_WORKER_PROCESSING_SUFFIX: &str = "-processing";
+const ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX: &str = "-processing-deadline";
 const REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT: &str = r#"
 local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
 if removed == 0 then
     return 0
 end
+redis.call("ZREM", KEYS[3], ARGV[1])
 redis.call("LPUSH", KEYS[2], ARGV[2])
+return removed
+"#;
+const REMOVE_PROCESSING_ARTIFACT_SCRIPT: &str = r#"
+local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
+if removed == 0 then
+    return 0
+end
+redis.call("ZREM", KEYS[2], ARGV[1])
 return removed
 "#;
 const PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
@@ -4058,6 +4069,10 @@ fn default_artifact_worker_max_attempts() -> u32 {
     ARTIFACT_WORKER_MAX_ATTEMPTS
 }
 
+fn artifact_worker_processing_deadline_epoch_ms(now_epoch_ms: i64) -> i64 {
+    now_epoch_ms.saturating_add(ARTIFACT_WORKER_VISIBILITY_TIMEOUT_MS)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum ArtifactWorkerFailureDisposition<T> {
     Retry(QueuedTaskEnvelope<T>),
@@ -4137,6 +4152,7 @@ struct RedisExportWorkerQueue {
     client: redis::Client,
     queue_name: String,
     processing_queue_name: String,
+    processing_deadline_set_name: String,
     dead_letter_queue_name: String,
 }
 
@@ -4144,6 +4160,7 @@ struct RedisBackupWorkerQueue {
     client: redis::Client,
     queue_name: String,
     processing_queue_name: String,
+    processing_deadline_set_name: String,
     dead_letter_queue_name: String,
 }
 
@@ -4151,6 +4168,7 @@ struct RedisRestoreWorkerQueue {
     client: redis::Client,
     queue_name: String,
     processing_queue_name: String,
+    processing_deadline_set_name: String,
     dead_letter_queue_name: String,
 }
 
@@ -4205,6 +4223,7 @@ async fn dequeue_artifact_worker_lease<T>(
     client: &redis::Client,
     queue_name: &str,
     processing_queue_name: &str,
+    processing_deadline_set_name: &str,
     expected_task_name: &str,
     label: &str,
 ) -> Result<ArtifactWorkerDequeue<T>, CandidateWriteError>
@@ -4217,6 +4236,11 @@ where
         .arg(processing_queue_name)
         .arg(0)
         .query_async(&mut conn)
+        .await?;
+    let deadline_epoch_ms =
+        artifact_worker_processing_deadline_epoch_ms(Utc::now().timestamp_millis());
+    let _: i64 = conn
+        .zadd(processing_deadline_set_name, &payload, deadline_epoch_ms)
         .await?;
     let envelope: QueuedTaskEnvelope<T> = match serde_json::from_str(&payload) {
         Ok(envelope) => envelope,
@@ -4242,15 +4266,15 @@ where
 async fn ack_artifact_worker_lease<T>(
     client: &redis::Client,
     processing_queue_name: &str,
+    processing_deadline_set_name: &str,
     lease: ArtifactWorkerLease<T>,
 ) -> Result<(), CandidateWriteError> {
     let mut conn = client.get_multiplexed_async_connection().await?;
-    let removed: i64 = conn
-        .lrem(
-            processing_queue_name,
-            1,
-            lease.serialized_processing_payload,
-        )
+    let removed: i64 = redis::Script::new(REMOVE_PROCESSING_ARTIFACT_SCRIPT)
+        .key(processing_queue_name)
+        .key(processing_deadline_set_name)
+        .arg(lease.serialized_processing_payload)
+        .invoke_async(&mut conn)
         .await?;
     if removed == 0 {
         return Err(CandidateWriteError::InvalidInput(
@@ -4264,6 +4288,7 @@ async fn handle_artifact_worker_failure<T>(
     client: &redis::Client,
     queue_name: &str,
     processing_queue_name: &str,
+    processing_deadline_set_name: &str,
     dead_letter_queue_name: &str,
     lease: ArtifactWorkerLease<T>,
     error: &CandidateWriteError,
@@ -4285,6 +4310,7 @@ where
     let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT)
         .key(processing_queue_name)
         .key(target_queue_name)
+        .key(processing_deadline_set_name)
         .arg(lease.serialized_processing_payload)
         .arg(target_payload)
         .invoke_async(&mut conn)
@@ -4320,6 +4346,7 @@ fn invalid_artifact_worker_dead_letter_payload(
 async fn dead_letter_invalid_artifact_worker_payload(
     client: &redis::Client,
     processing_queue_name: &str,
+    processing_deadline_set_name: &str,
     dead_letter_queue_name: &str,
     lease: InvalidArtifactWorkerLease,
 ) -> Result<(), CandidateWriteError> {
@@ -4328,6 +4355,7 @@ async fn dead_letter_invalid_artifact_worker_payload(
     let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT)
         .key(processing_queue_name)
         .key(dead_letter_queue_name)
+        .key(processing_deadline_set_name)
         .arg(lease.serialized_processing_payload)
         .arg(target_payload)
         .invoke_async(&mut conn)
@@ -4397,6 +4425,9 @@ impl RedisExportWorkerQueue {
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
             processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+            processing_deadline_set_name: format!(
+                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+            ),
             client,
             queue_name,
         })
@@ -4409,6 +4440,7 @@ impl RedisExportWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             EXPORT_EXECUTE_TASK_NAME,
             "export",
         )
@@ -4422,6 +4454,7 @@ impl RedisExportWorkerQueue {
         dead_letter_invalid_artifact_worker_payload(
             &self.client,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
         )
@@ -4432,7 +4465,13 @@ impl RedisExportWorkerQueue {
         &self,
         lease: ArtifactWorkerLease<CandidateExportExecuteRequest>,
     ) -> Result<(), CandidateWriteError> {
-        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
+        ack_artifact_worker_lease(
+            &self.client,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+            lease,
+        )
+        .await
     }
 
     async fn handle_export_failure(
@@ -4444,6 +4483,7 @@ impl RedisExportWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
             error,
@@ -4459,6 +4499,9 @@ impl RedisBackupWorkerQueue {
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
             processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+            processing_deadline_set_name: format!(
+                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+            ),
             client,
             queue_name,
         })
@@ -4471,6 +4514,7 @@ impl RedisBackupWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             BACKUP_EXECUTE_TASK_NAME,
             "backup",
         )
@@ -4484,6 +4528,7 @@ impl RedisBackupWorkerQueue {
         dead_letter_invalid_artifact_worker_payload(
             &self.client,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
         )
@@ -4494,7 +4539,13 @@ impl RedisBackupWorkerQueue {
         &self,
         lease: ArtifactWorkerLease<CandidateBackupExecuteRequest>,
     ) -> Result<(), CandidateWriteError> {
-        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
+        ack_artifact_worker_lease(
+            &self.client,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+            lease,
+        )
+        .await
     }
 
     async fn handle_backup_failure(
@@ -4506,6 +4557,7 @@ impl RedisBackupWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
             error,
@@ -4521,6 +4573,9 @@ impl RedisRestoreWorkerQueue {
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
             processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+            processing_deadline_set_name: format!(
+                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+            ),
             client,
             queue_name,
         })
@@ -4533,6 +4588,7 @@ impl RedisRestoreWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             RESTORE_EXECUTE_TASK_NAME,
             "restore",
         )
@@ -4546,6 +4602,7 @@ impl RedisRestoreWorkerQueue {
         dead_letter_invalid_artifact_worker_payload(
             &self.client,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
         )
@@ -4556,7 +4613,13 @@ impl RedisRestoreWorkerQueue {
         &self,
         lease: ArtifactWorkerLease<CandidateRestoreExecuteRequest>,
     ) -> Result<(), CandidateWriteError> {
-        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
+        ack_artifact_worker_lease(
+            &self.client,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+            lease,
+        )
+        .await
     }
 
     async fn handle_restore_failure(
@@ -4568,6 +4631,7 @@ impl RedisRestoreWorkerQueue {
             &self.client,
             &self.queue_name,
             &self.processing_queue_name,
+            &self.processing_deadline_set_name,
             &self.dead_letter_queue_name,
             lease,
             error,
@@ -8770,9 +8834,18 @@ mod tests {
     }
 
     #[test]
-    fn artifact_worker_queue_names_include_processing_and_dead_letter_lanes() {
+    fn artifact_worker_queue_names_include_processing_deadline_and_dead_letter_lanes() {
         assert_eq!(ARTIFACT_WORKER_PROCESSING_SUFFIX, "-processing");
+        assert_eq!(
+            ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX,
+            "-processing-deadline"
+        );
         assert_eq!(ARTIFACT_WORKER_DEAD_LETTER_SUFFIX, "-dead-letter");
+        assert_eq!(ARTIFACT_WORKER_VISIBILITY_TIMEOUT_MS, 300_000);
+        assert_eq!(
+            artifact_worker_processing_deadline_epoch_ms(1_700_000_000_000),
+            1_700_000_300_000
+        );
         assert_eq!(
             format!(
                 "{}{}",
@@ -8783,10 +8856,47 @@ mod tests {
         assert_eq!(
             format!(
                 "{}{}",
+                DEFAULT_BACKUP_QUEUE_NAME, ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX
+            ),
+            "rust-backup-artifact-processing-deadline"
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
                 DEFAULT_BACKUP_QUEUE_NAME, ARTIFACT_WORKER_DEAD_LETTER_SUFFIX
             ),
             "rust-backup-artifact-dead-letter"
         );
+
+        let queue = RedisBackupWorkerQueue::new(
+            "redis://127.0.0.1/",
+            DEFAULT_BACKUP_QUEUE_NAME.to_string(),
+        )
+        .expect("queue names should build without connecting");
+        assert_eq!(queue.queue_name, "rust-backup-artifact");
+        assert_eq!(
+            queue.processing_queue_name,
+            "rust-backup-artifact-processing"
+        );
+        assert_eq!(
+            queue.processing_deadline_set_name,
+            "rust-backup-artifact-processing-deadline"
+        );
+        assert_eq!(
+            queue.dead_letter_queue_name,
+            "rust-backup-artifact-dead-letter"
+        );
+    }
+
+    #[test]
+    fn artifact_worker_processing_removal_scripts_clear_deadline_index() {
+        assert!(REMOVE_PROCESSING_ARTIFACT_SCRIPT.contains("LREM"));
+        assert!(REMOVE_PROCESSING_ARTIFACT_SCRIPT.contains("ZREM"));
+        assert!(REMOVE_PROCESSING_ARTIFACT_SCRIPT.contains("KEYS[2]"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("LREM"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("ZREM"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("KEYS[3]"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("LPUSH"));
     }
 
     #[test]
