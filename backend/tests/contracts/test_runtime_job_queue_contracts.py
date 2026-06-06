@@ -188,10 +188,12 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     )
     assert "adapter candidate only" in reliable_queue["producer_owner"]
     assert "availability-gated Lua claim" in reliable_queue["consumer_owner"]
+    assert "dead-letter invalid processing payloads" in reliable_queue["consumer_owner"]
     assert "RPOPLPUSH" in reliable_queue["consumer_owner"]
     assert "LREM" in reliable_queue["consumer_owner"]
     assert "LPUSH retry/dead-letter" in reliable_queue["consumer_owner"]
     assert "available_at_epoch_ms-gated claim plans" in reliable_queue["visibility_timeout"]
+    assert "raw payload" in reliable_queue["dead_letter"]
     assert (
         "generic reliable queue is not yet wired to all production queues"
         in reliable_queue["visibility_timeout"]

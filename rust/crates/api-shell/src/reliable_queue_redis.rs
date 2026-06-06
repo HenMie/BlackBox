@@ -21,8 +21,11 @@ local payload = redis.call("LINDEX", KEYS[1], -1)
 if not payload then
     return nil
 end
-local decoded = cjson.decode(payload)
-local available_at = tonumber(decoded["available_at_epoch_ms"] or 0)
+local ok, decoded = pcall(cjson.decode, payload)
+if not ok then
+    return redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+end
+local available_at = tonumber(decoded["available_at_epoch_ms"] or 0) or 0
 local now = tonumber(ARGV[1])
 if available_at > now then
     return nil
@@ -47,6 +50,12 @@ pub struct RedisReliableQueueClaimPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueInvalidProcessingLease {
+    pub serialized_processing_payload: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueRetryPlan {
     pub queue_name: String,
     pub serialized_message: String,
@@ -58,6 +67,21 @@ pub struct RedisReliableQueueDeadLetterPlan {
     pub queue_name: String,
     pub serialized_dead_letter: String,
     pub dead_letter: ReliableQueueDeadLetter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueInvalidDeadLetter {
+    pub task_name: Option<String>,
+    pub raw_payload: String,
+    pub error: String,
+    pub failed_at_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueInvalidDeadLetterPlan {
+    pub queue_name: String,
+    pub serialized_dead_letter: String,
+    pub dead_letter: RedisReliableQueueInvalidDeadLetter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,13 +152,28 @@ impl RedisReliableQueueStore {
         let Some(serialized_message) = payload else {
             return Ok(None);
         };
-        Ok(Some(build_redis_reliable_queue_claim_plan(
+        let plan = match build_redis_reliable_queue_claim_plan(
             &self.names,
-            serialized_message,
+            serialized_message.clone(),
             processing_key,
             now_epoch_ms,
             visibility_timeout_ms,
-        )?))
+        ) {
+            Ok(plan) => plan,
+            Err(RedisReliableQueueError::Serde(error)) => {
+                let invalid_lease = RedisReliableQueueInvalidProcessingLease {
+                    serialized_processing_payload: serialized_message,
+                    error: format!(
+                        "reliable queue payload failed to parse after processing claim: {error}"
+                    ),
+                };
+                self.dead_letter_invalid_processing_payload(invalid_lease, now_epoch_ms)
+                    .await?;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(Some(plan))
     }
 
     pub async fn ack(
@@ -179,6 +218,22 @@ impl RedisReliableQueueStore {
                 .await?;
             }
         }
+        Ok(plan)
+    }
+
+    pub async fn dead_letter_invalid_processing_payload(
+        &self,
+        lease: RedisReliableQueueInvalidProcessingLease,
+        now_epoch_ms: i64,
+    ) -> Result<RedisReliableQueueInvalidDeadLetterPlan, RedisReliableQueueError> {
+        let plan =
+            build_redis_reliable_queue_invalid_dead_letter_plan(&self.names, &lease, now_epoch_ms)?;
+        self.remove_processing_message_and_enqueue(
+            &lease.serialized_processing_payload,
+            &plan.queue_name,
+            &plan.serialized_dead_letter,
+        )
+        .await?;
         Ok(plan)
     }
 
@@ -297,6 +352,33 @@ pub fn build_redis_reliable_queue_failure_plan(
     }
 }
 
+pub fn build_redis_reliable_queue_invalid_dead_letter_plan(
+    names: &RedisReliableQueueNames,
+    lease: &RedisReliableQueueInvalidProcessingLease,
+    now_epoch_ms: i64,
+) -> Result<RedisReliableQueueInvalidDeadLetterPlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    let task_name = serde_json::from_str::<serde_json::Value>(&lease.serialized_processing_payload)
+        .ok()
+        .and_then(|payload| {
+            payload
+                .get("task_name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        });
+    let dead_letter = RedisReliableQueueInvalidDeadLetter {
+        task_name,
+        raw_payload: lease.serialized_processing_payload.clone(),
+        error: lease.error.chars().take(500).collect(),
+        failed_at_epoch_ms: now_epoch_ms,
+    };
+    Ok(RedisReliableQueueInvalidDeadLetterPlan {
+        queue_name: names.dead_letter_queue_name.clone(),
+        serialized_dead_letter: serde_json::to_string(&dead_letter)?,
+        dead_letter,
+    })
+}
+
 pub fn build_redis_reliable_queue_ack(lease: &ReliableQueueLease) -> ReliableQueueAck {
     acknowledge_reliable_queue_message(lease)
 }
@@ -348,8 +430,10 @@ mod tests {
 
     use super::{
         CLAIM_AVAILABLE_MESSAGE_SCRIPT, RedisReliableQueueError, RedisReliableQueueFailurePlan,
+        RedisReliableQueueInvalidDeadLetter, RedisReliableQueueInvalidProcessingLease,
         build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
-        build_redis_reliable_queue_failure_plan, default_redis_reliable_queue_names,
+        build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         serialized_processing_message_for_lease, validate_ack_matches_lease,
     };
     use crate::reliable_queue::{build_reliable_queue_message, claim_reliable_queue_message};
@@ -406,9 +490,54 @@ mod tests {
     #[test]
     fn reliable_queue_redis_claim_script_respects_message_availability() {
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("LINDEX"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("pcall(cjson.decode"));
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("available_at_epoch_ms"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("or 0"));
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("return nil"));
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("RPOPLPUSH"));
+    }
+
+    #[test]
+    fn reliable_queue_redis_invalid_dead_letter_keeps_raw_payload_and_task_name() {
+        let names = default_redis_reliable_queue_names("export_artifact_execute");
+        let lease = RedisReliableQueueInvalidProcessingLease {
+            serialized_processing_payload: r#"{"task_name":"rust.export.execute","broken":true}"#
+                .to_string(),
+            error: "unexpected export payload shape".to_string(),
+        };
+
+        let plan = build_redis_reliable_queue_invalid_dead_letter_plan(&names, &lease, 42_000)
+            .expect("invalid dead-letter plan should build");
+        let dead_letter: RedisReliableQueueInvalidDeadLetter =
+            serde_json::from_str(&plan.serialized_dead_letter).expect("dead-letter should parse");
+
+        assert_eq!(plan.queue_name, names.dead_letter_queue_name);
+        assert_eq!(
+            dead_letter.task_name.as_deref(),
+            Some("rust.export.execute")
+        );
+        assert_eq!(dead_letter.raw_payload, lease.serialized_processing_payload);
+        assert_eq!(dead_letter.error, "unexpected export payload shape");
+        assert_eq!(dead_letter.failed_at_epoch_ms, 42_000);
+    }
+
+    #[test]
+    fn reliable_queue_redis_invalid_dead_letter_handles_malformed_json() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let lease = RedisReliableQueueInvalidProcessingLease {
+            serialized_processing_payload: "{not-json".to_string(),
+            error: "backup payload failed to parse".to_string(),
+        };
+
+        let plan = build_redis_reliable_queue_invalid_dead_letter_plan(&names, &lease, 43_000)
+            .expect("invalid dead-letter plan should build");
+        let dead_letter: RedisReliableQueueInvalidDeadLetter =
+            serde_json::from_str(&plan.serialized_dead_letter).expect("dead-letter should parse");
+
+        assert_eq!(dead_letter.task_name, None);
+        assert_eq!(dead_letter.raw_payload, "{not-json");
+        assert_eq!(dead_letter.error, "backup payload failed to parse");
+        assert_eq!(dead_letter.failed_at_epoch_ms, 43_000);
     }
 
     #[test]

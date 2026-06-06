@@ -1915,7 +1915,8 @@ work:
    runtime integration, even though a Redis reliable-queue adapter candidate now
    materializes ready/processing/dead-letter queue names plus
    available_at_epoch_ms-gated Lua claim, LREM ack, and LPUSH
-   retry/dead-letter plans below any production worker adoption, **not**
+   retry/dead-letter plans plus invalid-processing raw-payload dead-letter
+   diagnostics below any production worker adoption, **not**
    production scheduler lock integration,
    **not** worker owner transfer, **not** Python old-consumer shutdown proof,
    **not** queue-drain proof, **not** worker handoff evidence completion,

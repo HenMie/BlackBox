@@ -858,7 +858,6 @@ def test_reliable_queue_redis_adapter_missing_claim_operation_fails_audit():
         reliable_queue_redis_rs=reliable_queue_redis.replace(
             'redis.call("RPOPLPUSH"',
             'redis.call("RPOP"',
-            1,
         ),
     )
 
