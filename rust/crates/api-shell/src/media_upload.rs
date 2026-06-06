@@ -244,10 +244,50 @@ fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)
         let height = u16::from_le_bytes(content_bytes[8..10].try_into().ok()?);
         return Some((i32::from(width), i32::from(height)));
     }
+    if content_bytes.len() >= 16
+        && content_bytes.starts_with(b"RIFF")
+        && &content_bytes[8..12] == b"WEBP"
+    {
+        return detect_webp_dimensions_from_bytes(content_bytes);
+    }
     if content_bytes.len() >= 4 && content_bytes.starts_with(b"\xff\xd8") {
         return detect_jpeg_dimensions_from_bytes(content_bytes);
     }
     None
+}
+
+fn read_webp_u24_le(bytes: &[u8]) -> Option<u32> {
+    Some(
+        u32::from(bytes.first().copied()?)
+            | (u32::from(bytes.get(1).copied()?) << 8)
+            | (u32::from(bytes.get(2).copied()?) << 16),
+    )
+}
+
+fn detect_webp_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)> {
+    let chunk_type = content_bytes.get(12..16)?;
+    match chunk_type {
+        b"VP8X" if content_bytes.len() >= 30 => {
+            let width = read_webp_u24_le(&content_bytes[24..27])? + 1;
+            let height = read_webp_u24_le(&content_bytes[27..30])? + 1;
+            i32::try_from(width).ok().zip(i32::try_from(height).ok())
+        }
+        b"VP8 " if content_bytes.len() >= 30 && &content_bytes[23..26] == b"\x9d\x01\x2a" => {
+            let width = u16::from_le_bytes(content_bytes[26..28].try_into().ok()?) & 0x3fff;
+            let height = u16::from_le_bytes(content_bytes[28..30].try_into().ok()?) & 0x3fff;
+            Some((i32::from(width), i32::from(height)))
+        }
+        b"VP8L" if content_bytes.len() >= 25 && content_bytes[20] == 0x2f => {
+            let b1 = u32::from(content_bytes[21]);
+            let b2 = u32::from(content_bytes[22]);
+            let b3 = u32::from(content_bytes[23]);
+            let b4 = u32::from(content_bytes[24]);
+            let width = 1 + (((b2 & 0x3f) << 8) | b1);
+            let height = 1 + ((b4 << 10) | (b3 << 2) | ((b2 & 0xc0) >> 6));
+            i32::try_from(width).ok().zip(i32::try_from(height).ok())
+        }
+        _ => None,
+    }
 }
 
 fn jpeg_sof_marker_carries_dimensions(marker: u8) -> bool {
@@ -601,6 +641,51 @@ mod tests {
         content_bytes
     }
 
+    fn riff_webp_chunk(chunk_type: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let chunk_size = u32::try_from(payload.len()).expect("test payload fits u32");
+        let riff_size = 4_u32 + 4 + 4 + chunk_size;
+        let mut content_bytes = b"RIFF".to_vec();
+        content_bytes.extend_from_slice(&riff_size.to_le_bytes());
+        content_bytes.extend_from_slice(b"WEBP");
+        content_bytes.extend_from_slice(chunk_type);
+        content_bytes.extend_from_slice(&chunk_size.to_le_bytes());
+        content_bytes.extend_from_slice(payload);
+        content_bytes
+    }
+
+    fn webp_vp8x_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
+        let mut payload = vec![0; 10];
+        let stored_width = width.checked_sub(1).expect("width must be positive");
+        let stored_height = height.checked_sub(1).expect("height must be positive");
+        payload[4] = (stored_width & 0xff) as u8;
+        payload[5] = ((stored_width >> 8) & 0xff) as u8;
+        payload[6] = ((stored_width >> 16) & 0xff) as u8;
+        payload[7] = (stored_height & 0xff) as u8;
+        payload[8] = ((stored_height >> 8) & 0xff) as u8;
+        payload[9] = ((stored_height >> 16) & 0xff) as u8;
+        riff_webp_chunk(b"VP8X", &payload)
+    }
+
+    fn webp_vp8_bytes_with_dimensions(width: u16, height: u16) -> Vec<u8> {
+        let mut payload = vec![0; 10];
+        payload[3..6].copy_from_slice(b"\x9d\x01\x2a");
+        payload[6..8].copy_from_slice(&width.to_le_bytes());
+        payload[8..10].copy_from_slice(&height.to_le_bytes());
+        riff_webp_chunk(b"VP8 ", &payload)
+    }
+
+    fn webp_vp8l_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
+        let stored_width = width.checked_sub(1).expect("width must be positive");
+        let stored_height = height.checked_sub(1).expect("height must be positive");
+        let mut payload = vec![0; 5];
+        payload[0] = 0x2f;
+        payload[1] = (stored_width & 0xff) as u8;
+        payload[2] = ((stored_width >> 8) as u8 & 0x3f) | (((stored_height & 0x03) as u8) << 6);
+        payload[3] = ((stored_height >> 2) & 0xff) as u8;
+        payload[4] = ((stored_height >> 10) & 0xff) as u8;
+        riff_webp_chunk(b"VP8L", &payload)
+    }
+
     fn valid_delete_request() -> MediaUploadDeleteRequest {
         MediaUploadDeleteRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
@@ -807,6 +892,61 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("jpeg dimension drift should fail before file or db write");
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
+    }
+
+    #[test]
+    fn accepts_detected_webp_vp8x_dimensions_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = webp_vp8x_bytes_with_dimensions(9, 10);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(9);
+        request.height = Some(10);
+        refresh_checksum(&mut request);
+
+        let asset =
+            validate_media_upload_create_request(&request).expect("webp dimensions should pass");
+        assert_eq!(asset.width, Some(9));
+        assert_eq!(asset.height, Some(10));
+    }
+
+    #[test]
+    fn rejects_detected_webp_vp8_dimension_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = webp_vp8_bytes_with_dimensions(11, 12);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(11);
+        request.height = Some(99);
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("webp vp8 dimension drift should fail before file or db write");
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
+    }
+
+    #[test]
+    fn rejects_detected_webp_vp8l_dimension_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = webp_vp8l_bytes_with_dimensions(13, 14);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(13);
+        request.height = Some(99);
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("webp vp8l dimension drift should fail before file or db write");
         assert_eq!(error.message(), "image dimensions must match content_bytes");
     }
 
