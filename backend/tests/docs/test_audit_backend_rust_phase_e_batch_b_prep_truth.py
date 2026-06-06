@@ -42,6 +42,9 @@ def _summary(module, **overrides):
         "rust_public_api_backup": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
+        "rust_public_api_media": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
+        ).read_text(),
         "rust_public_api_mod": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
         ).read_text(),
@@ -137,6 +140,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "restore_closeout_plan can preflight completed/failed" in summary["conclusion"]
     assert "closeout-plan adapter with `user_id`/`job_id` identity echo validation" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
+    assert "direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
 
 
 def _restore_closeout_summary(
@@ -1833,6 +1837,25 @@ def test_media_router_missing_candidate_write_byte_size_regression_fails_audit()
         media_router_tests=router_tests.replace(
             "test_serve_media_candidate_write_visibility_byte_size_mismatch_returns_502",
             "test_removed_candidate_write_visibility_byte_size_mismatch_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_public_media_route_missing_mime_resolver_regression_fails_audit():
+    module = _load_module()
+    rust_public_api_media = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_public_api_media=rust_public_api_media.replace(
+            "resolve_media_upload_public_route_mime_type(&declared_mime_type, &content_bytes)",
+            "declared_mime_type.to_string()",
             1,
         ),
     )

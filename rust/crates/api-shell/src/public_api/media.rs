@@ -23,7 +23,7 @@ use crate::media_storage_path::{
 use crate::media_upload::{
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadError,
     MediaUploadPublicRoutePrepareRequest, create_media_upload, delete_media_upload,
-    materialize_media_upload_public_route_prepare,
+    materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
 };
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -331,8 +331,11 @@ pub async fn upload_file(
 ) -> Result<(StatusCode, Json<MediaAssetResponse>), ApiError> {
     let max_bytes = max_upload_bytes(&state)?;
     let multipart = parse_public_upload_multipart(request, max_bytes).await?;
-    let (filename, mime_type, content_bytes) =
+    let (filename, declared_mime_type, content_bytes) =
         read_public_upload_file(multipart, max_bytes, state.max_upload_size_mb).await?;
+    let mime_type =
+        resolve_media_upload_public_route_mime_type(&declared_mime_type, &content_bytes)
+            .map_err(map_media_upload_error)?;
     let prepare =
         materialize_media_upload_public_route_prepare(&MediaUploadPublicRoutePrepareRequest {
             user_id: user.id,
@@ -740,7 +743,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_multipart_mime_signature_drift_before_db_pool() {
+    async fn upload_file_resolves_detected_mime_before_db_pool() {
         let request = multipart_request(Some("photo.png"), "image/jpeg", b"\x89PNG\r\n\x1a\n");
         let err = upload_file(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
@@ -748,12 +751,27 @@ mod tests {
             request,
         )
         .await
-        .expect_err("Rust public upload should reject byte/MIME drift before DB/file writes");
+        .expect_err("valid detected public upload should reach DB boundary without configured DB");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn upload_file_rejects_unknown_signature_before_db_pool() {
+        let request = multipart_request(Some("photo.png"), "image/png", b"not-a-png");
+        let err = upload_file(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            request,
+        )
+        .await
+        .expect_err("known MIME with unknown signature should reject before DB/file writes");
 
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             err.detail,
-            "content_bytes do not match mime_type: image/png"
+            "content_bytes do not match mime_type: unknown signature"
         );
     }
 }

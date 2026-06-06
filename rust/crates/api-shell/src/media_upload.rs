@@ -255,6 +255,40 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
     )
 }
 
+fn preserve_declared_ogg_alias(declared: &str, detected: &str) -> bool {
+    matches!(
+        (declared, detected),
+        ("audio/ogg" | "video/ogg", "application/ogg")
+    )
+}
+
+pub fn resolve_media_upload_public_route_mime_type(
+    declared_mime_type: &str,
+    content_bytes: &[u8],
+) -> Result<String, MediaUploadError> {
+    let declared_mime_type = declared_mime_type.trim();
+    let declared_mime_type = if declared_mime_type.is_empty() {
+        "application/octet-stream"
+    } else {
+        declared_mime_type
+    };
+
+    match detect_media_mime_type_from_bytes(content_bytes) {
+        Some(detected_mime_type)
+            if preserve_declared_ogg_alias(declared_mime_type, detected_mime_type) =>
+        {
+            Ok(declared_mime_type.to_string())
+        }
+        Some(detected_mime_type) => Ok(detected_mime_type.to_string()),
+        None if declared_mime_type_requires_known_signature(declared_mime_type) => {
+            Err(MediaUploadError::InvalidInput(
+                "content_bytes do not match mime_type: unknown signature".to_string(),
+            ))
+        }
+        None => Ok(declared_mime_type.to_string()),
+    }
+}
+
 fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)> {
     if content_bytes.len() >= 24
         && content_bytes.starts_with(b"\x89PNG\r\n\x1a\n")
@@ -660,8 +694,9 @@ mod tests {
         MediaUploadCreateRequest, MediaUploadDeleteRequest, compute_media_upload_sha256_hex,
         delete_media_upload, materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
-        materialize_media_upload_public_route_prepare, validate_media_upload_create_request,
-        validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
+        materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
+        validate_media_upload_create_request, validate_media_upload_delete_request,
+        validate_media_upload_public_route_candidate,
     };
     use crate::media_asset::MediaAssetDeleteResponseContract;
     use uuid::Uuid;
@@ -1251,6 +1286,39 @@ mod tests {
 
             validate_media_upload_create_request(&request).expect("ogg signature should pass");
         }
+    }
+
+    #[test]
+    fn public_route_mime_resolution_uses_detected_common_signature() {
+        let resolved = resolve_media_upload_public_route_mime_type(
+            "image/jpeg",
+            &png_bytes_with_dimensions(1, 2),
+        )
+        .expect("public upload should trust detected common signature");
+
+        assert_eq!(resolved, "image/png");
+    }
+
+    #[test]
+    fn public_route_mime_resolution_preserves_declared_ogg_alias() {
+        for declared in ["audio/ogg", "video/ogg"] {
+            let resolved =
+                resolve_media_upload_public_route_mime_type(declared, b"OggS\x00\x02candidate")
+                    .expect("ogg alias should stay in allowed audio/video lane");
+
+            assert_eq!(resolved, declared);
+        }
+    }
+
+    #[test]
+    fn public_route_mime_resolution_rejects_known_declared_type_with_unknown_signature() {
+        let error = resolve_media_upload_public_route_mime_type("image/png", b"not-a-png")
+            .expect_err("declared common type with unknown signature should fail");
+
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]

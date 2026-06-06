@@ -21,6 +21,7 @@ RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py
 RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUST_CANDIDATE_WRITE_SERVICE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+RUST_PUBLIC_API_MEDIA = REPO_ROOT / "rust/crates/api-shell/src/public_api/media.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_RESTORE_ARCHIVE = REPO_ROOT / "rust/crates/api-shell/src/restore_archive.rs"
 RUST_RESTORE_CLOSEOUT_PLAN = (
@@ -211,6 +212,7 @@ def audit_sources(
     rust_api_app: str,
     rust_candidate_write_service: str,
     rust_public_api_backup: str,
+    rust_public_api_media: str,
     rust_public_api_mod: str,
     rust_restore_archive: str,
     rust_restore_closeout_plan: str,
@@ -240,6 +242,7 @@ def audit_sources(
     )
     normalized_rust_candidate_write_service = _normalize(rust_candidate_write_service)
     normalized_rust_public_api_backup = _normalize(rust_public_api_backup)
+    normalized_rust_public_api_media = _normalize(rust_public_api_media)
     normalized_rust_public_api_mod = _normalize(rust_public_api_mod)
     normalized_rust_restore_archive = _normalize(rust_restore_archive)
     normalized_restore_from_backup = _normalize(
@@ -754,6 +757,14 @@ def audit_sources(
             "mock_db.execute.assert_not_awaited()",
         )
         and _has_all(
+            normalized_rust_public_api_media,
+            "let (filename, declared_mime_type, content_bytes) =",
+            "resolve_media_upload_public_route_mime_type(&declared_mime_type, &content_bytes)",
+            "materialize_media_upload_public_route_prepare",
+            "upload_file_resolves_detected_mime_before_db_pool",
+            "upload_file_rejects_unknown_signature_before_db_pool",
+        )
+        and _has_all(
             normalized_image_gen_service,
             "async def create_detached_image_job(",
             "async def execute_image_job(",
@@ -912,6 +923,8 @@ def audit_sources(
             "application/ogg",
             "fn declared_mime_type_matches_detected(",
             "fn declared_mime_type_requires_known_signature(",
+            "pub fn resolve_media_upload_public_route_mime_type(",
+            "fn preserve_declared_ogg_alias(",
             "content_bytes do not match mime_type",
             "content_bytes do not match mime_type: unknown signature",
             "media_filename_dangerous_extension(&request.filename)",
@@ -922,6 +935,9 @@ def audit_sources(
             "accepts_matching_common_video_and_audio_signatures",
             "accepts_audio_wav_alias_for_wav_signature",
             "accepts_ogg_container_signature_for_audio_and_video_claims",
+            "public_route_mime_resolution_uses_detected_common_signature",
+            "public_route_mime_resolution_preserves_declared_ogg_alias",
+            "public_route_mime_resolution_rejects_known_declared_type_with_unknown_signature",
             "rejects_declared_common_video_audio_mime_types_with_unknown_signatures",
             "pub struct MediaUploadPublicRouteCandidateValidationContract",
             "pub fn materialize_media_upload_public_route_candidate_validation(",
@@ -1021,7 +1037,8 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             normalized,
             "#### E4: Upload / media path compatibility",
             "`/api/v1/media` 仍由 Python router 挂载；candidate_write 下 list/upload/delete 已可走 Rust list/upload/delete helpers",
-            "`media.py` 仍负责 MIME detection、dangerous extension rejection、storage path resolution、以及 public route fallback file save/delete；candidate_write 模式现在会把 Python 已检测 MIME + allowed prefixes 交给 Rust",
+            "`media.py` 仍负责 production/candidate_write upload composites 的 MIME detection、dangerous extension rejection、storage path resolution、以及 public route fallback file save/delete；direct Rust public upload sidecar 现在会在 DB boundary 前解析 common image/pdf/video/audio byte signatures（仍低于 gateway owner transfer）",
+            "candidate_write 模式则继续把 Python 已检测 MIME + allowed prefixes 交给 Rust",
             "做 metadata guard + relative storage-path materialization",
             "`/_internal/media/file/write` / `/_internal/media/file/delete`",
             "`/_internal/media/upload/delete` 作为 internal file+MediaAsset delete composite prep helper",
@@ -1033,11 +1050,12 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Python fallback upload/delete、fallback DB delete、rollback target、route-family manifest 仍保持 Python owner",
             "`image_gen.py` 仍负责 detached image job create/execute；fallback 仍走 Python `save_file(...)` + `MediaAsset` + `db.add(MessageMedia(...))`",
             "candidate_write branch 现在可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 并直接使用 Rust 返回的 asset payload（仅做 owner mismatch guard，不再回查 Python DB），并可调用 Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
-            "当前已有 Rust upload/media metadata-guarded storage-path materializer + internal file write-new/delete/visibility prep primitive（file write refuses existing-file overwrite and Python wrappers reject response identity/path/byte-count mismatches） + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool primitive",
+            "当前已有 direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary + Rust upload/media metadata-guarded storage-path materializer + internal file write-new/delete/visibility prep primitive（file write refuses existing-file overwrite and Python wrappers reject response identity/path/byte-count mismatches） + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool primitive",
+            "direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary",
             "internal upload create/delete composite prep primitive + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard including Ogg container detection and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool",
             "user-upload/generated-image candidate_write upload-composite payload-return prep branches、user-upload candidate_write delete-composite prep branch 与 generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool 已接入",
-            "没有 full libmagic-equivalent Rust byte-level MIME detection、media route-family-complete upload/delete/list owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
-            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write-new/delete/visibility prep（file write refuses existing-file overwrite and Python wrappers reject response identity/path/byte-count mismatches） + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool + internal upload create/delete composite prep + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard including Ogg container detection and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool，以及 public list Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family handoff + successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
+            "没有 full libmagic-equivalent Rust byte-level MIME detection handoff、media route-family-complete upload/delete/list owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
+            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary + internal file write-new/delete/visibility prep（file write refuses existing-file overwrite and Python wrappers reject response identity/path/byte-count mismatches） + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool + internal upload create/delete composite prep + Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard including Ogg container detection and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool，以及 public list Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family handoff + successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool",
             "不证明 upload/media runtime/storage ownership handoff、public filesystem boundary handoff、full byte-level MIME detection handoff、route-family-complete public-route-wired `MediaAsset` ownership、`MessageMedia` ownership、或 generated-image storage ownership transfer",
         ),
     }
@@ -1101,7 +1119,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "restore_closeout_plan completed/failed closeout shape plus user-status reset prep",
             "internal `/_internal/candidate-write/restore/closeout-plan` adapter",
             "Python worker/runtime plus archive/import closeout remain authoritative",
-            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list/lookup uses Rust truth, with candidate_write serve Rust lookup+visibility-gated and delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only",
+            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list/lookup uses Rust truth, with candidate_write serve Rust lookup+visibility-gated and delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust metadata guard + storage-path materializer plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only",
             "internal `backup_restore_vector_rebuild_followup` helper",
         ),
         "keeps_batch_b_nonclaims_explicit": _has_all(
@@ -1149,7 +1167,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "media.py",
             "image_gen.py",
             "backup_restore_vector_rebuild_followup",
-            "Python byte-level MIME / dangerous-extension validation still gates uploads before Rust candidate_write composites",
+            "Python byte-level MIME / dangerous-extension validation still gates production/candidate_write upload composites before Rust",
+            "direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary",
             "Rust upload/delete composite helpers now add the dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common upload byte-signature mismatch guard for image/pdf/video/audio claims, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool",
             "Rust applies the metadata guard",
             "materializes relative storage paths",
@@ -1251,6 +1270,7 @@ def build_summary(
     rust_api_app: str,
     rust_candidate_write_service: str,
     rust_public_api_backup: str,
+    rust_public_api_media: str,
     rust_public_api_mod: str,
     rust_restore_archive: str,
     rust_restore_closeout_plan: str,
@@ -1280,6 +1300,7 @@ def build_summary(
         rust_api_app=rust_api_app,
         rust_candidate_write_service=rust_candidate_write_service,
         rust_public_api_backup=rust_public_api_backup,
+        rust_public_api_media=rust_public_api_media,
         rust_public_api_mod=rust_public_api_mod,
         rust_restore_archive=rust_restore_archive,
         rust_restore_closeout_plan=rust_restore_closeout_plan,
@@ -1320,7 +1341,7 @@ def build_summary(
             "while restore worker/runtime plus archive/import closeout remain Python-owned, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
-            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list/lookup uses Rust truth, with candidate_write serve Rust lookup+visibility-gated and delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
+            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list/lookup uses Rust truth, with candidate_write serve Rust lookup+visibility-gated and delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust "
             "metadata guard + storage-path materializer plus internal file write-new/delete/visibility（file write refuses existing-file overwrite and Python wrappers now reject response identity/path/byte-count mismatches）, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep primitives plus Rust dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, with regression coverage that successful candidate_write serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the restore-side landed "
             "Rust slices in this family remain the internal "
             "backup_restore_vector_rebuild_followup helper plus the candidate_write "
@@ -1358,6 +1379,7 @@ def build_summary(
             "rust_api_app": display_path(RUST_API_APP),
             "rust_candidate_write_service": display_path(RUST_CANDIDATE_WRITE_SERVICE),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
+            "rust_public_api_media": display_path(RUST_PUBLIC_API_MEDIA),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_restore_archive": display_path(RUST_RESTORE_ARCHIVE),
             "rust_restore_closeout_plan": display_path(RUST_RESTORE_CLOSEOUT_PLAN),
@@ -1426,6 +1448,7 @@ def main() -> int:
         rust_api_app=_read(RUST_API_APP),
         rust_candidate_write_service=_read(RUST_CANDIDATE_WRITE_SERVICE),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
+        rust_public_api_media=_read(RUST_PUBLIC_API_MEDIA),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_restore_archive=_read(RUST_RESTORE_ARCHIVE),
         rust_restore_closeout_plan=_read(RUST_RESTORE_CLOSEOUT_PLAN),
