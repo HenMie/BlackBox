@@ -95,7 +95,8 @@ use crate::{
     MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
     MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
     MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
-    MediaUploadPublicRouteCandidateValidationContract, MemoryRebuildActiveLookupRequest,
+    MediaUploadPublicRouteCandidateValidationContract, MediaUploadPublicRoutePrepareRequest,
+    MediaUploadPublicRoutePrepareResponseContract, MemoryRebuildActiveLookupRequest,
     MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
     MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
     MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
@@ -176,6 +177,7 @@ use crate::{
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_media_storage_path,
     materialize_media_upload_public_route_candidate_validation,
+    materialize_media_upload_public_route_prepare,
     materialize_memory_rebuild_cancel_not_found_error,
     materialize_memory_rebuild_control_plane_response,
     materialize_memory_rebuild_start_conflict_error,
@@ -774,6 +776,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/media/upload/public-route-candidate/validate",
             post(media_upload_public_route_candidate_validate),
+        )
+        .route(
+            "/_internal/media/upload/public-route/prepare",
+            post(media_upload_public_route_prepare),
         )
         .route("/_internal/media/upload/create", post(media_upload_create))
         .route("/_internal/media/upload/delete", post(media_upload_delete))
@@ -2456,6 +2462,14 @@ async fn media_upload_public_route_candidate_validate(
 ) -> Result<Json<MediaUploadPublicRouteCandidateValidationContract>, (StatusCode, Json<ErrorPayload>)>
 {
     materialize_media_upload_public_route_candidate_validation(&request)
+        .map(Json)
+        .map_err(map_media_upload_error)
+}
+
+async fn media_upload_public_route_prepare(
+    Json(request): Json<MediaUploadPublicRoutePrepareRequest>,
+) -> Result<Json<MediaUploadPublicRoutePrepareResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    materialize_media_upload_public_route_prepare(&request)
         .map(Json)
         .map_err(map_media_upload_error)
 }
@@ -11175,6 +11189,114 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["public_route_candidate_valid"], true);
+    }
+
+    #[tokio::test]
+    async fn router_prepares_internal_media_upload_public_route_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "some/path/photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/public-route/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["public_route_candidate_valid"], true);
+        assert_eq!(json["storage_path_materialized"], true);
+        assert_eq!(
+            json["owner_boundary"],
+            "rust prep below Python-owned public upload route"
+        );
+        assert_eq!(
+            json["upload_request"]["user_id"],
+            "00000000-0000-0000-0000-000000000123"
+        );
+        assert_eq!(json["upload_request"]["filename"], "some/path/photo.png");
+        assert_eq!(json["upload_request"]["mime_type"], "image/png");
+        assert_eq!(
+            json["upload_request"]["checksum"],
+            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+        );
+        assert!(
+            json["upload_request"]["storage_path"]
+                .as_str()
+                .expect("storage_path")
+                .starts_with("uploads/00000000-0000-0000-0000-000000000123/")
+        );
+        assert!(
+            json["upload_request"]["storage_path"]
+                .as_str()
+                .expect("storage_path")
+                .ends_with("_photo.png")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop_line")
+                .contains("does not parse multipart bodies")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_public_route_prepare_checksum_drift_without_db_pool()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/public-route/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "checksum must match content_bytes sha256");
     }
 
     #[tokio::test]

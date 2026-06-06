@@ -10,7 +10,8 @@ use crate::media_asset::{
     validate_media_asset_create_request, validate_media_asset_delete_request,
 };
 use crate::media_storage_path::{
-    MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest, delete_media_file,
+    MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest,
+    MediaStoragePathMaterializeRequest, delete_media_file, materialize_media_storage_path,
     media_filename_dangerous_extension, media_mime_type_allowed,
     media_relative_storage_path_is_safe, sanitize_media_filename, write_media_file,
 };
@@ -68,6 +69,31 @@ pub struct MediaUploadPublicRouteCandidateValidationContract {
     pub mime_type: String,
     pub public_route_candidate_valid: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadPublicRoutePrepareRequest {
+    pub user_id: Uuid,
+    pub filename: String,
+    pub mime_type: String,
+    #[serde(default)]
+    pub allowed_mime_prefixes: Vec<String>,
+    pub file_size: i64,
+    pub checksum: String,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub content_bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadPublicRoutePrepareResponseContract {
+    pub upload_request: MediaUploadCreateRequest,
+    pub public_route_candidate_valid: bool,
+    pub storage_path_materialized: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const MEDIA_UPLOAD_PUBLIC_ROUTE_PREPARE_STOP_LINE: &str = "Public media upload prepare is Rust-only route-family prep: it materializes a same-user storage path, validates byte/MIME/checksum/dimension metadata, and returns the internal upload composite request shape, but it does not parse multipart bodies, write files, write MediaAsset rows, move nginx/gateway ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 #[derive(Debug)]
 pub enum MediaUploadError {
@@ -440,6 +466,43 @@ pub fn materialize_media_upload_public_route_candidate_validation(
     })
 }
 
+pub fn materialize_media_upload_public_route_prepare(
+    request: &MediaUploadPublicRoutePrepareRequest,
+) -> Result<MediaUploadPublicRoutePrepareResponseContract, MediaUploadError> {
+    let effective_allowed_mime_prefixes =
+        resolve_allowed_mime_prefixes(&request.allowed_mime_prefixes);
+    let storage_path = materialize_media_storage_path(&MediaStoragePathMaterializeRequest {
+        user_id: request.user_id,
+        filename: request.filename.clone(),
+        detected_mime_type: Some(request.mime_type.clone()),
+        allowed_mime_prefixes: effective_allowed_mime_prefixes,
+    })
+    .map_err(|err| MediaUploadError::InvalidInput(err.message()))?
+    .storage_path;
+
+    let upload_request = MediaUploadCreateRequest {
+        user_id: request.user_id,
+        filename: request.filename.clone(),
+        storage_path,
+        mime_type: request.mime_type.clone(),
+        allowed_mime_prefixes: request.allowed_mime_prefixes.clone(),
+        file_size: request.file_size,
+        checksum: request.checksum.clone(),
+        width: request.width,
+        height: request.height,
+        content_bytes: request.content_bytes.clone(),
+    };
+
+    validate_media_upload_create_request(&upload_request)?;
+    Ok(MediaUploadPublicRoutePrepareResponseContract {
+        upload_request,
+        public_route_candidate_valid: true,
+        storage_path_materialized: true,
+        owner_boundary: "rust prep below Python-owned public upload route".to_string(),
+        stop_line: MEDIA_UPLOAD_PUBLIC_ROUTE_PREPARE_STOP_LINE.to_string(),
+    })
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -586,8 +649,8 @@ mod tests {
         MediaUploadCreateRequest, MediaUploadDeleteRequest, compute_media_upload_sha256_hex,
         delete_media_upload, materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
-        validate_media_upload_create_request, validate_media_upload_delete_request,
-        validate_media_upload_public_route_candidate,
+        materialize_media_upload_public_route_prepare, validate_media_upload_create_request,
+        validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
     };
     use crate::media_asset::MediaAssetDeleteResponseContract;
     use uuid::Uuid;
@@ -693,6 +756,94 @@ mod tests {
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
         }
+    }
+
+    #[test]
+    fn materializes_public_route_prepare_into_upload_composite_request() {
+        let request = valid_request();
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename.clone(),
+                mime_type: request.mime_type.clone(),
+                allowed_mime_prefixes: request.allowed_mime_prefixes.clone(),
+                file_size: request.file_size,
+                checksum: request.checksum.clone(),
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes.clone(),
+            },
+        )
+        .expect("prepare should produce a validated upload request");
+
+        assert!(response.public_route_candidate_valid);
+        assert!(response.storage_path_materialized);
+        assert_eq!(response.upload_request.filename, request.filename);
+        assert_eq!(response.upload_request.mime_type, request.mime_type);
+        assert_eq!(response.upload_request.file_size, request.file_size);
+        assert_eq!(response.upload_request.checksum, request.checksum);
+        assert!(
+            response
+                .upload_request
+                .storage_path
+                .starts_with("uploads/00000000-0000-0000-0000-000000000123/")
+        );
+        assert!(response.upload_request.storage_path.ends_with("_photo.png"));
+        assert!(
+            response
+                .stop_line
+                .contains("does not parse multipart bodies")
+        );
+        assert!(
+            response
+                .stop_line
+                .contains("transfer storage/artifact ownership")
+        );
+    }
+
+    #[test]
+    fn public_route_prepare_rejects_checksum_mismatch_before_storage_or_db_write() {
+        let request = valid_request();
+        let error = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: "abc123".to_string(),
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect_err("checksum drift should fail during prepare");
+
+        assert_eq!(error.message(), "checksum must match content_bytes sha256");
+    }
+
+    #[test]
+    fn public_route_prepare_uses_default_allowlist_for_empty_prefixes() {
+        let mut request = valid_request();
+        request.allowed_mime_prefixes.clear();
+
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: request.checksum,
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect("empty prefixes should use the Rust default allowlist");
+
+        assert!(response.public_route_candidate_valid);
+        assert!(response.upload_request.allowed_mime_prefixes.is_empty());
     }
 
     #[test]
