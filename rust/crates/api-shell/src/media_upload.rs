@@ -184,6 +184,9 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if content_bytes.starts_with(b"OggS") {
         return Some("application/ogg");
     }
+    if content_bytes.starts_with(b"fLaC") {
+        return Some("audio/flac");
+    }
     None
 }
 
@@ -230,6 +233,7 @@ fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
         || matches!(
             (declared, detected),
             ("audio/x-wav" | "audio/wave" | "audio/vnd.wave", "audio/wav")
+                | ("audio/x-flac", "audio/flac")
                 | ("audio/ogg" | "video/ogg", "application/ogg")
         )
 }
@@ -250,6 +254,8 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
             | "audio/wave"
             | "audio/vnd.wave"
             | "audio/ogg"
+            | "audio/flac"
+            | "audio/x-flac"
             | "video/ogg"
             | "application/ogg"
     )
@@ -1120,7 +1126,7 @@ mod tests {
     #[test]
     fn rejects_unpaired_image_metadata_before_composite_write() {
         let mut request = valid_request();
-        request.mime_type = "audio/flac".to_string();
+        request.mime_type = "audio/aac".to_string();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         request.width = Some(1);
@@ -1252,6 +1258,7 @@ mod tests {
             ),
             ("audio/mpeg", b"ID3tag-data".to_vec()),
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
+            ("audio/flac", b"fLaCcandidate".to_vec()),
         ] {
             let mut request = valid_request();
             request.mime_type = mime_type.to_string();
@@ -1273,6 +1280,18 @@ mod tests {
 
         validate_media_upload_create_request(&request)
             .expect("wav alias should pass for wav signature");
+    }
+
+    #[test]
+    fn accepts_audio_flac_alias_for_flac_signature() {
+        let mut request = valid_request();
+        request.mime_type = "audio/x-flac".to_string();
+        request.content_bytes = b"fLaCcandidate".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        validate_media_upload_create_request(&request)
+            .expect("flac alias should pass for flac signature");
     }
 
     #[test]
@@ -1360,6 +1379,8 @@ mod tests {
             "video/webm",
             "audio/mpeg",
             "audio/wav",
+            "audio/flac",
+            "audio/x-flac",
             "audio/ogg",
             "video/ogg",
         ] {
@@ -1383,7 +1404,7 @@ mod tests {
         let mut request = valid_request();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
-        request.mime_type = "audio/flac".to_string();
+        request.mime_type = "audio/aac".to_string();
         refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request)

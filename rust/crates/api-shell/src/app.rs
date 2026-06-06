@@ -11791,9 +11791,9 @@ mod tests {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000123",
-            "filename": "song.flac",
-            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_song.flac",
-            "mime_type": "audio/flac",
+            "filename": "song.aac",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_song.aac",
+            "mime_type": "audio/aac",
             "allowed_mime_prefixes": ["audio/"],
             "file_size": 20,
             "checksum": "8199fe59cc27e20f8d89a32c5ba745b4b995308eab5439a6074c979bf40d7442",
