@@ -548,6 +548,8 @@ def audit_media_route_sources(
             "let page_segments = usize::from(content_bytes[26])",
             "let payload_len: usize",
             "fn is_flac_stream_marker(",
+            "flac_metadata_block_type == 0",
+            "flac_metadata_block_len == 34",
             "fn is_id3v2_header(",
             "fn is_mpeg_audio_frame_header(",
             "fn mpeg_audio_bitrate_kbps(",
@@ -624,6 +626,7 @@ def audit_media_route_sources(
             "rejects_ogg_capture_pattern_without_page_header_when_claimed_as_ogg",
             "rejects_ogg_page_with_missing_laced_payload_when_claimed_as_ogg",
             "rejects_flac_marker_without_metadata_block_header_when_claimed_as_flac",
+            "rejects_flac_streaminfo_header_without_payload_when_claimed_as_flac",
             "rejects_id3_capture_pattern_without_v2_header_when_claimed_as_mpeg",
             "rejects_mpeg_frame_header_without_complete_frame_when_claimed_as_mpeg",
             "rejects_wav_riff_wave_header_without_fmt_chunk_when_claimed_as_wav",
@@ -1034,7 +1037,7 @@ def build_summary(
             "manifest, public route-family matrix row, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
             "the exact GET/OPTIONS `/api/v1/media` metadata-list route can land on Rust while upload/delete/file-serving and generated-image ownership stay on Python; candidate_write list/lookup uses Rust truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
-            "Python byte-level MIME detection and dangerous-extension validation still gate production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary below gateway owner transfer, and the Rust upload/delete composite helpers add independent dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 matching, paired PNG/JPEG/GIF/WebP dimension metadata consistency, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG sized IHDR/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header plus laced payload/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC metadata-block-header signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
+            "Python byte-level MIME detection and dangerous-extension validation still gate production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary below gateway owner transfer, and the Rust upload/delete composite helpers add independent dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 matching, paired PNG/JPEG/GIF/WebP dimension metadata consistency, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG sized IHDR/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header plus laced payload/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC STREAMINFO block payload signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
             "candidate_write public list/lookup can use Rust MediaAsset truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement and display-order validation before the message-media route requires a database pool below handoff, and generated-image link-failure rollback deletes the just-created Rust upload composite asset/file below handoff, while the Rust metadata guard + storage-path "

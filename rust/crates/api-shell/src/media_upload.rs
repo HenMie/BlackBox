@@ -363,7 +363,16 @@ fn is_ogg_page_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_flac_stream_marker(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 8 && content_bytes.starts_with(b"fLaC") && content_bytes[4] & 0x7f == 0
+    if content_bytes.len() < 42 || !content_bytes.starts_with(b"fLaC") {
+        return false;
+    }
+    let flac_metadata_block_type = content_bytes[4] & 0x7f;
+    let flac_metadata_block_len = ((usize::from(content_bytes[5])) << 16)
+        | ((usize::from(content_bytes[6])) << 8)
+        | usize::from(content_bytes[7]);
+    flac_metadata_block_type == 0
+        && flac_metadata_block_len == 34
+        && content_bytes.len() >= 8 + flac_metadata_block_len
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -1096,6 +1105,12 @@ mod tests {
         content_bytes
     }
 
+    fn minimal_flac_streaminfo_bytes() -> Vec<u8> {
+        let mut content_bytes = b"fLaC\x80\x00\x00\x22".to_vec();
+        content_bytes.extend_from_slice(&[0; 34]);
+        content_bytes
+    }
+
     fn valid_delete_request() -> MediaUploadDeleteRequest {
         MediaUploadDeleteRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
@@ -1702,7 +1717,7 @@ mod tests {
             ),
             ("audio/mpeg", minimal_mpeg_audio_frame_bytes()),
             ("audio/wav", minimal_wav_fmt_chunk_bytes()),
-            ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
+            ("audio/flac", minimal_flac_streaminfo_bytes()),
             ("audio/aac", minimal_adts_aac_frame_bytes()),
             ("audio/mp4", minimal_ftyp_box(b"M4A ")),
         ] {
@@ -1758,7 +1773,7 @@ mod tests {
     fn accepts_audio_flac_alias_for_flac_signature() {
         let mut request = valid_request();
         request.mime_type = "audio/x-flac".to_string();
-        request.content_bytes = b"fLaC\x80\x00\x00\x00".to_vec();
+        request.content_bytes = minimal_flac_streaminfo_bytes();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1951,6 +1966,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("flac marker without metadata block header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_flac_streaminfo_header_without_payload_when_claimed_as_flac() {
+        let mut request = valid_request();
+        request.mime_type = "audio/flac".to_string();
+        request.content_bytes = b"fLaC\x80\x00\x00\x22".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("flac STREAMINFO header without declared payload should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
