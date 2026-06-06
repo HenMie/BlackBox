@@ -82,8 +82,12 @@ use crate::memory_table_fill_response_parser::{
 use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
 use crate::moments_diary_cron_schedule::{
     DiaryCronCandidate, MomentsCronCandidate, MomentsDiaryCronLeaseGatedDispatchPlan,
-    MomentsDiaryCronStartPlan, build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
-    build_moments_diary_cron_lease_gated_dispatch_plan,
+    MomentsDiaryCronStartPlan, MomentsDiaryCronStartRequest, build_diary_cron_schedule_plan,
+    build_moments_cron_schedule_plan, build_moments_diary_cron_lease_gated_dispatch_plan,
+};
+use crate::moments_diary_worker_contracts::{
+    MomentsDiaryWorkerRuntimeMessagePlan, build_diary_generation_worker_message_plan,
+    build_moment_publish_worker_message_plan,
 };
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
@@ -697,6 +701,7 @@ pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
     pub dispatch_allowed: bool,
     pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
     pub preview_starts: Vec<MomentsDiaryCronStartPlan>,
+    pub preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -6832,6 +6837,7 @@ fn skipped_moments_diary_cron_domain_summary(
         dispatch_allowed: false,
         lease_decision: None,
         preview_starts: vec![],
+        preview_worker_messages: vec![],
     }
 }
 
@@ -6919,8 +6925,10 @@ async fn load_diary_cron_candidates(
 fn build_moments_diary_preview_domain_summary(
     dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
     candidate_count: usize,
-) -> MomentsDiaryCronSchedulerPreviewDomainSummary {
-    MomentsDiaryCronSchedulerPreviewDomainSummary {
+) -> Result<MomentsDiaryCronSchedulerPreviewDomainSummary, CandidateWriteError> {
+    let preview_worker_messages =
+        build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
+    Ok(MomentsDiaryCronSchedulerPreviewDomainSummary {
         domain: dispatch_plan.domain,
         status: if dispatch_plan.dispatch_allowed {
             "preview_ready".to_string()
@@ -6936,7 +6944,48 @@ fn build_moments_diary_preview_domain_summary(
         dispatch_allowed: dispatch_plan.dispatch_allowed,
         lease_decision: Some(dispatch_plan.lease_decision),
         preview_starts: dispatch_plan.starts,
-    }
+        preview_worker_messages,
+    })
+}
+
+fn build_moments_diary_preview_worker_messages(
+    starts: &[MomentsDiaryCronStartPlan],
+) -> Result<Vec<MomentsDiaryWorkerRuntimeMessagePlan>, CandidateWriteError> {
+    starts
+        .iter()
+        .map(|start| match &start.request {
+            MomentsDiaryCronStartRequest::MomentPublish {
+                user_id,
+                character_id,
+                trigger_kind,
+                ..
+            } => build_moment_publish_worker_message_plan(
+                *user_id,
+                *character_id,
+                trigger_kind.clone(),
+                start.idempotency_key.clone(),
+            )
+            .map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "moments cron worker message preview failed: {error:?}"
+                ))
+            }),
+            MomentsDiaryCronStartRequest::DiaryGenerate {
+                user_id,
+                character_id,
+                target_date,
+            } => build_diary_generation_worker_message_plan(
+                *user_id,
+                *character_id,
+                target_date.clone(),
+            )
+            .map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "diary cron worker message preview failed: {error:?}"
+                ))
+            }),
+        })
+        .collect()
 }
 
 pub async fn run_moments_diary_cron_scheduler_preview(
@@ -7031,9 +7080,9 @@ pub async fn run_moments_diary_cron_scheduler_preview(
     let moments = build_moments_diary_preview_domain_summary(
         moments_dispatch_plan,
         moments_plan.starts.len(),
-    );
+    )?;
     let diary =
-        build_moments_diary_preview_domain_summary(diary_dispatch_plan, diary_plan.starts.len());
+        build_moments_diary_preview_domain_summary(diary_dispatch_plan, diary_plan.starts.len())?;
     let status = if moments.dispatch_allowed || diary.dispatch_allowed {
         "preview_ready"
     } else {
@@ -7572,6 +7621,123 @@ mod tests {
                 .stop_line
                 .contains("returns lease-gated dispatch previews without enqueueing workers")
         );
+        assert!(summary.moments.preview_worker_messages.is_empty());
+        assert!(summary.diary.preview_worker_messages.is_empty());
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_preview_materializes_worker_message_previews_only() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-0000000000a1").expect("valid user id");
+        let character_id =
+            Uuid::parse_str("00000000-0000-0000-0000-0000000000b1").expect("valid character id");
+        let moments_plan = build_moments_cron_schedule_plan(
+            [MomentsCronCandidate {
+                user_id,
+                character_id,
+                local_minute: "2026-05-14T20:30+08:00".to_string(),
+                trigger_kind: "scheduler_preview".to_string(),
+            }],
+            "2026-05-14T12:30Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("moments cron schedule plan should build");
+        let moments_dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(
+            &moments_plan,
+            crate::scheduler_lock::decide_scheduler_lease(
+                moments_plan.lease_request.clone(),
+                None,
+                1_500,
+            ),
+        )
+        .expect("acquired lease should build moments dispatch");
+        let moments_summary =
+            build_moments_diary_preview_domain_summary(moments_dispatch, moments_plan.starts.len())
+                .expect("moments worker message preview should build");
+
+        assert_eq!(moments_summary.preview_starts.len(), 1);
+        assert_eq!(moments_summary.preview_worker_messages.len(), 1);
+        let moments_message = &moments_summary.preview_worker_messages[0];
+        assert_eq!(moments_message.queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
+        assert_eq!(
+            moments_message.task_name,
+            crate::MOMENT_PUBLISH_EXECUTE_TASK_NAME
+        );
+        assert_eq!(
+            moments_message.idempotency_key,
+            format!(
+                "moment_publish:{}:{user_id}:{character_id}:scheduler_preview",
+                moments_summary.preview_starts[0].idempotency_key
+            )
+        );
+        assert_eq!(
+            moments_message.payload,
+            crate::MomentsDiaryWorkerExecuteTask::MomentPublish {
+                user_id,
+                character_id,
+                trigger_type: "scheduler_preview".to_string(),
+                request_key: moments_summary.preview_starts[0].idempotency_key.clone(),
+            }
+        );
+        assert!(
+            moments_message
+                .status_closeout_owner
+                .contains("current Python moment_publish_task")
+        );
+
+        let diary_plan = build_diary_cron_schedule_plan(
+            [DiaryCronCandidate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }],
+            "2026-05-14T12:30Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("diary cron schedule plan should build");
+        let diary_dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(
+            &diary_plan,
+            crate::scheduler_lock::decide_scheduler_lease(
+                diary_plan.lease_request.clone(),
+                None,
+                1_500,
+            ),
+        )
+        .expect("acquired lease should build diary dispatch");
+        let diary_summary =
+            build_moments_diary_preview_domain_summary(diary_dispatch, diary_plan.starts.len())
+                .expect("diary worker message preview should build");
+
+        assert_eq!(diary_summary.preview_starts.len(), 1);
+        assert_eq!(diary_summary.preview_worker_messages.len(), 1);
+        let diary_message = &diary_summary.preview_worker_messages[0];
+        assert_eq!(diary_message.queue_name, crate::DIARY_WORKER_QUEUE_NAME);
+        assert_eq!(
+            diary_message.task_name,
+            crate::DIARY_GENERATION_EXECUTE_TASK_NAME
+        );
+        assert_eq!(
+            diary_message.idempotency_key,
+            format!("diary_generation:2026-05-14:{user_id}:{character_id}")
+        );
+        assert_eq!(
+            diary_message.payload,
+            crate::MomentsDiaryWorkerExecuteTask::DiaryGenerate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }
+        );
+        assert!(
+            diary_message
+                .status_closeout_owner
+                .contains("current Python diary_generation_task")
+        );
+        assert!(diary_message.stop_line.contains("do not call LLMs"));
     }
 
     #[test]
