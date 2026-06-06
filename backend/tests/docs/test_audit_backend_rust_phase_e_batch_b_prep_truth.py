@@ -97,7 +97,8 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "message_media_link_display_order_validation_prep + media_upload_composite_prep + "
         "media_upload_public_route_candidate_validator_prep + "
         "common_media_upload_image_pdf_video_audio_signature_guard + "
-        "media_upload_same_user_delete_gate_prep"
+        "media_upload_same_user_delete_gate_prep + "
+        "generated_image_rollback_visibility_prepare_prep"
     )
     assert summary["batch_b_scope"] == [
         "restore_runtime_and_import_closeout_remain_python_owned",
@@ -141,6 +142,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "closeout-plan adapter with `user_id`/`job_id` identity echo validation" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
     assert "direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
+    assert "generated-image rollback visibility prepare evidence" in summary["conclusion"]
 
 
 def _restore_closeout_summary(
@@ -1261,6 +1263,42 @@ def test_generated_image_upload_metadata_gate_missing_fails_audit():
         image_gen_service=image_gen_service.replace(
             "asset.storage_path != storage_path",
             "asset.storage_path == storage_path",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_generated_image_rollback_visibility_prepare_route_missing_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/media/generated-image/rollback-visibility/prepare"',
+            '"/_internal/media/generated-image/rollback-visibility/removed"',
+            rust_api_app.count('"/_internal/media/generated-image/rollback-visibility/prepare"'),
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_generated_image_rollback_visibility_prepare_materializer_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "pub fn materialize_generated_image_rollback_visibility_prepare(",
+            "pub fn materialize_removed_generated_image_rollback_visibility_prepare(",
             1,
         ),
     )
