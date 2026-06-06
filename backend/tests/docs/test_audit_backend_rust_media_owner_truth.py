@@ -127,7 +127,7 @@ def test_repo_media_owner_truth_audit_is_ready():
     assert "media/image owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
-    assert "MP4/WebM/Ogg/MP3/AAC/WAV/FLAC signatures" in summary["conclusion"]
+    assert "MP4/M4A/WebM/Ogg/MP3/AAC/WAV/FLAC signatures" in summary["conclusion"]
     assert "direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
     assert summary["media_current"] == {
         "media_current_ready": False,

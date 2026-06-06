@@ -161,8 +161,8 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if content_bytes.starts_with(b"%PDF-") {
         return Some("application/pdf");
     }
-    if content_bytes.len() >= 12 && &content_bytes[4..8] == b"ftyp" {
-        return Some("video/mp4");
+    if let Some(mp4_mime_type) = detect_mp4_family_mime_type(content_bytes) {
+        return Some(mp4_mime_type);
     }
     if content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
         return Some("video/webm");
@@ -193,6 +193,16 @@ fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
         .first()
         .zip(content_bytes.get(1))
         .is_some_and(|(first, second)| *first == 0xff && (*second & 0xf6) == 0xf0)
+}
+
+fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
+    if content_bytes.len() < 12 || &content_bytes[4..8] != b"ftyp" {
+        return None;
+    }
+    match &content_bytes[8..12] {
+        b"M4A " | b"M4B " | b"M4P " => Some("audio/mp4"),
+        _ => Some("video/mp4"),
+    }
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -260,6 +270,7 @@ fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
             (declared, detected),
             ("audio/x-wav" | "audio/wave" | "audio/vnd.wave", "audio/wav")
                 | ("audio/x-flac", "audio/flac")
+                | ("audio/x-m4a", "audio/mp4")
                 | ("audio/ogg" | "video/ogg", "application/ogg")
         )
 }
@@ -276,6 +287,8 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
             | "video/webm"
             | "audio/mpeg"
             | "audio/aac"
+            | "audio/mp4"
+            | "audio/x-m4a"
             | "audio/wav"
             | "audio/x-wav"
             | "audio/wave"
@@ -1287,6 +1300,10 @@ mod tests {
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
             ("audio/flac", b"fLaCcandidate".to_vec()),
             ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
+            (
+                "audio/mp4",
+                b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec(),
+            ),
         ] {
             let mut request = valid_request();
             request.mime_type = mime_type.to_string();
@@ -1323,6 +1340,18 @@ mod tests {
     }
 
     #[test]
+    fn accepts_audio_m4a_alias_for_mp4_audio_container_signature() {
+        let mut request = valid_request();
+        request.mime_type = "audio/x-m4a".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        validate_media_upload_create_request(&request)
+            .expect("m4a alias should pass for mp4 audio container signature");
+    }
+
+    #[test]
     fn rejects_aac_adts_signature_when_claimed_as_mpeg() {
         let mut request = valid_request();
         request.mime_type = "audio/mpeg".to_string();
@@ -1335,6 +1364,22 @@ mod tests {
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: audio/aac"
+        );
+    }
+
+    #[test]
+    fn rejects_m4a_container_signature_when_claimed_as_video_mp4() {
+        let mut request = valid_request();
+        request.mime_type = "video/mp4".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("m4a container signature should not pass as video mp4");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: audio/mp4"
         );
     }
 
@@ -1426,6 +1471,8 @@ mod tests {
             "audio/flac",
             "audio/x-flac",
             "audio/aac",
+            "audio/mp4",
+            "audio/x-m4a",
             "audio/ogg",
             "video/ogg",
         ] {
