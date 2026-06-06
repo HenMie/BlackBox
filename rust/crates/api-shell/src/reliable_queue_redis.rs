@@ -12,7 +12,17 @@ local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
 if removed == 0 then
     return 0
 end
+redis.call("ZREM", KEYS[3], ARGV[1])
 redis.call("LPUSH", KEYS[2], ARGV[2])
+return removed
+"#;
+
+const REMOVE_PROCESSING_MESSAGE_SCRIPT: &str = r#"
+local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
+if removed == 0 then
+    return 0
+end
+redis.call("ZREM", KEYS[2], ARGV[1])
 return removed
 "#;
 
@@ -23,20 +33,29 @@ if not payload then
 end
 local ok, decoded = pcall(cjson.decode, payload)
 if not ok then
-    return redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+    local claimed = redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+    if claimed then
+        redis.call("ZADD", KEYS[3], ARGV[2], claimed)
+    end
+    return claimed
 end
 local available_at = tonumber(decoded["available_at_epoch_ms"] or 0) or 0
 local now = tonumber(ARGV[1])
 if available_at > now then
     return nil
 end
-return redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+local claimed = redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+if claimed then
+    redis.call("ZADD", KEYS[3], ARGV[2], claimed)
+end
+return claimed
 "#;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueNames {
     pub ready_queue_name: String,
     pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
     pub dead_letter_queue_name: String,
 }
 
@@ -146,7 +165,9 @@ impl RedisReliableQueueStore {
         let payload: Option<String> = redis::Script::new(CLAIM_AVAILABLE_MESSAGE_SCRIPT)
             .key(&self.names.ready_queue_name)
             .key(&self.names.processing_queue_name)
+            .key(&self.names.processing_deadline_set_name)
             .arg(now_epoch_ms)
+            .arg(now_epoch_ms.saturating_add(visibility_timeout_ms.max(0)))
             .invoke_async(&mut conn)
             .await?;
         let Some(serialized_message) = payload else {
@@ -243,11 +264,11 @@ impl RedisReliableQueueStore {
     ) -> Result<i64, RedisReliableQueueError> {
         let payload = serialized_processing_message_for_lease(lease)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let removed: i64 = redis::cmd("LREM")
-            .arg(&self.names.processing_queue_name)
-            .arg(1)
+        let removed: i64 = redis::Script::new(REMOVE_PROCESSING_MESSAGE_SCRIPT)
+            .key(&self.names.processing_queue_name)
+            .key(&self.names.processing_deadline_set_name)
             .arg(payload)
-            .query_async(&mut conn)
+            .invoke_async(&mut conn)
             .await?;
         if removed == 0 {
             return Err(RedisReliableQueueError::ProcessingEntryNotFound);
@@ -265,6 +286,7 @@ impl RedisReliableQueueStore {
         let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT)
             .key(&self.names.processing_queue_name)
             .key(target_queue_name)
+            .key(&self.names.processing_deadline_set_name)
             .arg(processing_payload)
             .arg(target_payload)
             .invoke_async(&mut conn)
@@ -293,6 +315,7 @@ pub fn default_redis_reliable_queue_names(domain: &str) -> RedisReliableQueueNam
     RedisReliableQueueNames {
         ready_queue_name: format!("rust-reliable:{domain}:ready"),
         processing_queue_name: format!("rust-reliable:{domain}:processing"),
+        processing_deadline_set_name: format!("rust-reliable:{domain}:processing-deadline"),
         dead_letter_queue_name: format!("rust-reliable:{domain}:dead-letter"),
     }
 }
@@ -399,6 +422,7 @@ pub fn validate_ack_matches_lease(
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
     if names.ready_queue_name.trim().is_empty()
         || names.processing_queue_name.trim().is_empty()
+        || names.processing_deadline_set_name.trim().is_empty()
         || names.dead_letter_queue_name.trim().is_empty()
     {
         return Err(RedisReliableQueueError::EmptyQueueName);
@@ -429,7 +453,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        CLAIM_AVAILABLE_MESSAGE_SCRIPT, RedisReliableQueueError, RedisReliableQueueFailurePlan,
+        CLAIM_AVAILABLE_MESSAGE_SCRIPT, REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT,
+        REMOVE_PROCESSING_MESSAGE_SCRIPT, RedisReliableQueueError, RedisReliableQueueFailurePlan,
         RedisReliableQueueInvalidDeadLetter, RedisReliableQueueInvalidProcessingLease,
         build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
         build_redis_reliable_queue_failure_plan,
@@ -449,6 +474,10 @@ mod tests {
         assert_eq!(
             names.processing_queue_name,
             "rust-reliable:export-artifact-execute:processing"
+        );
+        assert_eq!(
+            names.processing_deadline_set_name,
+            "rust-reliable:export-artifact-execute:processing-deadline"
         );
         assert_eq!(
             names.dead_letter_queue_name,
@@ -495,6 +524,17 @@ mod tests {
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("or 0"));
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("return nil"));
         assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("RPOPLPUSH"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("ZADD"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("ARGV[2]"));
+    }
+
+    #[test]
+    fn reliable_queue_redis_removal_scripts_clear_processing_deadline_index() {
+        assert!(REMOVE_PROCESSING_MESSAGE_SCRIPT.contains("LREM"));
+        assert!(REMOVE_PROCESSING_MESSAGE_SCRIPT.contains("ZREM"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("LREM"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("ZREM"));
+        assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("LPUSH"));
     }
 
     #[test]
