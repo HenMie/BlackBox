@@ -11195,11 +11195,11 @@ mod tests {
             "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 8,
+            "file_size": 24,
             "checksum": "abc123",
             "width": 1,
             "height": 2,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2]
         });
 
         let response = app

@@ -27,6 +27,8 @@ const DEFAULT_ALLOWED_MIME_PREFIXES: &[&str] = &[
     "text/plain",
 ];
 
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaUploadCreateRequest {
     pub user_id: Uuid,
@@ -143,7 +145,7 @@ impl From<MediaAssetError> for MediaUploadError {
 }
 
 fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static str> {
-    if content_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if is_png_image_header(content_bytes) {
         return Some("image/png");
     }
     if content_bytes.starts_with(b"\xff\xd8\xff") {
@@ -183,6 +185,12 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
         return Some("audio/flac");
     }
     None
+}
+
+fn is_png_image_header(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 24
+        && content_bytes.starts_with(PNG_SIGNATURE)
+        && &content_bytes[12..16] == b"IHDR"
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
@@ -360,10 +368,7 @@ pub fn resolve_media_upload_public_route_mime_type(
 }
 
 fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)> {
-    if content_bytes.len() >= 24
-        && content_bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        && &content_bytes[12..16] == b"IHDR"
-    {
+    if is_png_image_header(content_bytes) {
         let width = u32::from_be_bytes(content_bytes[16..20].try_into().ok()?);
         let height = u32::from_be_bytes(content_bytes[20..24].try_into().ok()?);
         return i32::try_from(width).ok().zip(i32::try_from(height).ok());
@@ -772,7 +777,7 @@ mod tests {
     use uuid::Uuid;
 
     fn valid_request() -> MediaUploadCreateRequest {
-        let content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        let content_bytes = png_bytes_with_dimensions(1, 2);
         MediaUploadCreateRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
             filename: "photo.png".to_string(),
@@ -784,7 +789,7 @@ mod tests {
                 "video/".to_string(),
                 "audio/".to_string(),
             ],
-            file_size: 8,
+            file_size: content_bytes.len() as i64,
             checksum: compute_media_upload_sha256_hex(&content_bytes),
             width: Some(1),
             height: Some(2),
@@ -920,6 +925,7 @@ mod tests {
     #[test]
     fn public_route_prepare_computes_checksum_when_client_omits_it() {
         let request = valid_request();
+        let expected_checksum = compute_media_upload_sha256_hex(&request.content_bytes);
         let response = materialize_media_upload_public_route_prepare(
             &super::MediaUploadPublicRoutePrepareRequest {
                 user_id: request.user_id,
@@ -935,10 +941,7 @@ mod tests {
         )
         .expect("prepare should compute checksum from content bytes");
 
-        assert_eq!(
-            response.upload_request.checksum,
-            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
-        );
+        assert_eq!(response.upload_request.checksum, expected_checksum);
     }
 
     #[test]
@@ -1067,7 +1070,7 @@ mod tests {
             .expect("request should be valid");
 
         assert_eq!(asset.filename, "photo.png");
-        assert_eq!(asset.file_size, 8);
+        assert_eq!(asset.file_size, valid_request().file_size);
     }
 
     #[test]
@@ -1101,7 +1104,7 @@ mod tests {
             validate_media_upload_create_request(&request).expect("checksum should normalize");
         assert_eq!(
             asset.checksum,
-            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+            compute_media_upload_sha256_hex(&request.content_bytes)
         );
     }
 
@@ -1156,6 +1159,21 @@ mod tests {
         refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request).expect("matching png should pass");
+    }
+
+    #[test]
+    fn rejects_png_signature_without_ihdr_when_claimed_as_png() {
+        let mut request = valid_request();
+        request.content_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x04IDAT".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("png magic without IHDR should not satisfy declared png");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]
@@ -1702,7 +1720,7 @@ mod tests {
             "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
             "image/png",
             &valid_request().allowed_mime_prefixes,
-            b"\x89PNG\r\n\x1a\n",
+            &png_bytes_with_dimensions(1, 2),
         )
         .expect("public route candidate should pass");
     }
@@ -1735,7 +1753,7 @@ mod tests {
             "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png",
             "image/png",
             &valid_request().allowed_mime_prefixes,
-            b"\x89PNG\r\n\x1a\n",
+            &png_bytes_with_dimensions(1, 2),
         )
         .expect_err("cross-user path should fail");
 
