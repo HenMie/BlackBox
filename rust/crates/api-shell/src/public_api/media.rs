@@ -467,6 +467,7 @@ mod tests {
         let mut content_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         content_bytes.extend_from_slice(&width.to_be_bytes());
         content_bytes.extend_from_slice(&height.to_be_bytes());
+        content_bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
         content_bytes
     }
 
@@ -744,7 +745,11 @@ mod tests {
 
     #[tokio::test]
     async fn upload_file_resolves_detected_mime_before_db_pool() {
-        let request = multipart_request(Some("photo.png"), "image/jpeg", b"\x89PNG\r\n\x1a\n");
+        let request = multipart_request(
+            Some("photo.png"),
+            "image/jpeg",
+            &png_bytes_with_dimensions(1, 2),
+        );
         let err = upload_file(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),
