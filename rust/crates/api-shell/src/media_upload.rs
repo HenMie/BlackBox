@@ -185,9 +185,19 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
 }
 
 fn is_png_image_header(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 24
-        && content_bytes.starts_with(PNG_SIGNATURE)
-        && &content_bytes[12..16] == b"IHDR"
+    if content_bytes.len() < 24
+        || !content_bytes.starts_with(PNG_SIGNATURE)
+        || &content_bytes[12..16] != b"IHDR"
+    {
+        return false;
+    }
+    let ihdr_chunk_size = u32::from_be_bytes([
+        content_bytes[8],
+        content_bytes[9],
+        content_bytes[10],
+        content_bytes[11],
+    ]);
+    ihdr_chunk_size == 13
 }
 
 fn is_jpeg_image_header(content_bytes: &[u8]) -> bool {
@@ -1374,6 +1384,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("png magic without IHDR should not satisfy declared png");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_png_ihdr_with_wrong_chunk_size_when_claimed_as_png() {
+        let mut request = valid_request();
+        request.content_bytes =
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\x04IHDR\x00\x00\x00\x01\x00\x00\x00\x02".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("png IHDR with non-13 chunk size should not satisfy declared png");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
