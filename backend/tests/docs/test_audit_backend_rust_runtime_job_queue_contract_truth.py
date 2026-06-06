@@ -865,6 +865,40 @@ def test_candidate_write_missing_artifact_deadline_zrem_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_missing_artifact_expired_requeue_script_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT",
+            "ARTIFACT_EXPIRED_PROCESSING_REQUEUE_REMOVED",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_artifact_worker_requeue_loop_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "requeue_one_expired_backup_processing_payload",
+            "backup_processing_requeue_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (

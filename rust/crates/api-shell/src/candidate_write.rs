@@ -741,6 +741,19 @@ end
 redis.call("ZREM", KEYS[2], ARGV[1])
 return removed
 "#;
+const REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT: &str = r#"
+local expired = redis.call("ZRANGEBYSCORE", KEYS[3], "-inf", ARGV[1], "LIMIT", 0, 1)[1]
+if not expired then
+    return nil
+end
+local removed = redis.call("LREM", KEYS[1], 1, expired)
+redis.call("ZREM", KEYS[3], expired)
+if removed == 0 then
+    return nil
+end
+redis.call("LPUSH", KEYS[2], expired)
+return expired
+"#;
 const PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
@@ -4284,6 +4297,24 @@ async fn ack_artifact_worker_lease<T>(
     Ok(())
 }
 
+async fn requeue_one_expired_artifact_worker_processing_payload(
+    client: &redis::Client,
+    queue_name: &str,
+    processing_queue_name: &str,
+    processing_deadline_set_name: &str,
+) -> Result<Option<String>, CandidateWriteError> {
+    let now_epoch_ms = Utc::now().timestamp_millis();
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let requeued: Option<String> = redis::Script::new(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT)
+        .key(processing_queue_name)
+        .key(queue_name)
+        .key(processing_deadline_set_name)
+        .arg(now_epoch_ms)
+        .invoke_async(&mut conn)
+        .await?;
+    Ok(requeued)
+}
+
 async fn handle_artifact_worker_failure<T>(
     client: &redis::Client,
     queue_name: &str,
@@ -4447,6 +4478,18 @@ impl RedisExportWorkerQueue {
         .await
     }
 
+    async fn requeue_one_expired_export_processing_payload(
+        &self,
+    ) -> Result<Option<String>, CandidateWriteError> {
+        requeue_one_expired_artifact_worker_processing_payload(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+        )
+        .await
+    }
+
     async fn dead_letter_invalid_export(
         &self,
         lease: InvalidArtifactWorkerLease,
@@ -4521,6 +4564,18 @@ impl RedisBackupWorkerQueue {
         .await
     }
 
+    async fn requeue_one_expired_backup_processing_payload(
+        &self,
+    ) -> Result<Option<String>, CandidateWriteError> {
+        requeue_one_expired_artifact_worker_processing_payload(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
+        )
+        .await
+    }
+
     async fn dead_letter_invalid_backup(
         &self,
         lease: InvalidArtifactWorkerLease,
@@ -4591,6 +4646,18 @@ impl RedisRestoreWorkerQueue {
             &self.processing_deadline_set_name,
             RESTORE_EXECUTE_TASK_NAME,
             "restore",
+        )
+        .await
+    }
+
+    async fn requeue_one_expired_restore_processing_payload(
+        &self,
+    ) -> Result<Option<String>, CandidateWriteError> {
+        requeue_one_expired_artifact_worker_processing_payload(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.processing_deadline_set_name,
         )
         .await
     }
@@ -6909,6 +6976,9 @@ pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisBackupWorkerQueue::new(&config.redis_url, config.backup_queue_name.clone())?;
 
     loop {
+        let _ = queue
+            .requeue_one_expired_backup_processing_payload()
+            .await?;
         let lease = match queue.dequeue_backup().await? {
             ArtifactWorkerDequeue::Lease(lease) => lease,
             ArtifactWorkerDequeue::Invalid(lease) => {
@@ -6932,6 +7002,9 @@ pub async fn run_restore_worker(config: &CandidateWriteConfig) -> Result<(), Can
     let queue = RedisRestoreWorkerQueue::new(&config.redis_url, config.restore_queue_name.clone())?;
 
     loop {
+        let _ = queue
+            .requeue_one_expired_restore_processing_payload()
+            .await?;
         let lease = match queue.dequeue_restore().await? {
             ArtifactWorkerDequeue::Lease(lease) => lease,
             ArtifactWorkerDequeue::Invalid(lease) => {
@@ -6977,6 +7050,9 @@ pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisExportWorkerQueue::new(&config.redis_url, config.export_queue_name.clone())?;
 
     loop {
+        let _ = queue
+            .requeue_one_expired_export_processing_payload()
+            .await?;
         let lease = match queue.dequeue_export().await? {
             ArtifactWorkerDequeue::Lease(lease) => lease,
             ArtifactWorkerDequeue::Invalid(lease) => {
@@ -8897,6 +8973,15 @@ mod tests {
         assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("ZREM"));
         assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("KEYS[3]"));
         assert!(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT.contains("LPUSH"));
+    }
+
+    #[test]
+    fn artifact_worker_expired_requeue_script_uses_deadline_index() {
+        assert!(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT.contains("ZRANGEBYSCORE"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT.contains("LREM"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT.contains("ZREM"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT.contains("LPUSH"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_ARTIFACT_SCRIPT.contains("ARGV[1]"));
     }
 
     #[test]

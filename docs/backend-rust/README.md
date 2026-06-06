@@ -1841,7 +1841,8 @@ work:
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
    export/backup/restore artifact workers now have Rust candidate
    retry/dead-letter queue materialization plus processing-deadline lease-index
-   materialization/cleanup, and error-log cleanup now has Rust candidate
+   materialization/cleanup and one-expired-payload pre-claim requeue, and
+   error-log cleanup now has Rust candidate
    retry/dead-letter queue materialization; worker owner-flip guard is Phase 2
    prep only and requires Rust worker readiness, reliable queue or
    visibility-timeout readiness, retry/dead-letter policy, Python old-consumer

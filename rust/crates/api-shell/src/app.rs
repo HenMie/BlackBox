@@ -4453,7 +4453,7 @@ mod tests {
         assert_eq!(restore_artifact.idempotency_key, "job_id + filename");
         assert_eq!(
             restore_artifact.visibility_timeout,
-            "Redis BRPOPLPUSH claims into rust-restore-artifact-processing and writes a 300000 ms lease deadline into rust-restore-artifact-processing-deadline; successful execution removes the processing payload and clears the processing-deadline index; failed candidate envelopes are removed from processing, cleared from processing-deadline, and then retried/dead-lettered; malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata and clear the processing-deadline index"
+            "Redis BRPOPLPUSH claims into rust-restore-artifact-processing and writes a 300000 ms lease deadline into rust-restore-artifact-processing-deadline; successful execution removes the processing payload and clears the processing-deadline index; failed candidate envelopes are removed from processing, cleared from processing-deadline, and then retried/dead-lettered; malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata and clear the processing-deadline index; expired processing-deadline entries move one processing payload back to rust-restore-artifact per worker-loop iteration before the next blocking claim"
         );
         assert_eq!(
             restore_artifact.dead_letter,
