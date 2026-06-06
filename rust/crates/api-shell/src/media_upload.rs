@@ -169,7 +169,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_adts_aac_header(content_bytes) {
         return Some("audio/aac");
     }
-    if content_bytes.starts_with(b"ID3") || is_mpeg_audio_frame_header(content_bytes) {
+    if is_id3v2_header(content_bytes) || is_mpeg_audio_frame_header(content_bytes) {
         return Some("audio/mpeg");
     }
     if content_bytes.len() >= 12
@@ -216,6 +216,25 @@ fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
         .first()
         .zip(content_bytes.get(1))
         .is_some_and(|(first, second)| *first == 0xff && (*second & 0xf6) == 0xf0)
+}
+
+fn is_id3v2_header(content_bytes: &[u8]) -> bool {
+    if content_bytes.len() < 10 || !content_bytes.starts_with(b"ID3") {
+        return false;
+    }
+    let major_version = content_bytes[3];
+    let revision = content_bytes[4];
+    let size_bytes = &content_bytes[6..10];
+    if !(2..=4).contains(&major_version)
+        || revision == 0xff
+        || !size_bytes.iter().all(|byte| byte & 0x80 == 0)
+    {
+        return false;
+    }
+    let tag_size = size_bytes
+        .iter()
+        .fold(0usize, |size, byte| (size << 7) | usize::from(*byte));
+    content_bytes.len() >= 10 + tag_size
 }
 
 fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
@@ -1471,7 +1490,10 @@ mod tests {
                 "video/webm",
                 b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec(),
             ),
-            ("audio/mpeg", b"ID3tag-data".to_vec()),
+            (
+                "audio/mpeg",
+                b"ID3\x04\x00\x00\x00\x00\x00\x04TAG!".to_vec(),
+            ),
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
             ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
             ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
@@ -1565,6 +1587,22 @@ mod tests {
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: audio/aac"
+        );
+    }
+
+    #[test]
+    fn rejects_id3_capture_pattern_without_v2_header_when_claimed_as_mpeg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/mpeg".to_string();
+        request.content_bytes = b"ID3".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("id3 capture pattern without v2 header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
         );
     }
 
