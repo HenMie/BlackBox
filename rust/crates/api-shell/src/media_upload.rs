@@ -228,6 +228,42 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
     )
 }
 
+fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)> {
+    if content_bytes.len() >= 24
+        && content_bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && &content_bytes[12..16] == b"IHDR"
+    {
+        let width = u32::from_be_bytes(content_bytes[16..20].try_into().ok()?);
+        let height = u32::from_be_bytes(content_bytes[20..24].try_into().ok()?);
+        return i32::try_from(width).ok().zip(i32::try_from(height).ok());
+    }
+    if content_bytes.len() >= 10
+        && (content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a"))
+    {
+        let width = u16::from_le_bytes(content_bytes[6..8].try_into().ok()?);
+        let height = u16::from_le_bytes(content_bytes[8..10].try_into().ok()?);
+        return Some((i32::from(width), i32::from(height)));
+    }
+    None
+}
+
+fn validate_detected_image_dimensions(
+    declared_width: Option<i32>,
+    declared_height: Option<i32>,
+    content_bytes: &[u8],
+) -> Result<(), MediaUploadError> {
+    let Some((detected_width, detected_height)) = detect_image_dimensions_from_bytes(content_bytes)
+    else {
+        return Ok(());
+    };
+    if declared_width != Some(detected_width) || declared_height != Some(detected_height) {
+        return Err(MediaUploadError::InvalidInput(
+            "image dimensions must match content_bytes".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn resolve_allowed_mime_prefixes(allowed_mime_prefixes: &[String]) -> Vec<String> {
     if allowed_mime_prefixes.is_empty() {
         DEFAULT_ALLOWED_MIME_PREFIXES
@@ -346,6 +382,7 @@ pub fn validate_media_upload_create_request(
         &request.allowed_mime_prefixes,
         &request.content_bytes,
     )?;
+    validate_detected_image_dimensions(request.width, request.height, &request.content_bytes)?;
     validate_media_upload_filename_matches_storage_path(&request.filename, &request.storage_path)?;
 
     let asset_request = MediaAssetCreateRequest {
@@ -488,6 +525,20 @@ mod tests {
         request.checksum = compute_media_upload_sha256_hex(&request.content_bytes);
     }
 
+    fn png_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
+        let mut content_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        content_bytes.extend_from_slice(&width.to_be_bytes());
+        content_bytes.extend_from_slice(&height.to_be_bytes());
+        content_bytes
+    }
+
+    fn gif_bytes_with_dimensions(width: u16, height: u16) -> Vec<u8> {
+        let mut content_bytes = b"GIF89a".to_vec();
+        content_bytes.extend_from_slice(&width.to_le_bytes());
+        content_bytes.extend_from_slice(&height.to_le_bytes());
+        content_bytes
+    }
+
     fn valid_delete_request() -> MediaUploadDeleteRequest {
         MediaUploadDeleteRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
@@ -609,11 +660,55 @@ mod tests {
     #[test]
     fn accepts_matching_png_signature() {
         let mut request = valid_request();
-        request.content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        request.content_bytes = png_bytes_with_dimensions(1, 2);
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request).expect("matching png should pass");
+    }
+
+    #[test]
+    fn accepts_detected_png_dimensions_before_composite_write() {
+        let mut request = valid_request();
+        request.content_bytes = png_bytes_with_dimensions(3, 4);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(3);
+        request.height = Some(4);
+        refresh_checksum(&mut request);
+
+        let asset = validate_media_upload_create_request(&request)
+            .expect("matching dimensions should pass");
+        assert_eq!(asset.width, Some(3));
+        assert_eq!(asset.height, Some(4));
+    }
+
+    #[test]
+    fn rejects_detected_png_dimension_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.content_bytes = png_bytes_with_dimensions(3, 4);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(1);
+        request.height = Some(2);
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("dimension drift should fail before file or db write");
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
+    }
+
+    #[test]
+    fn rejects_detected_gif_dimension_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.mime_type = "image/gif".to_string();
+        request.content_bytes = gif_bytes_with_dimensions(5, 6);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(5);
+        request.height = Some(99);
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("gif dimension drift should fail before file or db write");
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
     }
 
     #[test]
