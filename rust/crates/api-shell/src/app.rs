@@ -4419,7 +4419,7 @@ mod tests {
         assert_eq!(restore_artifact.idempotency_key, "job_id + filename");
         assert_eq!(
             restore_artifact.visibility_timeout,
-            "Redis BRPOPLPUSH moves the item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, and failed candidate envelopes are removed from processing before retry/dead-letter LPUSH"
+            "Redis BRPOPLPUSH moves the item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata"
         );
         assert_eq!(
             restore_artifact.dead_letter,

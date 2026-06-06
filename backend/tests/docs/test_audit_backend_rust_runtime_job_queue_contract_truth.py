@@ -818,6 +818,22 @@ def test_candidate_write_missing_python_restore_taskiq_payload_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_missing_invalid_processing_payload_dead_letter_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "InvalidArtifactWorkerDeadLetter", "RemovedArtifactWorkerDeadLetter"
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (
