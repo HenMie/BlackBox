@@ -164,7 +164,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if let Some(mp4_mime_type) = detect_mp4_family_mime_type(content_bytes) {
         return Some(mp4_mime_type);
     }
-    if content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+    if is_webm_container_header(content_bytes) {
         return Some("video/webm");
     }
     if is_adts_aac_header(content_bytes) {
@@ -212,6 +212,16 @@ fn is_mp4_video_brand(brand: &[u8]) -> bool {
         brand,
         b"mp41" | b"mp42" | b"isom" | b"iso2" | b"avc1" | b"M4V "
     )
+}
+
+fn is_webm_container_header(content_bytes: &[u8]) -> bool {
+    if !content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+        return false;
+    }
+    let scan_len = content_bytes.len().min(512);
+    content_bytes[..scan_len]
+        .windows(7)
+        .any(|window| window == b"\x42\x82\x84webm")
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -1318,7 +1328,7 @@ mod tests {
             ("video/mp4", b"\x00\x00\x00\x18ftypmp42".to_vec()),
             (
                 "video/webm",
-                b"\x1A\x45\xDF\xA3\x00\x00\x00\x00\x00\x00\x00\x00".to_vec(),
+                b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec(),
             ),
             ("audio/mpeg", b"ID3tag-data".to_vec()),
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
@@ -1351,6 +1361,18 @@ mod tests {
             validate_media_upload_create_request(&request)
                 .expect("known mp4 video container brand should pass");
         }
+    }
+
+    #[test]
+    fn accepts_matching_webm_container_doctype_signature() {
+        let mut request = valid_request();
+        request.mime_type = "video/webm".to_string();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        validate_media_upload_create_request(&request)
+            .expect("webm EBML DocType should pass for webm");
     }
 
     #[test]
@@ -1574,6 +1596,38 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown ftyp brand should not pass as mp4 video");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_ebml_header_without_webm_doctype_when_claimed_as_webm() {
+        let mut request = valid_request();
+        request.mime_type = "video/webm".to_string();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x86\x81\x01".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("generic EBML header should not pass as webm");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_matroska_ebml_header_when_claimed_as_webm() {
+        let mut request = valid_request();
+        request.mime_type = "video/webm".to_string();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x82\x88matroska".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("matroska EBML DocType should not pass as webm");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
