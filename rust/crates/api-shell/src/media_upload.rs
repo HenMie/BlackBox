@@ -172,10 +172,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_id3v2_header(content_bytes) || is_mpeg_audio_frame_header(content_bytes) {
         return Some("audio/mpeg");
     }
-    if content_bytes.len() >= 12
-        && content_bytes.starts_with(b"RIFF")
-        && &content_bytes[8..12] == b"WAVE"
-    {
+    if is_wav_fmt_chunk_header(content_bytes) {
         return Some("audio/wav");
     }
     if is_ogg_page_header(content_bytes) {
@@ -235,6 +232,23 @@ fn is_id3v2_header(content_bytes: &[u8]) -> bool {
         .iter()
         .fold(0usize, |size, byte| (size << 7) | usize::from(*byte));
     content_bytes.len() >= 10 + tag_size
+}
+
+fn is_wav_fmt_chunk_header(content_bytes: &[u8]) -> bool {
+    if content_bytes.len() < 20
+        || !content_bytes.starts_with(b"RIFF")
+        || &content_bytes[8..12] != b"WAVE"
+        || &content_bytes[12..16] != b"fmt "
+    {
+        return false;
+    }
+    let chunk_size = u32::from_le_bytes([
+        content_bytes[16],
+        content_bytes[17],
+        content_bytes[18],
+        content_bytes[19],
+    ]) as usize;
+    chunk_size >= 16 && content_bytes.len() >= 20 + chunk_size
 }
 
 fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
@@ -883,6 +897,17 @@ mod tests {
         content_bytes
     }
 
+    fn minimal_wav_fmt_chunk_bytes() -> Vec<u8> {
+        let mut content_bytes = b"RIFF\x1c\x00\x00\x00WAVEfmt \x10\x00\x00\x00".to_vec();
+        content_bytes.extend_from_slice(&1_u16.to_le_bytes());
+        content_bytes.extend_from_slice(&1_u16.to_le_bytes());
+        content_bytes.extend_from_slice(&8_000_u32.to_le_bytes());
+        content_bytes.extend_from_slice(&16_000_u32.to_le_bytes());
+        content_bytes.extend_from_slice(&2_u16.to_le_bytes());
+        content_bytes.extend_from_slice(&16_u16.to_le_bytes());
+        content_bytes
+    }
+
     fn webp_vp8x_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
         let mut payload = vec![0; 10];
         let stored_width = width.checked_sub(1).expect("width must be positive");
@@ -1494,7 +1519,7 @@ mod tests {
                 "audio/mpeg",
                 b"ID3\x04\x00\x00\x00\x00\x00\x04TAG!".to_vec(),
             ),
-            ("audio/wav", b"RIFF0000WAVE".to_vec()),
+            ("audio/wav", minimal_wav_fmt_chunk_bytes()),
             ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
             ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
             (
@@ -1542,7 +1567,7 @@ mod tests {
     fn accepts_audio_wav_alias_for_wav_signature() {
         let mut request = valid_request();
         request.mime_type = "audio/x-wav".to_string();
-        request.content_bytes = b"RIFF0000WAVE".to_vec();
+        request.content_bytes = minimal_wav_fmt_chunk_bytes();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1600,6 +1625,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("id3 capture pattern without v2 header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_wav_riff_wave_header_without_fmt_chunk_when_claimed_as_wav() {
+        let mut request = valid_request();
+        request.mime_type = "audio/wav".to_string();
+        request.content_bytes = b"RIFF0000WAVE".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("wav RIFF/WAVE header without fmt chunk should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
