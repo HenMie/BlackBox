@@ -157,7 +157,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_webp_container_header(content_bytes) {
         return Some("image/webp");
     }
-    if content_bytes.starts_with(b"%PDF-") {
+    if is_pdf_file_header(content_bytes) {
         return Some("application/pdf");
     }
     if let Some(mp4_mime_type) = detect_mp4_family_mime_type(content_bytes) {
@@ -201,6 +201,14 @@ fn is_jpeg_image_header(content_bytes: &[u8]) -> bool {
 fn is_gif_image_header(content_bytes: &[u8]) -> bool {
     content_bytes.len() >= 10
         && (content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a"))
+}
+
+fn is_pdf_file_header(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 8
+        && content_bytes.starts_with(b"%PDF-")
+        && content_bytes[5].is_ascii_digit()
+        && content_bytes[6] == b'.'
+        && content_bytes[7].is_ascii_digit()
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
@@ -1273,6 +1281,27 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("gif signature without logical screen descriptor should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_pdf_signature_without_version_header_when_claimed_as_pdf() {
+        let mut request = valid_request();
+        request.filename = "document.pdf".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_document.pdf"
+                .to_string();
+        request.mime_type = "application/pdf".to_string();
+        request.allowed_mime_prefixes = vec!["application/pdf".to_string()];
+        request.content_bytes = b"%PDF-".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("pdf signature without version header should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
