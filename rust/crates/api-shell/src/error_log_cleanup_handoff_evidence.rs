@@ -235,6 +235,30 @@ mod tests {
     }
 
     #[test]
+    fn error_log_cleanup_handoff_blocks_outstanding_processing_deadline_leases() {
+        let mut input = ready_input();
+        input.queue_drain_observation.rust_processing_deadline_depth = 1;
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .iter()
+                .all(|evidence| *evidence != "Python old-consumer shutdown proof is missing")
+        );
+    }
+
+    #[test]
     fn error_log_cleanup_handoff_allows_only_complete_domain_evidence() {
         let decision = evaluate_error_log_cleanup_handoff_evidence(ready_input());
 

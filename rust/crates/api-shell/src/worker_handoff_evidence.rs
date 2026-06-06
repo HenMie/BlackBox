@@ -177,6 +177,29 @@ mod tests {
     }
 
     #[test]
+    fn worker_handoff_evidence_blocks_outstanding_processing_deadline_leases() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.queue_drain_observation.rust_processing_deadline_depth = 1;
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .iter()
+                .all(|evidence| *evidence != "Python old-consumer shutdown proof is missing")
+        );
+    }
+
+    #[test]
     fn worker_handoff_evidence_blocks_dual_consumer_windows() {
         let mut input = ready_input("export_artifact_execute");
         input.no_dual_consumer_observation.python_consumer_stopped = false;
