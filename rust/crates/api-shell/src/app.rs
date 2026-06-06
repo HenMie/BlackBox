@@ -11566,7 +11566,7 @@ mod tests {
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
             "file_size": 8,
-            "checksum": "abc123",
+            "checksum": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
             "width": 1,
             "height": 2,
             "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
@@ -11592,6 +11592,44 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_upload_create_checksum_mismatch_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
+            "mime_type": "image/png",
+            "allowed_mime_prefixes": ["image/"],
+            "file_size": 8,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "checksum must match content_bytes sha256");
     }
 
     #[tokio::test]

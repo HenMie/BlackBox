@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::media_asset::{
@@ -238,6 +239,29 @@ fn resolve_allowed_mime_prefixes(allowed_mime_prefixes: &[String]) -> Vec<String
     }
 }
 
+fn compute_media_upload_sha256_hex(content_bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(content_bytes))
+}
+
+fn validate_media_upload_checksum(
+    declared_checksum: &str,
+    content_bytes: &[u8],
+) -> Result<String, MediaUploadError> {
+    let normalized_checksum = declared_checksum.trim().to_ascii_lowercase();
+    if normalized_checksum.is_empty() {
+        return Err(MediaUploadError::InvalidInput(
+            "checksum is required".to_string(),
+        ));
+    }
+    let computed_checksum = compute_media_upload_sha256_hex(content_bytes);
+    if normalized_checksum != computed_checksum {
+        return Err(MediaUploadError::InvalidInput(
+            "checksum must match content_bytes sha256".to_string(),
+        ));
+    }
+    Ok(computed_checksum)
+}
+
 pub fn validate_media_upload_public_route_candidate(
     user_id: Uuid,
     storage_path: &str,
@@ -306,6 +330,7 @@ pub fn validate_media_upload_create_request(
             "content_bytes length must match file_size".to_string(),
         ));
     }
+    let checksum = validate_media_upload_checksum(&request.checksum, &request.content_bytes)?;
     let effective_allowed_mime_prefixes =
         resolve_allowed_mime_prefixes(&request.allowed_mime_prefixes);
     if !media_mime_type_allowed(&request.mime_type, &effective_allowed_mime_prefixes) {
@@ -329,7 +354,7 @@ pub fn validate_media_upload_create_request(
         storage_path: request.storage_path.clone(),
         mime_type: request.mime_type.clone(),
         file_size: request.file_size,
-        checksum: request.checksum.clone(),
+        checksum,
         width: request.width,
         height: request.height,
     };
@@ -429,8 +454,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        MediaUploadCreateRequest, MediaUploadDeleteRequest, delete_media_upload,
-        materialize_media_upload_delete_after_asset_response,
+        MediaUploadCreateRequest, MediaUploadDeleteRequest, compute_media_upload_sha256_hex,
+        delete_media_upload, materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
@@ -439,6 +464,7 @@ mod tests {
     use uuid::Uuid;
 
     fn valid_request() -> MediaUploadCreateRequest {
+        let content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
         MediaUploadCreateRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
             filename: "photo.png".to_string(),
@@ -451,11 +477,15 @@ mod tests {
                 "audio/".to_string(),
             ],
             file_size: 8,
-            checksum: "abc123".to_string(),
+            checksum: compute_media_upload_sha256_hex(&content_bytes),
             width: Some(1),
             height: Some(2),
-            content_bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+            content_bytes,
         }
+    }
+
+    fn refresh_checksum(request: &mut MediaUploadCreateRequest) {
+        request.checksum = compute_media_upload_sha256_hex(&request.content_bytes);
     }
 
     fn valid_delete_request() -> MediaUploadDeleteRequest {
@@ -508,6 +538,32 @@ mod tests {
     }
 
     #[test]
+    fn rejects_checksum_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.checksum = "abc123".to_string();
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("checksum mismatch should fail before file or db write");
+        assert_eq!(error.message(), "checksum must match content_bytes sha256");
+    }
+
+    #[test]
+    fn normalizes_checksum_case_and_surrounding_whitespace_from_python_sha256() {
+        let mut request = valid_request();
+        request.checksum = format!(
+            "  {}  ",
+            compute_media_upload_sha256_hex(&request.content_bytes).to_ascii_uppercase()
+        );
+
+        let asset =
+            validate_media_upload_create_request(&request).expect("checksum should normalize");
+        assert_eq!(
+            asset.checksum,
+            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+        );
+    }
+
+    #[test]
     fn rejects_dangerous_filename_extension_before_composite_write() {
         let mut request = valid_request();
         request.filename = "some/path/evil.EXE".to_string();
@@ -523,6 +579,7 @@ mod tests {
         request.mime_type = "application/x-shellscript".to_string();
         request.content_bytes = b"shell payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("disallowed MIME prefix should fail before file or db write");
@@ -539,6 +596,7 @@ mod tests {
         request.mime_type = "application/x-shellscript".to_string();
         request.content_bytes = b"shell payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("empty allowed prefixes should still use the Rust default allowlist");
@@ -553,6 +611,7 @@ mod tests {
         let mut request = valid_request();
         request.content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
         request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request).expect("matching png should pass");
     }
@@ -572,6 +631,7 @@ mod tests {
             request.mime_type = mime_type.to_string();
             request.content_bytes = content_bytes;
             request.file_size = request.content_bytes.len() as i64;
+            refresh_checksum(&mut request);
 
             validate_media_upload_create_request(&request).expect("matching signature should pass");
         }
@@ -583,6 +643,7 @@ mod tests {
         request.mime_type = "audio/x-wav".to_string();
         request.content_bytes = b"RIFF0000WAVE".to_vec();
         request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request)
             .expect("wav alias should pass for wav signature");
@@ -595,6 +656,7 @@ mod tests {
             request.mime_type = mime_type.to_string();
             request.content_bytes = b"OggS\x00\x02candidate".to_vec();
             request.file_size = request.content_bytes.len() as i64;
+            refresh_checksum(&mut request);
 
             validate_media_upload_create_request(&request).expect("ogg signature should pass");
         }
@@ -606,6 +668,7 @@ mod tests {
         request.content_bytes = b"%PDF-1.7\n".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         request.mime_type = "image/png".to_string();
+        refresh_checksum(&mut request);
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("mismatched content signature should fail");
@@ -621,6 +684,7 @@ mod tests {
         request.content_bytes = b"not-a-png".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         request.mime_type = "image/png".to_string();
+        refresh_checksum(&mut request);
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown content signature for declared png should fail");
@@ -644,6 +708,7 @@ mod tests {
             request.content_bytes = b"unknown-media-payload".to_vec();
             request.file_size = request.content_bytes.len() as i64;
             request.mime_type = mime_type.to_string();
+            refresh_checksum(&mut request);
 
             let error = validate_media_upload_create_request(&request)
                 .expect_err("unknown signature for declared common video/audio should fail");
@@ -660,6 +725,7 @@ mod tests {
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         request.mime_type = "audio/flac".to_string();
+        refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request)
             .expect("uncovered mime type remains Python-libmagic gated before Rust");
