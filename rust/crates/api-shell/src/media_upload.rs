@@ -178,7 +178,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     {
         return Some("audio/wav");
     }
-    if content_bytes.starts_with(b"OggS") {
+    if is_ogg_page_header(content_bytes) {
         return Some("application/ogg");
     }
     if content_bytes.starts_with(b"fLaC") {
@@ -252,6 +252,13 @@ fn is_webp_container_header(content_bytes: &[u8]) -> bool {
         && content_bytes.starts_with(b"RIFF")
         && &content_bytes[8..12] == b"WEBP"
         && matches!(&content_bytes[12..16], b"VP8X" | b"VP8 " | b"VP8L")
+}
+
+fn is_ogg_page_header(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 27
+        && content_bytes.starts_with(b"OggS")
+        && content_bytes[4] == 0
+        && content_bytes.len() >= 27 + usize::from(content_bytes[26])
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -884,6 +891,15 @@ mod tests {
         payload[3] = ((stored_height >> 2) & 0xff) as u8;
         payload[4] = ((stored_height >> 10) & 0xff) as u8;
         riff_webp_chunk(b"VP8L", &payload)
+    }
+
+    fn minimal_ogg_page_bytes() -> Vec<u8> {
+        let mut content_bytes = b"OggS".to_vec();
+        content_bytes.push(0);
+        content_bytes.push(2);
+        content_bytes.extend_from_slice(&[0; 20]);
+        content_bytes.push(0);
+        content_bytes
     }
 
     fn valid_delete_request() -> MediaUploadDeleteRequest {
@@ -1585,12 +1601,28 @@ mod tests {
         for mime_type in ["audio/ogg", "video/ogg"] {
             let mut request = valid_request();
             request.mime_type = mime_type.to_string();
-            request.content_bytes = b"OggS\x00\x02candidate".to_vec();
+            request.content_bytes = minimal_ogg_page_bytes();
             request.file_size = request.content_bytes.len() as i64;
             refresh_checksum(&mut request);
 
             validate_media_upload_create_request(&request).expect("ogg signature should pass");
         }
+    }
+
+    #[test]
+    fn rejects_ogg_capture_pattern_without_page_header_when_claimed_as_ogg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/ogg".to_string();
+        request.content_bytes = b"OggS".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("ogg capture pattern without page header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]
@@ -1608,7 +1640,7 @@ mod tests {
     fn public_route_mime_resolution_preserves_declared_ogg_alias() {
         for declared in ["audio/ogg", "video/ogg"] {
             let resolved =
-                resolve_media_upload_public_route_mime_type(declared, b"OggS\x00\x02candidate")
+                resolve_media_upload_public_route_mime_type(declared, &minimal_ogg_page_bytes())
                     .expect("ogg alias should stay in allowed audio/video lane");
 
             assert_eq!(resolved, declared);
