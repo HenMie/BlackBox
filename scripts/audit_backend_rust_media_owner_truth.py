@@ -620,13 +620,14 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "manifest_keeps_media_python_mounted_with_candidate_helpers": (
             media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
             and media_row["Traffic mode"] == "production metadata-list exception with candidate_write internal helpers"
-            and "Rust metadata-list read plus candidate_write MediaAsset upload/delete helpers and list/lookup truth"
+            and "Rust metadata-list read plus direct upload sidecar and candidate_write MediaAsset upload/delete helpers and list/lookup truth"
             in media_row["DB write owner"]
-            and "Python public writes/file-serving/generated-image runtime" in media_row["DB write owner"]
+            and "Python production public writes/file-serving/generated-image runtime"
+            in media_row["DB write owner"]
             and media_row["Job emitter owner"] == "Python"
             and (
                 media_row["Storage / artifact owner"]
-                == "Python (Rust candidate_write file write/delete/visibility prep only; no storage handoff)"
+                == "Python (Rust direct upload sidecar and candidate_write file write/delete/visibility prep only; no storage handoff)"
             )
             and media_row["Rollback target"] == "Python"
             and _has_all(
@@ -641,10 +642,11 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
                 "rust/crates/api-shell/src/media_storage_path.rs",
                 "exact `GET/OPTIONS /api/v1/media` → `RUST_API_UPSTREAM` metadata-list exception",
                 "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
+                "direct sidecar POST `/api/v1/media/upload` multipart upload capability",
                 "GET `/api/v1/media/{media_id}` file-serving route registration with residual delete guard",
                 "rust/crates/api-shell/src/public_api/media.rs",
                 "rust/crates/api-shell/src/public_api/mod.rs",
-                "no Rust upload/delete/file-serving route owner",
+                "no Rust media upload/delete/file-serving production route owner",
             )
         ),
         "manifest_keeps_media_excluded_from_phase3": (
@@ -661,7 +663,7 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
     return {
         "media_route_family_row_keeps_shadow_noncutover_contract": (
             media_row["phase_f_batch"]
-            == "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving registration is live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
+            == "F-E/F-F media metadata-list exact exception; Rust sidecar upload and file-serving registrations are live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
             and _has_all(
                 media_row["phase_gate"],
                 "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
@@ -683,16 +685,16 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
             media_context,
             "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match",
             "/api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership",
+            "Python production public writes; Rust metadata-list read only; Rust direct upload sidecar and candidate media helpers remain below route-family ownership",
             "Python/generated-image pipeline",
             '"storage_artifact_owner": "Python"',
             "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM",
-            "no Rust media upload/delete/file-serving route owner",
-            "byte-level MIME/generated-image/storage handoff remains pending",
+            "no Rust media upload/delete/file-serving production route owner",
+            "direct Rust upload/file-serving route registrations with residual delete guard only",
         ),
         "media_route_family_row_keeps_route_complete_stop_line": _has_all(
             media_row["stop_line"],
-            "Media metadata-list hybrid is not upload/serve/delete route ownership",
+            "direct Rust upload/file-serving sidecar registrations are not gateway media upload/serve/delete route ownership",
             "unauthenticated /api/v1/media/{media_id} file-serving handoff",
             "generated-image storage",
             "storage/artifact handoff",

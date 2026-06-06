@@ -1,7 +1,7 @@
 use axum::{
     Json,
     body::Body,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State},
     http::{HeaderValue, StatusCode, header},
     response::Response,
 };
@@ -15,9 +15,14 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
 use crate::app::AppState;
+use crate::media_asset::MediaAssetError;
 use crate::media_storage_path::{
     MediaFileError, MediaFileVisibilityRequest, probe_media_file_visibility,
     resolve_existing_media_storage_path,
+};
+use crate::media_upload::{
+    MediaUploadCreateResponseContract, MediaUploadError, MediaUploadPublicRoutePrepareRequest,
+    create_media_upload, materialize_media_upload_public_route_prepare,
 };
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -116,9 +121,9 @@ fn response_from_row(row: MediaAssetRow) -> MediaAssetResponse {
 
 fn residual_ownership_guard() -> MediaResidualOwnershipGuard {
     MediaResidualOwnershipGuard {
-        detail: "Media upload/delete remain Python-owned for /api/v1/media; Rust file-serving capability is registered separately with a residual delete guard",
+        detail: "Media upload/delete remain Python-owned at the gateway for /api/v1/media; Rust direct sidecar upload and file-serving capabilities are registered below route-family handoff with a residual delete guard",
         current_owner: "python",
-        rust_route_scope: "guard-only for residual public media upload/delete and owner-evidence for Rust file-serving capability; no multipart parser ownership, public upload DB write ownership, public delete ownership, generated-image storage ownership, storage/artifact handoff, or route-family cutover",
+        rust_route_scope: "direct sidecar public media upload/file-serving capability plus residual public delete guard below gateway owner transfer; no nginx media upload route owner, public delete ownership, generated-image storage ownership, storage/artifact handoff, route-family cutover, broad /api cutover, or Python retirement",
         rollback_target: "DEFAULT_API_UPSTREAM / Python media router",
         required_gates: vec![
             "media upload route-owner transfer",
@@ -139,6 +144,24 @@ fn residual_ownership_guard() -> MediaResidualOwnershipGuard {
             "not broad public /api cutover",
             "not Python retirement",
         ],
+    }
+}
+
+fn map_media_upload_error(err: MediaUploadError) -> ApiError {
+    match err {
+        MediaUploadError::InvalidInput(message) => ApiError::unprocessable(message),
+        MediaUploadError::File(MediaFileError::InvalidStoragePath) => {
+            ApiError::unprocessable("Invalid storage path")
+        }
+        MediaUploadError::File(MediaFileError::RefusingToOverwriteExistingFile) => {
+            ApiError::unprocessable("Refusing to overwrite existing media file")
+        }
+        MediaUploadError::Asset(MediaAssetError::InvalidInput(message)) => {
+            ApiError::unprocessable(message)
+        }
+        err @ (MediaUploadError::File(MediaFileError::Io(_))
+        | MediaUploadError::Asset(MediaAssetError::Database(_))
+        | MediaUploadError::AssetWithRollbackFailure { .. }) => ApiError::internal(err.message()),
     }
 }
 
@@ -239,11 +262,128 @@ pub async fn serve_media_file(
     Ok(Response::from_parts(parts, Body::new(body)))
 }
 
-pub async fn upload_ownership_guard() -> (StatusCode, Json<MediaResidualOwnershipGuard>) {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(residual_ownership_guard()),
+fn max_upload_bytes(state: &AppState) -> Result<usize, ApiError> {
+    usize::try_from(state.max_upload_size_mb)
+        .ok()
+        .and_then(|mb| mb.checked_mul(1024 * 1024))
+        .ok_or_else(|| ApiError::internal("Failed to compute upload size limit"))
+}
+
+async fn parse_public_upload_multipart(
+    mut request: Request,
+    max_bytes: usize,
+) -> Result<Multipart, ApiError> {
+    DefaultBodyLimit::max(max_bytes).apply(&mut request);
+    Multipart::from_request(request, &())
+        .await
+        .map_err(|err| ApiError::bad_request(err.to_string()))
+}
+
+async fn read_public_upload_file(
+    mut multipart: Multipart,
+    max_bytes: usize,
+    max_upload_size_mb: u32,
+) -> Result<(String, String, Vec<u8>), ApiError> {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|err| ApiError::bad_request(err.body_text()))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+
+        let filename = field
+            .file_name()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| ApiError::bad_request("Filename is required"))?
+            .to_string();
+        let declared_mime_type = field
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let mut data = Vec::new();
+
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|err| ApiError::bad_request(err.body_text()))?
+        {
+            let new_len = data
+                .len()
+                .checked_add(chunk.len())
+                .ok_or_else(|| ApiError::internal("Failed to read upload file"))?;
+            if new_len > max_bytes {
+                return Err(ApiError {
+                    status: StatusCode::PAYLOAD_TOO_LARGE,
+                    detail: format!("File exceeds maximum size of {max_upload_size_mb}MB"),
+                });
+            }
+            data.extend_from_slice(&chunk);
+        }
+
+        if data.is_empty() {
+            return Err(ApiError::bad_request("Empty file"));
+        }
+
+        return Ok((filename, declared_mime_type, data));
+    }
+
+    Err(ApiError::bad_request("Filename is required"))
+}
+
+fn response_from_upload_contract(
+    response: MediaUploadCreateResponseContract,
+) -> MediaAssetResponse {
+    MediaAssetResponse {
+        id: response.asset.id,
+        created_at: response.asset.created_at,
+        filename: response.asset.filename,
+        mime_type: response.asset.mime_type,
+        file_size: response.asset.file_size,
+        checksum: response.asset.checksum,
+        width: response.asset.width,
+        height: response.asset.height,
+    }
+}
+
+pub async fn upload_file(
+    State(state): State<AppState>,
+    user: AuthUser,
+    request: Request,
+) -> Result<(StatusCode, Json<MediaAssetResponse>), ApiError> {
+    let max_bytes = max_upload_bytes(&state)?;
+    let multipart = parse_public_upload_multipart(request, max_bytes).await?;
+    let (filename, mime_type, content_bytes) =
+        read_public_upload_file(multipart, max_bytes, state.max_upload_size_mb).await?;
+    let prepare =
+        materialize_media_upload_public_route_prepare(&MediaUploadPublicRoutePrepareRequest {
+            user_id: user.id,
+            filename,
+            mime_type,
+            allowed_mime_prefixes: Vec::new(),
+            file_size: i64::try_from(content_bytes.len())
+                .map_err(|_| ApiError::bad_request("File exceeds maximum size"))?,
+            checksum: None,
+            width: None,
+            height: None,
+            content_bytes,
+        })
+        .map_err(map_media_upload_error)?;
+
+    let pool = db_pool(&state)?;
+    let upload_response = create_media_upload(
+        pool,
+        FsPath::new(&state.storage_path),
+        &prepare.upload_request,
     )
+    .await
+    .map_err(map_media_upload_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(response_from_upload_contract(upload_response)),
+    ))
 }
 
 pub async fn delete_ownership_guard(
@@ -259,7 +399,8 @@ pub async fn delete_ownership_guard(
 mod tests {
     use axum::{
         Json,
-        extract::{Path, State},
+        body::Body,
+        extract::{Path, Request, State},
         http::StatusCode,
     };
     use chrono::{DateTime, Utc};
@@ -267,9 +408,14 @@ mod tests {
 
     use super::{
         MediaAssetRow, delete_ownership_guard, list_media_assets, list_media_assets_query,
-        lookup_media_asset, lookup_media_asset_query, residual_ownership_guard, response_from_row,
-        serve_media_file, serve_media_file_query, upload_ownership_guard,
+        lookup_media_asset, lookup_media_asset_query, map_media_upload_error,
+        parse_public_upload_multipart, read_public_upload_file, residual_ownership_guard,
+        response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
+        upload_file,
     };
+    use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetError};
+    use crate::media_storage_path::MediaFileError;
+    use crate::media_upload::{MediaUploadCreateResponseContract, MediaUploadError};
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -288,6 +434,35 @@ mod tests {
 
     fn ts(value: &str) -> DateTime<Utc> {
         value.parse().expect("timestamp should parse")
+    }
+
+    fn multipart_request(filename: Option<&str>, mime_type: &str, content: &[u8]) -> Request {
+        let boundary = "media-boundary";
+        let filename_fragment = filename
+            .map(|value| format!("; filename=\"{value}\""))
+            .unwrap_or_default();
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"{filename_fragment}\r\nContent-Type: {mime_type}\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(content);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/media/upload")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .expect("request")
+    }
+
+    fn png_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
+        let mut content_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        content_bytes.extend_from_slice(&width.to_be_bytes());
+        content_bytes.extend_from_slice(&height.to_be_bytes());
+        content_bytes
     }
 
     #[test]
@@ -369,25 +544,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn media_residual_upload_guard_keeps_python_owner_visible() {
-        let (status, Json(guard)) = upload_ownership_guard().await;
-
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(guard, residual_ownership_guard());
-        assert_eq!(guard.current_owner, "python");
-        assert!(
-            guard
-                .rust_route_scope
-                .contains("no multipart parser ownership")
-        );
-        assert!(
-            guard
-                .non_claims
-                .contains(&"not storage/artifact ownership handoff")
-        );
-    }
-
-    #[tokio::test]
     async fn media_residual_delete_guard_keeps_python_owner_visible() {
         let (status, Json(guard)) = delete_ownership_guard(Path(
             Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
@@ -402,6 +558,64 @@ mod tests {
             guard
                 .non_claims
                 .contains(&"not media delete route ownership")
+        );
+    }
+
+    #[test]
+    fn media_upload_contract_response_matches_public_shape_without_storage_path() {
+        let response = response_from_upload_contract(MediaUploadCreateResponseContract {
+            asset: MediaAssetCreateResponseContract {
+                id: Uuid::parse_str("00000000-0000-0000-0000-000000000736")
+                    .expect("uuid should parse"),
+                user_id: sample_user().id,
+                filename: "photo.png".to_string(),
+                storage_path: "uploads/user/photo.png".to_string(),
+                mime_type: "image/png".to_string(),
+                file_size: 24,
+                checksum: "abc123".to_string(),
+                width: Some(1),
+                height: Some(2),
+                created_at: ts("2026-01-01T00:00:00Z"),
+            },
+            bytes_written: 24,
+            rollback_on_db_failure: true,
+        });
+
+        assert_eq!(response.filename, "photo.png");
+        assert_eq!(response.mime_type, "image/png");
+        assert_eq!(response.file_size, 24);
+        assert_eq!(response.width, Some(1));
+        assert_eq!(response.height, Some(2));
+    }
+
+    #[test]
+    fn media_upload_error_mapping_keeps_server_failures_internal() {
+        let validation = map_media_upload_error(MediaUploadError::InvalidInput(
+            "content_bytes are required".to_string(),
+        ));
+        assert_eq!(validation.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(validation.detail, "content_bytes are required");
+
+        let invalid_asset = map_media_upload_error(MediaUploadError::Asset(
+            MediaAssetError::InvalidInput("checksum is required".to_string()),
+        ));
+        assert_eq!(invalid_asset.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid_asset.detail, "checksum is required");
+
+        let file_failure = map_media_upload_error(MediaUploadError::File(MediaFileError::Io(
+            std::io::Error::other("disk unavailable"),
+        )));
+        assert_eq!(file_failure.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(file_failure.detail.contains("Media file operation failed"));
+
+        let database_failure = map_media_upload_error(MediaUploadError::Asset(
+            MediaAssetError::Database(sqlx::Error::PoolClosed),
+        ));
+        assert_eq!(database_failure.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            database_failure
+                .detail
+                .contains("Media asset operation failed")
         );
     }
 
@@ -447,5 +661,84 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn public_upload_multipart_rejects_missing_filename() {
+        let request = multipart_request(None, "image/png", &png_bytes_with_dimensions(1, 2));
+        let multipart = parse_public_upload_multipart(request, 1024)
+            .await
+            .expect("multipart should parse");
+        let err = read_public_upload_file(multipart, 1024, 50)
+            .await
+            .expect_err("missing filename should reject before DB/file writes");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(err.detail, "Filename is required");
+    }
+
+    #[tokio::test]
+    async fn public_upload_multipart_rejects_empty_file() {
+        let request = multipart_request(Some("photo.png"), "image/png", &[]);
+        let multipart = parse_public_upload_multipart(request, 1024)
+            .await
+            .expect("multipart should parse");
+        let err = read_public_upload_file(multipart, 1024, 50)
+            .await
+            .expect_err("empty upload should reject before DB/file writes");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(err.detail, "Empty file");
+    }
+
+    #[tokio::test]
+    async fn public_upload_multipart_rejects_oversize_file_before_materializing() {
+        let request = multipart_request(Some("photo.png"), "image/png", b"abc");
+        let multipart = parse_public_upload_multipart(request, 1024)
+            .await
+            .expect("multipart should parse");
+        let err = read_public_upload_file(multipart, 2, 1)
+            .await
+            .expect_err("oversize upload should reject before DB/file writes");
+
+        assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(err.detail, "File exceeds maximum size of 1MB");
+    }
+
+    #[tokio::test]
+    async fn upload_file_valid_multipart_reaches_db_pool_boundary_after_rust_prepare() {
+        let request = multipart_request(
+            Some("some/path/photo.png"),
+            "image/png",
+            &png_bytes_with_dimensions(1, 2),
+        );
+        let err = upload_file(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            request,
+        )
+        .await
+        .expect_err("valid public upload should reach db pool boundary without configured DB");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn upload_file_rejects_multipart_mime_signature_drift_before_db_pool() {
+        let request = multipart_request(Some("photo.png"), "image/jpeg", b"\x89PNG\r\n\x1a\n");
+        let err = upload_file(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            request,
+        )
+        .await
+        .expect_err("Rust public upload should reject byte/MIME drift before DB/file writes");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            err.detail,
+            "content_bytes do not match mime_type: image/png"
+        );
     }
 }

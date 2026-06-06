@@ -4811,7 +4811,7 @@ mod tests {
         assert!(media.traffic_owner.starts_with("hybrid"));
         assert_eq!(
             media.phase_f_batch,
-            "F-E/F-F media metadata-list exact exception; Rust sidecar file-serving registration is live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
+            "F-E/F-F media metadata-list exact exception; Rust sidecar upload and file-serving registrations are live with residual delete guard, while upload/delete remain Python-owned at the gateway boundary"
         );
         assert!(
             media
@@ -4820,9 +4820,9 @@ mod tests {
         );
         assert_eq!(media.python_router, "backend/app/routers/media.py");
         assert!(
-            media
-                .rust_public_surface
-                .contains("no Rust media upload/delete/file-serving route owner")
+            media.rust_public_surface.contains(
+                "direct Rust sidecar POST /api/v1/media/upload multipart upload capability"
+            )
         );
         assert_eq!(media.readiness_mode, "shadow");
         assert_eq!(
@@ -4851,11 +4851,11 @@ mod tests {
         );
         assert_eq!(
             media.db_owner,
-            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership"
+            "Python production public writes; Rust metadata-list read only; Rust direct upload sidecar and candidate media helpers remain below route-family ownership"
         );
         assert_eq!(
             media.db_write_owner,
-            "Python public writes; Rust metadata-list read only; Rust candidate media helpers remain below route-family ownership"
+            "Python production public writes; Rust metadata-list read only; Rust direct upload sidecar and candidate media helpers remain below route-family ownership"
         );
         assert_eq!(media.job_owner, "Python/generated-image pipeline");
         assert_eq!(media.job_emitter_owner, "Python/generated-image pipeline");
@@ -5577,6 +5577,44 @@ mod tests {
         );
     }
 
+    async fn assert_public_media_upload_route_reaches_db_after_rust_prepare() {
+        let boundary = "media-boundary";
+        let mut png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        png_bytes.extend_from_slice(&1_u32.to_be_bytes());
+        png_bytes.extend_from_slice(&2_u32.to_be_bytes());
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(&png_bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/media/upload")
+                    .header(
+                        "content-type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
     #[tokio::test]
     async fn router_registers_public_export_trigger_route() {
         assert_public_export_trigger_route_is_registered().await;
@@ -5875,58 +5913,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_media_residual_ownership_guard_routes() {
+    async fn router_registers_public_media_upload_sidecar_route() {
+        assert_public_media_upload_route_reaches_db_after_rust_prepare().await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_media_residual_delete_ownership_guard_route() {
         let media_id = "00000000-0000-0000-0000-000000000a01";
-        for (method, path) in [
-            (Method::POST, "/api/v1/media/upload".to_string()),
-            (Method::DELETE, format!("/api/v1/media/{media_id}")),
-        ] {
-            let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-            let response = app
-                .oneshot(
-                    axum::http::Request::builder()
-                        .method(method)
-                        .uri(path)
-                        .header("content-type", "application/json")
-                        .body(Body::empty())
-                        .expect("request"),
-                )
-                .await
-                .expect("response");
-            assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-            let bytes = to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes");
-            let json: Value = serde_json::from_slice(&bytes).expect("json body");
-            assert_eq!(
-                json,
-                serde_json::json!({
-                    "current_owner": "python",
-                    "detail": "Media upload/delete remain Python-owned for /api/v1/media; Rust file-serving capability is registered separately with a residual delete guard",
-                    "non_claims": [
-                        "not media upload route ownership",
-                        "not media delete route ownership",
-                        "not unauthenticated file-serving handoff",
-                        "not generated-image storage ownership transfer",
-                        "not storage/artifact ownership handoff",
-                        "not broad public /api cutover",
-                        "not Python retirement"
-                    ],
-                    "required_gates": [
-                        "media upload route-owner transfer",
-                        "media delete route-owner transfer",
-                        "unauthenticated file-serving handoff approval",
-                        "generated-image storage owner transfer",
-                        "storage/artifact owner transfer",
-                        "route-owner approval",
-                        "storage-migration approval",
-                        "shadow-review approval"
-                    ],
-                    "rollback_target": "DEFAULT_API_UPSTREAM / Python media router",
-                    "rust_route_scope": "guard-only for residual public media upload/delete and owner-evidence for Rust file-serving capability; no multipart parser ownership, public upload DB write ownership, public delete ownership, generated-image storage ownership, storage/artifact handoff, or route-family cutover"
-                })
-            );
-        }
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::DELETE)
+                    .uri(format!("/api/v1/media/{media_id}"))
+                    .header("content-type", "application/json")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "current_owner": "python",
+                "detail": "Media upload/delete remain Python-owned at the gateway for /api/v1/media; Rust direct sidecar upload and file-serving capabilities are registered below route-family handoff with a residual delete guard",
+                "non_claims": [
+                    "not media upload route ownership",
+                    "not media delete route ownership",
+                    "not unauthenticated file-serving handoff",
+                    "not generated-image storage ownership transfer",
+                    "not storage/artifact ownership handoff",
+                    "not broad public /api cutover",
+                    "not Python retirement"
+                ],
+                "required_gates": [
+                    "media upload route-owner transfer",
+                    "media delete route-owner transfer",
+                    "unauthenticated file-serving handoff approval",
+                    "generated-image storage owner transfer",
+                    "storage/artifact owner transfer",
+                    "route-owner approval",
+                    "storage-migration approval",
+                    "shadow-review approval"
+                ],
+                "rollback_target": "DEFAULT_API_UPSTREAM / Python media router",
+                "rust_route_scope": "direct sidecar public media upload/file-serving capability plus residual public delete guard below gateway owner transfer; no nginx media upload route owner, public delete ownership, generated-image storage ownership, storage/artifact handoff, route-family cutover, broad /api cutover, or Python retirement"
+            })
+        );
     }
 
     #[tokio::test]

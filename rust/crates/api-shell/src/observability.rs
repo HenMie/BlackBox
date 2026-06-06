@@ -1019,7 +1019,12 @@ mod tests {
         assert!(
             media
                 .stop_line
-                .contains("not upload/serve/delete route ownership")
+                .contains("not gateway media upload/serve/delete route ownership")
+        );
+        assert!(
+            media
+                .stop_line
+                .contains("direct Rust upload/file-serving sidecar registrations")
         );
     }
 
