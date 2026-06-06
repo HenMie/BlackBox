@@ -185,7 +185,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
 }
 
 fn is_png_image_header(content_bytes: &[u8]) -> bool {
-    if content_bytes.len() < 24
+    if content_bytes.len() < 33
         || !content_bytes.starts_with(PNG_SIGNATURE)
         || &content_bytes[12..16] != b"IHDR"
     {
@@ -998,6 +998,7 @@ mod tests {
         let mut content_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         content_bytes.extend_from_slice(&width.to_be_bytes());
         content_bytes.extend_from_slice(&height.to_be_bytes());
+        content_bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
         content_bytes
     }
 
@@ -1427,6 +1428,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("png IHDR with non-13 chunk size should not satisfy declared png");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_png_ihdr_without_data_tail_and_crc_when_claimed_as_png() {
+        let mut request = valid_request();
+        request.content_bytes =
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x02".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("png IHDR without full data tail and CRC should not satisfy declared png");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"

@@ -1862,3 +1862,41 @@ def test_public_media_route_missing_mime_resolver_regression_fails_audit():
 
     assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_png_ihdr_complete_boundary_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "content_bytes.len() < 33",
+            "content_bytes.len() < 24",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_png_ihdr_tail_and_crc_regression_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "rejects_png_ihdr_without_data_tail_and_crc_when_claimed_as_png",
+            "removed_png_ihdr_tail_and_crc_boundary_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False

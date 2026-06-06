@@ -5602,6 +5602,7 @@ mod tests {
         let mut png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         png_bytes.extend_from_slice(&1_u32.to_be_bytes());
         png_bytes.extend_from_slice(&2_u32.to_be_bytes());
+        png_bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n"
         )
@@ -11195,11 +11196,11 @@ mod tests {
             "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 24,
+            "file_size": 33,
             "checksum": "abc123",
             "width": 1,
             "height": 2,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2]
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2, 8, 2, 0, 0, 0, 0, 0, 0, 0]
         });
 
         let response = app
@@ -11232,8 +11233,8 @@ mod tests {
             "filename": "some/path/photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 24,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2]
+            "file_size": 33,
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2, 8, 2, 0, 0, 0, 0, 0, 0, 0]
         });
 
         let response = app
@@ -11269,7 +11270,7 @@ mod tests {
         assert_eq!(json["upload_request"]["mime_type"], "image/png");
         assert_eq!(
             json["upload_request"]["checksum"],
-            "967e258f1514a60e362e5df5bb1066fe1494fc2c8828c8d7d7e7f9f08e47e2c8"
+            "ac5b8090891e5a681e618a0c52fe66db81be8700e77a2cd18df18c3fc10d938b"
         );
         assert_eq!(json["upload_request"]["width"], 1);
         assert_eq!(json["upload_request"]["height"], 2);
@@ -11719,11 +11720,11 @@ mod tests {
             "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 24,
-            "checksum": "d91b6efe2868c8889edfc0c28731ac09c06e82722db279dedb7b83f1f3bf5229",
+            "file_size": 33,
+            "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
             "width": 3,
             "height": 4,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4]
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
         });
 
         let response = app
@@ -11757,11 +11758,11 @@ mod tests {
             "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png",
             "mime_type": "image/png",
             "allowed_mime_prefixes": ["image/"],
-            "file_size": 24,
-            "checksum": "d91b6efe2868c8889edfc0c28731ac09c06e82722db279dedb7b83f1f3bf5229",
+            "file_size": 33,
+            "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
             "width": 1,
             "height": 2,
-            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4]
+            "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
         });
 
         let response = app

@@ -127,7 +127,7 @@ def test_repo_media_owner_truth_audit_is_ready():
     assert "media/image owner-boundary truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
-    assert "PNG sized IHDR/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header plus laced payload/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC STREAMINFO block payload signatures" in summary["conclusion"]
+    assert "PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM DocType/Ogg page header plus laced payload/MP3 ID3v2/MPEG frame-length/AAC ADTS frame header/WAV fmt chunk/FLAC STREAMINFO block payload signatures" in summary["conclusion"]
     assert "direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
     assert summary["media_current"] == {
         "media_current_ready": False,
@@ -590,6 +590,44 @@ def test_missing_rust_upload_unknown_common_signature_guard_fails_audit():
         rust_media_upload=rust_media_upload.replace(
             "fn declared_mime_type_requires_known_signature(",
             "fn removed_declared_mime_type_requires_known_signature(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_png_ihdr_complete_boundary_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "content_bytes.len() < 33",
+            "content_bytes.len() < 24",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_rust_png_ihdr_tail_and_crc_regression_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "rejects_png_ihdr_without_data_tail_and_crc_when_claimed_as_png",
+            "removed_png_ihdr_tail_and_crc_boundary_regression",
             1,
         ),
     )
