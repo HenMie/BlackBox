@@ -1913,8 +1913,9 @@ work:
    scheduler owner transfer, **not** table-fill/all runtime migration, **not**
    storage/artifact ownership handoff, **not** production reliable-queue
    runtime integration, even though a Redis reliable-queue adapter candidate now
-   materializes ready/processing/dead-letter queue names plus RPOPLPUSH/LREM/LPUSH
-   claim/ack/retry/dead-letter plans below any production worker adoption, **not**
+   materializes ready/processing/dead-letter queue names plus
+   available_at_epoch_ms-gated Lua claim, LREM ack, and LPUSH
+   retry/dead-letter plans below any production worker adoption, **not**
    production scheduler lock integration,
    **not** worker owner transfer, **not** Python old-consumer shutdown proof,
    **not** queue-drain proof, **not** worker handoff evidence completion,

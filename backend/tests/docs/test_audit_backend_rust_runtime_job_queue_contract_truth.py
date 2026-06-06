@@ -856,8 +856,8 @@ def test_reliable_queue_redis_adapter_missing_claim_operation_fails_audit():
     summary = _summary(
         module,
         reliable_queue_redis_rs=reliable_queue_redis.replace(
-            'redis::cmd("RPOPLPUSH")',
-            'redis::cmd("RPOP")',
+            'redis.call("RPOPLPUSH"',
+            'redis.call("RPOP"',
             1,
         ),
     )

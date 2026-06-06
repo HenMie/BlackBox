@@ -110,7 +110,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 status_owner: "rust AsyncJob export closeout".to_string(),
                 idempotency_key: "job_id".to_string(),
                 retry_policy: "Rust candidate worker has 3-attempt message contract; live operational promotion still not proven".to_string(),
-                visibility_timeout: "Redis BRPOPLPUSH moves the item into rust-export-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-export-artifact-dead-letter with diagnostic metadata".to_string(),
+                visibility_timeout: "Redis availability-gated Lua claim peeks with LINDEX, checks available_at_epoch_ms, then RPOPLPUSHes the available item into rust-export-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-export-artifact-dead-letter with diagnostic metadata".to_string(),
                 dead_letter: "rust-export-artifact-dead-letter receives failed envelopes after 3 attempts; live storage/artifact handoff still not proven".to_string(),
                 rollback_target: "Python export_user_task".to_string(),
                 in_flight_rollback_policy: "drain: active Rust export job_id finishes through Rust closeout or fails/dead-letters before Python export_user_task rollback handles new export jobs".to_string(),
@@ -126,7 +126,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 status_owner: "rust AsyncJob backup closeout".to_string(),
                 idempotency_key: "job_id + target_date".to_string(),
                 retry_policy: "Rust candidate worker has 3-attempt message contract; live operational promotion still not proven".to_string(),
-                visibility_timeout: "Redis BRPOPLPUSH moves the item into rust-backup-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-backup-artifact-dead-letter with diagnostic metadata".to_string(),
+                visibility_timeout: "Redis availability-gated Lua claim peeks with LINDEX, checks available_at_epoch_ms, then RPOPLPUSHes the available item into rust-backup-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-backup-artifact-dead-letter with diagnostic metadata".to_string(),
                 dead_letter: "rust-backup-artifact-dead-letter receives failed envelopes after 3 attempts; backup cleanup-coupled handoff and live storage/artifact ownership still not proven".to_string(),
                 rollback_target: "Python backup_user_task / backup_cron_task".to_string(),
                 in_flight_rollback_policy: "drain: active Rust backup job_id/target_date finishes through Rust closeout or fails/dead-letters before Python backup rollback handles new backup jobs".to_string(),
@@ -158,7 +158,7 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 status_owner: "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue".to_string(),
                 idempotency_key: "job_id + filename".to_string(),
                 retry_policy: "Rust candidate worker has 3-attempt message contract; live restore owner promotion still not proven".to_string(),
-                visibility_timeout: "Redis BRPOPLPUSH moves the item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata".to_string(),
+                visibility_timeout: "Redis availability-gated Lua claim peeks with LINDEX, checks available_at_epoch_ms, then RPOPLPUSHes the available item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata".to_string(),
                 dead_letter: "rust-restore-artifact-dead-letter receives failed envelopes after 3 attempts; restore storage/artifact handoff and live rollback are still not proven".to_string(),
                 rollback_target: "Python restore_user_task and Python POST /api/v1/data/restore router".to_string(),
                 in_flight_rollback_policy: "drain: active Rust restore job_id finishes through Rust closeout or fails/dead-letters before Python restore_user_task rollback handles new restore jobs".to_string(),
@@ -272,11 +272,11 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 queue: "rust-reliable-queue-scaffold".to_string(),
                 task_name: "rust.reliable_queue.claim_ack_retry_dead_letter".to_string(),
                 producer_owner: "rust Redis reliable-queue adapter candidate only; not wired to production workers".to_string(),
-                consumer_owner: "rust Redis reliable-queue adapter candidate can RPOPLPUSH into a processing queue, remove processing entries with LREM on ack/failure, and LPUSH retry/dead-letter plans after failure removal; export/backup and maintenance cleanup still use bounded candidate retry/dead-letter queues while other workers use current Redis list/BRPOP queues".to_string(),
+                consumer_owner: "rust Redis reliable-queue adapter candidate can use an availability-gated Lua claim to RPOPLPUSH available messages into a processing queue, remove processing entries with LREM on ack/failure, and LPUSH retry/dead-letter plans after failure removal; export/backup and maintenance cleanup still use bounded candidate retry/dead-letter queues while other workers use current Redis list/BRPOP queues".to_string(),
                 status_owner: "n/a scaffold; no production AsyncJob mutation".to_string(),
                 idempotency_key: "required message field; validated before enqueue shape is accepted and preserved across Redis claim/retry plans".to_string(),
                 retry_policy: "pure Rust claim/failure disposition plus Redis adapter candidate supports retry until max_attempts then dead-letter".to_string(),
-                visibility_timeout: "pure Rust lease deadline model; Redis adapter candidate materializes ready/processing/dead-letter queue names and claim plans, but the generic reliable queue is not yet wired to all production queues".to_string(),
+                visibility_timeout: "pure Rust lease deadline model; Redis adapter candidate materializes ready/processing/dead-letter queue names plus available_at_epoch_ms-gated claim plans, but the generic reliable queue is not yet wired to all production queues".to_string(),
                 dead_letter: "pure Rust dead-letter payload shape with original message, error, and failed_at timestamp; Redis adapter candidate can LPUSH the serialized dead-letter payload".to_string(),
                 rollback_target: "current BRPOP/ListQueueBroker paths remain production rollback/current path until a domain-specific owner gate adopts the adapter".to_string(),
                 in_flight_rollback_policy: "fail: Redis reliable-queue adapter candidate has no production in-flight work; any production adoption must choose drain/fail/requeue per domain before wiring".to_string(),
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(restore_executor.idempotency_key, "job_id + filename");
         assert_eq!(
             restore_executor.visibility_timeout,
-            "Redis BRPOPLPUSH moves the item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata"
+            "Redis availability-gated Lua claim peeks with LINDEX, checks available_at_epoch_ms, then RPOPLPUSHes the available item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, failed candidate envelopes are removed from processing before retry/dead-letter LPUSH, and malformed or wrong-task processing payloads are removed into rust-restore-artifact-dead-letter with diagnostic metadata"
         );
         assert_eq!(
             restore_executor.dead_letter,

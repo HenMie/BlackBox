@@ -16,6 +16,20 @@ redis.call("LPUSH", KEYS[2], ARGV[2])
 return removed
 "#;
 
+const CLAIM_AVAILABLE_MESSAGE_SCRIPT: &str = r#"
+local payload = redis.call("LINDEX", KEYS[1], -1)
+if not payload then
+    return nil
+end
+local decoded = cjson.decode(payload)
+local available_at = tonumber(decoded["available_at_epoch_ms"] or 0)
+local now = tonumber(ARGV[1])
+if available_at > now then
+    return nil
+end
+return redis.call("RPOPLPUSH", KEYS[1], KEYS[2])
+"#;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueNames {
     pub ready_queue_name: String,
@@ -105,10 +119,11 @@ impl RedisReliableQueueStore {
     ) -> Result<Option<RedisReliableQueueClaimPlan>, RedisReliableQueueError> {
         validate_processing_key(processing_key)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let payload: Option<String> = redis::cmd("RPOPLPUSH")
-            .arg(&self.names.ready_queue_name)
-            .arg(&self.names.processing_queue_name)
-            .query_async(&mut conn)
+        let payload: Option<String> = redis::Script::new(CLAIM_AVAILABLE_MESSAGE_SCRIPT)
+            .key(&self.names.ready_queue_name)
+            .key(&self.names.processing_queue_name)
+            .arg(now_epoch_ms)
+            .invoke_async(&mut conn)
             .await?;
         let Some(serialized_message) = payload else {
             return Ok(None);
@@ -332,10 +347,10 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        RedisReliableQueueError, RedisReliableQueueFailurePlan, build_redis_reliable_queue_ack,
-        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
-        default_redis_reliable_queue_names, serialized_processing_message_for_lease,
-        validate_ack_matches_lease,
+        CLAIM_AVAILABLE_MESSAGE_SCRIPT, RedisReliableQueueError, RedisReliableQueueFailurePlan,
+        build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
+        build_redis_reliable_queue_failure_plan, default_redis_reliable_queue_names,
+        serialized_processing_message_for_lease, validate_ack_matches_lease,
     };
     use crate::reliable_queue::{build_reliable_queue_message, claim_reliable_queue_message};
 
@@ -386,6 +401,14 @@ mod tests {
         assert_eq!(plan.processing_key, "backup-worker-1");
         assert_eq!(plan.lease.message.attempts, 1);
         assert_eq!(plan.lease.leased_until_epoch_ms, 32_000);
+    }
+
+    #[test]
+    fn reliable_queue_redis_claim_script_respects_message_availability() {
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("LINDEX"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("available_at_epoch_ms"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("return nil"));
+        assert!(CLAIM_AVAILABLE_MESSAGE_SCRIPT.contains("RPOPLPUSH"));
     }
 
     #[test]
