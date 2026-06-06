@@ -63,6 +63,9 @@ def _summary(module, **overrides):
         "api_shell_candidate_write_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
+        "api_shell_media_upload_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
         "rust_candidate_write_py": (
             REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
@@ -247,12 +250,22 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "old_cleanup_path_disabled_ready": False,
         "no_duplicate_deletion_or_orphan_ready": False,
         "artifact_class_cleanup_handoff_ready": False,
-        "evidence": None,
+        "candidate_rust_upload_link_prep_ready": True,
+        "candidate_rust_upload_link_helper_ready": True,
+        "candidate_rust_upload_link_rollback_ready": True,
+        "candidate_rust_upload_link_stop_line_ready": True,
+        "candidate_rust_upload_link_route_ready": True,
+        "candidate_rust_upload_link_export_ready": True,
+        "candidate_rust_upload_link_evidence": "rust/crates/api-shell/src/media_upload.rs",
+        "candidate_rust_upload_link_route_evidence": "rust/crates/api-shell/src/app.rs",
+        "candidate_rust_upload_link_export_evidence": "rust/crates/api-shell/src/lib.rs",
+        "evidence": "rust/crates/api-shell/src/media_upload.rs",
         "non_claim": (
-            "media upload/generated-image candidate helpers remain below route-family "
-            "ownership and do not prove Rust artifact owner-write, public file-serving "
-            "handoff, Python stop-writing, old-cleaner disablement, rollback "
-            "discoverability, or Python retirement"
+            "generated-image upload/link candidate prep can create a Rust upload "
+            "composite, link MessageMedia, and roll back the just-created asset/file "
+            "below route-family ownership, but it does not prove Rust artifact "
+            "owner-write, public file-serving handoff, Python stop-writing, "
+            "old-cleaner disablement, rollback discoverability, or Python retirement"
         ),
         "required_next_evidence": [
             "rust_upload_media_generated_image_owner_write_evidence",
@@ -1094,7 +1107,9 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     assert "scaffold-only compose shape" in first
     assert "live docker inspect shared-storage mount evidence" in first
     assert "fresh cleanup-owner export artifact cleanup-disabled candidate" in first
-    assert "export-only" in first
+    assert "generated-image upload/link candidate-write prep" in first
+    assert "below ownership" in first
+    assert "not published stop-writing acceptance or owner-write evidence" in first
     assert "every-class owner-write proof" in first
     assert "remain missing" in first
     assert "Python stop-writing proof" in first
@@ -1109,8 +1124,9 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     assert "fresh cleanup-owner export cleanup-disabled candidate" in summary[
         "ready_now_next_steps"
     ][1]
+    assert "generated-image upload/link candidate prep" in summary["ready_now_next_steps"][1]
     assert "every-class artifact proof" in summary["ready_now_next_steps"][1]
-    assert "one export-only cleanup-disabled candidate" in summary["ready_now_next_steps"][2]
+    assert "generated-image candidate upload/link prep" in summary["ready_now_next_steps"][2]
 
 
 def test_backup_cleanup_disabled_window_evidence_missing_keeps_per_artifact_gate_false(monkeypatch):

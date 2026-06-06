@@ -34,6 +34,7 @@ CLEANUP_HANDOFF_EVIDENCE_RS = (
 API_SHELL_APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 API_SHELL_LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 API_SHELL_CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+API_SHELL_MEDIA_UPLOAD_RS = REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
 RUST_CANDIDATE_WRITE_PY = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
     REPO_ROOT
@@ -472,7 +473,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "new_owner_writes_every_artifact_class",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds, resolve that generated env/override pair into a scaffold-only compose shape, emit live docker inspect shared-storage mount evidence, and record a fresh cleanup-owner export artifact cleanup-disabled candidate. That candidate is export-only and not the published stop-writing acceptance artifact; restore/upload/media, every-class owner-write proof, and Python stop-writing proof remain missing, so this is still not storage/artifact owner-switch proof.",
+            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds, resolve that generated env/override pair into a scaffold-only compose shape, emit live docker inspect shared-storage mount evidence, record a fresh cleanup-owner export artifact cleanup-disabled candidate, and expose generated-image upload/link candidate-write prep with rollback below ownership. Those candidates are not published stop-writing acceptance or owner-write evidence; restore/upload/media every-class owner-write proof and Python stop-writing proof remain missing, so this is still not storage/artifact owner-switch proof.",
         },
         {
             "id": "old_owner_stops_creating_new_artifacts",
@@ -504,8 +505,8 @@ def build_missing_primitives() -> list[dict[str, Any]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
-        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, and fresh cleanup-owner export cleanup-disabled candidate only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, rollback proof, or owner-switch proof.",
-        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape plus one export-only cleanup-disabled candidate.",
+        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, fresh cleanup-owner export cleanup-disabled candidate, and generated-image upload/link candidate prep only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, rollback proof, or owner-switch proof.",
+        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape, one export-only cleanup-disabled candidate, and generated-image candidate upload/link prep.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
         "Treat the backup cleanup-disabled-window proof as per-artifact evidence only; the remaining work is broader cleanup authority, rollback discoverability across restore/upload/media, and external sign-off.",
         "Record live old-cleaner disablement proof for the target class before any cleaner handoff is claimed.",
@@ -513,7 +514,65 @@ def build_ready_now_next_steps() -> list[str]:
     ]
 
 
-def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
+def generated_image_upload_link_candidate_prep_gates(
+    *, media_upload_rs: str, api_shell_app_rs: str, api_shell_lib_rs: str
+) -> dict[str, bool]:
+    helper_ready = _has_all(
+        media_upload_rs,
+        "GeneratedImageUploadMessageMediaLinkRequest",
+        "GeneratedImageUploadMessageMediaLinkResponseContract",
+        "create_generated_image_upload_and_link_message_media",
+        "validate_generated_image_upload_message_media_link_request",
+        "owner_boundary: \"rust candidate-write below Python-owned generated-image runtime\"",
+    )
+    rollback_ready = _has_all(
+        media_upload_rs,
+        "rollback_on_link_failure: true",
+        "delete_media_upload(",
+        "MessageMediaWithRollbackFailure",
+        "rolls back that asset/file if the link fails",
+    )
+    stop_line_ready = _has_all(
+        media_upload_rs,
+        "GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE",
+        "Rust candidate-write prep only",
+        "does not transfer generated-image runtime ownership",
+        "storage/artifact handoff",
+        "broad /api cutover",
+        "Python retirement",
+    )
+    route_ready = _has_all(
+        api_shell_app_rs,
+        '"/_internal/media/generated-image/upload-link"',
+        "post(generated_image_upload_link)",
+        "create_generated_image_upload_and_link_message_media(",
+    )
+    export_ready = _has_all(
+        api_shell_lib_rs,
+        "GeneratedImageUploadMessageMediaLinkRequest",
+        "GeneratedImageUploadMessageMediaLinkResponseContract",
+        "create_generated_image_upload_and_link_message_media",
+        "GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE",
+    )
+    return {
+        "generated_image_upload_link_helper_ready": helper_ready,
+        "generated_image_upload_link_rollback_ready": rollback_ready,
+        "generated_image_upload_link_stop_line_ready": stop_line_ready,
+        "generated_image_upload_link_route_ready": route_ready,
+        "generated_image_upload_link_export_ready": export_ready,
+        "generated_image_upload_link_candidate_prep_ready": (
+            helper_ready
+            and rollback_ready
+            and stop_line_ready
+            and route_ready
+            and export_ready
+        ),
+    }
+
+
+def build_per_artifact_cleanup_evidence(
+    *, media_upload_rs: str, api_shell_app_rs: str, api_shell_lib_rs: str
+) -> dict[str, Any]:
     backup_evidence: dict[str, Any] = {
         "artifact_class": "backup_artifact",
         "rust_write_ready": False,
@@ -755,6 +814,14 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
             "route_owner_manifest_storage_flip",
         ],
     }
+    generated_image_prep = generated_image_upload_link_candidate_prep_gates(
+        media_upload_rs=media_upload_rs,
+        api_shell_app_rs=api_shell_app_rs,
+        api_shell_lib_rs=api_shell_lib_rs,
+    )
+    generated_image_prep_ready = generated_image_prep[
+        "generated_image_upload_link_candidate_prep_ready"
+    ]
     upload_media_generated_image_evidence: dict[str, Any] = {
         "artifact_class": "upload_media_generated_image",
         "rust_write_ready": False,
@@ -763,12 +830,40 @@ def build_per_artifact_cleanup_evidence() -> dict[str, Any]:
         "old_cleanup_path_disabled_ready": False,
         "no_duplicate_deletion_or_orphan_ready": False,
         "artifact_class_cleanup_handoff_ready": False,
-        "evidence": None,
+        "candidate_rust_upload_link_prep_ready": generated_image_prep_ready,
+        "candidate_rust_upload_link_helper_ready": generated_image_prep[
+            "generated_image_upload_link_helper_ready"
+        ],
+        "candidate_rust_upload_link_rollback_ready": generated_image_prep[
+            "generated_image_upload_link_rollback_ready"
+        ],
+        "candidate_rust_upload_link_stop_line_ready": generated_image_prep[
+            "generated_image_upload_link_stop_line_ready"
+        ],
+        "candidate_rust_upload_link_route_ready": generated_image_prep[
+            "generated_image_upload_link_route_ready"
+        ],
+        "candidate_rust_upload_link_export_ready": generated_image_prep[
+            "generated_image_upload_link_export_ready"
+        ],
+        "candidate_rust_upload_link_evidence": display_path(API_SHELL_MEDIA_UPLOAD_RS)
+        if generated_image_prep_ready
+        else None,
+        "candidate_rust_upload_link_route_evidence": display_path(API_SHELL_APP_RS)
+        if generated_image_prep["generated_image_upload_link_route_ready"]
+        else None,
+        "candidate_rust_upload_link_export_evidence": display_path(API_SHELL_LIB_RS)
+        if generated_image_prep["generated_image_upload_link_export_ready"]
+        else None,
+        "evidence": display_path(API_SHELL_MEDIA_UPLOAD_RS)
+        if generated_image_prep_ready
+        else None,
         "non_claim": (
-            "media upload/generated-image candidate helpers remain below route-family "
-            "ownership and do not prove Rust artifact owner-write, public file-serving "
-            "handoff, Python stop-writing, old-cleaner disablement, rollback "
-            "discoverability, or Python retirement"
+            "generated-image upload/link candidate prep can create a Rust upload "
+            "composite, link MessageMedia, and roll back the just-created asset/file "
+            "below route-family ownership, but it does not prove Rust artifact "
+            "owner-write, public file-serving handoff, Python stop-writing, "
+            "old-cleaner disablement, rollback discoverability, or Python retirement"
         ),
         "required_next_evidence": [
             "rust_upload_media_generated_image_owner_write_evidence",
@@ -1193,6 +1288,7 @@ def build_summary(
     api_shell_app_rs: str,
     api_shell_lib_rs: str,
     api_shell_candidate_write_rs: str,
+    api_shell_media_upload_rs: str,
     rust_candidate_write_py: str,
     cleanup_handoff_summary: dict[str, Any] | None = None,
     export_cleanup_disabled_window_summary: dict[str, Any] | None = None,
@@ -1232,7 +1328,11 @@ def build_summary(
     stop_line["cleanup_handoff_missing_primitives_ready"] = all(stop_line.values())
 
     missing_primitives = build_missing_primitives()
-    per_artifact_cleanup_evidence = build_per_artifact_cleanup_evidence()
+    per_artifact_cleanup_evidence = build_per_artifact_cleanup_evidence(
+        media_upload_rs=api_shell_media_upload_rs,
+        api_shell_app_rs=api_shell_app_rs,
+        api_shell_lib_rs=api_shell_lib_rs,
+    )
     cleanup_handoff_current_summary = cleanup_handoff_summary_gates(
         cleanup_handoff_summary
     )
@@ -1306,6 +1406,7 @@ def build_summary(
             "api_shell_app_rs": display_path(API_SHELL_APP_RS),
             "api_shell_lib_rs": display_path(API_SHELL_LIB_RS),
             "api_shell_candidate_write_rs": display_path(API_SHELL_CANDIDATE_WRITE_RS),
+            "api_shell_media_upload_rs": display_path(API_SHELL_MEDIA_UPLOAD_RS),
             "rust_candidate_write_py": display_path(RUST_CANDIDATE_WRITE_PY),
             "backup_cleanup_disabled_window_audit": display_path(
                 BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
@@ -1405,6 +1506,7 @@ def main() -> int:
         api_shell_app_rs=_read(API_SHELL_APP_RS),
         api_shell_lib_rs=_read(API_SHELL_LIB_RS),
         api_shell_candidate_write_rs=_read(API_SHELL_CANDIDATE_WRITE_RS),
+        api_shell_media_upload_rs=_read(API_SHELL_MEDIA_UPLOAD_RS),
         rust_candidate_write_py=_read(RUST_CANDIDATE_WRITE_PY),
         cleanup_handoff_summary=_read_json_if_exists(CLEANUP_HANDOFF_CURRENT_SUMMARY),
         export_cleanup_disabled_window_summary=_read_json_if_exists(
