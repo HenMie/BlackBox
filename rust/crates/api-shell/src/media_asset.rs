@@ -142,6 +142,11 @@ pub fn validate_media_asset_create_request(
             "height must be non-negative".to_string(),
         ));
     }
+    if request.width.is_some() != request.height.is_some() {
+        return Err(MediaAssetError::InvalidInput(
+            "width and height must be provided together".to_string(),
+        ));
+    }
     Ok(())
 }
 
@@ -287,6 +292,22 @@ mod tests {
 
         let error = validate_media_asset_create_request(&request).expect_err("width should fail");
         assert_eq!(error.message(), "width must be non-negative");
+    }
+
+    #[test]
+    fn rejects_unpaired_dimensions() {
+        for (width, height) in [(Some(1), None), (None, Some(2))] {
+            let mut request = valid_request();
+            request.width = width;
+            request.height = height;
+
+            let error = validate_media_asset_create_request(&request)
+                .expect_err("unpaired dimensions should fail");
+            assert_eq!(
+                error.message(),
+                "width and height must be provided together"
+            );
+        }
     }
 
     #[test]

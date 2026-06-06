@@ -955,7 +955,7 @@ def test_phase5_blocker_missing_media_guard_context_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=phase5.replace(
-            ", and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks plus common image/pdf/video/audio byte-signature mismatch guard",
+            ", and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard",
             "",
             1,
         ),

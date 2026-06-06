@@ -11633,6 +11633,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_media_upload_create_unpaired_dimensions_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "filename": "song.flac",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_song.flac",
+            "mime_type": "audio/flac",
+            "allowed_mime_prefixes": ["audio/"],
+            "file_size": 20,
+            "checksum": "8199fe59cc27e20f8d89a32c5ba745b4b995308eab5439a6074c979bf40d7442",
+            "width": 1,
+            "height": null,
+            "content_bytes": [99, 117, 115, 116, 111, 109, 45, 97, 117, 100, 105, 111, 45, 112, 97, 121, 108, 111, 97, 100]
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/upload/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "width and height must be provided together");
+    }
+
+    #[tokio::test]
     async fn router_rejects_internal_media_upload_create_checksum_mismatch_before_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({

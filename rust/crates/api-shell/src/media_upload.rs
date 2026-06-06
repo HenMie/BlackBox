@@ -844,6 +844,24 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unpaired_image_metadata_before_composite_write() {
+        let mut request = valid_request();
+        request.mime_type = "audio/flac".to_string();
+        request.content_bytes = b"custom-audio-payload".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(1);
+        request.height = None;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("unpaired dimensions should fail before file or db write");
+        assert_eq!(
+            error.message(),
+            "width and height must be provided together"
+        );
+    }
+
+    #[test]
     fn rejects_detected_gif_dimension_mismatch_before_composite_write() {
         let mut request = valid_request();
         request.mime_type = "image/gif".to_string();
