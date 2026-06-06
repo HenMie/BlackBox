@@ -213,7 +213,7 @@ def audit_prerequisite_truth_sources(
             "production_security_signoff_ready",
             "broad_api_cutover_ready",
             "python_retirement_ready",
-            "gate proof only",
+            "proof only: no production security sign-off",
         ),
     }
 
