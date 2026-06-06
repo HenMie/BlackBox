@@ -490,6 +490,34 @@ def test_runtime_metrics_missing_processing_queue_depth_probe_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_runtime_metrics_missing_processing_deadline_depth_probe_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace('redis::cmd("ZCARD")', 'redis::cmd("GET")', 1),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_runtime_metrics_missing_processing_deadline_depth_assignment_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "metric.processing_deadline_depth = Some(processing_deadline_depth)",
+            "metric.processing_deadline_removed = Some(processing_deadline_depth)",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_runtime_metrics_missing_scheduler_lock_probe_fails_audit():
     module = _load_module()
     app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()

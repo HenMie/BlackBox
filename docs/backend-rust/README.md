@@ -1901,9 +1901,9 @@ work:
    diary/moments/full cron evaluation, in-flight job
    handling remains drain/fail/requeue policy evidence only, dual-completion
    windows remain forbidden by contract rather than live shutdown proof, and
-   `GET /runtime/metrics` now exposes read-only queue-depth/dead-letter
-   observations for Rust queue names including moments/diary contract queues plus
-   the shared Python TaskIQ queue and
+   `GET /runtime/metrics` now exposes read-only
+   queue/processing/processing-deadline/dead-letter observations for Rust queue
+   names including moments/diary contract queues plus the shared Python TaskIQ queue and
    read-only scheduler-lock target observations for backup/moments/diary cron
    lease keys, and Python runtime gate requested-state observations for worker,
    cron, and emitter gates, with stop-lines that say the metrics are

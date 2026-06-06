@@ -18,7 +18,7 @@ use crate::{
     runtime_state_write_owner,
 };
 
-pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue-depth/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
+pub const RUNTIME_JOB_QUEUE_METRICS_STOP_LINE: &str = "Runtime job queue metrics are read-only queue/processing/processing-deadline/dead-letter observations for Phase 2 operational visibility only; they do not prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, scheduler ownership transfer, storage/artifact handoff, broad /api cutover, or Python retirement.";
 pub const RUNTIME_SCHEDULER_METRICS_STOP_LINE: &str = "Runtime scheduler metrics are read-only scheduler-lock target observations for Phase 2 operational visibility only; they do not prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, scheduler ownership transfer, old-emitter shutdown, broad /api cutover, or Python retirement.";
 pub const PYTHON_RUNTIME_GATES_STOP_LINE: &str = "Python runtime gate metrics are environment-level requested-state observations for Phase 2 only; they do not prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, scheduler ownership transferred, broad /api cutover, or Python retirement.";
 pub const RUNTIME_ROUTE_OWNER_MODE: &str = "runtime_mode";
@@ -92,9 +92,11 @@ pub struct RuntimeJobQueueMetric {
     pub domain: &'static str,
     pub queue_name: String,
     pub processing_queue_name: Option<String>,
+    pub processing_deadline_set_name: Option<String>,
     pub dead_letter_queue_name: Option<String>,
     pub queue_depth: Option<i64>,
     pub processing_queue_depth: Option<i64>,
+    pub processing_deadline_depth: Option<i64>,
     pub dead_letter_depth: Option<i64>,
     pub retry_policy: &'static str,
     pub observation_status: String,
@@ -382,9 +384,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "memory_writeback_execute",
             queue_name: names.memory_writeback_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: None,
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "terminal progress/error status; no Rust dead-letter queue proven",
             observation_status: "not_observed".to_string(),
@@ -394,9 +398,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "memory_rebuild_vectors",
             queue_name: names.memory_rebuild_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: None,
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "terminal AsyncJob status; no Rust dead-letter queue proven",
             observation_status: "not_observed".to_string(),
@@ -406,9 +412,14 @@ pub fn runtime_job_queue_metric_targets(
             domain: "export_artifact_execute",
             queue_name: names.export_queue_name.clone(),
             processing_queue_name: Some(format!("{}-processing", names.export_queue_name)),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.export_queue_name
+            )),
             dead_letter_queue_name: Some(format!("{}-dead-letter", names.export_queue_name)),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "processing queue ack plus 3-attempt retry then export dead-letter queue",
             observation_status: "not_observed".to_string(),
@@ -418,9 +429,14 @@ pub fn runtime_job_queue_metric_targets(
             domain: "backup_artifact_execute",
             queue_name: names.backup_queue_name.clone(),
             processing_queue_name: Some(format!("{}-processing", names.backup_queue_name)),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.backup_queue_name
+            )),
             dead_letter_queue_name: Some(format!("{}-dead-letter", names.backup_queue_name)),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "processing queue ack plus 3-attempt retry then backup dead-letter queue",
             observation_status: "not_observed".to_string(),
@@ -430,9 +446,14 @@ pub fn runtime_job_queue_metric_targets(
             domain: "restore_artifact_execute",
             queue_name: names.restore_queue_name.clone(),
             processing_queue_name: Some(format!("{}-processing", names.restore_queue_name)),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.restore_queue_name
+            )),
             dead_letter_queue_name: Some(format!("{}-dead-letter", names.restore_queue_name)),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "processing queue ack plus 3-attempt retry then restore dead-letter queue; flag-gated candidate path",
             observation_status: "not_observed".to_string(),
@@ -442,9 +463,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "moments_publish_ai_reply",
             queue_name: names.moments_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: Some(names.moments_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "3-attempt retry then moments worker dead-letter queue; contract only",
             observation_status: "not_observed".to_string(),
@@ -454,9 +477,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "diary_generation",
             queue_name: names.diary_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: Some(names.diary_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "3-attempt retry then diary worker dead-letter queue; contract only",
             observation_status: "not_observed".to_string(),
@@ -466,9 +491,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "restore_trigger_to_python_taskiq",
             queue_name: names.task_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: None,
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "Python TaskIQ/Redis semantics; restore worker remains Python-owned",
             observation_status: "not_observed".to_string(),
@@ -478,9 +505,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "python_taskiq_shared",
             queue_name: names.task_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: None,
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "shared Python TaskIQ fallback queue visibility only",
             observation_status: "not_observed".to_string(),
@@ -490,9 +519,11 @@ pub fn runtime_job_queue_metric_targets(
             domain: "maintenance_error_log_cleanup",
             queue_name: names.error_log_cleanup_queue_name.clone(),
             processing_queue_name: None,
+            processing_deadline_set_name: None,
             dead_letter_queue_name: Some(names.error_log_cleanup_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
+            processing_deadline_depth: None,
             dead_letter_depth: None,
             retry_policy: "3-attempt retry then maintenance cleanup dead-letter queue",
             observation_status: "not_observed".to_string(),
@@ -838,6 +869,8 @@ mod tests {
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "restore_artifact_execute"
                 && queue.queue_name == "rust-restore-artifact"
+                && queue.processing_deadline_set_name.as_deref()
+                    == Some("rust-restore-artifact-processing-deadline")
                 && queue.dead_letter_queue_name.as_deref()
                     == Some("rust-restore-artifact-dead-letter")
                 && queue

@@ -1124,6 +1124,13 @@ where
             .await?;
         metric.processing_queue_depth = Some(processing_queue_depth);
     }
+    if let Some(processing_deadline_set_name) = &metric.processing_deadline_set_name {
+        let processing_deadline_depth: i64 = redis::cmd("ZCARD")
+            .arg(processing_deadline_set_name)
+            .query_async(conn)
+            .await?;
+        metric.processing_deadline_depth = Some(processing_deadline_depth);
+    }
     if let Some(dead_letter_queue_name) = &metric.dead_letter_queue_name {
         let dead_letter_depth: i64 = redis::cmd("LLEN")
             .arg(dead_letter_queue_name)
@@ -5428,6 +5435,10 @@ mod tests {
             "export-custom-processing"
         );
         assert_eq!(
+            export_queue["processing_deadline_set_name"],
+            "export-custom-processing-deadline"
+        );
+        assert_eq!(
             export_queue["dead_letter_queue_name"],
             "export-custom-dead-letter"
         );
@@ -5439,6 +5450,10 @@ mod tests {
             backup_queue["processing_queue_name"],
             "backup-custom-processing"
         );
+        assert_eq!(
+            backup_queue["processing_deadline_set_name"],
+            "backup-custom-processing-deadline"
+        );
         let restore_queue = queues
             .iter()
             .find(|queue| queue["domain"] == "restore_artifact_execute")
@@ -5446,6 +5461,10 @@ mod tests {
         assert_eq!(
             restore_queue["processing_queue_name"],
             "restore-custom-processing"
+        );
+        assert_eq!(
+            restore_queue["processing_deadline_set_name"],
+            "restore-custom-processing-deadline"
         );
         assert_eq!(
             restore_queue["retry_policy"],
