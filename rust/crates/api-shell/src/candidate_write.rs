@@ -721,6 +721,15 @@ const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute";
 const ARTIFACT_WORKER_MAX_ATTEMPTS: u32 = 3;
 const ARTIFACT_WORKER_DEAD_LETTER_SUFFIX: &str = "-dead-letter";
+const ARTIFACT_WORKER_PROCESSING_SUFFIX: &str = "-processing";
+const REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT: &str = r#"
+local removed = redis.call("LREM", KEYS[1], 1, ARGV[1])
+if removed == 0 then
+    return 0
+end
+redis.call("LPUSH", KEYS[2], ARGV[2])
+return removed
+"#;
 const PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
@@ -4055,6 +4064,12 @@ enum ArtifactWorkerFailureDisposition<T> {
     DeadLetter(QueuedTaskEnvelope<T>),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct ArtifactWorkerLease<T> {
+    envelope: QueuedTaskEnvelope<T>,
+    serialized_processing_payload: String,
+}
+
 fn materialize_artifact_worker_failure_disposition<T>(
     mut envelope: QueuedTaskEnvelope<T>,
     error: impl Into<String>,
@@ -4101,18 +4116,21 @@ struct MemoryRebuildExecuteTask {
 struct RedisExportWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    processing_queue_name: String,
     dead_letter_queue_name: String,
 }
 
 struct RedisBackupWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    processing_queue_name: String,
     dead_letter_queue_name: String,
 }
 
 struct RedisRestoreWorkerQueue {
     client: redis::Client,
     queue_name: String,
+    processing_queue_name: String,
     dead_letter_queue_name: String,
 }
 
@@ -4161,6 +4179,94 @@ impl RedisMemoryRebuildWorkerQueue {
         }
         Ok(envelope.kwargs)
     }
+}
+
+async fn dequeue_artifact_worker_lease<T>(
+    client: &redis::Client,
+    queue_name: &str,
+    processing_queue_name: &str,
+    expected_task_name: &str,
+    label: &str,
+) -> Result<ArtifactWorkerLease<T>, CandidateWriteError>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let payload: String = redis::cmd("BRPOPLPUSH")
+        .arg(queue_name)
+        .arg(processing_queue_name)
+        .arg(0)
+        .query_async(&mut conn)
+        .await?;
+    let envelope: QueuedTaskEnvelope<T> = serde_json::from_str(&payload)?;
+    if envelope.task_name != expected_task_name {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "unexpected {label} task name: {}",
+            envelope.task_name
+        )));
+    }
+    Ok(ArtifactWorkerLease {
+        envelope,
+        serialized_processing_payload: payload,
+    })
+}
+
+async fn ack_artifact_worker_lease<T>(
+    client: &redis::Client,
+    processing_queue_name: &str,
+    lease: ArtifactWorkerLease<T>,
+) -> Result<(), CandidateWriteError> {
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let removed: i64 = conn
+        .lrem(
+            processing_queue_name,
+            1,
+            lease.serialized_processing_payload,
+        )
+        .await?;
+    if removed == 0 {
+        return Err(CandidateWriteError::InvalidInput(
+            "artifact worker processing payload was not found for ack".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+async fn handle_artifact_worker_failure<T>(
+    client: &redis::Client,
+    queue_name: &str,
+    processing_queue_name: &str,
+    dead_letter_queue_name: &str,
+    lease: ArtifactWorkerLease<T>,
+    error: &CandidateWriteError,
+) -> Result<(), CandidateWriteError>
+where
+    T: Serialize,
+{
+    let disposition =
+        materialize_artifact_worker_failure_disposition(lease.envelope, error.to_string())?;
+    let (target_queue_name, target_payload) = match disposition {
+        ArtifactWorkerFailureDisposition::Retry(envelope) => {
+            (queue_name, serde_json::to_string(&envelope)?)
+        }
+        ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
+            (dead_letter_queue_name, serde_json::to_string(&envelope)?)
+        }
+    };
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    let removed: i64 = redis::Script::new(REMOVE_AND_PUSH_PROCESSING_ARTIFACT_SCRIPT)
+        .key(processing_queue_name)
+        .key(target_queue_name)
+        .arg(lease.serialized_processing_payload)
+        .arg(target_payload)
+        .invoke_async(&mut conn)
+        .await?;
+    if removed == 0 {
+        return Err(CandidateWriteError::InvalidInput(
+            "artifact worker processing payload was not found for retry/dead-letter".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 impl RedisErrorLogCleanupWorkerQueue {
@@ -4219,6 +4325,7 @@ impl RedisExportWorkerQueue {
         let queue_name = queue_name.into();
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
+            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
             client,
             queue_name,
         })
@@ -4226,43 +4333,38 @@ impl RedisExportWorkerQueue {
 
     async fn dequeue_export(
         &self,
-    ) -> Result<QueuedTaskEnvelope<CandidateExportExecuteRequest>, CandidateWriteError> {
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
-            .arg(&self.queue_name)
-            .arg(0)
-            .query_async(&mut conn)
-            .await?;
-        let envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest> =
-            serde_json::from_str(&payload)?;
-        if envelope.task_name != EXPORT_EXECUTE_TASK_NAME {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "unexpected export task name: {}",
-                envelope.task_name
-            )));
-        }
-        Ok(envelope)
+    ) -> Result<ArtifactWorkerLease<CandidateExportExecuteRequest>, CandidateWriteError> {
+        dequeue_artifact_worker_lease(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            EXPORT_EXECUTE_TASK_NAME,
+            "export",
+        )
+        .await
+    }
+
+    async fn ack_export(
+        &self,
+        lease: ArtifactWorkerLease<CandidateExportExecuteRequest>,
+    ) -> Result<(), CandidateWriteError> {
+        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
     }
 
     async fn handle_export_failure(
         &self,
-        envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest>,
+        lease: ArtifactWorkerLease<CandidateExportExecuteRequest>,
         error: &CandidateWriteError,
     ) -> Result<(), CandidateWriteError> {
-        let disposition =
-            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        match disposition {
-            ArtifactWorkerFailureDisposition::Retry(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
-            }
-            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
-            }
-        }
-        Ok(())
+        handle_artifact_worker_failure(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.dead_letter_queue_name,
+            lease,
+            error,
+        )
+        .await
     }
 }
 
@@ -4272,6 +4374,7 @@ impl RedisBackupWorkerQueue {
         let queue_name = queue_name.into();
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
+            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
             client,
             queue_name,
         })
@@ -4279,43 +4382,38 @@ impl RedisBackupWorkerQueue {
 
     async fn dequeue_backup(
         &self,
-    ) -> Result<QueuedTaskEnvelope<CandidateBackupExecuteRequest>, CandidateWriteError> {
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
-            .arg(&self.queue_name)
-            .arg(0)
-            .query_async(&mut conn)
-            .await?;
-        let envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest> =
-            serde_json::from_str(&payload)?;
-        if envelope.task_name != BACKUP_EXECUTE_TASK_NAME {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "unexpected backup task name: {}",
-                envelope.task_name
-            )));
-        }
-        Ok(envelope)
+    ) -> Result<ArtifactWorkerLease<CandidateBackupExecuteRequest>, CandidateWriteError> {
+        dequeue_artifact_worker_lease(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            BACKUP_EXECUTE_TASK_NAME,
+            "backup",
+        )
+        .await
+    }
+
+    async fn ack_backup(
+        &self,
+        lease: ArtifactWorkerLease<CandidateBackupExecuteRequest>,
+    ) -> Result<(), CandidateWriteError> {
+        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
     }
 
     async fn handle_backup_failure(
         &self,
-        envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest>,
+        lease: ArtifactWorkerLease<CandidateBackupExecuteRequest>,
         error: &CandidateWriteError,
     ) -> Result<(), CandidateWriteError> {
-        let disposition =
-            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        match disposition {
-            ArtifactWorkerFailureDisposition::Retry(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
-            }
-            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
-            }
-        }
-        Ok(())
+        handle_artifact_worker_failure(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.dead_letter_queue_name,
+            lease,
+            error,
+        )
+        .await
     }
 }
 
@@ -4325,6 +4423,7 @@ impl RedisRestoreWorkerQueue {
         let queue_name = queue_name.into();
         Ok(Self {
             dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
+            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
             client,
             queue_name,
         })
@@ -4332,43 +4431,38 @@ impl RedisRestoreWorkerQueue {
 
     async fn dequeue_restore(
         &self,
-    ) -> Result<QueuedTaskEnvelope<CandidateRestoreExecuteRequest>, CandidateWriteError> {
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
-            .arg(&self.queue_name)
-            .arg(0)
-            .query_async(&mut conn)
-            .await?;
-        let envelope: QueuedTaskEnvelope<CandidateRestoreExecuteRequest> =
-            serde_json::from_str(&payload)?;
-        if envelope.task_name != RESTORE_EXECUTE_TASK_NAME {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "unexpected restore task name: {}",
-                envelope.task_name
-            )));
-        }
-        Ok(envelope)
+    ) -> Result<ArtifactWorkerLease<CandidateRestoreExecuteRequest>, CandidateWriteError> {
+        dequeue_artifact_worker_lease(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            RESTORE_EXECUTE_TASK_NAME,
+            "restore",
+        )
+        .await
+    }
+
+    async fn ack_restore(
+        &self,
+        lease: ArtifactWorkerLease<CandidateRestoreExecuteRequest>,
+    ) -> Result<(), CandidateWriteError> {
+        ack_artifact_worker_lease(&self.client, &self.processing_queue_name, lease).await
     }
 
     async fn handle_restore_failure(
         &self,
-        envelope: QueuedTaskEnvelope<CandidateRestoreExecuteRequest>,
+        lease: ArtifactWorkerLease<CandidateRestoreExecuteRequest>,
         error: &CandidateWriteError,
     ) -> Result<(), CandidateWriteError> {
-        let disposition =
-            materialize_artifact_worker_failure_disposition(envelope, error.to_string())?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        match disposition {
-            ArtifactWorkerFailureDisposition::Retry(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.queue_name, payload).await?;
-            }
-            ArtifactWorkerFailureDisposition::DeadLetter(envelope) => {
-                let payload = serde_json::to_string(&envelope)?;
-                let _: i64 = conn.lpush(&self.dead_letter_queue_name, payload).await?;
-            }
-        }
-        Ok(())
+        handle_artifact_worker_failure(
+            &self.client,
+            &self.queue_name,
+            &self.processing_queue_name,
+            &self.dead_letter_queue_name,
+            lease,
+            error,
+        )
+        .await
     }
 }
 
@@ -6641,12 +6735,14 @@ pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisBackupWorkerQueue::new(&config.redis_url, config.backup_queue_name.clone())?;
 
     loop {
-        let envelope = queue.dequeue_backup().await?;
+        let lease = queue.dequeue_backup().await?;
         if let Err(err) = service
-            .execute_backup_runtime_live(&envelope.kwargs, &config.storage_path)
+            .execute_backup_runtime_live(&lease.envelope.kwargs, &config.storage_path)
             .await
         {
-            queue.handle_backup_failure(envelope, &err).await?;
+            queue.handle_backup_failure(lease, &err).await?;
+        } else {
+            queue.ack_backup(lease).await?;
         }
     }
 }
@@ -6656,12 +6752,14 @@ pub async fn run_restore_worker(config: &CandidateWriteConfig) -> Result<(), Can
     let queue = RedisRestoreWorkerQueue::new(&config.redis_url, config.restore_queue_name.clone())?;
 
     loop {
-        let envelope = queue.dequeue_restore().await?;
+        let lease = queue.dequeue_restore().await?;
         if let Err(err) = service
-            .execute_restore_runtime_live(&envelope.kwargs, &config.storage_path)
+            .execute_restore_runtime_live(&lease.envelope.kwargs, &config.storage_path)
             .await
         {
-            queue.handle_restore_failure(envelope, &err).await?;
+            queue.handle_restore_failure(lease, &err).await?;
+        } else {
+            queue.ack_restore(lease).await?;
         }
     }
 }
@@ -6693,12 +6791,14 @@ pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     let queue = RedisExportWorkerQueue::new(&config.redis_url, config.export_queue_name.clone())?;
 
     loop {
-        let envelope = queue.dequeue_export().await?;
+        let lease = queue.dequeue_export().await?;
         if let Err(err) = service
-            .execute_export_runtime_live(&envelope.kwargs, &config.storage_path)
+            .execute_export_runtime_live(&lease.envelope.kwargs, &config.storage_path)
             .await
         {
-            queue.handle_export_failure(envelope, &err).await?;
+            queue.handle_export_failure(lease, &err).await?;
+        } else {
+            queue.ack_export(lease).await?;
         }
     }
 }
@@ -8542,6 +8642,26 @@ mod tests {
     }
 
     #[test]
+    fn artifact_worker_queue_names_include_processing_and_dead_letter_lanes() {
+        assert_eq!(ARTIFACT_WORKER_PROCESSING_SUFFIX, "-processing");
+        assert_eq!(ARTIFACT_WORKER_DEAD_LETTER_SUFFIX, "-dead-letter");
+        assert_eq!(
+            format!(
+                "{}{}",
+                DEFAULT_BACKUP_QUEUE_NAME, ARTIFACT_WORKER_PROCESSING_SUFFIX
+            ),
+            "rust-backup-artifact-processing"
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
+                DEFAULT_BACKUP_QUEUE_NAME, ARTIFACT_WORKER_DEAD_LETTER_SUFFIX
+            ),
+            "rust-backup-artifact-dead-letter"
+        );
+    }
+
+    #[test]
     fn export_execute_payload_uses_rust_worker_task_name() {
         let request = CandidateExportExecuteRequest {
             user_id: Uuid::new_v4(),
@@ -8595,6 +8715,35 @@ mod tests {
         assert_eq!(envelope.attempts, 0);
         assert_eq!(envelope.max_attempts, ARTIFACT_WORKER_MAX_ATTEMPTS);
         assert_eq!(envelope.last_error, None);
+    }
+
+    #[test]
+    fn artifact_worker_lease_preserves_original_processing_payload_for_ack() {
+        let request = CandidateExportExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+        };
+        let serialized_processing_payload =
+            serde_json::to_string(&build_export_execute_payload(&request))
+                .expect("payload should serialize");
+        let envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest> =
+            serde_json::from_str(&serialized_processing_payload).expect("payload should parse");
+
+        let lease = ArtifactWorkerLease {
+            envelope,
+            serialized_processing_payload: serialized_processing_payload.clone(),
+        };
+
+        assert_eq!(lease.envelope.kwargs, request);
+        assert_eq!(
+            lease.serialized_processing_payload,
+            serialized_processing_payload
+        );
+        assert!(
+            lease
+                .serialized_processing_payload
+                .contains(EXPORT_EXECUTE_TASK_NAME)
+        );
     }
 
     #[test]

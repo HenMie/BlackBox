@@ -1111,6 +1111,13 @@ where
         .query_async(conn)
         .await?;
     metric.queue_depth = Some(queue_depth);
+    if let Some(processing_queue_name) = &metric.processing_queue_name {
+        let processing_queue_depth: i64 = redis::cmd("LLEN")
+            .arg(processing_queue_name)
+            .query_async(conn)
+            .await?;
+        metric.processing_queue_depth = Some(processing_queue_depth);
+    }
     if let Some(dead_letter_queue_name) = &metric.dead_letter_queue_name {
         let dead_letter_depth: i64 = redis::cmd("LLEN")
             .arg(dead_letter_queue_name)
@@ -4412,7 +4419,7 @@ mod tests {
         assert_eq!(restore_artifact.idempotency_key, "job_id + filename");
         assert_eq!(
             restore_artifact.visibility_timeout,
-            "none; Redis BRPOP removes the item when consumed, and failed candidate envelopes are requeued with attempts incremented"
+            "Redis BRPOPLPUSH moves the item into rust-restore-artifact-processing; successful execution LREM-acks the processing payload, and failed candidate envelopes are removed from processing before retry/dead-letter LPUSH"
         );
         assert_eq!(
             restore_artifact.dead_letter,
@@ -5377,6 +5384,39 @@ mod tests {
             .expect("maintenance_error_log_cleanup queue should exist");
         assert_eq!(cleanup_queue["queue_name"], "cleanup-custom");
         assert_eq!(cleanup_queue["dead_letter_queue_name"], "cleanup-dl-custom");
+        let export_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "export_artifact_execute")
+            .expect("export_artifact_execute queue should exist");
+        assert_eq!(export_queue["queue_name"], "export-custom");
+        assert_eq!(
+            export_queue["processing_queue_name"],
+            "export-custom-processing"
+        );
+        assert_eq!(
+            export_queue["dead_letter_queue_name"],
+            "export-custom-dead-letter"
+        );
+        let backup_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "backup_artifact_execute")
+            .expect("backup_artifact_execute queue should exist");
+        assert_eq!(
+            backup_queue["processing_queue_name"],
+            "backup-custom-processing"
+        );
+        let restore_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "restore_artifact_execute")
+            .expect("restore_artifact_execute queue should exist");
+        assert_eq!(
+            restore_queue["processing_queue_name"],
+            "restore-custom-processing"
+        );
+        assert_eq!(
+            restore_queue["retry_policy"],
+            "processing queue ack plus 3-attempt retry then restore dead-letter queue; flag-gated candidate path"
+        );
         assert_eq!(
             json["observability_dimensions"]["route_owner_mode"],
             RUNTIME_ROUTE_OWNER_MODE

@@ -467,7 +467,23 @@ def test_runtime_metrics_missing_queue_depth_probe_fails_audit():
     app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
     summary = _summary(
         module,
-        app_rs=app_rs.replace('redis::cmd("LLEN")', 'redis::cmd("GET")', 1),
+        app_rs=app_rs.replace('redis::cmd("LLEN")', 'redis::cmd("GET")', 3),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_runtime_metrics_missing_processing_queue_depth_probe_fails_audit():
+    module = _load_module()
+    app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        app_rs=app_rs.replace(
+            "metric.processing_queue_depth = Some(processing_queue_depth)",
+            "metric.processing_depth_removed = Some(processing_queue_depth)",
+            1,
+        ),
     )
 
     assert summary["stop_line"]["rust_parity_surface_ready"] is False
@@ -925,11 +941,7 @@ def test_worker_owner_flip_guard_missing_backup_domain_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        worker_owner_flip_guard_rs=guard.replace(
-            '"backup_artifact_execute",',
-            '"backup_worker_domain_removed",',
-            1,
-        ),
+        worker_owner_flip_guard_rs=guard.replace('"backup_artifact_execute",', ""),
     )
 
     assert summary["stop_line"]["worker_owner_flip_guard_ready"] is False
