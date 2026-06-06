@@ -15,6 +15,10 @@ use crate::media_storage_path::{
     media_filename_dangerous_extension, media_mime_type_allowed,
     media_relative_storage_path_is_safe, sanitize_media_filename, write_media_file,
 };
+use crate::message_media::{
+    MessageMediaError, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
+    link_message_media, validate_message_media_link_request,
+};
 use sqlx::PgPool;
 
 const DEFAULT_ALLOWED_MIME_PREFIXES: &[&str] = &[
@@ -98,14 +102,37 @@ pub struct MediaUploadPublicRoutePrepareResponseContract {
 
 pub const MEDIA_UPLOAD_PUBLIC_ROUTE_PREPARE_STOP_LINE: &str = "Public media upload prepare is Rust-only route-family prep: it materializes a same-user storage path, validates byte/MIME/checksum/dimension metadata, and returns the internal upload composite request shape, but it does not parse multipart bodies, write files, write MediaAsset rows, move nginx/gateway ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageUploadMessageMediaLinkRequest {
+    pub upload: MediaUploadCreateRequest,
+    pub message_id: Uuid,
+    pub display_order: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageUploadMessageMediaLinkResponseContract {
+    pub upload: MediaUploadCreateResponseContract,
+    pub link: MessageMediaLinkResponseContract,
+    pub rollback_on_link_failure: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE: &str = "Generated-image upload plus MessageMedia link is Rust candidate-write prep only: it writes the upload composite, links the just-created MediaAsset to the message, and rolls back that asset/file if the link fails; it does not transfer generated-image runtime ownership, public media route ownership, storage/artifact handoff, broad /api cutover, or Python retirement.";
+
 #[derive(Debug)]
 pub enum MediaUploadError {
     InvalidInput(String),
     File(MediaFileError),
     Asset(MediaAssetError),
+    MessageMedia(MessageMediaError),
     AssetWithRollbackFailure {
         asset: MediaAssetError,
         rollback: MediaFileError,
+    },
+    MessageMediaWithRollbackFailure {
+        message_media: MessageMediaError,
+        rollback: Box<MediaUploadError>,
     },
 }
 
@@ -115,9 +142,18 @@ impl MediaUploadError {
             Self::InvalidInput(message) => message.clone(),
             Self::File(err) => err.message(),
             Self::Asset(err) => err.message(),
+            Self::MessageMedia(err) => err.message(),
             Self::AssetWithRollbackFailure { asset, rollback } => format!(
                 "{}; rollback failed after media file write: {}",
                 asset.message(),
+                rollback.message()
+            ),
+            Self::MessageMediaWithRollbackFailure {
+                message_media,
+                rollback,
+            } => format!(
+                "{}; rollback failed after generated-image media link: {}",
+                message_media.message(),
                 rollback.message()
             ),
         }
@@ -141,6 +177,12 @@ impl From<MediaFileError> for MediaUploadError {
 impl From<MediaAssetError> for MediaUploadError {
     fn from(value: MediaAssetError) -> Self {
         Self::Asset(value)
+    }
+}
+
+impl From<MessageMediaError> for MediaUploadError {
+    fn from(value: MessageMediaError) -> Self {
+        Self::MessageMedia(value)
     }
 }
 
@@ -539,6 +581,47 @@ fn validate_media_upload_filename_matches_storage_path(
     Ok(())
 }
 
+fn generated_image_filename_extension(filename: &str) -> Option<String> {
+    let filename = sanitize_media_filename(filename);
+    let suffix = filename.strip_prefix("generated_")?;
+    let (hex, extension) = suffix.rsplit_once('.')?;
+    if hex.len() == 8 && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        Some(extension.to_string())
+    } else {
+        None
+    }
+}
+
+fn validate_generated_image_upload_filename_and_mime(
+    request: &MediaUploadCreateRequest,
+) -> Result<(), MediaUploadError> {
+    if sanitize_media_filename(&request.filename) != request.filename {
+        return Err(MediaUploadError::InvalidInput(
+            "generated image filename must not contain path components".to_string(),
+        ));
+    }
+    let Some(extension) = generated_image_filename_extension(&request.filename) else {
+        return Err(MediaUploadError::InvalidInput(
+            "generated image filename must match generated_<8 hex>.(png|jpg)".to_string(),
+        ));
+    };
+    let expected_mime = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" => "image/jpeg",
+        _ => {
+            return Err(MediaUploadError::InvalidInput(
+                "generated image filename must match generated_<8 hex>.(png|jpg)".to_string(),
+            ));
+        }
+    };
+    if request.mime_type != expected_mime {
+        return Err(MediaUploadError::InvalidInput(
+            "generated image filename extension must match mime_type".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
     declared == detected
         || matches!(
@@ -929,6 +1012,21 @@ pub fn validate_media_upload_delete_request(
     Ok(asset_request)
 }
 
+pub fn validate_generated_image_upload_message_media_link_request(
+    request: &GeneratedImageUploadMessageMediaLinkRequest,
+) -> Result<(), MediaUploadError> {
+    validate_generated_image_upload_filename_and_mime(&request.upload)?;
+    validate_media_upload_create_request(&request.upload)?;
+    validate_message_media_link_request(&MessageMediaLinkRequest {
+        user_id: request.upload.user_id,
+        message_id: request.message_id,
+        media_asset_id: Uuid::nil(),
+        display_order: request.display_order,
+    })
+    .map_err(MediaUploadError::MessageMedia)?;
+    Ok(())
+}
+
 pub async fn create_media_upload(
     pool: &PgPool,
     storage_root: &Path,
@@ -977,6 +1075,51 @@ pub async fn delete_media_upload(
     materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)
 }
 
+pub async fn create_generated_image_upload_and_link_message_media(
+    pool: &PgPool,
+    storage_root: &Path,
+    request: &GeneratedImageUploadMessageMediaLinkRequest,
+) -> Result<GeneratedImageUploadMessageMediaLinkResponseContract, MediaUploadError> {
+    validate_generated_image_upload_message_media_link_request(request)?;
+    let upload = create_media_upload(pool, storage_root, &request.upload).await?;
+    let link_request = MessageMediaLinkRequest {
+        user_id: request.upload.user_id,
+        message_id: request.message_id,
+        media_asset_id: upload.asset.id,
+        display_order: request.display_order,
+    };
+
+    match link_message_media(pool, &link_request).await {
+        Ok(link) => Ok(GeneratedImageUploadMessageMediaLinkResponseContract {
+            upload,
+            link,
+            rollback_on_link_failure: true,
+            owner_boundary: "rust candidate-write below Python-owned generated-image runtime"
+                .to_string(),
+            stop_line: GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE.to_string(),
+        }),
+        Err(message_media) => {
+            let rollback = delete_media_upload(
+                pool,
+                storage_root,
+                &MediaUploadDeleteRequest {
+                    user_id: request.upload.user_id,
+                    asset_id: upload.asset.id,
+                    storage_path: upload.asset.storage_path,
+                },
+            )
+            .await;
+            match rollback {
+                Ok(_) => Err(MediaUploadError::MessageMedia(message_media)),
+                Err(rollback) => Err(MediaUploadError::MessageMediaWithRollbackFailure {
+                    message_media,
+                    rollback: Box::new(rollback),
+                }),
+            }
+        }
+    }
+}
+
 fn materialize_media_upload_delete_after_asset_response(
     storage_root: &Path,
     request: &MediaUploadDeleteRequest,
@@ -1008,10 +1151,12 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        MediaUploadCreateRequest, MediaUploadDeleteRequest, compute_media_upload_sha256_hex,
-        delete_media_upload, materialize_media_upload_delete_after_asset_response,
+        GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
+        MediaUploadDeleteRequest, compute_media_upload_sha256_hex, delete_media_upload,
+        materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
+        validate_generated_image_upload_message_media_link_request,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
     };
@@ -1172,6 +1317,71 @@ mod tests {
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
         }
+    }
+
+    fn valid_generated_image_link_request() -> GeneratedImageUploadMessageMediaLinkRequest {
+        let mut upload = valid_request();
+        upload.filename = "generated_abcdef12.png".to_string();
+        upload.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png"
+                .to_string();
+        upload.mime_type = "image/png".to_string();
+        refresh_checksum(&mut upload);
+        GeneratedImageUploadMessageMediaLinkRequest {
+            upload,
+            message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000789").unwrap(),
+            display_order: 0,
+        }
+    }
+
+    #[test]
+    fn validates_generated_image_upload_message_media_link_request() {
+        validate_generated_image_upload_message_media_link_request(
+            &valid_generated_image_link_request(),
+        )
+        .expect("generated-image upload link prep should validate");
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_filename_path_component() {
+        let mut request = valid_generated_image_link_request();
+        request.upload.filename = "nested/generated_abcdef12.png".to_string();
+
+        let error = validate_generated_image_upload_message_media_link_request(&request)
+            .expect_err("generated-image filename with path component should fail");
+
+        assert_eq!(
+            error.message(),
+            "generated image filename must not contain path components"
+        );
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_extension_mime_drift() {
+        let mut request = valid_generated_image_link_request();
+        request.upload.filename = "generated_abcdef12.jpg".to_string();
+        request.upload.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.jpg"
+                .to_string();
+
+        let error = validate_generated_image_upload_message_media_link_request(&request)
+            .expect_err("generated-image extension and MIME drift should fail");
+
+        assert_eq!(
+            error.message(),
+            "generated image filename extension must match mime_type"
+        );
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_negative_display_order() {
+        let mut request = valid_generated_image_link_request();
+        request.display_order = -1;
+
+        let error = validate_generated_image_upload_message_media_link_request(&request)
+            .expect_err("negative display order should fail before upload");
+
+        assert_eq!(error.message(), "display_order must be non-negative");
     }
 
     #[test]

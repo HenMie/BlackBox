@@ -136,9 +136,18 @@ fn map_media_upload_error(err: MediaUploadError) -> ApiError {
         MediaUploadError::Asset(MediaAssetError::InvalidInput(message)) => {
             ApiError::unprocessable(message)
         }
+        MediaUploadError::MessageMedia(crate::message_media::MessageMediaError::InvalidInput(
+            message,
+        )) => ApiError::unprocessable(message),
         err @ (MediaUploadError::File(MediaFileError::Io(_))
         | MediaUploadError::Asset(MediaAssetError::Database(_))
-        | MediaUploadError::AssetWithRollbackFailure { .. }) => ApiError::internal(err.message()),
+        | MediaUploadError::MessageMedia(
+            crate::message_media::MessageMediaError::Database(_),
+        )
+        | MediaUploadError::AssetWithRollbackFailure { .. }
+        | MediaUploadError::MessageMediaWithRollbackFailure { .. }) => {
+            ApiError::internal(err.message())
+        }
     }
 }
 

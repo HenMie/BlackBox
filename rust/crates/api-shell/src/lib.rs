@@ -451,13 +451,18 @@ pub use media_storage_path::{
     write_media_file,
 };
 pub use media_upload::{
-    MediaUploadCreateRequest, MediaUploadCreateResponseContract, MediaUploadDeleteRequest,
-    MediaUploadDeleteResponseContract, MediaUploadError,
-    MediaUploadPublicRouteCandidateValidationContract, MediaUploadPublicRoutePrepareRequest,
-    MediaUploadPublicRoutePrepareResponseContract, create_media_upload, delete_media_upload,
+    GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE,
+    GeneratedImageUploadMessageMediaLinkRequest,
+    GeneratedImageUploadMessageMediaLinkResponseContract, MediaUploadCreateRequest,
+    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
+    MediaUploadError, MediaUploadPublicRouteCandidateValidationContract,
+    MediaUploadPublicRoutePrepareRequest, MediaUploadPublicRoutePrepareResponseContract,
+    create_generated_image_upload_and_link_message_media, create_media_upload, delete_media_upload,
     materialize_media_upload_public_route_candidate_validation,
-    materialize_media_upload_public_route_prepare, validate_media_upload_create_request,
-    validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
+    materialize_media_upload_public_route_prepare,
+    validate_generated_image_upload_message_media_link_request,
+    validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_media_upload_public_route_candidate,
 };
 pub use memory_rebuild_owner_flip_guard::{
     MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE, MemoryRebuildOwnerFlipGuardDecision,

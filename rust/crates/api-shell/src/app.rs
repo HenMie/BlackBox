@@ -77,9 +77,10 @@ use crate::{
     ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
     ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
-    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
-    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
+    ExportStartMaterializeRequest, GeneratedImageUploadMessageMediaLinkRequest,
+    GeneratedImageUploadMessageMediaLinkResponseContract, HybridCandidateDomainOwnerChainContracts,
+    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
+    ImportSuccessMaterializeRequest, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
     MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
@@ -160,9 +161,9 @@ use crate::{
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
     character_conversation_contracts, character_http_error_contracts, character_read_contracts,
     character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
-    create_media_asset, create_media_upload, delete_media_asset, delete_media_file,
-    delete_media_upload, error_report_contracts, evaluate_cleanup_handoff_evidence,
-    evaluate_error_log_cleanup_handoff_evidence,
+    create_generated_image_upload_and_link_message_media, create_media_asset, create_media_upload,
+    delete_media_asset, delete_media_file, delete_media_upload, error_report_contracts,
+    evaluate_cleanup_handoff_evidence, evaluate_error_log_cleanup_handoff_evidence,
     evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_restore_handoff_evidence,
     evaluate_scheduler_handoff_evidence, evaluate_worker_handoff_evidence,
     export_download_missing_file_contracts, export_download_not_ready_contracts,
@@ -222,6 +223,7 @@ use crate::{
     runtime_scheduler_metrics_with_status, runtime_state_payload_with_config,
     settings_model_preset_validation_contracts, stage_restore_upload_files, sticker_contracts,
     storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
+    validate_generated_image_upload_message_media_link_request,
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
@@ -783,6 +785,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/_internal/media/upload/create", post(media_upload_create))
         .route("/_internal/media/upload/delete", post(media_upload_delete))
+        .route(
+            "/_internal/media/generated-image/upload-link",
+            post(generated_image_upload_link),
+        )
         .route(
             "/_internal/message-media/owner-gate",
             post(message_media_owner_gate),
@@ -2511,6 +2517,29 @@ async fn media_upload_delete(
         .map_err(map_media_upload_error)
 }
 
+async fn generated_image_upload_link(
+    State(state): State<AppState>,
+    Json(request): Json<GeneratedImageUploadMessageMediaLinkRequest>,
+) -> Result<
+    Json<GeneratedImageUploadMessageMediaLinkResponseContract>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    validate_generated_image_upload_message_media_link_request(&request)
+        .map_err(map_media_upload_error)?;
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    create_generated_image_upload_and_link_message_media(
+        pool,
+        Path::new(&state.storage_path),
+        &request,
+    )
+    .await
+    .map(Json)
+    .map_err(map_media_upload_error)
+}
+
 async fn message_media_owner_gate(
     State(state): State<AppState>,
     Json(request): Json<MessageMediaLinkOwnerGateRequest>,
@@ -2918,9 +2947,14 @@ fn map_media_upload_error(err: crate::MediaUploadError) -> (StatusCode, Json<Err
         crate::MediaUploadError::Asset(crate::MediaAssetError::InvalidInput(message)) => {
             validation_error_owned(&message)
         }
+        crate::MediaUploadError::MessageMedia(crate::MessageMediaError::InvalidInput(message)) => {
+            validation_error_owned(&message)
+        }
         crate::MediaUploadError::File(crate::MediaFileError::Io(_))
         | crate::MediaUploadError::Asset(crate::MediaAssetError::Database(_))
-        | crate::MediaUploadError::AssetWithRollbackFailure { .. } => {
+        | crate::MediaUploadError::MessageMedia(crate::MessageMediaError::Database(_))
+        | crate::MediaUploadError::AssetWithRollbackFailure { .. }
+        | crate::MediaUploadError::MessageMediaWithRollbackFailure { .. } => {
             internal_error(&err.message())
         }
     }
@@ -11923,6 +11957,90 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_generated_image_upload_link_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "upload": {
+                "user_id": "00000000-0000-0000-0000-000000000123",
+                "filename": "generated_abcdef12.png",
+                "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png",
+                "mime_type": "image/png",
+                "allowed_mime_prefixes": ["image/"],
+                "file_size": 33,
+                "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
+                "width": 3,
+                "height": 4,
+                "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
+            },
+            "message_id": "00000000-0000-0000-0000-000000000789",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/generated-image/upload-link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_generated_image_upload_link_invalid_order_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "upload": {
+                "user_id": "00000000-0000-0000-0000-000000000123",
+                "filename": "generated_abcdef12.png",
+                "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png",
+                "mime_type": "image/png",
+                "allowed_mime_prefixes": ["image/"],
+                "file_size": 33,
+                "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
+                "width": 3,
+                "height": 4,
+                "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
+            },
+            "message_id": "00000000-0000-0000-0000-000000000789",
+            "display_order": -1
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/generated-image/upload-link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "display_order must be non-negative");
     }
 
     #[tokio::test]
