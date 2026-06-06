@@ -200,6 +200,7 @@ fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
         return None;
     }
     match &content_bytes[8..12] {
+        b"avif" => Some("image/avif"),
         b"M4A " | b"M4B " | b"M4P " => Some("audio/mp4"),
         _ => Some("video/mp4"),
     }
@@ -282,6 +283,7 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
             | "image/jpeg"
             | "image/gif"
             | "image/webp"
+            | "image/avif"
             | "application/pdf"
             | "video/mp4"
             | "video/webm"
@@ -1135,6 +1137,20 @@ mod tests {
     }
 
     #[test]
+    fn accepts_matching_avif_container_signature() {
+        let mut request = valid_request();
+        request.filename = "photo.avif".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.avif".to_string();
+        request.mime_type = "image/avif".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        validate_media_upload_create_request(&request).expect("matching avif should pass");
+    }
+
+    #[test]
     fn accepts_detected_png_dimensions_before_composite_write() {
         let mut request = valid_request();
         request.content_bytes = png_bytes_with_dimensions(3, 4);
@@ -1384,6 +1400,22 @@ mod tests {
     }
 
     #[test]
+    fn rejects_avif_container_signature_when_claimed_as_video_mp4() {
+        let mut request = valid_request();
+        request.mime_type = "video/mp4".to_string();
+        request.content_bytes = b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("avif container signature should not pass as video mp4");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: image/avif"
+        );
+    }
+
+    #[test]
     fn accepts_ogg_container_signature_for_audio_and_video_claims() {
         for mime_type in ["audio/ogg", "video/ogg"] {
             let mut request = valid_request();
@@ -1455,6 +1487,25 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown content signature for declared png should fail");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_declared_avif_mime_type_with_unknown_signature() {
+        let mut request = valid_request();
+        request.filename = "photo.avif".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.avif".to_string();
+        request.content_bytes = b"not-an-avif".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        request.mime_type = "image/avif".to_string();
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("unknown content signature for declared avif should fail");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
