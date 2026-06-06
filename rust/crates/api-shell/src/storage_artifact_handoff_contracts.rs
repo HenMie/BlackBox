@@ -54,7 +54,7 @@ pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
                 domain: "upload_media_generated_image".to_string(),
                 artifact_class: "uploads/media/generated images".to_string(),
                 current_owner: "Python-mounted /api/v1/media route and generated-image runtime; Rust candidate_write helpers remain below route-family ownership".to_string(),
-                rust_landed_scope: "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, and generated-image link-failure rollback prep".to_string(),
+                rust_landed_scope: "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence".to_string(),
                 python_owned_stop_line: "Python still owns public upload/list/serve/delete fallback, MIME/dangerous-extension gate, generated-image storage, MediaAsset/MessageMedia route-family ownership, and rollback target".to_string(),
                 required_missing_gates: vec!["public_media_route_owner_flip".to_string(), "byte_level_mime_detection_handoff".to_string(), "media_asset_message_media_owner_transfer".to_string(), "generated_image_storage_handoff".to_string(), "rollback_visibility_after_media_handoff".to_string(), "external_storage_signoff_verdict".to_string(), "route_owner_manifest_storage_flip".to_string()],
                 narrow_acceptance_closed: false,
@@ -118,6 +118,11 @@ mod tests {
             media
                 .rust_landed_scope
                 .contains("MediaAsset create/delete/list/lookup")
+        );
+        assert!(
+            media
+                .rust_landed_scope
+                .contains("generated-image rollback visibility prepare evidence")
         );
         assert!(
             media

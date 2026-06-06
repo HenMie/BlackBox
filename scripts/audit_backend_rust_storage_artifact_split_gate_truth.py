@@ -229,6 +229,7 @@ def build_split_gate_matrix(fixture_json: str) -> dict[str, dict[str, Any]]:
         },
         "upload_media_generated_image": {
             "python_stop_writing_ready": media["narrow_acceptance_closed"],
+            "rollback_visibility_prepare_evidence_ready": "generated-image rollback visibility prepare evidence" in media["rust_landed_scope"],
             "same_artifact_rollback_discoverable": "rollback_visibility_after_media_handoff" not in media["required_missing_gates"],
             "cleanup_ownership_ready": False,
             "external_signoff_ready": "external_storage_signoff_verdict" not in media["required_missing_gates"],
@@ -323,12 +324,14 @@ def audit_contract_fixture_and_split_gates(
         "media_gate_split_keeps_public_write_and_generated_image_stop_lines": (
             media.get("narrow_acceptance_closed") is False
             and split_gates["upload_media_generated_image"]["python_stop_writing_ready"] is False
+            and split_gates["upload_media_generated_image"]["rollback_visibility_prepare_evidence_ready"] is True
             and split_gates["upload_media_generated_image"]["same_artifact_rollback_discoverable"] is False
             and split_gates["upload_media_generated_image"]["external_signoff_ready"] is False
             and split_gates["upload_media_generated_image"]["handoff_ready"] is False
             and _has_all(
                 json.dumps(media, sort_keys=True),
                 "public_media_route_owner_flip",
+                "generated-image rollback visibility prepare evidence",
                 "generated_image_storage_handoff",
                 "rollback_visibility_after_media_handoff",
                 "Python still owns public upload/list/serve/delete fallback",
@@ -525,6 +528,7 @@ def audit_docs_index(
             "restore handoff evidence proof-gate",
             "restore_artifact_partial_prerequisites_ready=true",
             "partial restore prerequisites only",
+            "generated-image rollback visibility prepare evidence",
             "cleanup authority and external storage sign-off remain missing",
             "not storage/artifact ownership handoff",
             "not broad public `/api` cutover",
@@ -539,6 +543,7 @@ def audit_docs_index(
             "restore_artifact_partial_prerequisites_ready=true",
             "partial restore prerequisites only",
             "media keeps public upload/list/serve/delete and generated-image storage Python-owned",
+            "generated-image rollback visibility prepare evidence",
             "cleanup authority and external storage sign-off remain missing",
         ),
         "verification_keeps_split_gate_nonclaims_explicit": _has_all(

@@ -199,7 +199,9 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "public_media_route_owner_flip",
             "byte_level_mime_detection_handoff",
             "media_asset_message_media_owner_transfer",
+            "generated-image rollback visibility prepare evidence",
             "generated_image_storage_handoff",
+            "rollback_visibility_after_media_handoff",
             "Python still owns public upload/list/serve/delete fallback",
             "generated-image storage",
         ),
@@ -330,6 +332,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "export/backup narrow acceptance progress below storage/artifact handoff",
             "restore_artifact_partial_prerequisites_ready=true",
             "partial restore prerequisites only",
+            "generated-image rollback visibility prepare evidence",
             "restore, upload/media/generated-image, and cleanup authority remain Python-owned",
         ),
         "keeps_storage_artifact_handoff_matrix_nonclaims_explicit": _has_all(
@@ -362,6 +365,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "same_effects_python_rollback_visibility_ready=true",
             "no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true",
             "partial restore prerequisites only",
+            "generated-image rollback visibility prepare evidence",
         ),
         "keeps_storage_artifact_handoff_matrix_verification_nonclaims_explicit": _has_all(
             section,

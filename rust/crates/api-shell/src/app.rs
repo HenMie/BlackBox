@@ -77,7 +77,9 @@ use crate::{
     ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
     ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
-    ExportStartMaterializeRequest, GeneratedImageUploadMessageMediaLinkRequest,
+    ExportStartMaterializeRequest, GeneratedImageRollbackVisibilityPrepareRequest,
+    GeneratedImageRollbackVisibilityPrepareResponseContract,
+    GeneratedImageUploadMessageMediaLinkRequest,
     GeneratedImageUploadMessageMediaLinkResponseContract, HybridCandidateDomainOwnerChainContracts,
     ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
     ImportSuccessMaterializeRequest, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
@@ -175,6 +177,7 @@ use crate::{
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
+    materialize_generated_image_rollback_visibility_prepare,
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_media_storage_path,
     materialize_media_upload_public_route_candidate_validation,
@@ -788,6 +791,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/media/generated-image/upload-link",
             post(generated_image_upload_link),
+        )
+        .route(
+            "/_internal/media/generated-image/rollback-visibility/prepare",
+            post(generated_image_rollback_visibility_prepare),
         )
         .route(
             "/_internal/message-media/owner-gate",
@@ -2545,6 +2552,17 @@ async fn generated_image_upload_link(
     .await
     .map(Json)
     .map_err(map_media_upload_error)
+}
+
+async fn generated_image_rollback_visibility_prepare(
+    Json(request): Json<GeneratedImageRollbackVisibilityPrepareRequest>,
+) -> Result<
+    Json<GeneratedImageRollbackVisibilityPrepareResponseContract>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    materialize_generated_image_rollback_visibility_prepare(&request)
+        .map(Json)
+        .map_err(map_media_upload_error)
 }
 
 async fn message_media_owner_gate(
@@ -12072,6 +12090,109 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "display_order must be non-negative");
+    }
+
+    #[tokio::test]
+    async fn router_prepares_internal_generated_image_rollback_visibility_without_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "upload": {
+                "user_id": "00000000-0000-0000-0000-000000000123",
+                "filename": "generated_abcdef12.png",
+                "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png",
+                "mime_type": "image/png",
+                "allowed_mime_prefixes": ["image/"],
+                "file_size": 33,
+                "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
+                "width": 3,
+                "height": 4,
+                "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
+            },
+            "created_asset_id": "00000000-0000-0000-0000-000000000456",
+            "message_id": "00000000-0000-0000-0000-000000000789",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/generated-image/rollback-visibility/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["generated_image_upload_valid"], true);
+        assert_eq!(json["link_preflight_valid"], true);
+        assert_eq!(json["rollback_targets_just_created_asset"], true);
+        assert_eq!(json["rollback_visibility_candidate_ready"], true);
+        assert_eq!(
+            json["rollback_delete_request"]["asset_id"],
+            "00000000-0000-0000-0000-000000000456"
+        );
+        assert_eq!(
+            json["rollback_delete_request"]["storage_path"],
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png"
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop_line")
+                .contains("does not prove post-handoff rollback visibility")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_generated_image_rollback_visibility_nil_asset_id() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "upload": {
+                "user_id": "00000000-0000-0000-0000-000000000123",
+                "filename": "generated_abcdef12.png",
+                "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png",
+                "mime_type": "image/png",
+                "allowed_mime_prefixes": ["image/"],
+                "file_size": 33,
+                "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
+                "width": 3,
+                "height": 4,
+                "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
+            },
+            "created_asset_id": "00000000-0000-0000-0000-000000000000",
+            "message_id": "00000000-0000-0000-0000-000000000789",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/generated-image/rollback-visibility/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "created_asset_id is required");
     }
 
     #[tokio::test]

@@ -473,7 +473,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "new_owner_writes_every_artifact_class",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds, resolve that generated env/override pair into a scaffold-only compose shape, emit live docker inspect shared-storage mount evidence, record a fresh cleanup-owner export artifact cleanup-disabled candidate, and expose generated-image upload/link candidate-write prep with rollback below ownership. Those candidates are not published stop-writing acceptance or owner-write evidence; restore/upload/media every-class owner-write proof and Python stop-writing proof remain missing, so this is still not storage/artifact owner-switch proof.",
+            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds, resolve that generated env/override pair into a scaffold-only compose shape, emit live docker inspect shared-storage mount evidence, record a fresh cleanup-owner export artifact cleanup-disabled candidate, expose generated-image upload/link candidate-write prep with rollback below ownership, and materialize generated-image rollback visibility prepare evidence for the just-created asset/file. Those candidates are not published stop-writing acceptance, owner-write evidence, post-handoff rollback visibility proof, or storage/artifact owner-switch proof; restore/upload/media every-class owner-write proof and Python stop-writing proof remain missing.",
         },
         {
             "id": "old_owner_stops_creating_new_artifacts",
@@ -506,7 +506,7 @@ def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
         "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, fresh cleanup-owner export cleanup-disabled candidate, and generated-image upload/link candidate prep only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, rollback proof, or owner-switch proof.",
-        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape, one export-only cleanup-disabled candidate, and generated-image candidate upload/link prep.",
+        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape, one export-only cleanup-disabled candidate, generated-image candidate upload/link prep, and generated-image rollback visibility prepare evidence.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
         "Treat the backup cleanup-disabled-window proof as per-artifact evidence only; the remaining work is broader cleanup authority, rollback discoverability across restore/upload/media, and external sign-off.",
         "Record live old-cleaner disablement proof for the target class before any cleaner handoff is claimed.",
@@ -554,18 +554,74 @@ def generated_image_upload_link_candidate_prep_gates(
         "create_generated_image_upload_and_link_message_media",
         "GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE",
     )
+    rollback_visibility_helper_ready = _has_all(
+        media_upload_rs,
+        "GeneratedImageRollbackVisibilityPrepareRequest",
+        "GeneratedImageRollbackVisibilityPrepareResponseContract",
+        "materialize_generated_image_rollback_visibility_prepare",
+        "rollback_delete_request: MediaUploadDeleteRequest",
+        "rollback_visibility_candidate_ready: true",
+        "rust candidate-write rollback prep below Python-owned generated-image runtime",
+    )
+    rollback_visibility_stop_line_ready = _has_all(
+        media_upload_rs,
+        "GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE",
+        "candidate-write evidence prep only",
+        "does not prove post-handoff rollback visibility",
+        "generated-image runtime ownership",
+        "old-owner stop-writing",
+        "storage/artifact handoff",
+        "broad /api cutover",
+        "Python retirement",
+    )
+    rollback_visibility_route_ready = _has_all(
+        api_shell_app_rs,
+        '"/_internal/media/generated-image/rollback-visibility/prepare"',
+        "post(generated_image_rollback_visibility_prepare)",
+        "materialize_generated_image_rollback_visibility_prepare(&request)",
+        "router_prepares_internal_generated_image_rollback_visibility_without_db_pool",
+    )
+    rollback_visibility_export_ready = _has_all(
+        api_shell_lib_rs,
+        "GeneratedImageRollbackVisibilityPrepareRequest",
+        "GeneratedImageRollbackVisibilityPrepareResponseContract",
+        "materialize_generated_image_rollback_visibility_prepare",
+        "GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE",
+    )
     return {
         "generated_image_upload_link_helper_ready": helper_ready,
         "generated_image_upload_link_rollback_ready": rollback_ready,
         "generated_image_upload_link_stop_line_ready": stop_line_ready,
         "generated_image_upload_link_route_ready": route_ready,
         "generated_image_upload_link_export_ready": export_ready,
+        "generated_image_rollback_visibility_helper_ready": (
+            rollback_visibility_helper_ready
+        ),
+        "generated_image_rollback_visibility_stop_line_ready": (
+            rollback_visibility_stop_line_ready
+        ),
+        "generated_image_rollback_visibility_route_ready": (
+            rollback_visibility_route_ready
+        ),
+        "generated_image_rollback_visibility_export_ready": (
+            rollback_visibility_export_ready
+        ),
+        "generated_image_rollback_visibility_prepare_ready": (
+            rollback_visibility_helper_ready
+            and rollback_visibility_stop_line_ready
+            and rollback_visibility_route_ready
+            and rollback_visibility_export_ready
+        ),
         "generated_image_upload_link_candidate_prep_ready": (
             helper_ready
             and rollback_ready
             and stop_line_ready
             and route_ready
             and export_ready
+            and rollback_visibility_helper_ready
+            and rollback_visibility_stop_line_ready
+            and rollback_visibility_route_ready
+            and rollback_visibility_export_ready
         ),
     }
 
@@ -846,6 +902,21 @@ def build_per_artifact_cleanup_evidence(
         "candidate_rust_upload_link_export_ready": generated_image_prep[
             "generated_image_upload_link_export_ready"
         ],
+        "candidate_rust_rollback_visibility_prepare_ready": generated_image_prep[
+            "generated_image_rollback_visibility_prepare_ready"
+        ],
+        "candidate_rust_rollback_visibility_prepare_helper_ready": generated_image_prep[
+            "generated_image_rollback_visibility_helper_ready"
+        ],
+        "candidate_rust_rollback_visibility_prepare_stop_line_ready": generated_image_prep[
+            "generated_image_rollback_visibility_stop_line_ready"
+        ],
+        "candidate_rust_rollback_visibility_prepare_route_ready": generated_image_prep[
+            "generated_image_rollback_visibility_route_ready"
+        ],
+        "candidate_rust_rollback_visibility_prepare_export_ready": generated_image_prep[
+            "generated_image_rollback_visibility_export_ready"
+        ],
         "candidate_rust_upload_link_evidence": display_path(API_SHELL_MEDIA_UPLOAD_RS)
         if generated_image_prep_ready
         else None,
@@ -855,15 +926,32 @@ def build_per_artifact_cleanup_evidence(
         "candidate_rust_upload_link_export_evidence": display_path(API_SHELL_LIB_RS)
         if generated_image_prep["generated_image_upload_link_export_ready"]
         else None,
+        "candidate_rust_rollback_visibility_prepare_evidence": display_path(
+            API_SHELL_MEDIA_UPLOAD_RS
+        )
+        if generated_image_prep["generated_image_rollback_visibility_prepare_ready"]
+        else None,
+        "candidate_rust_rollback_visibility_prepare_route_evidence": display_path(
+            API_SHELL_APP_RS
+        )
+        if generated_image_prep["generated_image_rollback_visibility_route_ready"]
+        else None,
+        "candidate_rust_rollback_visibility_prepare_export_evidence": display_path(
+            API_SHELL_LIB_RS
+        )
+        if generated_image_prep["generated_image_rollback_visibility_export_ready"]
+        else None,
         "evidence": display_path(API_SHELL_MEDIA_UPLOAD_RS)
         if generated_image_prep_ready
         else None,
         "non_claim": (
             "generated-image upload/link candidate prep can create a Rust upload "
             "composite, link MessageMedia, and roll back the just-created asset/file "
-            "below route-family ownership, but it does not prove Rust artifact "
-            "owner-write, public file-serving handoff, Python stop-writing, "
-            "old-cleaner disablement, rollback discoverability, or Python retirement"
+            "below route-family ownership, and rollback visibility prepare can "
+            "materialize the just-created asset/file delete request, but it does "
+            "not prove Rust artifact owner-write, public file-serving handoff, "
+            "Python stop-writing, old-cleaner disablement, post-handoff rollback "
+            "discoverability, or Python retirement"
         ),
         "required_next_evidence": [
             "rust_upload_media_generated_image_owner_write_evidence",

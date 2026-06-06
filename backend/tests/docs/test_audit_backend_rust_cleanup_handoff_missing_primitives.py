@@ -256,16 +256,26 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "candidate_rust_upload_link_stop_line_ready": True,
         "candidate_rust_upload_link_route_ready": True,
         "candidate_rust_upload_link_export_ready": True,
+        "candidate_rust_rollback_visibility_prepare_ready": True,
+        "candidate_rust_rollback_visibility_prepare_helper_ready": True,
+        "candidate_rust_rollback_visibility_prepare_stop_line_ready": True,
+        "candidate_rust_rollback_visibility_prepare_route_ready": True,
+        "candidate_rust_rollback_visibility_prepare_export_ready": True,
         "candidate_rust_upload_link_evidence": "rust/crates/api-shell/src/media_upload.rs",
         "candidate_rust_upload_link_route_evidence": "rust/crates/api-shell/src/app.rs",
         "candidate_rust_upload_link_export_evidence": "rust/crates/api-shell/src/lib.rs",
+        "candidate_rust_rollback_visibility_prepare_evidence": "rust/crates/api-shell/src/media_upload.rs",
+        "candidate_rust_rollback_visibility_prepare_route_evidence": "rust/crates/api-shell/src/app.rs",
+        "candidate_rust_rollback_visibility_prepare_export_evidence": "rust/crates/api-shell/src/lib.rs",
         "evidence": "rust/crates/api-shell/src/media_upload.rs",
         "non_claim": (
             "generated-image upload/link candidate prep can create a Rust upload "
             "composite, link MessageMedia, and roll back the just-created asset/file "
-            "below route-family ownership, but it does not prove Rust artifact "
-            "owner-write, public file-serving handoff, Python stop-writing, "
-            "old-cleaner disablement, rollback discoverability, or Python retirement"
+            "below route-family ownership, and rollback visibility prepare can "
+            "materialize the just-created asset/file delete request, but it does "
+            "not prove Rust artifact owner-write, public file-serving handoff, "
+            "Python stop-writing, old-cleaner disablement, post-handoff rollback "
+            "discoverability, or Python retirement"
         ),
         "required_next_evidence": [
             "rust_upload_media_generated_image_owner_write_evidence",
@@ -1108,12 +1118,14 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     assert "live docker inspect shared-storage mount evidence" in first
     assert "fresh cleanup-owner export artifact cleanup-disabled candidate" in first
     assert "generated-image upload/link candidate-write prep" in first
+    assert "generated-image rollback visibility prepare evidence" in first
     assert "below ownership" in first
-    assert "not published stop-writing acceptance or owner-write evidence" in first
+    assert "not published stop-writing acceptance" in first
+    assert "post-handoff rollback visibility proof" in first
     assert "every-class owner-write proof" in first
     assert "remain missing" in first
     assert "Python stop-writing proof" in first
-    assert "not storage/artifact owner-switch proof" in first
+    assert "storage/artifact owner-switch proof" in first
     assert summary["ready_now_next_steps"][0].startswith(
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only"
     )
@@ -1125,6 +1137,9 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
         "ready_now_next_steps"
     ][1]
     assert "generated-image upload/link candidate prep" in summary["ready_now_next_steps"][1]
+    assert "generated-image rollback visibility prepare evidence" in summary[
+        "ready_now_next_steps"
+    ][2]
     assert "every-class artifact proof" in summary["ready_now_next_steps"][1]
     assert "generated-image candidate upload/link prep" in summary["ready_now_next_steps"][2]
 

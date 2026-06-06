@@ -793,8 +793,11 @@ work:
    cleanup-handoff proof runner, while the new optional Rust cleanup-owner
    candidate mount scaffold and optional resolved compose storage visibility
    remain preparation-only context and scaffold-only compose shape rather than
-   live owner-switch or docker inspect proof, and so the exact five missing
-   primitives plus ready-now next steps stay executable and non-overclaiming.
+   live owner-switch or docker inspect proof; generated-image rollback
+   visibility prepare evidence is recorded as prep-only delete-request
+   materialization rather than post-handoff rollback visibility proof, and so
+   the exact five missing primitives plus ready-now next steps stay executable
+   and non-overclaiming.
 27. `audit_backend_rust_media_owner_truth.py` now audits
    `backend/app/services/chat.py`,
    `backend/app/services/image_gen.py`,
@@ -809,7 +812,11 @@ work:
    with pending route-owner, job-semantics, storage-migration, and shadow-review approvals, with Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust
    candidate_write metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch plus generated-image link-failure rollback of the just-created Rust upload composite asset/file called out as prep only, rather than
    drifting into image-job runtime handoff, generated-image storage owner
-   transfer, public media cutover, or decommission claims. The Rust upload
+   transfer, public media cutover, or decommission claims. Rust rollback prep
+   now also includes generated-image rollback visibility prepare
+   evidence that materializes the just-created asset/file delete request while
+   still not proving post-handoff rollback visibility or media owner transfer.
+   The Rust upload
    composite prep now also has checksum/content SHA-256 matching plus paired PNG/JPEG/GIF/WebP dimension metadata consistency and a declared common image/pdf/video/audio MIME unknown-signature guard
    for common PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version line header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM EBML-sized DocType/Ogg page header plus laced payload/MP3 ID3v2 declared payload/MPEG frame-length/AAC ADTS frame header/WAV RIFF-sized fmt chunk/FLAC STREAMINFO block payload claims while non-common types remain
    Python-libmagic-gated before production/candidate_write Rust upload composites.

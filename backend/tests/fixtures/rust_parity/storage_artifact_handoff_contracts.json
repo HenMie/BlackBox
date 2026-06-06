@@ -51,7 +51,7 @@
       "domain": "upload_media_generated_image",
       "artifact_class": "uploads/media/generated images",
       "current_owner": "Python-mounted /api/v1/media route and generated-image runtime; Rust candidate_write helpers remain below route-family ownership",
-      "rust_landed_scope": "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, and generated-image link-failure rollback prep",
+      "rust_landed_scope": "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence",
       "python_owned_stop_line": "Python still owns public upload/list/serve/delete fallback, MIME/dangerous-extension gate, generated-image storage, MediaAsset/MessageMedia route-family ownership, and rollback target",
       "required_missing_gates": [
         "public_media_route_owner_flip",

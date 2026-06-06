@@ -451,13 +451,17 @@ pub use media_storage_path::{
     write_media_file,
 };
 pub use media_upload::{
+    GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE,
     GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE,
+    GeneratedImageRollbackVisibilityPrepareRequest,
+    GeneratedImageRollbackVisibilityPrepareResponseContract,
     GeneratedImageUploadMessageMediaLinkRequest,
     GeneratedImageUploadMessageMediaLinkResponseContract, MediaUploadCreateRequest,
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
     MediaUploadError, MediaUploadPublicRouteCandidateValidationContract,
     MediaUploadPublicRoutePrepareRequest, MediaUploadPublicRoutePrepareResponseContract,
     create_generated_image_upload_and_link_message_media, create_media_upload, delete_media_upload,
+    materialize_generated_image_rollback_visibility_prepare,
     materialize_media_upload_public_route_candidate_validation,
     materialize_media_upload_public_route_prepare,
     validate_generated_image_upload_message_media_link_request,

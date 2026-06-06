@@ -120,6 +120,27 @@ pub struct GeneratedImageUploadMessageMediaLinkResponseContract {
 
 pub const GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE: &str = "Generated-image upload plus MessageMedia link is Rust candidate-write prep only: it writes the upload composite, links the just-created MediaAsset to the message, and rolls back that asset/file if the link fails; it does not transfer generated-image runtime ownership, public media route ownership, storage/artifact handoff, broad /api cutover, or Python retirement.";
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageRollbackVisibilityPrepareRequest {
+    pub upload: MediaUploadCreateRequest,
+    pub created_asset_id: Uuid,
+    pub message_id: Uuid,
+    pub display_order: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageRollbackVisibilityPrepareResponseContract {
+    pub rollback_delete_request: MediaUploadDeleteRequest,
+    pub generated_image_upload_valid: bool,
+    pub link_preflight_valid: bool,
+    pub rollback_targets_just_created_asset: bool,
+    pub rollback_visibility_candidate_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE: &str = "Generated-image rollback visibility prepare is Rust candidate-write evidence prep only: it validates the generated-image upload plus MessageMedia link preflight and materializes the delete request for the just-created MediaAsset/file after a link failure; it does not prove post-handoff rollback visibility, generated-image runtime ownership, old-owner stop-writing, cleanup handoff, storage/artifact handoff, broad /api cutover, or Python retirement.";
+
 #[derive(Debug)]
 pub enum MediaUploadError {
     InvalidInput(String),
@@ -1027,6 +1048,44 @@ pub fn validate_generated_image_upload_message_media_link_request(
     Ok(())
 }
 
+pub fn materialize_generated_image_rollback_visibility_prepare(
+    request: &GeneratedImageRollbackVisibilityPrepareRequest,
+) -> Result<GeneratedImageRollbackVisibilityPrepareResponseContract, MediaUploadError> {
+    if request.created_asset_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "created_asset_id is required".to_string(),
+        ));
+    }
+    validate_generated_image_upload_filename_and_mime(&request.upload)?;
+    validate_media_upload_create_request(&request.upload)?;
+    validate_message_media_link_request(&MessageMediaLinkRequest {
+        user_id: request.upload.user_id,
+        message_id: request.message_id,
+        media_asset_id: request.created_asset_id,
+        display_order: request.display_order,
+    })
+    .map_err(MediaUploadError::MessageMedia)?;
+
+    let rollback_delete_request = MediaUploadDeleteRequest {
+        user_id: request.upload.user_id,
+        asset_id: request.created_asset_id,
+        storage_path: request.upload.storage_path.clone(),
+    };
+    validate_media_upload_delete_request(&rollback_delete_request)?;
+
+    Ok(GeneratedImageRollbackVisibilityPrepareResponseContract {
+        rollback_delete_request,
+        generated_image_upload_valid: true,
+        link_preflight_valid: true,
+        rollback_targets_just_created_asset: true,
+        rollback_visibility_candidate_ready: true,
+        owner_boundary:
+            "rust candidate-write rollback prep below Python-owned generated-image runtime"
+                .to_string(),
+        stop_line: GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE.to_string(),
+    })
+}
+
 pub async fn create_media_upload(
     pool: &PgPool,
     storage_root: &Path,
@@ -1151,8 +1210,10 @@ mod tests {
     use std::time::Duration;
 
     use super::{
+        GeneratedImageRollbackVisibilityPrepareRequest,
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
         MediaUploadDeleteRequest, compute_media_upload_sha256_hex, delete_media_upload,
+        materialize_generated_image_rollback_visibility_prepare,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
@@ -1382,6 +1443,62 @@ mod tests {
             .expect_err("negative display order should fail before upload");
 
         assert_eq!(error.message(), "display_order must be non-negative");
+    }
+
+    #[test]
+    fn materializes_generated_image_rollback_visibility_prepare_delete_shape() {
+        let link_request = valid_generated_image_link_request();
+        let created_asset_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let response = materialize_generated_image_rollback_visibility_prepare(
+            &GeneratedImageRollbackVisibilityPrepareRequest {
+                upload: link_request.upload.clone(),
+                created_asset_id,
+                message_id: link_request.message_id,
+                display_order: link_request.display_order,
+            },
+        )
+        .expect("rollback visibility prep should validate generated-image rollback shape");
+
+        assert!(response.generated_image_upload_valid);
+        assert!(response.link_preflight_valid);
+        assert!(response.rollback_targets_just_created_asset);
+        assert!(response.rollback_visibility_candidate_ready);
+        assert_eq!(
+            response.rollback_delete_request.user_id,
+            link_request.upload.user_id
+        );
+        assert_eq!(response.rollback_delete_request.asset_id, created_asset_id);
+        assert_eq!(
+            response.rollback_delete_request.storage_path,
+            link_request.upload.storage_path
+        );
+        assert!(
+            response
+                .owner_boundary
+                .contains("candidate-write rollback prep")
+        );
+        assert!(
+            response
+                .stop_line
+                .contains("does not prove post-handoff rollback visibility")
+        );
+        assert!(response.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn rejects_generated_image_rollback_visibility_prepare_nil_asset_id() {
+        let link_request = valid_generated_image_link_request();
+        let error = materialize_generated_image_rollback_visibility_prepare(
+            &GeneratedImageRollbackVisibilityPrepareRequest {
+                upload: link_request.upload,
+                created_asset_id: Uuid::nil(),
+                message_id: link_request.message_id,
+                display_order: link_request.display_order,
+            },
+        )
+        .expect_err("nil asset id cannot target the just-created rollback asset");
+
+        assert_eq!(error.message(), "created_asset_id is required");
     }
 
     #[test]

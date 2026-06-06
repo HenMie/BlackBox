@@ -1813,7 +1813,9 @@ storage/artifact handoff truth as blocker-burn-down prep only. The matrix keeps
 export/backup narrow acceptance progress below handoff, while restore,
 upload/media/generated-image, and cleanup authority remain Python-owned beyond
 prep helpers; the cleanup row now records restore-stage and generated-image
-retention candidate coverage as prep evidence only.
+retention candidate coverage as prep evidence only, and the upload/media row
+records generated-image rollback visibility prepare evidence as prep-only
+delete-request materialization rather than post-handoff rollback visibility.
 It also surfaces restore partial prerequisite rows:
 `restore_artifact_partial_prerequisites_ready=true`,
 `rust_restore_execution_effects_packet_ready=true`,
@@ -1844,8 +1846,9 @@ current handoff-matrix restore partial prerequisite summary can surface
 `same_effects_python_rollback_visibility_ready=true`, and
 `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true` as partial
 restore prerequisites only; media keeps public upload/list/serve/delete and
-generated-image storage Python-owned; cleanup authority and external storage
-sign-off remain missing.
+generated-image storage Python-owned while recording generated-image rollback
+visibility prepare evidence as prep-only materialization; cleanup authority and
+external storage sign-off remain missing.
 
 This verification maps storage/artifact split-gate truth only:
 

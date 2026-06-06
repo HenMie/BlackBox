@@ -141,6 +141,18 @@ def test_repo_storage_artifact_split_gate_truth_audit_is_ready_but_handoff_block
         is True
     )
     assert summary["split_gates"]["upload_media_generated_image"]["handoff_ready"] is False
+    assert (
+        summary["split_gates"]["upload_media_generated_image"][
+            "rollback_visibility_prepare_evidence_ready"
+        ]
+        is True
+    )
+    assert (
+        summary["split_gates"]["upload_media_generated_image"][
+            "same_artifact_rollback_discoverable"
+        ]
+        is False
+    )
     assert "still blocked" in summary["conclusion"]
     assert summary["storage_artifact_split_gate_current"] == {
         "storage_artifact_split_gate_current_ready": False,
@@ -392,6 +404,37 @@ def test_fixture_removing_restore_rollback_gate_fails_split_gate_audit():
         ),
     )
 
+    assert summary["stop_line"]["split_gate_contract_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_fixture_removing_media_rollback_visibility_prep_fails_split_gate_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_fixture=fixture.replace(
+            ", and generated-image rollback visibility prepare evidence",
+            "",
+            1,
+        ),
+    )
+
+    assert (
+        summary["split_gates"]["upload_media_generated_image"][
+            "rollback_visibility_prepare_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["split_gates"]["upload_media_generated_image"][
+            "same_artifact_rollback_discoverable"
+        ]
+        is False
+    )
     assert summary["stop_line"]["split_gate_contract_ready"] is False
     assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
 
