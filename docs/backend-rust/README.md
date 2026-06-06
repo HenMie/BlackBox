@@ -1847,7 +1847,7 @@ work:
    closeout parity, in-flight rollback policy, and Python rollback target
    verification before any worker owner adoption, worker handoff evidence
    packet is Phase 2 decision evidence only and requires
-   ready/processing/dead-letter/old-owner queue observation plus
+   ready/processing/processing-deadline/dead-letter/old-owner queue observation plus
    no-dual-consumer evidence before any owner flip decision, memory rebuild
    table_fill/all handoff evidence packet is Phase 2 decision evidence only and
    requires table-fill runtime parity evidence, finalize/token follow-up

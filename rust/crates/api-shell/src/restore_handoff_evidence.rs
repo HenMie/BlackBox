@@ -132,6 +132,9 @@ mod tests {
                 rust_ready_queue_depth: 0,
                 rust_processing_queue_name: "rust-restore-artifact-processing".to_string(),
                 rust_processing_queue_depth: 0,
+                rust_processing_deadline_set_name: "rust-restore-artifact-processing-deadline"
+                    .to_string(),
+                rust_processing_deadline_depth: 0,
                 rust_dead_letter_queue_name: "rust-restore-artifact-dead-letter".to_string(),
                 rust_dead_letter_queue_depth_observed: true,
                 old_owner_queue_name: "taskiq".to_string(),

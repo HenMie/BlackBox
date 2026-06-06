@@ -4,7 +4,7 @@ use crate::{
     WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput, evaluate_worker_owner_flip_guard,
 };
 
-pub const WORKER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Worker handoff evidence is Phase 2 decision evidence only: it records Rust worker runtime evidence, reliable-queue or visibility-timeout evidence, retry/dead-letter evidence, Python old-consumer shutdown evidence, queue-drain observation, no-dual-consumer observation, status closeout parity, in-flight rollback policy, and rollback-target evidence before any worker owner transfer; it does not stop Python workers, drain queues by itself, switch dequeue roles, wire reliable queues to production workers, execute jobs, transfer storage/artifact ownership, or retire Python.";
+pub const WORKER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Worker handoff evidence is Phase 2 decision evidence only: it records Rust worker runtime evidence, reliable-queue or visibility-timeout evidence, retry/dead-letter evidence, Python old-consumer shutdown evidence, queue-drain observation with processing-deadline depth, no-dual-consumer observation, status closeout parity, in-flight rollback policy, and rollback-target evidence before any worker owner transfer; it does not stop Python workers, drain queues by itself, switch dequeue roles, wire reliable queues to production workers, execute jobs, transfer storage/artifact ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkerQueueDrainObservation {
@@ -12,6 +12,8 @@ pub struct WorkerQueueDrainObservation {
     pub rust_ready_queue_depth: u64,
     pub rust_processing_queue_name: String,
     pub rust_processing_queue_depth: u64,
+    pub rust_processing_deadline_set_name: String,
+    pub rust_processing_deadline_depth: u64,
     pub rust_dead_letter_queue_name: String,
     pub rust_dead_letter_queue_depth_observed: bool,
     pub old_owner_queue_name: String,
@@ -85,11 +87,13 @@ fn has_evidence(value: &str) -> bool {
 fn queue_drain_observed(observation: &WorkerQueueDrainObservation) -> bool {
     has_evidence(&observation.rust_ready_queue_name)
         && has_evidence(&observation.rust_processing_queue_name)
+        && has_evidence(&observation.rust_processing_deadline_set_name)
         && has_evidence(&observation.rust_dead_letter_queue_name)
         && has_evidence(&observation.old_owner_queue_name)
         && has_evidence(&observation.old_owner_domain_filter_evidence)
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
+        && observation.rust_processing_deadline_depth == 0
         && observation.rust_dead_letter_queue_depth_observed
         && observation.old_owner_domain_depth == 0
 }
@@ -124,6 +128,9 @@ mod tests {
                 rust_processing_queue_name: "rust-reliable:backup-artifact-execute:processing"
                     .to_string(),
                 rust_processing_queue_depth: 0,
+                rust_processing_deadline_set_name:
+                    "rust-reliable:backup-artifact-execute:processing-deadline".to_string(),
+                rust_processing_deadline_depth: 0,
                 rust_dead_letter_queue_name: "rust-reliable:backup-artifact-execute:dead-letter"
                     .to_string(),
                 rust_dead_letter_queue_depth_observed: true,
@@ -222,6 +229,7 @@ mod tests {
     fn stop_line_keeps_evidence_packet_non_runtime_handoff() {
         assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("Phase 2 decision evidence only"));
         assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("queue-drain observation"));
+        assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("processing-deadline depth"));
         assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-consumer observation"));
         assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("does not stop Python workers"));
         assert!(WORKER_HANDOFF_EVIDENCE_STOP_LINE.contains("drain queues by itself"));

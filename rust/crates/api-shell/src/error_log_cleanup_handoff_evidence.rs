@@ -5,7 +5,7 @@ use crate::{
     evaluate_worker_owner_flip_guard,
 };
 
-pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
+pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorLogCleanupQueueDrainObservation {
@@ -13,6 +13,8 @@ pub struct ErrorLogCleanupQueueDrainObservation {
     pub rust_ready_queue_depth: u64,
     pub rust_processing_queue_name: String,
     pub rust_processing_queue_depth: u64,
+    pub rust_processing_deadline_set_name: String,
+    pub rust_processing_deadline_depth: u64,
     pub rust_dead_letter_queue_name: String,
     pub rust_dead_letter_queue_depth_observed: bool,
     pub python_taskiq_queue_name: String,
@@ -106,11 +108,13 @@ fn has_evidence(value: &str) -> bool {
 fn queue_drain_observed(observation: &ErrorLogCleanupQueueDrainObservation) -> bool {
     has_evidence(&observation.rust_ready_queue_name)
         && has_evidence(&observation.rust_processing_queue_name)
+        && has_evidence(&observation.rust_processing_deadline_set_name)
         && has_evidence(&observation.rust_dead_letter_queue_name)
         && has_evidence(&observation.python_taskiq_queue_name)
         && has_evidence(&observation.python_cleanup_task_filter_evidence)
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
+        && observation.rust_processing_deadline_depth == 0
         && observation.rust_dead_letter_queue_depth_observed
         && observation.python_cleanup_task_depth == 0
 }
@@ -153,6 +157,9 @@ mod tests {
                 rust_processing_queue_name: "rust-maintenance-error-log-cleanup:processing"
                     .to_string(),
                 rust_processing_queue_depth: 0,
+                rust_processing_deadline_set_name:
+                    "rust-maintenance-error-log-cleanup:processing-deadline".to_string(),
+                rust_processing_deadline_depth: 0,
                 rust_dead_letter_queue_name: "rust-maintenance-error-log-cleanup-dead-letter"
                     .to_string(),
                 rust_dead_letter_queue_depth_observed: true,
@@ -272,6 +279,7 @@ mod tests {
                 .contains("Python TaskIQ old-consumer shutdown evidence")
         );
         assert!(ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("queue-drain observation"));
+        assert!(ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("processing-deadline depth"));
         assert!(
             ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-consumer observation")
         );
