@@ -320,13 +320,46 @@ fn is_mp4_video_brand(brand: &[u8]) -> bool {
 }
 
 fn is_webm_container_header(content_bytes: &[u8]) -> bool {
-    if !content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+    if content_bytes.len() < 5 || !content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
         return false;
     }
-    let scan_len = content_bytes.len().min(512);
-    content_bytes[..scan_len]
+    let Some((size_len, ebml_payload_size)) = read_ebml_vint_size(&content_bytes[4..]) else {
+        return false;
+    };
+    let ebml_payload_start = 4 + size_len;
+    let Some(ebml_payload_end) = ebml_payload_start.checked_add(ebml_payload_size) else {
+        return false;
+    };
+    if content_bytes.len() < ebml_payload_end {
+        return false;
+    }
+    let scan_len = ebml_payload_size.min(512);
+    let scan_end = ebml_payload_start + scan_len;
+    content_bytes[ebml_payload_start..scan_end]
         .windows(7)
         .any(|window| window == b"\x42\x82\x84webm")
+}
+
+fn read_ebml_vint_size(bytes: &[u8]) -> Option<(usize, usize)> {
+    let first = *bytes.first()?;
+    let leading_zeros = usize::try_from(first.leading_zeros()).ok()?;
+    if leading_zeros >= 8 {
+        return None;
+    }
+    let width = leading_zeros + 1;
+    if bytes.len() < width {
+        return None;
+    }
+    let marker_mask = 1_u8 << (8 - width);
+    let mut value = usize::from(first & !marker_mask);
+    for byte in &bytes[1..width] {
+        value = (value << 8) | usize::from(*byte);
+    }
+    let max_value = 1_usize.checked_shl((7 * width) as u32)?.checked_sub(1)?;
+    if value == max_value {
+        return None;
+    }
+    Some((width, value))
 }
 
 fn is_webp_container_header(content_bytes: &[u8]) -> bool {
@@ -1069,6 +1102,10 @@ mod tests {
         content_bytes
     }
 
+    fn minimal_webm_ebml_bytes() -> Vec<u8> {
+        b"\x1A\x45\xDF\xA3\x8b\x42\x86\x81\x01\x42\x82\x84webm".to_vec()
+    }
+
     fn minimal_ftyp_box(brand: &[u8]) -> Vec<u8> {
         assert_eq!(brand.len(), 4);
         let mut content_bytes = 16_u32.to_be_bytes().to_vec();
@@ -1761,10 +1798,7 @@ mod tests {
     fn accepts_matching_common_video_and_audio_signatures() {
         for (mime_type, content_bytes) in [
             ("video/mp4", minimal_ftyp_box(b"mp42")),
-            (
-                "video/webm",
-                b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec(),
-            ),
+            ("video/webm", minimal_webm_ebml_bytes()),
             (
                 "audio/mpeg",
                 b"ID3\x04\x00\x00\x00\x00\x00\x04TAG!".to_vec(),
@@ -1803,7 +1837,7 @@ mod tests {
     fn accepts_matching_webm_container_doctype_signature() {
         let mut request = valid_request();
         request.mime_type = "video/webm".to_string();
-        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x86\x81\x01\x42\x82\x84webm".to_vec();
+        request.content_bytes = minimal_webm_ebml_bytes();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -2282,7 +2316,7 @@ mod tests {
     fn rejects_ebml_header_without_webm_doctype_when_claimed_as_webm() {
         let mut request = valid_request();
         request.mime_type = "video/webm".to_string();
-        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x86\x81\x01".to_vec();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x84\x42\x86\x81\x01".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -2295,10 +2329,26 @@ mod tests {
     }
 
     #[test]
+    fn rejects_webm_doctype_outside_declared_ebml_size_when_claimed_as_webm() {
+        let mut request = valid_request();
+        request.mime_type = "video/webm".to_string();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x84\x42\x86\x81\x01\x42\x82\x84webm".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("webm DocType outside declared EBML payload should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
     fn rejects_matroska_ebml_header_when_claimed_as_webm() {
         let mut request = valid_request();
         request.mime_type = "video/webm".to_string();
-        request.content_bytes = b"\x1A\x45\xDF\xA3\x42\x82\x88matroska".to_vec();
+        request.content_bytes = b"\x1A\x45\xDF\xA3\x8b\x42\x82\x88matroska".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
