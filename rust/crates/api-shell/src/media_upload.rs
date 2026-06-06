@@ -211,11 +211,12 @@ fn is_gif_image_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_pdf_file_header(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 8
+    content_bytes.len() >= 9
         && content_bytes.starts_with(b"%PDF-")
         && content_bytes[5].is_ascii_digit()
         && content_bytes[6] == b'.'
         && content_bytes[7].is_ascii_digit()
+        && matches!(content_bytes[8], b'\r' | b'\n')
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
@@ -1594,6 +1595,27 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("pdf signature without version header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_pdf_version_header_without_line_boundary_when_claimed_as_pdf() {
+        let mut request = valid_request();
+        request.filename = "document.pdf".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_document.pdf"
+                .to_string();
+        request.mime_type = "application/pdf".to_string();
+        request.allowed_mime_prefixes = vec!["application/pdf".to_string()];
+        request.content_bytes = b"%PDF-1.7".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("pdf version header without line boundary should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
