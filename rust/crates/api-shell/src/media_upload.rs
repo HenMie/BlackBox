@@ -167,12 +167,10 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if content_bytes.starts_with(b"\x1A\x45\xDF\xA3") {
         return Some("video/webm");
     }
-    if content_bytes.starts_with(b"ID3")
-        || content_bytes
-            .first()
-            .zip(content_bytes.get(1))
-            .is_some_and(|(first, second)| *first == 0xff && (*second & 0xe0) == 0xe0)
-    {
+    if is_adts_aac_header(content_bytes) {
+        return Some("audio/aac");
+    }
+    if content_bytes.starts_with(b"ID3") || is_mpeg_audio_frame_header(content_bytes) {
         return Some("audio/mpeg");
     }
     if content_bytes.len() >= 12
@@ -188,6 +186,34 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
         return Some("audio/flac");
     }
     None
+}
+
+fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
+    content_bytes
+        .first()
+        .zip(content_bytes.get(1))
+        .is_some_and(|(first, second)| *first == 0xff && (*second & 0xf6) == 0xf0)
+}
+
+fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
+    let Some((first, rest)) = content_bytes.split_first() else {
+        return false;
+    };
+    let [second, third, ..] = rest else {
+        return false;
+    };
+    if *first != 0xff || (*second & 0xe0) != 0xe0 {
+        return false;
+    }
+    let mpeg_version = (*second >> 3) & 0x03;
+    let layer = (*second >> 1) & 0x03;
+    let bitrate_index = (*third >> 4) & 0x0f;
+    let sample_rate_index = (*third >> 2) & 0x03;
+    mpeg_version != 0x01
+        && layer != 0x00
+        && bitrate_index != 0x00
+        && bitrate_index != 0x0f
+        && sample_rate_index != 0x03
 }
 
 fn validate_media_upload_same_user_storage_path(
@@ -249,6 +275,7 @@ fn declared_mime_type_requires_known_signature(mime_type: &str) -> bool {
             | "video/mp4"
             | "video/webm"
             | "audio/mpeg"
+            | "audio/aac"
             | "audio/wav"
             | "audio/x-wav"
             | "audio/wave"
@@ -1126,7 +1153,7 @@ mod tests {
     #[test]
     fn rejects_unpaired_image_metadata_before_composite_write() {
         let mut request = valid_request();
-        request.mime_type = "audio/aac".to_string();
+        request.mime_type = "audio/x-custom".to_string();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         request.width = Some(1);
@@ -1259,6 +1286,7 @@ mod tests {
             ("audio/mpeg", b"ID3tag-data".to_vec()),
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
             ("audio/flac", b"fLaCcandidate".to_vec()),
+            ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
         ] {
             let mut request = valid_request();
             request.mime_type = mime_type.to_string();
@@ -1292,6 +1320,22 @@ mod tests {
 
         validate_media_upload_create_request(&request)
             .expect("flac alias should pass for flac signature");
+    }
+
+    #[test]
+    fn rejects_aac_adts_signature_when_claimed_as_mpeg() {
+        let mut request = valid_request();
+        request.mime_type = "audio/mpeg".to_string();
+        request.content_bytes = b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("aac adts signature should not pass as mpeg");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: audio/aac"
+        );
     }
 
     #[test]
@@ -1381,6 +1425,7 @@ mod tests {
             "audio/wav",
             "audio/flac",
             "audio/x-flac",
+            "audio/aac",
             "audio/ogg",
             "video/ogg",
         ] {
@@ -1404,7 +1449,7 @@ mod tests {
         let mut request = valid_request();
         request.content_bytes = b"custom-audio-payload".to_vec();
         request.file_size = request.content_bytes.len() as i64;
-        request.mime_type = "audio/aac".to_string();
+        request.mime_type = "audio/x-custom".to_string();
         refresh_checksum(&mut request);
 
         validate_media_upload_create_request(&request)
