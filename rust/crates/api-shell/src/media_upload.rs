@@ -272,7 +272,22 @@ fn is_wav_fmt_chunk_header(content_bytes: &[u8]) -> bool {
         content_bytes[18],
         content_bytes[19],
     ]) as usize;
-    chunk_size >= 16 && content_bytes.len() >= 20 + chunk_size
+    let riff_size = u32::from_le_bytes([
+        content_bytes[4],
+        content_bytes[5],
+        content_bytes[6],
+        content_bytes[7],
+    ]) as usize;
+    let Some(fmt_chunk_end) = 12_usize.checked_add(chunk_size) else {
+        return false;
+    };
+    let Some(riff_declared_end) = 8_usize.checked_add(riff_size) else {
+        return false;
+    };
+    chunk_size >= 16
+        && riff_size >= fmt_chunk_end
+        && content_bytes.len() >= 20 + chunk_size
+        && content_bytes.len() >= riff_declared_end
 }
 
 fn detect_mp4_family_mime_type(content_bytes: &[u8]) -> Option<&'static str> {
@@ -1884,6 +1899,23 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("wav RIFF/WAVE header without fmt chunk should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_wav_fmt_chunk_outside_declared_riff_size_when_claimed_as_wav() {
+        let mut request = valid_request();
+        request.mime_type = "audio/wav".to_string();
+        request.content_bytes = minimal_wav_fmt_chunk_bytes();
+        request.content_bytes[4..8].copy_from_slice(&20_u32.to_le_bytes());
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("wav fmt chunk outside the declared RIFF size should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"

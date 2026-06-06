@@ -1900,3 +1900,22 @@ def test_rust_png_ihdr_tail_and_crc_regression_missing_fails_audit():
 
     assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_wav_declared_riff_boundary_regression_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "rejects_wav_fmt_chunk_outside_declared_riff_size_when_claimed_as_wav",
+            "removed_wav_declared_riff_boundary_regression",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
