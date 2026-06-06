@@ -51,6 +51,20 @@ end
 return claimed
 "#;
 
+const REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT: &str = r#"
+local expired = redis.call("ZRANGEBYSCORE", KEYS[3], "-inf", ARGV[1], "LIMIT", 0, 1)[1]
+if not expired then
+    return nil
+end
+local removed = redis.call("LREM", KEYS[1], 1, expired)
+redis.call("ZREM", KEYS[3], expired)
+if removed == 0 then
+    return nil
+end
+redis.call("LPUSH", KEYS[2], expired)
+return expired
+"#;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueNames {
     pub ready_queue_name: String,
@@ -72,6 +86,15 @@ pub struct RedisReliableQueueClaimPlan {
 pub struct RedisReliableQueueInvalidProcessingLease {
     pub serialized_processing_payload: String,
     pub error: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueExpiredRequeuePlan {
+    pub processing_queue_name: String,
+    pub ready_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub serialized_message: String,
+    pub requeued_at_epoch_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +279,29 @@ impl RedisReliableQueueStore {
         )
         .await?;
         Ok(plan)
+    }
+
+    pub async fn requeue_one_expired_processing_payload(
+        &self,
+        now_epoch_ms: i64,
+    ) -> Result<Option<RedisReliableQueueExpiredRequeuePlan>, RedisReliableQueueError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let payload: Option<String> = redis::Script::new(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT)
+            .key(&self.names.processing_queue_name)
+            .key(&self.names.ready_queue_name)
+            .key(&self.names.processing_deadline_set_name)
+            .arg(now_epoch_ms)
+            .invoke_async(&mut conn)
+            .await?;
+        Ok(
+            payload.map(|serialized_message| RedisReliableQueueExpiredRequeuePlan {
+                processing_queue_name: self.names.processing_queue_name.clone(),
+                ready_queue_name: self.names.ready_queue_name.clone(),
+                processing_deadline_set_name: self.names.processing_deadline_set_name.clone(),
+                serialized_message,
+                requeued_at_epoch_ms: now_epoch_ms,
+            }),
+        )
     }
 
     async fn remove_processing_message(
@@ -454,10 +500,11 @@ mod tests {
 
     use super::{
         CLAIM_AVAILABLE_MESSAGE_SCRIPT, REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT,
-        REMOVE_PROCESSING_MESSAGE_SCRIPT, RedisReliableQueueError, RedisReliableQueueFailurePlan,
-        RedisReliableQueueInvalidDeadLetter, RedisReliableQueueInvalidProcessingLease,
-        build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
-        build_redis_reliable_queue_failure_plan,
+        REMOVE_PROCESSING_MESSAGE_SCRIPT, REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT,
+        RedisReliableQueueError, RedisReliableQueueExpiredRequeuePlan,
+        RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
+        RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         serialized_processing_message_for_lease, validate_ack_matches_lease,
     };
@@ -535,6 +582,35 @@ mod tests {
         assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("LREM"));
         assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("ZREM"));
         assert!(REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT.contains("LPUSH"));
+    }
+
+    #[test]
+    fn reliable_queue_redis_expired_requeue_script_uses_deadline_index() {
+        assert!(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT.contains("ZRANGEBYSCORE"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT.contains("LREM"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT.contains("ZREM"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT.contains("LPUSH"));
+        assert!(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT.contains("ARGV[1]"));
+    }
+
+    #[test]
+    fn reliable_queue_redis_expired_requeue_plan_names_ready_and_processing_lanes() {
+        let names = default_redis_reliable_queue_names("restore_artifact_execute");
+        let plan = RedisReliableQueueExpiredRequeuePlan {
+            processing_queue_name: names.processing_queue_name.clone(),
+            ready_queue_name: names.ready_queue_name.clone(),
+            processing_deadline_set_name: names.processing_deadline_set_name.clone(),
+            serialized_message: r#"{"task_name":"rust.restore.execute"}"#.to_string(),
+            requeued_at_epoch_ms: 44_000,
+        };
+
+        assert_eq!(plan.processing_queue_name, names.processing_queue_name);
+        assert_eq!(plan.ready_queue_name, names.ready_queue_name);
+        assert_eq!(
+            plan.processing_deadline_set_name,
+            names.processing_deadline_set_name
+        );
+        assert_eq!(plan.requeued_at_epoch_ms, 44_000);
     }
 
     #[test]

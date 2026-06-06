@@ -195,6 +195,7 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     assert "available_at_epoch_ms-gated claim plans" in reliable_queue["visibility_timeout"]
     assert "processing-deadline sorted-set index" in reliable_queue["visibility_timeout"]
     assert "cleared on ack/retry/dead-letter" in reliable_queue["visibility_timeout"]
+    assert "expired processing-payload requeue primitive" in reliable_queue["visibility_timeout"]
     assert "raw payload" in reliable_queue["dead_letter"]
     assert (
         "generic reliable queue is not yet wired to all production queues"
