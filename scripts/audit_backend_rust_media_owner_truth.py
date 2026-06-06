@@ -330,7 +330,7 @@ def audit_media_route_sources(
             "resolve_media_upload_public_route_mime_type(&declared_mime_type, &content_bytes)",
             "materialize_media_upload_public_route_prepare",
             "upload_file_resolves_detected_mime_before_db_pool",
-            "upload_file_rejects_unknown_signature_before_db_pool",
+            "upload_file_rejects_multipart_mime_signature_drift_before_db_pool",
         ),
         "media_storage_helpers_and_model_remain_python_truth": _has_all(
             normalized_service,
