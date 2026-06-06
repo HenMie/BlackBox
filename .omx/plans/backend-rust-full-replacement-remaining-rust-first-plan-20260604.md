@@ -109,7 +109,8 @@ Python retreat action:
 Gate:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell config observability -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell config -- --nocapture
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell observability -- --nocapture
 python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-r1
 ```
 
