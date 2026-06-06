@@ -78,7 +78,8 @@ pub struct MediaUploadPublicRoutePrepareRequest {
     #[serde(default)]
     pub allowed_mime_prefixes: Vec<String>,
     pub file_size: i64,
-    pub checksum: String,
+    #[serde(default)]
+    pub checksum: Option<String>,
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub content_bytes: Vec<u8>,
@@ -487,7 +488,10 @@ pub fn materialize_media_upload_public_route_prepare(
         mime_type: request.mime_type.clone(),
         allowed_mime_prefixes: request.allowed_mime_prefixes.clone(),
         file_size: request.file_size,
-        checksum: request.checksum.clone(),
+        checksum: request
+            .checksum
+            .clone()
+            .unwrap_or_else(|| compute_media_upload_sha256_hex(&request.content_bytes)),
         width: request.width,
         height: request.height,
         content_bytes: request.content_bytes.clone(),
@@ -768,7 +772,7 @@ mod tests {
                 mime_type: request.mime_type.clone(),
                 allowed_mime_prefixes: request.allowed_mime_prefixes.clone(),
                 file_size: request.file_size,
-                checksum: request.checksum.clone(),
+                checksum: None,
                 width: request.width,
                 height: request.height,
                 content_bytes: request.content_bytes.clone(),
@@ -802,6 +806,30 @@ mod tests {
     }
 
     #[test]
+    fn public_route_prepare_computes_checksum_when_client_omits_it() {
+        let request = valid_request();
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: None,
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect("prepare should compute checksum from content bytes");
+
+        assert_eq!(
+            response.upload_request.checksum,
+            "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+        );
+    }
+
+    #[test]
     fn public_route_prepare_rejects_checksum_mismatch_before_storage_or_db_write() {
         let request = valid_request();
         let error = materialize_media_upload_public_route_prepare(
@@ -811,7 +839,7 @@ mod tests {
                 mime_type: request.mime_type,
                 allowed_mime_prefixes: request.allowed_mime_prefixes,
                 file_size: request.file_size,
-                checksum: "abc123".to_string(),
+                checksum: Some("abc123".to_string()),
                 width: request.width,
                 height: request.height,
                 content_bytes: request.content_bytes,
@@ -834,7 +862,7 @@ mod tests {
                 mime_type: request.mime_type,
                 allowed_mime_prefixes: request.allowed_mime_prefixes,
                 file_size: request.file_size,
-                checksum: request.checksum,
+                checksum: Some(request.checksum),
                 width: request.width,
                 height: request.height,
                 content_bytes: request.content_bytes,
