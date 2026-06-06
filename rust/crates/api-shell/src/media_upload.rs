@@ -304,10 +304,36 @@ fn is_webm_container_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_webp_container_header(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 16
-        && content_bytes.starts_with(b"RIFF")
-        && &content_bytes[8..12] == b"WEBP"
-        && matches!(&content_bytes[12..16], b"VP8X" | b"VP8 " | b"VP8L")
+    if content_bytes.len() < 20
+        || !content_bytes.starts_with(b"RIFF")
+        || &content_bytes[8..12] != b"WEBP"
+    {
+        return false;
+    }
+    let riff_size = u32::from_le_bytes([
+        content_bytes[4],
+        content_bytes[5],
+        content_bytes[6],
+        content_bytes[7],
+    ]) as usize;
+    if riff_size < 12 || content_bytes.len() < 8 + riff_size {
+        return false;
+    }
+    let chunk_size = u32::from_le_bytes([
+        content_bytes[16],
+        content_bytes[17],
+        content_bytes[18],
+        content_bytes[19],
+    ]) as usize;
+    if content_bytes.len() < 20 + chunk_size {
+        return false;
+    }
+    match &content_bytes[12..16] {
+        b"VP8X" => chunk_size >= 10,
+        b"VP8 " => chunk_size >= 10 && &content_bytes[23..26] == b"\x9d\x01\x2a",
+        b"VP8L" => chunk_size >= 5 && content_bytes[20] == 0x2f,
+        _ => false,
+    }
 }
 
 fn is_ogg_page_header(content_bytes: &[u8]) -> bool {
@@ -1930,6 +1956,44 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown webp chunk should not satisfy declared webp");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_webp_primary_chunk_without_declared_payload_when_claimed_as_webp() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = b"RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("webp chunk size without payload should not satisfy declared webp");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_short_webp_primary_chunk_payload_when_claimed_as_webp() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = b"RIFF\x0e\x00\x00\x00WEBPVP8L\x02\x00\x00\x00/\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("short webp primary payload should not satisfy declared webp");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
