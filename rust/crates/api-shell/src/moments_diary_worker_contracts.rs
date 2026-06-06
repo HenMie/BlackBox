@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::reliable_queue::{
+    ReliableQueueBuildError, ReliableQueueMessage, build_reliable_queue_message,
+};
+
 pub const MOMENTS_WORKER_DOMAIN: &str = "moments_publish_ai_reply";
 pub const DIARY_GENERATION_WORKER_DOMAIN: &str = "diary_generation";
 pub const MOMENT_PUBLISH_EXECUTE_TASK_NAME: &str = "rust.moments.publish.execute";
@@ -84,6 +88,8 @@ pub enum MomentsDiaryWorkerContractError {
     UnexpectedTaskName,
     TaskNamePayloadMismatch,
     InvalidAttemptBudget,
+    PayloadSerialization,
+    ReliableQueueBuild(ReliableQueueBuildError),
 }
 
 fn default_moments_diary_worker_max_attempts() -> u32 {
@@ -210,6 +216,24 @@ pub fn build_moments_diary_worker_task_envelope(
     })
 }
 
+pub fn build_moments_diary_reliable_queue_message(
+    plan: &MomentsDiaryWorkerRuntimeMessagePlan,
+    now_epoch_ms: i64,
+) -> Result<ReliableQueueMessage, MomentsDiaryWorkerContractError> {
+    validate_plan_payload_matches_task_name(plan)?;
+    let payload = serde_json::to_value(&plan.payload)
+        .map_err(|_| MomentsDiaryWorkerContractError::PayloadSerialization)?;
+    build_reliable_queue_message(
+        plan.domain,
+        plan.task_name,
+        plan.idempotency_key.clone(),
+        payload,
+        plan.max_attempts,
+        now_epoch_ms,
+    )
+    .map_err(MomentsDiaryWorkerContractError::ReliableQueueBuild)
+}
+
 pub fn parse_moments_diary_worker_task_envelope(
     raw_payload: &str,
 ) -> Result<MomentsDiaryWorkerTaskEnvelope, MomentsDiaryWorkerContractError> {
@@ -327,7 +351,8 @@ mod tests {
         MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME, MomentsDiaryWorkerContractError,
         MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
         build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
-        build_moment_publish_worker_message_plan, build_moments_diary_worker_task_envelope,
+        build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_message,
+        build_moments_diary_worker_task_envelope,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
@@ -429,6 +454,32 @@ mod tests {
         assert_eq!(
             parse_moments_diary_worker_task_envelope(&wrong_task).unwrap_err(),
             MomentsDiaryWorkerContractError::TaskNamePayloadMismatch
+        );
+    }
+
+    #[test]
+    fn reliable_queue_message_preserves_worker_contract_identity_without_enqueueing() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+
+        assert_eq!(message.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(message.task_name, MOMENT_PUBLISH_EXECUTE_TASK_NAME);
+        assert_eq!(message.idempotency_key, plan.idempotency_key);
+        assert_eq!(message.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
+        assert_eq!(message.attempts, 0);
+        assert_eq!(message.created_at_epoch_ms, 1_700_000_000_000);
+        assert_eq!(message.available_at_epoch_ms, 1_700_000_000_000);
+        assert_eq!(
+            message.payload,
+            serde_json::to_value(&plan.payload).expect("payload should serialize")
         );
     }
 
