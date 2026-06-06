@@ -1,9 +1,10 @@
 # Backend Rust Full Replacement — Remaining Rust-First Execution Plan
 
-Status: current execution plan, adjusted on 2026-06-04 from live repository evidence.
+Status: current execution plan, refreshed on 2026-06-07 from live repository evidence and optimized for parallel development.
 Supersedes for execution: `.omx/plans/ralplan-backend-rust-full-replacement-execution-plan-20260521.md`.
 Scope: `/Users/chouann/Documents/code/BlackBox` on branch `spike/backend-rust-planning`.
-Current HEAD observed during reset: `c873a823 test(backend-rust): preserve media residual ownership boundary`.
+Current HEAD observed during this refresh: `6aff7755 feat(backend-rust): shape moments diary reliable queue messages`.
+Dirty-worktree precondition observed before this plan edit: `backend/uv.lock` plus an unfinished moments/diary reliable-queue scheduler-preview slice in `rust/crates/api-shell/src/candidate_write.rs`, two runtime/moments audit scripts, and two backend-rust docs. Treat that slice as single-owner until it is either finished, verified, and committed, or explicitly unwound by its owner.
 
 ## 1. Reset Summary
 
@@ -37,45 +38,79 @@ These are no longer standalone work items. They remain evidence/guard context on
 | `daebdeb3`, `1b590462` character/conversation current boundaries | Current boundaries are bound; create/update/chat/SSE residual ownership still needs Rust implementation. |
 | `321be202`, `60c11c4d`, `628837cb`, `52d6d043`, `8c8b19d8`, `e8efe44b`, `f69151cd`, `76f54c7f`, `2a389747`, `0110b8e6`, `40f9c2e0` | Route-owner/current-evidence hardening and narrow public exceptions are represented; they should not be reimplemented as Python materializer work. |
 | Existing `scripts/audit_backend_rust_*` truth audits | Existing verification surface; update narrowly only when current Rust truth changes and the script is acting as an assertion. |
+| `59e1df07` through `6aff7755` current-branch Rust commits | Public route-family truth, media upload/delete prep, reliable queue lease/dead-letter/deadline primitives, artifact worker lease visibility, cleanup/rollback prep, and moments/diary worker/reliable-queue message contracts have progressed. They are still prep/truth-layer or narrow sidecar capability unless the specific owner-transfer gate says otherwise. |
 
-## 2. Live Evidence Snapshot — 2026-06-04
+## 2. Live Evidence Snapshot — 2026-06-07
 
-Commands run during this reset:
+Commands run during this refresh:
 
 ```bash
-python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/plan-reset-phase5-completion-20260604
-python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/plan-reset-runtime-scheduler-20260604
-python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/plan-reset-storage-artifact-20260604
-python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/plan-reset-public-route-family-20260604
+python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-phase5-20260607
+python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-runtime-scheduler-20260607
+python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-storage-artifact-20260607
+python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-public-route-family-20260607
+python3 scripts/audit_backend_rust_python_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-python-retirement-20260607
+python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/plan-concurrency-moments-diary-cron-20260607
 ```
 
 Current blockers:
 
 | Area | Evidence | Required interpretation |
 | --- | --- | --- |
-| Phase 5 completion | `.omx/artifacts/plan-reset-phase5-completion-20260604/summary.json` reports `broad_public_api_cutover_ready=false`, `runtime_scheduler_handoff_ready=false`, `storage_artifact_handoff_ready=false`, `approval_review_closure_ready=false`, `python_retirement_ready=false`. | Rust-only completion is still blocked. |
-| Runtime/scheduler | `.omx/artifacts/plan-reset-runtime-scheduler-20260604/summary.json` reports audit consistency ready, but explicitly says it does not prove live broker/scheduler/worker ownership. | Build Rust live runtime ownership; do not add Python TaskIQ logic. |
-| Storage/artifact | `.omx/artifacts/plan-reset-storage-artifact-20260604/summary.json` reports `storage_artifact_handoff_current_ready=false`, `all_storage_domains_handoff_ready=false`, `handoff_dependency_chain_ready=false`, `rollback_discoverability_ready=false`. | Rust storage/artifact handoff remains real implementation work. |
-| Public route matrix | `scripts/audit_backend_rust_public_route_family_matrix_truth.py` currently exits non-zero with `rust_public_routes_ready=false` after Rust media residual route changes. | First repair route-matrix truth around current Rust media routes, without claiming owner transfer. |
+| Phase 5 completion | `.omx/artifacts/plan-concurrency-phase5-20260607/summary.json` reports `phase5_completion_truth_ready=true`, while `broad_public_api_cutover_ready=false`, `auth_retirement_ready=false`, `runtime_scheduler_handoff_ready=false`, `storage_artifact_handoff_ready=false`, `approval_review_closure_ready=false`, and `python_retirement_ready=false`. | The repo can truthfully answer "not complete"; Rust-only completion is still blocked. |
+| Public route matrix | `.omx/artifacts/plan-concurrency-public-route-family-20260607/summary.json` reports `public_route_family_matrix_truth_ready=true` and `rust_public_routes_ready=true`, while `route_family_owner_transfer_current_ready=false`, `all_route_families_transfer_ready=false`, and rollback/dependency gates remain false. | The old R0 route-truth drift is closed. This is not route-family owner transfer. |
+| Runtime/scheduler | `.omx/artifacts/plan-concurrency-runtime-scheduler-20260607/summary.json` reports audit consistency ready, but explicitly says it does not prove live broker/scheduler/worker ownership. The current dirty moments/diary preview slice also passes the owner-boundary audit, but it is not yet a clean committed implementation slice. | Build Rust live runtime ownership; do not add Python TaskIQ logic or overclaim preview-only reliable-queue shapes. |
+| Storage/artifact | `.omx/artifacts/plan-concurrency-storage-artifact-20260607/summary.json` reports `storage_artifact_handoff_current_ready=false`, `all_storage_domains_handoff_ready=false`, `handoff_dependency_chain_ready=false`, and `rollback_discoverability_ready=false`; restore partial prerequisites are represented but still nested under handoff blockers. | Rust storage/artifact handoff remains real implementation work. |
+| Python retirement | `.omx/artifacts/plan-concurrency-python-retirement-20260607/summary.json` reports `python_retirement_blocker_truth_ready=true`. | Retirement is blocked by current repo truth and must stay behind broad API, auth, runtime/scheduler, storage/artifact, approval/review, and Phase 5 completion closure. |
 
 ## 3. Current Remaining Work Queue
 
-Work must proceed in this order unless a later live audit proves a dependency has closed.
+Work now proceeds as a dependency graph, not a single long serial lane. Any lane may run in parallel only when it avoids shared-file conflicts and its dependency gates are satisfied. Shared truth files stay serialized through the lead/verifier lane:
 
-### R0 — Repair current Rust-route truth drift
+- `.omx/plans/backend-rust-full-replacement-remaining-rust-first-plan-20260604.md`
+- `docs/backend-rust/README.md`
+- `docs/backend-rust/verification-evidence.md`
+- `docs/backend-rust/route-owner-manifest-v0.md`
+- `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`
+- `scripts/audit_backend_rust_*`
 
-Goal: make the evidence ledger match current Rust code before more route ownership work.
+### C0 — Clean handoff before concurrent execution
 
-Rust-first tasks:
+Goal: remove ambiguity from the current dirty worktree before spawning or accepting parallel Rust work.
 
-1. Align `rust/crates/api-shell/src/public_route_family_contracts.rs` with current Rust media routes:
-   - `GET /api/v1/media` remains gateway-routed Rust metadata-list.
-   - `GET /api/v1/media/{media_id}` now has Rust file-serving capability/direct sidecar registration, but nginx still leaves production file-serving on Python.
-   - `POST /api/v1/media/upload` and `DELETE /api/v1/media/{media_id}` expose Rust residual ownership guards only.
-2. Align `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json` and `docs/backend-rust/route-owner-manifest-v0.md` only as truth/fixture updates.
-3. If necessary, update existing Python audit assertions in `scripts/audit_backend_rust_public_route_family_matrix_truth.py`; do not add Python production code or new materializers.
+Tasks:
 
-Gate:
+1. Finish or explicitly unwind the unfinished moments/diary reliable-queue scheduler-preview slice currently touching `candidate_write.rs`, runtime/moments audits, and backend-rust docs.
+2. Keep `backend/uv.lock` out of staging unless a separate dependency-management task explicitly owns it.
+3. Re-run the targeted slice verification before commit:
+
+```bash
+cargo fmt --manifest-path rust/Cargo.toml --all --check
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell moments_diary --quiet
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell moments_diary_worker --quiet
+cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell reliable_queue --quiet
+python3 -m py_compile scripts/audit_backend_rust_moments_diary_cron_owner_truth.py scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py
+cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_moments_diary_cron_owner_truth.py tests/docs/test_audit_backend_rust_runtime_scheduler_blocker_truth.py -q
+python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-reliable-queue-preview-20260607
+python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-reliable-queue-preview-regression-20260607
+git diff --check
+```
+
+Commit rule: C0 must be one verified commit before new lanes edit the same files.
+
+Non-claims: reliable-queue message previews are not enqueue, not worker execution, not scheduler/runtime handoff, not Python worker shutdown, and not Python retirement.
+
+### R0 — Current route-truth baseline, closed as a blocker
+
+Goal: keep the public route-family matrix as a green baseline, not an active implementation blocker.
+
+Current state:
+
+- `.omx/artifacts/plan-concurrency-public-route-family-20260607/summary.json` reports `public_route_family_matrix_truth_ready=true` and `rust_public_routes_ready=true`.
+- `docs/backend-rust/verification-evidence.md` records that the older media residual route drift is already closed in current branch truth.
+- This does not prove route-family owner transfer, broad `/api` cutover, storage/artifact handoff, runtime/scheduler handoff, or Python retirement.
+
+Regression gate for any route-truth edit:
 
 ```bash
 cargo fmt --manifest-path rust/Cargo.toml --all --check
@@ -83,9 +118,7 @@ cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell public_route_fa
 python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-r0
 ```
 
-Non-claims: no media owner transfer, no storage/artifact handoff, no broad `/api` cutover.
-
-### R1 — Rust production substrate hardening
+### P1-A — Rust production substrate hardening
 
 Goal: ensure Rust can run as the production backend without requiring Python to supply new behavior.
 
@@ -100,7 +133,7 @@ Rust tasks:
   - rollback mode,
   - unexpected Python fallback usage.
 - Add Rust-side tests for config defaults and owner-state payload shape.
-- Keep `DEFAULT_API_UPSTREAM` on Python until R5.
+- Keep `DEFAULT_API_UPSTREAM` on Python until P3.
 
 Python retreat action:
 
@@ -111,10 +144,10 @@ Gate:
 ```bash
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell config -- --nocapture
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell observability -- --nocapture
-python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-r1
+python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-p1-a
 ```
 
-### R2 — Rust runtime, workers, and schedulers replace Python TaskIQ
+### P1-B — Rust runtime, workers, and schedulers replace Python TaskIQ
 
 Goal: Rust owns production async execution before route families with async side effects move.
 
@@ -149,13 +182,13 @@ cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell runtime -- --no
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler -- --nocapture
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell worker -- --nocapture
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell queue -- --nocapture
-python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-r2
-python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-cron-r2
-python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-r2
-python3 scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py --artifacts-dir .omx/artifacts/table-fill-r2
+python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-p1-b
+python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-cron-p1-b
+python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-p1-b
+python3 scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py --artifacts-dir .omx/artifacts/table-fill-p1-b
 ```
 
-### R3 — Rust storage/artifact/cleanup ownership
+### P1-C — Rust storage/artifact/cleanup ownership
 
 Goal: Rust owns artifact creation, discoverability, serving, cleanup, and rollback discoverability before route cutover.
 
@@ -182,9 +215,9 @@ cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell storage -- --no
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell backup -- --nocapture
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell restore -- --nocapture
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell cleanup -- --nocapture
-python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-r3
-python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/cleanup-handoff-r3
-python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-r3
+python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-p1-c
+python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/cleanup-handoff-p1-c
+python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-p1-c
 ```
 
 Required evidence:
@@ -195,7 +228,7 @@ Required evidence:
 - Rollback target can discover/read/serve Rust-produced artifacts before Python retirement.
 - External/storage approval is recorded when applicable.
 
-### R4 — Rust public route-family ownership
+### P2 — Rust public route-family ownership
 
 Goal: every public route family is implemented and evidence-backed in Rust before broad default flip.
 
@@ -203,14 +236,14 @@ Route-family batches:
 
 | Batch | Rust implementation focus | Dependency |
 | --- | --- | --- |
-| R4-A media/image | Public upload, serve, delete, generated-image storage/link. | R3 storage/media proof. |
-| R4-B backup/export/restore/import | Public trigger/status/history/download/import/restore execution semantics. | R2 runtime + R3 storage/restore proof. |
-| R4-C memory | table-fill, rebuild/status/control-plane, residual table-scheme/vector writes. | R2 memory runtime proof. |
-| R4-D conversations/chat | conversation create/update/delete, branch switch, message send/edit/delete/regenerate, SSE/chat import. | R2 job/runtime proof where async side effects exist. |
-| R4-E characters | create/update residuals and side effects beyond current read/delete/memory-toggle exceptions. | DB write parity + side-effect proof. |
-| R4-F prompt/model/settings | prompt template/block/scheme writes, render-preview/token truth, model-preset CRUD, settings ownership. | Provider/model Rust validation and token truth proof. |
-| R4-G diary/moments | generation/runtime-backed writes and interactions. | R2 diary/moments runtime proof. |
-| R4-H admin residual | admin write surfaces and cleanup worker/runtime ownership. | R2/R3 cleanup authority proof. |
+| P2-A media/image | Public upload, serve, delete, generated-image storage/link. | P1-C storage/media proof. |
+| P2-B backup/export/restore/import | Public trigger/status/history/download/import/restore execution semantics. | P1-B runtime + P1-C storage/restore proof. |
+| P2-C memory | table-fill, rebuild/status/control-plane, residual table-scheme/vector writes. | P1-B memory runtime proof. |
+| P2-D conversations/chat | conversation create/update/delete, branch switch, message send/edit/delete/regenerate, SSE/chat import. | P1-B job/runtime proof where async side effects exist. |
+| P2-E characters | create/update residuals and side effects beyond current read/delete/memory-toggle exceptions. | DB write parity + side-effect proof. |
+| P2-F prompt/model/settings | prompt template/block/scheme writes, render-preview/token truth, model-preset CRUD, settings ownership. | Provider/model Rust validation and token truth proof. |
+| P2-G diary/moments | generation/runtime-backed writes and interactions. | P1-B diary/moments runtime proof. |
+| P2-H admin residual | admin write surfaces and cleanup worker/runtime ownership. | P1-B/P1-C cleanup authority proof. |
 
 Per-family gate:
 
@@ -227,7 +260,7 @@ Gate:
 cargo fmt --manifest-path rust/Cargo.toml --all --check
 cargo clippy --manifest-path rust/Cargo.toml -p blackbox-api-shell --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell
-python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-r4
+python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-p2
 cd backend && uv run --python /opt/homebrew/opt/python@3.13/libexec/bin/python3 --with-requirements requirements-test.txt pytest tests/contracts -q
 ```
 
@@ -236,12 +269,12 @@ Python retreat action:
 - Once a route family is Rust-owned and rollback rehearsed, remove its production nginx fallback and then remove/disable the corresponding Python router from production profile.
 - Keep Python tests/audits only where they assert non-production usage or rollback historical behavior.
 
-### R5 — Controlled broad `/api` default flip to Rust
+### P3 — Controlled broad `/api` default flip to Rust
 
 Entry conditions:
 
-- R1-R4 gates pass.
-- 21/21 public route-family contracts are `cutover_ready=true` with six-dimensional proof.
+- P1 and P2 gates pass.
+- all current public route-family contracts are `cutover_ready=true` with six-dimensional proof; current fixture count is 21 rows.
 - Runtime/scheduler/storage/cleanup approvals are closed.
 - Python remains available only as explicit rollback during bake.
 
@@ -255,12 +288,12 @@ Rust/gateway work:
 Gate:
 
 ```bash
-python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-api-r5
-python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-r5
+python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-api-p3
+python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-p3
 # plus rendered nginx/compose probes, smoke/e2e, and live rollback drill
 ```
 
-### R6 — Python production retirement
+### P4 — Python production retirement
 
 Goal: Python is removed from production runtime after Rust-default bake proves stable.
 
@@ -282,7 +315,7 @@ Retirement work:
 Production-path grep gate:
 
 ```bash
-python3 scripts/audit_backend_rust_python_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/python-retirement-r6
+python3 scripts/audit_backend_rust_python_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/python-retirement-p4
 rg "taskiq|uvicorn|FastAPI|backend/app/main.py|blackbox-api|blackbox-worker|blackbox-scheduler" docker-compose.yml docker-entrypoint.sh Dockerfile .github scripts rust backend || true
 ```
 
@@ -331,7 +364,7 @@ The full objective is complete only when current evidence proves all items below
 1. Rust production config, observability, auth, DB, Redis, storage, and provider validation are production-ready.
 2. Rust owns job emitters, workers, schedulers, retries, status closeout, dead letters, and cron locks for all production domains.
 3. Rust owns storage/artifact creation, serving/discovery, cleanup, and rollback discoverability.
-4. 21/21 public route-family rows are `cutover_ready=true` with six-dimensional evidence.
+4. All current public route-family rows, 21 rows at this refresh, are `cutover_ready=true` with six-dimensional evidence.
 5. Rendered broad `/api` routes to Rust.
 6. Python receives no normal production ingress, does not run production worker/scheduler roles, and is not a hidden producer/consumer.
 7. Rust-only production profile starts and passes health/e2e/storage/job/scheduler/rollback-after-retirement checks.
@@ -339,27 +372,73 @@ The full objective is complete only when current evidence proves all items below
 
 ## 7. Parallel Execution Guidance
 
-Use team lanes only after R0 repair avoids current truth drift.
+Parallel work is allowed after C0 is clean. The lead remains responsible for integration, shared truth files, final verification, and commits on the main branch. Subagents may work in bounded lanes when they have disjoint Rust modules or read-only verification scope.
 
-Recommended parallel lanes:
+### Concurrency rules
 
-- Lane A: runtime/worker/scheduler Rust implementation (`executor`, verifier support).
-- Lane B: storage/artifact/cleanup Rust implementation (`executor`, test-engineer support).
-- Lane C: route-family Rust handlers/repositories (`executor`).
-- Lane D: route-owner/manifest/contracts/evidence verifier (`verifier`, writer support).
-- Lane E: e2e/smoke/rollback gates (`test-engineer`, debugger support).
+- One owner at a time for shared truth files: `docs/backend-rust/*`, `scripts/audit_backend_rust_*`, `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`, `nginx.conf`, `docker-entrypoint.sh`, and public route manifest rows.
+- One owner at a time for high-churn Rust integration files: `rust/crates/api-shell/src/app.rs`, `rust/crates/api-shell/src/lib.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, `rust/crates/api-shell/src/candidate_write.rs`.
+- Subagents can edit leaf modules in parallel only when their allowed file list does not overlap. If a lane needs a shared file, it reports a patch recommendation upward instead of editing that file directly.
+- Each subagent returns: changed files, exact PASS/FAIL commands, artifact paths, non-claims, unresolved conflicts, and a recommended next lane.
+- Every merged lane becomes a small verified commit before the next lane lands.
+
+### Wave P1 parallel lanes
+
+| Lane | Default roles | Write scope | Parallelism boundary | Required local gate |
+| --- | --- | --- | --- | --- |
+| P1-A substrate/observability | `executor` + `verifier` | `config.rs`, `observability.rs`, owner-state tests | Must coordinate before touching `app.rs`/`lib.rs` | config, observability, observability-security audit |
+| P1-B1 queue primitives | `executor` | `reliable_queue.rs`, runtime queue tests | Can run before domain workers if API remains stable | queue/reliable_queue tests |
+| P1-B2 scheduler locks | `executor` + `test-engineer` | scheduler lock/lease modules and tests | Must not edit moments/diary dirty slice until C0 commits | scheduler tests + runtime scheduler audit |
+| P1-B3 domain worker contracts | `executor` | memory, backup/export/restore, moments/diary worker contract modules | Split by domain; no shared `candidate_write.rs` edits without lead lock | domain worker tests + matching audit |
+| P1-C1 media/storage write path | `executor` + `test-engineer` | media/storage leaf modules and tests | Can run beside P1-B if no shared artifact queue files | media/storage tests |
+| P1-C2 backup/export/archive storage | `executor` | backup/export/archive leaf modules | Coordinate with P1-B backup worker contracts | backup/storage tests |
+| P1-C3 restore/import/cleanup authority | `executor` + `verifier` | restore/import/cleanup leaf modules and proof runners | Coordinate with storage blocker verifier before docs/audit edits | restore/cleanup tests + storage blocker audit |
+| P1-D truth verifier | `verifier` + `writer` | read-only by default; shared docs/audits only during integration | Serializes all shared evidence updates | relevant truth audits + docs pytest when audit text changes |
+
+### Wave P2 route-family lanes
+
+Route-family work can run in parallel after its P1 dependency is green. The implementation subagent owns family-specific Rust handlers/repositories/tests; the lead or P1-D verifier owns `public_api/mod.rs`, gateway config, fixture row updates, route-owner manifest updates, and cutover flags.
+
+Recommended split:
+
+- P2-A media/image after P1-C1.
+- P2-B backup/export/restore/import after P1-B backup contracts and P1-C2/P1-C3.
+- P2-C memory after P1-B memory runtime.
+- P2-D conversations/chat after P1-B job/runtime primitives.
+- P2-E characters can proceed with DB write parity and side-effect proof, but not by editing Python production routers.
+- P2-F prompt/model/settings can proceed with Rust provider/model validation and token truth proof.
+- P2-G diary/moments after P1-B moments/diary runtime proof; preview-only reliable-queue work is insufficient.
+- P2-H admin residual after P1-B/P1-C cleanup authority.
+
+### Wave P3/P4 serial lanes
+
+P3 broad `/api` default flip and P4 Python production retirement are deliberately serial. Do not split these into independent implementation subagents until all P2 rows are `cutover_ready=true`, rollback drills are captured, and the relevant readiness audits report no blockers.
+
+### Subagent packet template
+
+Use this prompt shape for each bounded subagent:
+
+```text
+Task: <lane id and objective>
+Allowed writes: <exact files or directories>
+Forbidden writes: shared truth files unless explicitly delegated; no Python production code
+Required reads: this plan, current git status, relevant Rust modules, relevant audit script
+Acceptance: <specific tests/audits>
+Non-claims: no broad /api cutover, no owner transfer beyond the lane gate, no Python retirement
+Report: changed files, commands with PASS/FAIL, artifact paths, blockers, recommended handoff
+```
 
 Team shutdown rule:
 
-- Do not shut down a team after only one phase if user asks for full-plan continuation.
-- But if user explicitly says pause after current block, finish verification and commit, then stop.
+- Do not shut down a team after only one phase if the user asks for full-plan continuation.
+- If the user explicitly says pause after the current block, finish verification and commit the owned block, then stop.
 
 ## 8. Immediate Next Slice
 
 Next block after this plan update:
 
-1. R0 repair of public-route matrix truth for current Rust media residual routes.
-2. Commit R0 separately.
-3. Then continue into R1/R2/R3 Rust build work depending on the cleanest blocker exposed by current audits.
+1. Complete C0: finish or unwind the current moments/diary reliable-queue scheduler-preview dirty slice, keep `backend/uv.lock` unstaged, verify, and commit only that slice.
+2. Start Wave P1 with at most three concurrent implementation lanes: P1-A substrate, one P1-B runtime sublane, and one P1-C storage sublane. Keep P1-D verifier read-only until one implementation lane is ready to integrate evidence.
+3. Merge and commit one lane at a time on `spike/backend-rust-planning`, running the lane gate plus `git diff --check` before each commit.
 
-Stop-line: R0 is not media owner transfer and must not modify Python production media code.
+Stop-line: C0/P1 work must not modify Python production logic, must not claim route-family owner transfer, and must not claim runtime/scheduler handoff until live broker/scheduler/worker evidence exists.
