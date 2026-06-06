@@ -209,10 +209,24 @@ fn is_pdf_file_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
-    content_bytes
-        .first()
-        .zip(content_bytes.get(1))
-        .is_some_and(|(first, second)| *first == 0xff && (*second & 0xf6) == 0xf0)
+    if content_bytes.len() < 7 || content_bytes[0] != 0xff || (content_bytes[1] & 0xf0) != 0xf0 {
+        return false;
+    }
+    let layer = (content_bytes[1] >> 1) & 0x03;
+    let protection_absent = content_bytes[1] & 0x01 == 0x01;
+    let profile = content_bytes[2] >> 6;
+    let sampling_frequency_index = (content_bytes[2] >> 2) & 0x0f;
+    if layer != 0 || profile == 0x03 || sampling_frequency_index == 0x0f {
+        return false;
+    }
+    let header_len = if protection_absent { 7 } else { 9 };
+    if content_bytes.len() < header_len {
+        return false;
+    }
+    let frame_length = ((usize::from(content_bytes[3] & 0x03)) << 11)
+        | (usize::from(content_bytes[4]) << 3)
+        | usize::from((content_bytes[5] & 0xe0) >> 5);
+    frame_length >= header_len && content_bytes.len() >= frame_length
 }
 
 fn is_id3v2_header(content_bytes: &[u8]) -> bool {
@@ -908,6 +922,10 @@ mod tests {
         content_bytes
     }
 
+    fn minimal_adts_aac_frame_bytes() -> Vec<u8> {
+        b"\xff\xf1\x50\x80\x00\xff\xfc".to_vec()
+    }
+
     fn webp_vp8x_bytes_with_dimensions(width: u32, height: u32) -> Vec<u8> {
         let mut payload = vec![0; 10];
         let stored_width = width.checked_sub(1).expect("width must be positive");
@@ -1521,7 +1539,7 @@ mod tests {
             ),
             ("audio/wav", minimal_wav_fmt_chunk_bytes()),
             ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
-            ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
+            ("audio/aac", minimal_adts_aac_frame_bytes()),
             (
                 "audio/mp4",
                 b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec(),
@@ -1603,7 +1621,7 @@ mod tests {
     fn rejects_aac_adts_signature_when_claimed_as_mpeg() {
         let mut request = valid_request();
         request.mime_type = "audio/mpeg".to_string();
-        request.content_bytes = b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec();
+        request.content_bytes = minimal_adts_aac_frame_bytes();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1612,6 +1630,22 @@ mod tests {
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: audio/aac"
+        );
+    }
+
+    #[test]
+    fn rejects_aac_syncword_without_adts_frame_length_when_claimed_as_aac() {
+        let mut request = valid_request();
+        request.mime_type = "audio/aac".to_string();
+        request.content_bytes = b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("aac syncword without valid ADTS frame length should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
         );
     }
 
