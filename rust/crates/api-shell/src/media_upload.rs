@@ -244,6 +244,58 @@ fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)
         let height = u16::from_le_bytes(content_bytes[8..10].try_into().ok()?);
         return Some((i32::from(width), i32::from(height)));
     }
+    if content_bytes.len() >= 4 && content_bytes.starts_with(b"\xff\xd8") {
+        return detect_jpeg_dimensions_from_bytes(content_bytes);
+    }
+    None
+}
+
+fn jpeg_sof_marker_carries_dimensions(marker: u8) -> bool {
+    matches!(
+        marker,
+        0xc0 | 0xc1 | 0xc2 | 0xc3 | 0xc5 | 0xc6 | 0xc7 | 0xc9 | 0xca | 0xcb | 0xcd | 0xce | 0xcf
+    )
+}
+
+fn detect_jpeg_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)> {
+    let mut index = 2;
+    while index + 4 <= content_bytes.len() {
+        if content_bytes[index] != 0xff {
+            return None;
+        }
+        while index < content_bytes.len() && content_bytes[index] == 0xff {
+            index += 1;
+        }
+        if index >= content_bytes.len() {
+            return None;
+        }
+        let marker = content_bytes[index];
+        index += 1;
+        if marker == 0xd9 || marker == 0xda {
+            return None;
+        }
+        if marker == 0x01 || (0xd0..=0xd7).contains(&marker) {
+            continue;
+        }
+        if index + 2 > content_bytes.len() {
+            return None;
+        }
+        let segment_length = usize::from(u16::from_be_bytes(
+            content_bytes[index..index + 2].try_into().ok()?,
+        ));
+        if segment_length < 2 || index + segment_length > content_bytes.len() {
+            return None;
+        }
+        if jpeg_sof_marker_carries_dimensions(marker) {
+            if segment_length < 7 {
+                return None;
+            }
+            let height = u16::from_be_bytes(content_bytes[index + 3..index + 5].try_into().ok()?);
+            let width = u16::from_be_bytes(content_bytes[index + 5..index + 7].try_into().ok()?);
+            return Some((i32::from(width), i32::from(height)));
+        }
+        index += segment_length;
+    }
     None
 }
 
@@ -539,6 +591,16 @@ mod tests {
         content_bytes
     }
 
+    fn jpeg_bytes_with_dimensions(width: u16, height: u16) -> Vec<u8> {
+        let mut content_bytes = vec![
+            0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, b'J', b'F', 0xff, 0xc0, 0x00, 0x0b, 0x08,
+        ];
+        content_bytes.extend_from_slice(&height.to_be_bytes());
+        content_bytes.extend_from_slice(&width.to_be_bytes());
+        content_bytes.extend_from_slice(&[0x01, 0x01, 0x11, 0x00]);
+        content_bytes
+    }
+
     fn valid_delete_request() -> MediaUploadDeleteRequest {
         MediaUploadDeleteRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
@@ -708,6 +770,43 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("gif dimension drift should fail before file or db write");
+        assert_eq!(error.message(), "image dimensions must match content_bytes");
+    }
+
+    #[test]
+    fn accepts_detected_jpeg_dimensions_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "photo.jpg".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.jpg".to_string();
+        request.mime_type = "image/jpeg".to_string();
+        request.content_bytes = jpeg_bytes_with_dimensions(7, 8);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(7);
+        request.height = Some(8);
+        refresh_checksum(&mut request);
+
+        let asset =
+            validate_media_upload_create_request(&request).expect("jpeg dimensions should pass");
+        assert_eq!(asset.width, Some(7));
+        assert_eq!(asset.height, Some(8));
+    }
+
+    #[test]
+    fn rejects_detected_jpeg_dimension_mismatch_before_composite_write() {
+        let mut request = valid_request();
+        request.filename = "photo.jpg".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.jpg".to_string();
+        request.mime_type = "image/jpeg".to_string();
+        request.content_bytes = jpeg_bytes_with_dimensions(7, 8);
+        request.file_size = request.content_bytes.len() as i64;
+        request.width = Some(7);
+        request.height = Some(99);
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("jpeg dimension drift should fail before file or db write");
         assert_eq!(error.message(), "image dimensions must match content_bytes");
     }
 
