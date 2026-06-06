@@ -206,7 +206,7 @@ fn is_jpeg_image_header(content_bytes: &[u8]) -> bool {
 }
 
 fn is_gif_image_header(content_bytes: &[u8]) -> bool {
-    content_bytes.len() >= 10
+    content_bytes.len() >= 13
         && (content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a"))
 }
 
@@ -987,6 +987,7 @@ mod tests {
         let mut content_bytes = b"GIF89a".to_vec();
         content_bytes.extend_from_slice(&width.to_le_bytes());
         content_bytes.extend_from_slice(&height.to_le_bytes());
+        content_bytes.extend_from_slice(&[0, 0, 0]);
         content_bytes
     }
 
@@ -1495,6 +1496,25 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("gif signature without logical screen descriptor should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_gif_logical_screen_without_descriptor_tail_when_claimed_as_gif() {
+        let mut request = valid_request();
+        request.filename = "photo.gif".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.gif".to_string();
+        request.mime_type = "image/gif".to_string();
+        request.content_bytes = b"GIF89a\x01\x00\x02\x00".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("gif logical screen without descriptor tail should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
