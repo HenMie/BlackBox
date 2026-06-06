@@ -197,6 +197,8 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     assert "cleared on ack/retry/dead-letter" in reliable_queue["visibility_timeout"]
     assert "expired processing-payload requeue primitives" in reliable_queue["visibility_timeout"]
     assert "bounded batch drain" in reliable_queue["visibility_timeout"]
+    assert "read-only depth snapshots" in reliable_queue["visibility_timeout"]
+    assert "ready/processing/dead-letter/deadline lanes" in reliable_queue["visibility_timeout"]
     assert "raw payload" in reliable_queue["dead_letter"]
     assert (
         "generic reliable queue is not yet wired to all production queues"

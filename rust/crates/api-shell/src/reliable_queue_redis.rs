@@ -108,6 +108,19 @@ pub struct RedisReliableQueueExpiredRequeueBatch {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueDepths {
+    pub ready_queue_name: String,
+    pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub dead_letter_queue_name: String,
+    pub ready_depth: i64,
+    pub processing_depth: i64,
+    pub processing_deadline_depth: i64,
+    pub dead_letter_depth: i64,
+    pub observed_at_epoch_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueRetryPlan {
     pub queue_name: String,
     pub serialized_message: String,
@@ -351,6 +364,26 @@ impl RedisReliableQueueStore {
         })
     }
 
+    pub async fn observe_depths(
+        &self,
+        observed_at_epoch_ms: i64,
+    ) -> Result<RedisReliableQueueDepths, RedisReliableQueueError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let ready_depth: i64 = conn.llen(&self.names.ready_queue_name).await?;
+        let processing_depth: i64 = conn.llen(&self.names.processing_queue_name).await?;
+        let processing_deadline_depth: i64 =
+            conn.zcard(&self.names.processing_deadline_set_name).await?;
+        let dead_letter_depth: i64 = conn.llen(&self.names.dead_letter_queue_name).await?;
+        build_redis_reliable_queue_depths(
+            &self.names,
+            ready_depth,
+            processing_depth,
+            processing_deadline_depth,
+            dead_letter_depth,
+            observed_at_epoch_ms,
+        )
+    }
+
     async fn remove_processing_message(
         &self,
         lease: &ReliableQueueLease,
@@ -483,6 +516,28 @@ pub fn build_redis_reliable_queue_expired_requeue_plan(
     })
 }
 
+pub fn build_redis_reliable_queue_depths(
+    names: &RedisReliableQueueNames,
+    ready_depth: i64,
+    processing_depth: i64,
+    processing_deadline_depth: i64,
+    dead_letter_depth: i64,
+    observed_at_epoch_ms: i64,
+) -> Result<RedisReliableQueueDepths, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    Ok(RedisReliableQueueDepths {
+        ready_queue_name: names.ready_queue_name.clone(),
+        processing_queue_name: names.processing_queue_name.clone(),
+        processing_deadline_set_name: names.processing_deadline_set_name.clone(),
+        dead_letter_queue_name: names.dead_letter_queue_name.clone(),
+        ready_depth,
+        processing_depth,
+        processing_deadline_depth,
+        dead_letter_depth,
+        observed_at_epoch_ms,
+    })
+}
+
 pub fn build_redis_reliable_queue_invalid_dead_letter_plan(
     names: &RedisReliableQueueNames,
     lease: &RedisReliableQueueInvalidProcessingLease,
@@ -563,11 +618,11 @@ mod tests {
     use super::{
         CLAIM_AVAILABLE_MESSAGE_SCRIPT, REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT,
         REMOVE_PROCESSING_MESSAGE_SCRIPT, REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT,
-        RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
+        RedisReliableQueueDepths, RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
         RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
-        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_expired_requeue_plan,
-        build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+        build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         serialized_processing_message_for_lease, validate_ack_matches_lease,
     };
@@ -698,6 +753,28 @@ mod tests {
         assert_eq!(batch.max_messages, 25);
         assert_eq!(batch.requeued_at_epoch_ms, 45_000);
         assert_eq!(batch.requeued_messages, vec![plan]);
+    }
+
+    #[test]
+    fn reliable_queue_redis_depths_name_every_runtime_lane() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_vectors");
+        let depths = build_redis_reliable_queue_depths(&names, 7, 3, 2, 1, 46_000)
+            .expect("depth snapshot should build");
+
+        assert_eq!(
+            depths,
+            RedisReliableQueueDepths {
+                ready_queue_name: names.ready_queue_name,
+                processing_queue_name: names.processing_queue_name,
+                processing_deadline_set_name: names.processing_deadline_set_name,
+                dead_letter_queue_name: names.dead_letter_queue_name,
+                ready_depth: 7,
+                processing_depth: 3,
+                processing_deadline_depth: 2,
+                dead_letter_depth: 1,
+                observed_at_epoch_ms: 46_000,
+            }
+        );
     }
 
     #[test]
