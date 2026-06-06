@@ -811,7 +811,7 @@ work:
    drifting into image-job runtime handoff, generated-image storage owner
    transfer, public media cutover, or decommission claims. The Rust upload
    composite prep now also has checksum/content SHA-256 matching plus paired PNG/JPEG/GIF/WebP dimension metadata consistency and a declared common image/pdf/video/audio MIME unknown-signature guard
-   for common PNG IHDR/JPEG SOF/GIF/WebP primary chunks/AVIF/PDF plus known MP4 video ftyp brands/M4A/WebM DocType/Ogg/MP3/AAC/WAV/FLAC claims while non-common types remain
+   for common PNG IHDR/JPEG SOF/GIF logical screen/WebP primary chunks/AVIF/PDF plus known MP4 video ftyp brands/M4A/WebM DocType/Ogg/MP3/AAC/WAV/FLAC claims while non-common types remain
    Python-libmagic-gated before production/candidate_write Rust upload composites.
 28. `audit_backend_rust_export_restore_owner_truth.py` now audits
    `backend/app/services/backup.py`,

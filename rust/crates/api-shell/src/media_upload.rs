@@ -151,7 +151,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_jpeg_image_header(content_bytes) {
         return Some("image/jpeg");
     }
-    if content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a") {
+    if is_gif_image_header(content_bytes) {
         return Some("image/gif");
     }
     if is_webp_container_header(content_bytes) {
@@ -196,6 +196,11 @@ fn is_png_image_header(content_bytes: &[u8]) -> bool {
 fn is_jpeg_image_header(content_bytes: &[u8]) -> bool {
     content_bytes.starts_with(b"\xff\xd8\xff")
         && detect_jpeg_dimensions_from_bytes(content_bytes).is_some()
+}
+
+fn is_gif_image_header(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 10
+        && (content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a"))
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
@@ -378,9 +383,7 @@ fn detect_image_dimensions_from_bytes(content_bytes: &[u8]) -> Option<(i32, i32)
         let height = u32::from_be_bytes(content_bytes[20..24].try_into().ok()?);
         return i32::try_from(width).ok().zip(i32::try_from(height).ok());
     }
-    if content_bytes.len() >= 10
-        && (content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a"))
-    {
+    if is_gif_image_header(content_bytes) {
         let width = u16::from_le_bytes(content_bytes[6..8].try_into().ok()?);
         let height = u16::from_le_bytes(content_bytes[8..10].try_into().ok()?);
         return Some((i32::from(width), i32::from(height)));
@@ -1255,6 +1258,25 @@ mod tests {
         let error = validate_media_upload_create_request(&request)
             .expect_err("gif dimension drift should fail before file or db write");
         assert_eq!(error.message(), "image dimensions must match content_bytes");
+    }
+
+    #[test]
+    fn rejects_gif_signature_without_logical_screen_descriptor_when_claimed_as_gif() {
+        let mut request = valid_request();
+        request.filename = "photo.gif".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.gif".to_string();
+        request.mime_type = "image/gif".to_string();
+        request.content_bytes = b"GIF89a".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("gif signature without logical screen descriptor should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]
