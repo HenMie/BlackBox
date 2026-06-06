@@ -148,7 +148,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_png_image_header(content_bytes) {
         return Some("image/png");
     }
-    if content_bytes.starts_with(b"\xff\xd8\xff") {
+    if is_jpeg_image_header(content_bytes) {
         return Some("image/jpeg");
     }
     if content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a") {
@@ -191,6 +191,11 @@ fn is_png_image_header(content_bytes: &[u8]) -> bool {
     content_bytes.len() >= 24
         && content_bytes.starts_with(PNG_SIGNATURE)
         && &content_bytes[12..16] == b"IHDR"
+}
+
+fn is_jpeg_image_header(content_bytes: &[u8]) -> bool {
+    content_bytes.starts_with(b"\xff\xd8\xff")
+        && detect_jpeg_dimensions_from_bytes(content_bytes).is_some()
 }
 
 fn is_adts_aac_header(content_bytes: &[u8]) -> bool {
@@ -1269,6 +1274,25 @@ mod tests {
             validate_media_upload_create_request(&request).expect("jpeg dimensions should pass");
         assert_eq!(asset.width, Some(7));
         assert_eq!(asset.height, Some(8));
+    }
+
+    #[test]
+    fn rejects_jpeg_soi_without_sof_when_claimed_as_jpeg() {
+        let mut request = valid_request();
+        request.filename = "photo.jpg".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.jpg".to_string();
+        request.mime_type = "image/jpeg".to_string();
+        request.content_bytes = b"\xff\xd8\xff\xe0\x00\x04JF".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("jpeg SOI without SOF should not satisfy declared jpeg");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
     }
 
     #[test]
