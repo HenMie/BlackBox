@@ -181,7 +181,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if is_ogg_page_header(content_bytes) {
         return Some("application/ogg");
     }
-    if content_bytes.starts_with(b"fLaC") {
+    if is_flac_stream_marker(content_bytes) {
         return Some("audio/flac");
     }
     None
@@ -259,6 +259,10 @@ fn is_ogg_page_header(content_bytes: &[u8]) -> bool {
         && content_bytes.starts_with(b"OggS")
         && content_bytes[4] == 0
         && content_bytes.len() >= 27 + usize::from(content_bytes[26])
+}
+
+fn is_flac_stream_marker(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 8 && content_bytes.starts_with(b"fLaC") && content_bytes[4] & 0x7f == 0
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -1469,7 +1473,7 @@ mod tests {
             ),
             ("audio/mpeg", b"ID3tag-data".to_vec()),
             ("audio/wav", b"RIFF0000WAVE".to_vec()),
-            ("audio/flac", b"fLaCcandidate".to_vec()),
+            ("audio/flac", b"fLaC\x80\x00\x00\x00".to_vec()),
             ("audio/aac", b"\xff\xf1\x50\x80\x00\x1f\xfc".to_vec()),
             (
                 "audio/mp4",
@@ -1528,7 +1532,7 @@ mod tests {
     fn accepts_audio_flac_alias_for_flac_signature() {
         let mut request = valid_request();
         request.mime_type = "audio/x-flac".to_string();
-        request.content_bytes = b"fLaCcandidate".to_vec();
+        request.content_bytes = b"fLaC\x80\x00\x00\x00".to_vec();
         request.file_size = request.content_bytes.len() as i64;
         refresh_checksum(&mut request);
 
@@ -1619,6 +1623,22 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("ogg capture pattern without page header should not pass");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_flac_marker_without_metadata_block_header_when_claimed_as_flac() {
+        let mut request = valid_request();
+        request.mime_type = "audio/flac".to_string();
+        request.content_bytes = b"fLaC".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("flac marker without metadata block header should not pass");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
