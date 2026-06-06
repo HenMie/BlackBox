@@ -152,10 +152,7 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     if content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a") {
         return Some("image/gif");
     }
-    if content_bytes.len() >= 12
-        && content_bytes.starts_with(b"RIFF")
-        && &content_bytes[8..12] == b"WEBP"
-    {
+    if is_webp_container_header(content_bytes) {
         return Some("image/webp");
     }
     if content_bytes.starts_with(b"%PDF-") {
@@ -222,6 +219,13 @@ fn is_webm_container_header(content_bytes: &[u8]) -> bool {
     content_bytes[..scan_len]
         .windows(7)
         .any(|window| window == b"\x42\x82\x84webm")
+}
+
+fn is_webp_container_header(content_bytes: &[u8]) -> bool {
+    content_bytes.len() >= 16
+        && content_bytes.starts_with(b"RIFF")
+        && &content_bytes[8..12] == b"WEBP"
+        && matches!(&content_bytes[12..16], b"VP8X" | b"VP8 " | b"VP8L")
 }
 
 fn is_mpeg_audio_frame_header(content_bytes: &[u8]) -> bool {
@@ -1287,6 +1291,30 @@ mod tests {
     }
 
     #[test]
+    fn accepts_matching_webp_container_chunk_signatures() {
+        for (content_bytes, width, height) in [
+            (webp_vp8x_bytes_with_dimensions(9, 10), 9, 10),
+            (webp_vp8_bytes_with_dimensions(11, 12), 11, 12),
+            (webp_vp8l_bytes_with_dimensions(13, 14), 13, 14),
+        ] {
+            let mut request = valid_request();
+            request.filename = "photo.webp".to_string();
+            request.storage_path =
+                "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp"
+                    .to_string();
+            request.mime_type = "image/webp".to_string();
+            request.content_bytes = content_bytes;
+            request.file_size = request.content_bytes.len() as i64;
+            request.width = Some(width);
+            request.height = Some(height);
+            refresh_checksum(&mut request);
+
+            validate_media_upload_create_request(&request)
+                .expect("known webp container chunk should pass");
+        }
+    }
+
+    #[test]
     fn rejects_detected_webp_vp8_dimension_mismatch_before_composite_write() {
         let mut request = valid_request();
         request.filename = "photo.webp".to_string();
@@ -1531,6 +1559,25 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request)
             .expect_err("unknown content signature for declared png should fail");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: unknown signature"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_webp_chunk_when_claimed_as_webp() {
+        let mut request = valid_request();
+        request.filename = "photo.webp".to_string();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.webp".to_string();
+        request.mime_type = "image/webp".to_string();
+        request.content_bytes = riff_webp_chunk(b"ANIM", b"not-a-primary-webp-image-chunk");
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("unknown webp chunk should not satisfy declared webp");
         assert_eq!(
             error.message(),
             "content_bytes do not match mime_type: unknown signature"
