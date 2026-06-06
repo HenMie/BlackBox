@@ -758,7 +758,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_unknown_signature_before_db_pool() {
+    async fn upload_file_rejects_multipart_mime_signature_drift_before_db_pool() {
         let request = multipart_request(Some("photo.png"), "image/png", b"not-a-png");
         let err = upload_file(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
