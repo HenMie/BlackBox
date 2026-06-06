@@ -98,6 +98,16 @@ pub struct RedisReliableQueueExpiredRequeuePlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueExpiredRequeueBatch {
+    pub processing_queue_name: String,
+    pub ready_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub max_messages: usize,
+    pub requeued_at_epoch_ms: i64,
+    pub requeued_messages: Vec<RedisReliableQueueExpiredRequeuePlan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueRetryPlan {
     pub queue_name: String,
     pub serialized_message: String,
@@ -293,15 +303,52 @@ impl RedisReliableQueueStore {
             .arg(now_epoch_ms)
             .invoke_async(&mut conn)
             .await?;
-        Ok(
-            payload.map(|serialized_message| RedisReliableQueueExpiredRequeuePlan {
-                processing_queue_name: self.names.processing_queue_name.clone(),
-                ready_queue_name: self.names.ready_queue_name.clone(),
-                processing_deadline_set_name: self.names.processing_deadline_set_name.clone(),
-                serialized_message,
-                requeued_at_epoch_ms: now_epoch_ms,
-            }),
-        )
+        payload
+            .map(|serialized_message| {
+                build_redis_reliable_queue_expired_requeue_plan(
+                    &self.names,
+                    serialized_message,
+                    now_epoch_ms,
+                )
+            })
+            .transpose()
+    }
+
+    pub async fn requeue_expired_processing_payloads(
+        &self,
+        now_epoch_ms: i64,
+        max_messages: usize,
+    ) -> Result<RedisReliableQueueExpiredRequeueBatch, RedisReliableQueueError> {
+        let mut requeued_messages = Vec::new();
+        if max_messages > 0 {
+            let mut conn = self.client.get_multiplexed_async_connection().await?;
+            for _ in 0..max_messages {
+                let payload: Option<String> =
+                    redis::Script::new(REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT)
+                        .key(&self.names.processing_queue_name)
+                        .key(&self.names.ready_queue_name)
+                        .key(&self.names.processing_deadline_set_name)
+                        .arg(now_epoch_ms)
+                        .invoke_async(&mut conn)
+                        .await?;
+                let Some(serialized_message) = payload else {
+                    break;
+                };
+                requeued_messages.push(build_redis_reliable_queue_expired_requeue_plan(
+                    &self.names,
+                    serialized_message,
+                    now_epoch_ms,
+                )?);
+            }
+        }
+        Ok(RedisReliableQueueExpiredRequeueBatch {
+            processing_queue_name: self.names.processing_queue_name.clone(),
+            ready_queue_name: self.names.ready_queue_name.clone(),
+            processing_deadline_set_name: self.names.processing_deadline_set_name.clone(),
+            max_messages,
+            requeued_at_epoch_ms: now_epoch_ms,
+            requeued_messages,
+        })
     }
 
     async fn remove_processing_message(
@@ -421,6 +468,21 @@ pub fn build_redis_reliable_queue_failure_plan(
     }
 }
 
+pub fn build_redis_reliable_queue_expired_requeue_plan(
+    names: &RedisReliableQueueNames,
+    serialized_message: String,
+    now_epoch_ms: i64,
+) -> Result<RedisReliableQueueExpiredRequeuePlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    Ok(RedisReliableQueueExpiredRequeuePlan {
+        processing_queue_name: names.processing_queue_name.clone(),
+        ready_queue_name: names.ready_queue_name.clone(),
+        processing_deadline_set_name: names.processing_deadline_set_name.clone(),
+        serialized_message,
+        requeued_at_epoch_ms: now_epoch_ms,
+    })
+}
+
 pub fn build_redis_reliable_queue_invalid_dead_letter_plan(
     names: &RedisReliableQueueNames,
     lease: &RedisReliableQueueInvalidProcessingLease,
@@ -501,10 +563,11 @@ mod tests {
     use super::{
         CLAIM_AVAILABLE_MESSAGE_SCRIPT, REMOVE_AND_PUSH_PROCESSING_MESSAGE_SCRIPT,
         REMOVE_PROCESSING_MESSAGE_SCRIPT, REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT,
-        RedisReliableQueueError, RedisReliableQueueExpiredRequeuePlan,
+        RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
         RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
-        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_expired_requeue_plan,
+        build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         serialized_processing_message_for_lease, validate_ack_matches_lease,
     };
@@ -596,13 +659,12 @@ mod tests {
     #[test]
     fn reliable_queue_redis_expired_requeue_plan_names_ready_and_processing_lanes() {
         let names = default_redis_reliable_queue_names("restore_artifact_execute");
-        let plan = RedisReliableQueueExpiredRequeuePlan {
-            processing_queue_name: names.processing_queue_name.clone(),
-            ready_queue_name: names.ready_queue_name.clone(),
-            processing_deadline_set_name: names.processing_deadline_set_name.clone(),
-            serialized_message: r#"{"task_name":"rust.restore.execute"}"#.to_string(),
-            requeued_at_epoch_ms: 44_000,
-        };
+        let plan = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            r#"{"task_name":"rust.restore.execute"}"#.to_string(),
+            44_000,
+        )
+        .expect("expired requeue plan should build");
 
         assert_eq!(plan.processing_queue_name, names.processing_queue_name);
         assert_eq!(plan.ready_queue_name, names.ready_queue_name);
@@ -611,6 +673,31 @@ mod tests {
             names.processing_deadline_set_name
         );
         assert_eq!(plan.requeued_at_epoch_ms, 44_000);
+    }
+
+    #[test]
+    fn reliable_queue_redis_expired_requeue_batch_keeps_limit_and_messages() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let plan = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            r#"{"task_name":"rust.backup.execute"}"#.to_string(),
+            45_000,
+        )
+        .expect("expired requeue plan should build");
+        let batch = RedisReliableQueueExpiredRequeueBatch {
+            processing_queue_name: names.processing_queue_name.clone(),
+            ready_queue_name: names.ready_queue_name.clone(),
+            processing_deadline_set_name: names.processing_deadline_set_name.clone(),
+            max_messages: 25,
+            requeued_at_epoch_ms: 45_000,
+            requeued_messages: vec![plan.clone()],
+        };
+
+        assert_eq!(batch.processing_queue_name, names.processing_queue_name);
+        assert_eq!(batch.ready_queue_name, names.ready_queue_name);
+        assert_eq!(batch.max_messages, 25);
+        assert_eq!(batch.requeued_at_epoch_ms, 45_000);
+        assert_eq!(batch.requeued_messages, vec![plan]);
     }
 
     #[test]
