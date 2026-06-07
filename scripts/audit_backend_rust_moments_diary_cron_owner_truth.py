@@ -273,6 +273,7 @@ def audit_moments_diary_cron_schedule_rs(
             "SchedulerLeaseDecision::Acquired",
             "SchedulerLeaseDecision::DuplicateSuppressed",
             "SchedulerLeaseDecision::ExpiredCanRetry",
+            "SchedulerLeaseDecision::ObservationMismatch",
             "MOMENTS_CRON_SCHEDULER_DOMAIN",
             "DIARY_CRON_SCHEDULER_DOMAIN",
             "MomentsDiaryCronStartRequest::MomentPublish",

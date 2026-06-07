@@ -209,6 +209,7 @@ def audit_backup_cron_schedule(content: str) -> dict[str, bool]:
             "SchedulerLeaseDecision::Acquired",
             "SchedulerLeaseDecision::DuplicateSuppressed",
             "SchedulerLeaseDecision::ExpiredCanRetry",
+            "SchedulerLeaseDecision::ObservationMismatch",
             "CandidateBackupStartRequest { user_id, target_date: target_date.to_string(), }",
             "idempotency_key: format!(\"backup_cron:{target_date}:{user_id}\")",
         ),

@@ -42,6 +42,10 @@ pub enum SchedulerLeaseDecision {
         expired_owner_id: String,
         expired_at_epoch_ms: i64,
     },
+    ObservationMismatch {
+        expected_lock_key: String,
+        observed_lock_key: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +121,12 @@ pub fn decide_scheduler_lease(
     );
 
     if let Some(existing) = existing {
+        if existing.lock_key != lock_key {
+            return SchedulerLeaseDecision::ObservationMismatch {
+                expected_lock_key: lock_key,
+                observed_lock_key: existing.lock_key,
+            };
+        }
         if existing.expires_at_epoch_ms > now_epoch_ms {
             return SchedulerLeaseDecision::DuplicateSuppressed {
                 lock_key: existing.lock_key,
@@ -252,7 +262,8 @@ mod tests {
                 );
             }
             SchedulerLeaseDecision::DuplicateSuppressed { .. }
-            | SchedulerLeaseDecision::ExpiredCanRetry { .. } => {
+            | SchedulerLeaseDecision::ExpiredCanRetry { .. }
+            | SchedulerLeaseDecision::ObservationMismatch { .. } => {
                 panic!("empty lock should acquire")
             }
         }
@@ -282,6 +293,33 @@ mod tests {
                 lock_key: "rust:scheduler-lock:moments_cron:minute-123:123".to_string(),
                 current_owner_id: "scheduler-a".to_string(),
                 expires_at_epoch_ms: 20_000,
+            }
+        );
+    }
+
+    #[test]
+    fn scheduler_lease_rejects_mismatched_existing_lock_observation() {
+        let request = build_scheduler_lease_request(
+            MOMENTS_CRON_SCHEDULER_DOMAIN,
+            "minute:123",
+            "scheduler-b",
+            123,
+            10_000,
+        )
+        .expect("request should build");
+        let existing = SchedulerLeaseObservation {
+            lock_key: scheduler_lock_key(DIARY_CRON_SCHEDULER_DOMAIN, "minute:123", 123),
+            owner_id: "scheduler-a".to_string(),
+            expires_at_epoch_ms: 20_000,
+        };
+
+        let decision = decide_scheduler_lease(request, Some(existing), 19_999);
+
+        assert_eq!(
+            decision,
+            SchedulerLeaseDecision::ObservationMismatch {
+                expected_lock_key: "rust:scheduler-lock:moments_cron:minute-123:123".to_string(),
+                observed_lock_key: "rust:scheduler-lock:diary_cron:minute-123:123".to_string(),
             }
         );
     }

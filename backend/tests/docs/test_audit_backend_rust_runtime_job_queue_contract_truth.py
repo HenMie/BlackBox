@@ -1376,6 +1376,27 @@ def test_reliable_queue_redis_adapter_missing_claim_operation_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_lock_missing_observation_mismatch_guard_fails_audit():
+    module = _load_module()
+    scheduler_lock = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_lock_rs=scheduler_lock.replace(
+            "if existing.lock_key != lock_key {",
+            "if false {",
+            1,
+        ),
+    )
+
+    assert summary["details"]["scheduler_lock_scaffold_source"][
+        "pure_contract_types_cover_acquire_suppress_and_retry"
+    ] is False
+    assert summary["stop_line"]["scheduler_lock_scaffold_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_scheduler_lock_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     scheduler_lock = (

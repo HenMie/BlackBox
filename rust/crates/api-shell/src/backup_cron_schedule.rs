@@ -96,7 +96,8 @@ pub fn build_backup_cron_lease_gated_dispatch_plan(
             (true, schedule_plan.starts.clone())
         }
         SchedulerLeaseDecision::DuplicateSuppressed { .. }
-        | SchedulerLeaseDecision::ExpiredCanRetry { .. } => (false, Vec::new()),
+        | SchedulerLeaseDecision::ExpiredCanRetry { .. }
+        | SchedulerLeaseDecision::ObservationMismatch { .. } => (false, Vec::new()),
     };
 
     Ok(BackupCronLeaseGatedDispatchPlan {

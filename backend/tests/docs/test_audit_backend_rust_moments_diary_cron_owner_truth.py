@@ -555,6 +555,24 @@ def test_moments_diary_cron_schedule_missing_dispatch_helper_stop_line_fails_aud
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
+def test_moments_diary_cron_schedule_missing_observation_mismatch_branch_fails_audit():
+    module = _load_module()
+    schedule_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_cron_schedule_rs=schedule_rs.replace(
+            "| SchedulerLeaseDecision::ObservationMismatch { .. } => (false, Vec::new()),",
+            "=> (false, Vec::new()),",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_cron_schedule_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
 def test_moments_diary_cron_schedule_runtime_side_effect_fails_audit():
     module = _load_module()
     schedule_rs = (

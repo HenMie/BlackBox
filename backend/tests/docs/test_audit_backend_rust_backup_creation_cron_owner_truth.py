@@ -31,6 +31,9 @@ def _summary(module, **overrides):
         "backup_cron_schedule": (
             REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
         ).read_text(),
+        "scheduler_domains": (
+            REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
+        ).read_text(),
         "scheduler_owner_flip_guard": (
             REPO_ROOT / "rust/crates/api-shell/src/scheduler_owner_flip_guard.rs"
         ).read_text(),
@@ -65,6 +68,7 @@ def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
         "backup_catalog_ready": True,
         "backend_config_ready": True,
         "taskiq_scheduler_ready": True,
+        "scheduler_domains_ready": True,
         "backup_cron_schedule_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "backup_cron_scheduler_once_ready": True,
@@ -389,6 +393,24 @@ def test_backup_cron_schedule_missing_dispatch_helper_stop_line_fails_audit():
         backup_cron_schedule=backup_cron_schedule.replace(
             "only allows candidate dispatch after an acquired scheduler lease decision",
             "allows candidate dispatch unconditionally",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_cron_schedule_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_backup_cron_schedule_missing_observation_mismatch_branch_fails_audit():
+    module = _load_module()
+    backup_cron_schedule = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedule.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_cron_schedule=backup_cron_schedule.replace(
+            "| SchedulerLeaseDecision::ObservationMismatch { .. } => (false, Vec::new()),",
+            "=> (false, Vec::new()),",
             1,
         ),
     )
