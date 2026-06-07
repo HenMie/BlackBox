@@ -339,6 +339,42 @@ def test_scheduler_handoff_source_missing_no_dual_observation_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_handoff_source_missing_no_dual_builder_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "pub fn build_scheduler_no_dual_observation(",
+            "fn build_scheduler_no_dual_observation_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_scheduler_handoff_source_missing_no_dual_builder_derivation_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "schedule_key: uniqueness.schedule_key.clone()",
+            'schedule_key: "manual-schedule-key".to_string()',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_scheduler_handoff_source_missing_no_dual_schedule_binding_fails_audit():
     module = _load_module()
     source = (

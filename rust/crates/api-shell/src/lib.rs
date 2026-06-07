@@ -743,9 +743,10 @@ pub use scheduler_domains::{
 };
 pub use scheduler_handoff_evidence::{
     SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceDecision,
-    SchedulerHandoffEvidenceInput, SchedulerNoDualObservation, SchedulerUniquenessObservation,
-    SchedulerUniquenessObservationBuildError, build_scheduler_uniqueness_observation,
-    evaluate_scheduler_handoff_evidence,
+    SchedulerHandoffEvidenceInput, SchedulerNoDualObservation,
+    SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
+    SchedulerUniquenessObservationBuildError, build_scheduler_no_dual_observation,
+    build_scheduler_uniqueness_observation, evaluate_scheduler_handoff_evidence,
 };
 pub use scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,

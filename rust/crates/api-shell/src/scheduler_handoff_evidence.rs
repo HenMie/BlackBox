@@ -32,6 +32,17 @@ pub enum SchedulerUniquenessObservationBuildError {
     NonPositiveRemainingTtl,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchedulerNoDualObservationBuildError {
+    UniquenessObservationMissing,
+    MissingRustSchedulerIdentity,
+    MissingPythonSchedulerIdentity,
+    MissingEvidenceRef,
+    PythonEmitterStillRunning,
+    RustSchedulerNotSingleOwner,
+    ScheduleKeyNotChecked,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerNoDualObservation {
     pub lock_key: String,
@@ -150,6 +161,53 @@ pub fn build_scheduler_uniqueness_observation(
     })
 }
 
+pub fn build_scheduler_no_dual_observation(
+    uniqueness: &SchedulerUniquenessObservation,
+    rust_scheduler_identity: impl Into<String>,
+    python_scheduler_identity: impl Into<String>,
+    python_emitter_stopped: bool,
+    rust_scheduler_single_owner: bool,
+    same_schedule_key_checked: bool,
+    evidence_ref: impl Into<String>,
+) -> Result<SchedulerNoDualObservation, SchedulerNoDualObservationBuildError> {
+    if !scheduler_uniqueness_observed(uniqueness) {
+        return Err(SchedulerNoDualObservationBuildError::UniquenessObservationMissing);
+    }
+
+    let rust_scheduler_identity = rust_scheduler_identity.into();
+    if rust_scheduler_identity.trim().is_empty() {
+        return Err(SchedulerNoDualObservationBuildError::MissingRustSchedulerIdentity);
+    }
+    let python_scheduler_identity = python_scheduler_identity.into();
+    if python_scheduler_identity.trim().is_empty() {
+        return Err(SchedulerNoDualObservationBuildError::MissingPythonSchedulerIdentity);
+    }
+    let evidence_ref = evidence_ref.into();
+    if evidence_ref.trim().is_empty() {
+        return Err(SchedulerNoDualObservationBuildError::MissingEvidenceRef);
+    }
+    if !python_emitter_stopped {
+        return Err(SchedulerNoDualObservationBuildError::PythonEmitterStillRunning);
+    }
+    if !rust_scheduler_single_owner {
+        return Err(SchedulerNoDualObservationBuildError::RustSchedulerNotSingleOwner);
+    }
+    if !same_schedule_key_checked {
+        return Err(SchedulerNoDualObservationBuildError::ScheduleKeyNotChecked);
+    }
+
+    Ok(SchedulerNoDualObservation {
+        lock_key: uniqueness.lock_key.clone(),
+        schedule_key: uniqueness.schedule_key.clone(),
+        rust_scheduler_identity,
+        python_scheduler_identity,
+        python_emitter_stopped,
+        rust_scheduler_single_owner,
+        same_schedule_key_checked,
+        evidence_ref,
+    })
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -188,9 +246,9 @@ fn no_dual_scheduler_observed(
 mod tests {
     use super::{
         SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceInput,
-        SchedulerNoDualObservation, SchedulerUniquenessObservation,
-        SchedulerUniquenessObservationBuildError, build_scheduler_uniqueness_observation,
-        evaluate_scheduler_handoff_evidence,
+        SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
+        SchedulerUniquenessObservationBuildError, build_scheduler_no_dual_observation,
+        build_scheduler_uniqueness_observation, evaluate_scheduler_handoff_evidence,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN,
@@ -200,35 +258,38 @@ mod tests {
     };
 
     fn ready_input(domain: &str) -> SchedulerHandoffEvidenceInput {
+        let live_scheduler_uniqueness_observation = SchedulerUniquenessObservation {
+            lock_key: format!("rust:scheduler-lock:{domain}:daily-2026-05-22:1779382583"),
+            schedule_key: "daily:2026-05-22".to_string(),
+            run_at_epoch_ms: 1_779_382_583,
+            rust_scheduler_owner_id: "blackbox-rust-scheduler-1".to_string(),
+            redis_set_px_nx_acquired: true,
+            duplicate_suppressed: true,
+            duplicate_probe_current_owner_id: "blackbox-rust-scheduler-1".to_string(),
+            duplicate_probe_remaining_ttl_ms: 30_000,
+            observed_single_owner: true,
+            evidence_ref: "Redis SET PX NX + duplicate probe artifact".to_string(),
+        };
+        let no_dual_scheduler_observation = build_scheduler_no_dual_observation(
+            &live_scheduler_uniqueness_observation,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect("ready no-dual observation should build");
+
         SchedulerHandoffEvidenceInput {
             domain: domain.to_string(),
             job_semantics_approval_evidence: "approved job semantics ADR packet".to_string(),
             rust_scheduler_runtime_evidence: "rust scheduler role started with cron domain enabled"
                 .to_string(),
-            live_scheduler_uniqueness_observation: SchedulerUniquenessObservation {
-                lock_key: format!("rust:scheduler-lock:{domain}:daily-2026-05-22:1779382583"),
-                schedule_key: "daily:2026-05-22".to_string(),
-                run_at_epoch_ms: 1_779_382_583,
-                rust_scheduler_owner_id: "blackbox-rust-scheduler-1".to_string(),
-                redis_set_px_nx_acquired: true,
-                duplicate_suppressed: true,
-                duplicate_probe_current_owner_id: "blackbox-rust-scheduler-1".to_string(),
-                duplicate_probe_remaining_ttl_ms: 30_000,
-                observed_single_owner: true,
-                evidence_ref: "Redis SET PX NX + duplicate probe artifact".to_string(),
-            },
+            live_scheduler_uniqueness_observation,
             python_old_emitter_shutdown_evidence:
                 "Python cron emitter disabled and container restarted".to_string(),
-            no_dual_scheduler_observation: SchedulerNoDualObservation {
-                lock_key: format!("rust:scheduler-lock:{domain}:daily-2026-05-22:1779382583"),
-                schedule_key: "daily:2026-05-22".to_string(),
-                rust_scheduler_identity: "blackbox-rust-scheduler-1".to_string(),
-                python_scheduler_identity: "blackbox-taskiq-scheduler".to_string(),
-                python_emitter_stopped: true,
-                rust_scheduler_single_owner: true,
-                same_schedule_key_checked: true,
-                evidence_ref: "compose/ps plus schedule_key emission log comparison".to_string(),
-            },
+            no_dual_scheduler_observation,
             rollback_behavior_evidence:
                 "rollback reenables Python scheduler and removes Rust cron lane".to_string(),
             in_flight_duplicate_policy_evidence:
@@ -413,6 +474,93 @@ mod tests {
         assert_eq!(
             error,
             SchedulerUniquenessObservationBuildError::NonPositiveRemainingTtl
+        );
+    }
+
+    #[test]
+    fn scheduler_no_dual_observation_builder_derives_schedule_and_lock_from_uniqueness() {
+        let uniqueness = ready_input("backup_cron").live_scheduler_uniqueness_observation;
+
+        let observation = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect("complete no-dual inputs should build observation");
+
+        assert_eq!(observation.lock_key, uniqueness.lock_key);
+        assert_eq!(observation.schedule_key, uniqueness.schedule_key);
+        assert_eq!(
+            observation.rust_scheduler_identity,
+            "blackbox-rust-scheduler-1"
+        );
+        assert_eq!(
+            observation.python_scheduler_identity,
+            "blackbox-taskiq-scheduler"
+        );
+        assert!(observation.python_emitter_stopped);
+        assert!(observation.rust_scheduler_single_owner);
+        assert!(observation.same_schedule_key_checked);
+    }
+
+    #[test]
+    fn scheduler_no_dual_observation_builder_rejects_unproven_uniqueness() {
+        let mut uniqueness = ready_input("moments_cron").live_scheduler_uniqueness_observation;
+        uniqueness.duplicate_probe_remaining_ttl_ms = 0;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("no-dual observation must not build from unproven uniqueness");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::UniquenessObservationMissing
+        );
+    }
+
+    #[test]
+    fn scheduler_no_dual_observation_builder_requires_shutdown_and_same_schedule_check() {
+        let uniqueness = ready_input("diary_cron").live_scheduler_uniqueness_observation;
+
+        let still_running = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            false,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("Python emitter shutdown must be proven");
+        assert_eq!(
+            still_running,
+            SchedulerNoDualObservationBuildError::PythonEmitterStillRunning
+        );
+
+        let unchecked_schedule = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            false,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("same schedule key comparison must be proven");
+        assert_eq!(
+            unchecked_schedule,
+            SchedulerNoDualObservationBuildError::ScheduleKeyNotChecked
         );
     }
 
