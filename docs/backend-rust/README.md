@@ -747,9 +747,12 @@ work:
    `phase5-decommission-blockers-20260329.md`,
    `control-plane-rollback-runbook.md`, and
    `rollback-drill-dry-run-template.md` so cleanup authority stays grounded as
-   Python-only with rollback-side singularity checks, while old-cleaner
-   disablement remains a still-missing future proof rather than a completed
-   storage handoff.
+   Python-only with rollback-side singularity checks; the Rust cleanup
+   retention execute response now exposes removed-path confinement,
+   same-user scope enforcement, and outside-scope skip-count evidence for
+   future cleanup-authority proof packets, while old-cleaner disablement
+   remains a still-missing future proof rather than a completed storage
+   handoff.
 26a. `audit_backend_rust_cleanup_handoff_feasibility_truth.py` now audits
    `backend/app/config.py`,
    `backend/app/services/backup.py`,

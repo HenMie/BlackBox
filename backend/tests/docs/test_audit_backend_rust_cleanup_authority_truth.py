@@ -342,6 +342,24 @@ def test_candidate_write_cleanup_execute_candidate_lists_missing_fails_audit():
     assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
 
 
+def test_candidate_write_cleanup_execute_confinement_fields_missing_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "removed_candidates_confined_to_scope",
+            "removed_candidates_scope_field_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
+
 def test_python_cleanup_sources_fail_when_rust_side_exposes_cleanup_delete_path():
     module = _load_module()
     backup_catalog = (REPO_ROOT / "backend/app/services/backup_catalog.py").read_text()

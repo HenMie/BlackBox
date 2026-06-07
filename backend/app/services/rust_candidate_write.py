@@ -2797,6 +2797,9 @@ def _validate_candidate_cleanup_retention_execute_cleanup_safety(
         "duplicate_deletion_observed",
         "visibility_orphan_observed",
         "removed_candidate_paths_unique",
+        "removed_candidates_confined_to_scope",
+        "owner_scope_enforced",
+        "outside_scope_skip_count",
         "orphan_metadata_check_status",
         "observation",
     }
@@ -2810,10 +2813,15 @@ def _validate_candidate_cleanup_retention_execute_cleanup_safety(
         not isinstance(payload["duplicate_deletion_observed"], bool)
         or not isinstance(payload["visibility_orphan_observed"], bool)
         or not isinstance(payload["removed_candidate_paths_unique"], bool)
+        or not isinstance(payload["removed_candidates_confined_to_scope"], bool)
+        or not isinstance(payload["owner_scope_enforced"], bool)
+        or not _is_strict_int(payload["outside_scope_skip_count"])
+        or payload["outside_scope_skip_count"] < 0
         or not isinstance(payload["orphan_metadata_check_status"], str)
         or not isinstance(payload["observation"], str)
         or not payload["orphan_metadata_check_status"]
         or "does not prove" not in payload["observation"]
+        or "same-user scope evidence" not in payload["observation"]
     ):
         raise CandidateWriteClientError(
             "Rust cleanup retention execute response validation failed",

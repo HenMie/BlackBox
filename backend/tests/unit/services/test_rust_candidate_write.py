@@ -150,12 +150,15 @@ def _cleanup_safety_payload(**overrides: object) -> dict[str, object]:
         "duplicate_deletion_observed": False,
         "visibility_orphan_observed": False,
         "removed_candidate_paths_unique": True,
+        "removed_candidates_confined_to_scope": True,
+        "owner_scope_enforced": True,
+        "outside_scope_skip_count": 0,
         "orphan_metadata_check_status": "not_applicable_filesystem_archive_retention",
         "observation": (
             "candidate_write cleanup summary only records executable filesystem-side safety "
-            "observations; it does not prove DB metadata orphan absence, old-cleaner "
-            "disablement, cleanup handoff, storage ownership transfer, broad /api cutover, "
-            "or Python retirement"
+            "observations, removed-path confinement, and same-user scope evidence; it does "
+            "not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, "
+            "storage ownership transfer, broad /api cutover, or Python retirement"
         ),
     }
     payload.update(overrides)
@@ -4381,7 +4384,11 @@ async def test_cleanup_retention_execute_posts_payload_to_backup_upstream():
     assert payload["cleanup"]["removed_count"] == 1
     assert payload["cleanup"]["safety"]["duplicate_deletion_observed"] is False
     assert payload["cleanup"]["safety"]["visibility_orphan_observed"] is False
+    assert payload["cleanup"]["safety"]["removed_candidates_confined_to_scope"] is True
+    assert payload["cleanup"]["safety"]["owner_scope_enforced"] is True
+    assert payload["cleanup"]["safety"]["outside_scope_skip_count"] == 0
     assert "does not prove" in payload["cleanup"]["safety"]["observation"]
+    assert "same-user scope evidence" in payload["cleanup"]["safety"]["observation"]
     assert payload["removed_candidates"][0]["filename"] == "old.tar.gz"
     assert payload["retained_candidates"][0]["filename"] == "newer.tar.gz"
     client.post.assert_awaited_once_with(
@@ -4484,6 +4491,11 @@ async def test_cleanup_retention_execute_accepts_restore_and_generated_image_art
     assert generated_payload["artifact_class"] == "upload_media_generated_image"
     assert generated_payload["keep"] == 100
     assert generated_payload["cleanup"]["safety"]["removed_candidate_paths_unique"] is True
+    assert (
+        generated_payload["cleanup"]["safety"]["removed_candidates_confined_to_scope"]
+        is True
+    )
+    assert generated_payload["cleanup"]["safety"]["owner_scope_enforced"] is True
     assert generated_payload["removed_candidates"][0]["filename"] == "11111111_generated_old.png"
     generated_client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/retention-execute",

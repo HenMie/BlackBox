@@ -2064,7 +2064,8 @@ disablement proof. The Rust cleanup retention execute
 prep response now returns retained, removed, and skipped candidate lists plus
 skip reasons for backup/export, restore-stage, and generated-image candidates,
 and its cleanup summary now carries per-cleanup executable safety observations
-for duplicate removed paths plus explicit orphan-metadata non-claim status. The
+for duplicate removed paths, removed-path scope confinement, same-user scope
+enforcement, outside-scope skip counts, plus explicit orphan-metadata non-claim status. The
 Python client rejects malformed candidate/skipped-entry shapes and missing or
 overclaiming safety observations, so future no-duplicate-deletion and
 rollback-discoverability checks can audit exact artifact identities instead of
