@@ -7478,11 +7478,31 @@ fn backup_cron_scheduler_target_date() -> String {
         .unwrap_or_else(|| Utc::now().date_naive().to_string())
 }
 
-fn backup_cron_scheduler_owner_id() -> String {
-    std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "blackbox-rust-backup-cron-scheduler-once".to_string())
+fn cron_scheduler_owner_id_from_env_value(
+    raw_owner_id: Option<String>,
+    default_owner_id: &'static str,
+    scheduler_lane: &'static str,
+) -> Result<String, CandidateWriteError> {
+    let Some(owner_id) = raw_owner_id else {
+        return Ok(default_owner_id.to_string());
+    };
+    if owner_id.trim().is_empty() {
+        return Ok(default_owner_id.to_string());
+    }
+    if owner_id != owner_id.trim() {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "BLACKBOX_RUST_SCHEDULER_OWNER_ID invalid for {scheduler_lane} scheduler owner id: surrounding whitespace is not allowed"
+        )));
+    }
+    Ok(owner_id)
+}
+
+fn backup_cron_scheduler_owner_id() -> Result<String, CandidateWriteError> {
+    cron_scheduler_owner_id_from_env_value(
+        std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID").ok(),
+        "blackbox-rust-backup-cron-scheduler-once",
+        "backup cron",
+    )
 }
 
 fn backup_cron_scheduler_lease_ttl_ms() -> i64 {
@@ -7556,7 +7576,7 @@ pub async fn run_backup_cron_scheduler_once(
 ) -> Result<BackupCronSchedulerOnceSummary, CandidateWriteError> {
     let target_date = backup_cron_scheduler_target_date();
     let schedule_key = backup_cron_schedule_key(&target_date);
-    let scheduler_owner_id = backup_cron_scheduler_owner_id();
+    let scheduler_owner_id = backup_cron_scheduler_owner_id()?;
     if let Some(reason) = backup_cron_scheduler_skip_reason(
         config.runtime_mode,
         std::env::var("PYTHON_BACKUP_CRON_ENABLED").ok().as_deref(),
@@ -7674,11 +7694,12 @@ fn moments_diary_cron_scheduler_target_date() -> String {
         .unwrap_or_else(|| Utc::now().date_naive().to_string())
 }
 
-fn moments_diary_cron_scheduler_owner_id() -> String {
-    std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "blackbox-rust-moments-diary-cron-scheduler-preview".to_string())
+fn moments_diary_cron_scheduler_owner_id() -> Result<String, CandidateWriteError> {
+    cron_scheduler_owner_id_from_env_value(
+        std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID").ok(),
+        "blackbox-rust-moments-diary-cron-scheduler-preview",
+        "moments/diary cron",
+    )
 }
 
 fn moments_diary_cron_scheduler_lease_ttl_ms() -> i64 {
@@ -8176,7 +8197,7 @@ pub async fn run_moments_diary_cron_scheduler_duplicate_probe(
     let target_date = moments_diary_cron_scheduler_target_date();
     let duplicate_probe_moments_schedule_key = moments_cron_schedule_key(&target_minute);
     let duplicate_probe_diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id()?;
     let duplicate_probe_enabled = env_flag_explicitly_enabled(
         std::env::var("RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED")
             .ok()
@@ -8571,7 +8592,7 @@ pub async fn run_moments_diary_cron_scheduler_preview(
     let target_date = moments_diary_cron_scheduler_target_date();
     let moments_schedule_key = moments_cron_schedule_key(&target_minute);
     let diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id()?;
     if let Some(reason) = moments_diary_cron_scheduler_skip_reason(
         config.runtime_mode,
         std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
@@ -8639,7 +8660,7 @@ pub async fn run_moments_diary_cron_scheduler_enqueue_once(
     let target_date = moments_diary_cron_scheduler_target_date();
     let moments_schedule_key = moments_cron_schedule_key(&target_minute);
     let diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id()?;
     let enqueue_enabled = env_flag_explicitly_enabled(
         std::env::var("RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED")
             .ok()
@@ -10415,6 +10436,57 @@ mod tests {
             backup_cron_scheduler_skip_reason(RuntimeMode::CandidateWrite, Some("0")),
             None
         );
+    }
+
+    #[test]
+    fn cron_scheduler_owner_id_falls_back_for_missing_or_blank_values() {
+        assert_eq!(
+            cron_scheduler_owner_id_from_env_value(
+                None,
+                "blackbox-rust-backup-cron-scheduler-once",
+                "backup cron",
+            )
+            .expect("missing scheduler owner id should fall back"),
+            "blackbox-rust-backup-cron-scheduler-once"
+        );
+        assert_eq!(
+            cron_scheduler_owner_id_from_env_value(
+                Some("   ".to_string()),
+                "blackbox-rust-moments-diary-cron-scheduler-preview",
+                "moments/diary cron",
+            )
+            .expect("blank scheduler owner id should fall back"),
+            "blackbox-rust-moments-diary-cron-scheduler-preview"
+        );
+    }
+
+    #[test]
+    fn cron_scheduler_owner_id_rejects_surrounding_whitespace() {
+        assert_eq!(
+            cron_scheduler_owner_id_from_env_value(
+                Some("scheduler-a".to_string()),
+                "blackbox-rust-backup-cron-scheduler-once",
+                "backup cron",
+            )
+            .expect("canonical scheduler owner id should pass"),
+            "scheduler-a"
+        );
+
+        let error = cron_scheduler_owner_id_from_env_value(
+            Some(" scheduler-a ".to_string()),
+            "blackbox-rust-moments-diary-cron-scheduler-preview",
+            "moments/diary cron",
+        )
+        .expect_err("scheduler owner id with surrounding whitespace should be rejected");
+        match error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("BLACKBOX_RUST_SCHEDULER_OWNER_ID"));
+                assert!(message.contains("moments/diary cron"));
+                assert!(message.contains("scheduler owner id"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
