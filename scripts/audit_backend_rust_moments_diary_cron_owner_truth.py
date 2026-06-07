@@ -342,8 +342,11 @@ def audit_moments_diary_cron_scheduler_preview_source(
             candidate,
             "preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>",
             "fn build_moments_diary_preview_worker_messages(",
+            "preview_reliable_queue_messages: Vec<ReliableQueueMessage>",
+            "fn build_moments_diary_preview_reliable_queue_messages(",
             "build_moment_publish_worker_message_plan(",
             "build_diary_generation_worker_message_plan(",
+            "build_moments_diary_reliable_queue_message(",
             "moments_diary_cron_scheduler_preview_materializes_worker_message_previews_only",
         )
         and "build_moments_diary_worker_task_envelope(" not in candidate,
@@ -658,7 +661,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "the Rust moments/diary cron schedule plan remaining Phase 2 prep only rather than cron-runtime handoff, scheduler owner transfer, auto-post/auto-generation handoff, or Phase 5 decommission claims",
             "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown",
             "the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision",
-            "candidate scheduler preview now also materializes Rust worker-message previews without building worker envelopes, enqueueing workers, or writing moments/diary records",
+            "candidate scheduler preview now also materializes Rust worker-message and reliable-queue message previews without building worker envelopes, enqueueing workers, executing workers, or writing moments/diary records",
             "The scheduler owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary cron domains that requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip; it is not production scheduler integration or scheduler handoff proof.",
         )
         and _has_all(
@@ -707,7 +710,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "pending route-owner, job-semantics, and shadow-review approvals",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
-            "candidate scheduler preview materializes Rust worker-message previews without building worker envelopes, enqueueing workers, or writing moments/diary records",
+            "candidate scheduler preview materializes Rust worker-message and reliable-queue message previews without building worker envelopes, enqueueing workers, executing workers, or writing moments/diary records",
             "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
@@ -717,7 +720,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership",
             "it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership",
             "does **not** prove moments cron runtime migration to Rust",
-            "it records Rust worker-message previews only; it does **not** prove worker enqueue or execution",
+            "it records Rust worker-message and reliable-queue message previews only; it does **not** prove worker enqueue or execution",
             "does **not** prove diary cron runtime migration to Rust",
             "does **not** prove diary generation handoff",
             "does **not** prove moments like/comment/generate ownership transfer",
@@ -918,7 +921,7 @@ def build_summary(
             "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "
-            "scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews plus Rust worker-message previews without building worker envelopes, enqueueing workers, or writing moments/diary records; the scheduler owner-flip guard requires "
+            "scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews plus Rust worker-message and reliable-queue message previews without building worker envelopes, enqueueing workers, executing workers, or writing moments/diary records; the scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "

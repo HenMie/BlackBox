@@ -87,8 +87,9 @@ use crate::moments_diary_cron_schedule::{
 };
 use crate::moments_diary_worker_contracts::{
     MomentsDiaryWorkerRuntimeMessagePlan, build_diary_generation_worker_message_plan,
-    build_moment_publish_worker_message_plan,
+    build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_message,
 };
+use crate::reliable_queue::ReliableQueueMessage;
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
@@ -702,6 +703,7 @@ pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
     pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
     pub preview_starts: Vec<MomentsDiaryCronStartPlan>,
     pub preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
+    pub preview_reliable_queue_messages: Vec<ReliableQueueMessage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -6838,6 +6840,7 @@ fn skipped_moments_diary_cron_domain_summary(
         lease_decision: None,
         preview_starts: vec![],
         preview_worker_messages: vec![],
+        preview_reliable_queue_messages: vec![],
     }
 }
 
@@ -6925,9 +6928,14 @@ async fn load_diary_cron_candidates(
 fn build_moments_diary_preview_domain_summary(
     dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
     candidate_count: usize,
+    now_epoch_ms: i64,
 ) -> Result<MomentsDiaryCronSchedulerPreviewDomainSummary, CandidateWriteError> {
     let preview_worker_messages =
         build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
+    let preview_reliable_queue_messages = build_moments_diary_preview_reliable_queue_messages(
+        &preview_worker_messages,
+        now_epoch_ms,
+    )?;
     Ok(MomentsDiaryCronSchedulerPreviewDomainSummary {
         domain: dispatch_plan.domain,
         status: if dispatch_plan.dispatch_allowed {
@@ -6945,6 +6953,7 @@ fn build_moments_diary_preview_domain_summary(
         lease_decision: Some(dispatch_plan.lease_decision),
         preview_starts: dispatch_plan.starts,
         preview_worker_messages,
+        preview_reliable_queue_messages,
     })
 }
 
@@ -6984,6 +6993,22 @@ fn build_moments_diary_preview_worker_messages(
                     "diary cron worker message preview failed: {error:?}"
                 ))
             }),
+        })
+        .collect()
+}
+
+fn build_moments_diary_preview_reliable_queue_messages(
+    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
+    now_epoch_ms: i64,
+) -> Result<Vec<ReliableQueueMessage>, CandidateWriteError> {
+    messages
+        .iter()
+        .map(|message| {
+            build_moments_diary_reliable_queue_message(message, now_epoch_ms).map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "moments/diary reliable queue message preview failed: {error:?}"
+                ))
+            })
         })
         .collect()
 }
@@ -7080,9 +7105,13 @@ pub async fn run_moments_diary_cron_scheduler_preview(
     let moments = build_moments_diary_preview_domain_summary(
         moments_dispatch_plan,
         moments_plan.starts.len(),
+        run_at_epoch_ms,
     )?;
-    let diary =
-        build_moments_diary_preview_domain_summary(diary_dispatch_plan, diary_plan.starts.len())?;
+    let diary = build_moments_diary_preview_domain_summary(
+        diary_dispatch_plan,
+        diary_plan.starts.len(),
+        run_at_epoch_ms,
+    )?;
     let status = if moments.dispatch_allowed || diary.dispatch_allowed {
         "preview_ready"
     } else {
@@ -7623,6 +7652,8 @@ mod tests {
         );
         assert!(summary.moments.preview_worker_messages.is_empty());
         assert!(summary.diary.preview_worker_messages.is_empty());
+        assert!(summary.moments.preview_reliable_queue_messages.is_empty());
+        assert!(summary.diary.preview_reliable_queue_messages.is_empty());
     }
 
     #[test]
@@ -7653,13 +7684,18 @@ mod tests {
             ),
         )
         .expect("acquired lease should build moments dispatch");
-        let moments_summary =
-            build_moments_diary_preview_domain_summary(moments_dispatch, moments_plan.starts.len())
-                .expect("moments worker message preview should build");
+        let moments_summary = build_moments_diary_preview_domain_summary(
+            moments_dispatch,
+            moments_plan.starts.len(),
+            1_500,
+        )
+        .expect("moments worker message preview should build");
 
         assert_eq!(moments_summary.preview_starts.len(), 1);
         assert_eq!(moments_summary.preview_worker_messages.len(), 1);
+        assert_eq!(moments_summary.preview_reliable_queue_messages.len(), 1);
         let moments_message = &moments_summary.preview_worker_messages[0];
+        let moments_queue_message = &moments_summary.preview_reliable_queue_messages[0];
         assert_eq!(moments_message.queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
         assert_eq!(
             moments_message.task_name,
@@ -7686,6 +7722,19 @@ mod tests {
                 .status_closeout_owner
                 .contains("current Python moment_publish_task")
         );
+        assert_eq!(moments_queue_message.domain, moments_message.domain);
+        assert_eq!(moments_queue_message.task_name, moments_message.task_name);
+        assert_eq!(
+            moments_queue_message.idempotency_key,
+            moments_message.idempotency_key
+        );
+        assert_eq!(moments_queue_message.attempts, 0);
+        assert_eq!(moments_queue_message.created_at_epoch_ms, 1_500);
+        assert_eq!(moments_queue_message.available_at_epoch_ms, 1_500);
+        assert_eq!(
+            moments_queue_message.payload,
+            serde_json::to_value(&moments_message.payload).expect("payload should serialize")
+        );
 
         let diary_plan = build_diary_cron_schedule_plan(
             [DiaryCronCandidate {
@@ -7708,13 +7757,18 @@ mod tests {
             ),
         )
         .expect("acquired lease should build diary dispatch");
-        let diary_summary =
-            build_moments_diary_preview_domain_summary(diary_dispatch, diary_plan.starts.len())
-                .expect("diary worker message preview should build");
+        let diary_summary = build_moments_diary_preview_domain_summary(
+            diary_dispatch,
+            diary_plan.starts.len(),
+            1_500,
+        )
+        .expect("diary worker message preview should build");
 
         assert_eq!(diary_summary.preview_starts.len(), 1);
         assert_eq!(diary_summary.preview_worker_messages.len(), 1);
+        assert_eq!(diary_summary.preview_reliable_queue_messages.len(), 1);
         let diary_message = &diary_summary.preview_worker_messages[0];
+        let diary_queue_message = &diary_summary.preview_reliable_queue_messages[0];
         assert_eq!(diary_message.queue_name, crate::DIARY_WORKER_QUEUE_NAME);
         assert_eq!(
             diary_message.task_name,
@@ -7738,6 +7792,17 @@ mod tests {
                 .contains("current Python diary_generation_task")
         );
         assert!(diary_message.stop_line.contains("do not call LLMs"));
+        assert_eq!(diary_queue_message.domain, diary_message.domain);
+        assert_eq!(diary_queue_message.task_name, diary_message.task_name);
+        assert_eq!(
+            diary_queue_message.idempotency_key,
+            diary_message.idempotency_key
+        );
+        assert_eq!(diary_queue_message.attempts, 0);
+        assert_eq!(
+            diary_queue_message.payload,
+            serde_json::to_value(&diary_message.payload).expect("payload should serialize")
+        );
     }
 
     #[test]

@@ -919,9 +919,9 @@ work:
    surfaces for Python moments publish/AI-reply and diary generation workers
    without proving worker shutdown; the lease-gated dispatch helper only allows
    candidate dispatch after an acquired scheduler lease decision, and the
-   candidate scheduler preview now also materializes Rust worker-message
-   previews without building worker envelopes, enqueueing workers, or writing
-   moments/diary records. The scheduler
+   candidate scheduler preview now also materializes Rust worker-message and
+   reliable-queue message previews without building worker envelopes,
+   enqueueing workers, executing workers, or writing moments/diary records. The scheduler
    owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
    cron domains that requires job-semantics approval, live scheduler uniqueness
    proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
