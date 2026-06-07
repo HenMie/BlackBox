@@ -716,7 +716,10 @@ fn build_moments_diary_reliable_queue_names_for_domain_task(
 fn validate_moments_diary_reliable_queue_lease(
     lease: &ReliableQueueLease,
 ) -> Result<(), MomentsDiaryWorkerContractError> {
-    if lease.processing_key.trim().is_empty() || lease.message.attempts == 0 {
+    if lease.processing_key.trim().is_empty()
+        || lease.processing_key != lease.processing_key.trim()
+        || lease.message.attempts == 0
+    {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueLeaseState);
     }
     inspect_moments_diary_reliable_queue_claim(&lease.message)?;
@@ -1359,6 +1362,18 @@ mod tests {
             build_moments_diary_reliable_queue_ack_plan(&unclaimed_lease).unwrap_err(),
             MomentsDiaryWorkerContractError::ReliableQueueLeaseState
         );
+
+        let mut noncanonical_processing_key = crate::reliable_queue::claim_reliable_queue_message(
+            message.clone(),
+            " moments-worker-invalid ",
+            1_700_000_001_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+        assert_eq!(
+            build_moments_diary_reliable_queue_ack_plan(&noncanonical_processing_key).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueLeaseState
+        );
+        noncanonical_processing_key.processing_key = "moments-worker-invalid".to_string();
 
         let mut wrong_domain = crate::reliable_queue::claim_reliable_queue_message(
             message,
