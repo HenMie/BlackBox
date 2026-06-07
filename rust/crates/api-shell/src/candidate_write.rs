@@ -4571,6 +4571,29 @@ where
     Ok(())
 }
 
+fn artifact_worker_queue_names(queue_name: impl Into<String>) -> RedisReliableQueueNames {
+    let ready_queue_name = queue_name.into();
+    RedisReliableQueueNames {
+        processing_queue_name: format!("{ready_queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+        processing_deadline_set_name: format!(
+            "{ready_queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+        ),
+        dead_letter_queue_name: format!("{ready_queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
+        ready_queue_name,
+    }
+}
+
+fn validate_artifact_worker_queue_names(
+    queue_names: &RedisReliableQueueNames,
+    worker_lane: &'static str,
+) -> Result<(), CandidateWriteError> {
+    validate_redis_reliable_queue_names(queue_names).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "{worker_lane} artifact worker queue names invalid: {error}"
+        ))
+    })
+}
+
 fn invalid_artifact_worker_dead_letter_payload(
     lease: &InvalidArtifactWorkerLease,
 ) -> Result<String, CandidateWriteError> {
@@ -4850,15 +4873,14 @@ impl RedisErrorLogCleanupWorkerQueue {
 impl RedisExportWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
-        let queue_name = queue_name.into();
+        let queue_names = artifact_worker_queue_names(queue_name);
+        validate_artifact_worker_queue_names(&queue_names, "export")?;
         Ok(Self {
-            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
-            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
-            processing_deadline_set_name: format!(
-                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
-            ),
             client,
-            queue_name,
+            queue_name: queue_names.ready_queue_name,
+            processing_queue_name: queue_names.processing_queue_name,
+            processing_deadline_set_name: queue_names.processing_deadline_set_name,
+            dead_letter_queue_name: queue_names.dead_letter_queue_name,
         })
     }
 
@@ -4936,15 +4958,14 @@ impl RedisExportWorkerQueue {
 impl RedisBackupWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
-        let queue_name = queue_name.into();
+        let queue_names = artifact_worker_queue_names(queue_name);
+        validate_artifact_worker_queue_names(&queue_names, "backup")?;
         Ok(Self {
-            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
-            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
-            processing_deadline_set_name: format!(
-                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
-            ),
             client,
-            queue_name,
+            queue_name: queue_names.ready_queue_name,
+            processing_queue_name: queue_names.processing_queue_name,
+            processing_deadline_set_name: queue_names.processing_deadline_set_name,
+            dead_letter_queue_name: queue_names.dead_letter_queue_name,
         })
     }
 
@@ -5022,15 +5043,14 @@ impl RedisBackupWorkerQueue {
 impl RedisRestoreWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
-        let queue_name = queue_name.into();
+        let queue_names = artifact_worker_queue_names(queue_name);
+        validate_artifact_worker_queue_names(&queue_names, "restore")?;
         Ok(Self {
-            dead_letter_queue_name: format!("{queue_name}{ARTIFACT_WORKER_DEAD_LETTER_SUFFIX}"),
-            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
-            processing_deadline_set_name: format!(
-                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
-            ),
             client,
-            queue_name,
+            queue_name: queue_names.ready_queue_name,
+            processing_queue_name: queue_names.processing_queue_name,
+            processing_deadline_set_name: queue_names.processing_deadline_set_name,
+            dead_letter_queue_name: queue_names.dead_letter_queue_name,
         })
     }
 
@@ -13753,6 +13773,40 @@ mod tests {
             queue.dead_letter_queue_name,
             "rust-backup-artifact-dead-letter"
         );
+    }
+
+    #[test]
+    fn artifact_worker_queues_reject_noncanonical_or_duplicate_names() {
+        let whitespace_error = match RedisBackupWorkerQueue::new(
+            "redis://127.0.0.1/",
+            " rust-backup-artifact ".to_string(),
+        ) {
+            Ok(_) => panic!("backup queue name with surrounding whitespace should be rejected"),
+            Err(error) => error,
+        };
+        match whitespace_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("backup artifact worker queue names"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        let duplicate_names = RedisReliableQueueNames {
+            ready_queue_name: "rust-export-artifact".to_string(),
+            processing_queue_name: "rust-export-artifact-processing".to_string(),
+            processing_deadline_set_name: "rust-export-artifact-processing-deadline".to_string(),
+            dead_letter_queue_name: "rust-export-artifact".to_string(),
+        };
+        let duplicate_error = validate_artifact_worker_queue_names(&duplicate_names, "export")
+            .expect_err("duplicate ready/dead-letter names should be rejected");
+        match duplicate_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("export artifact worker queue names"));
+                assert!(message.contains("distinct"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
