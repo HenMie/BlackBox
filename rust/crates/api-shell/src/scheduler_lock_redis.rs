@@ -45,26 +45,28 @@ impl RedisSchedulerLeaseStore {
 
         let write = build_redis_scheduler_lock_write(&lease, now_epoch_ms);
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let acquired: bool = redis::cmd("SET")
-            .arg(&write.key)
-            .arg(&write.owner_id)
-            .arg(write.ttl_mode)
-            .arg(write.ttl_ms)
-            .arg(write.condition)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(false);
+        let acquired = scheduler_lock_set_result(
+            redis::cmd("SET")
+                .arg(&write.key)
+                .arg(&write.owner_id)
+                .arg(write.ttl_mode)
+                .arg(write.ttl_ms)
+                .arg(write.condition)
+                .query_async::<bool>(&mut conn)
+                .await,
+        )?;
 
         if acquired {
             return Ok(SchedulerLeaseDecision::Acquired { lease });
         }
 
         let current_owner_id: Option<String> = conn.get(&write.key).await?;
-        let remaining_ttl_ms: i64 = redis::cmd("PTTL")
-            .arg(&write.key)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(0);
+        let remaining_ttl_ms = scheduler_lock_ttl_result(
+            redis::cmd("PTTL")
+                .arg(&write.key)
+                .query_async::<i64>(&mut conn)
+                .await,
+        )?;
 
         Ok(SchedulerLeaseDecision::DuplicateSuppressed {
             lock_key: write.key,
@@ -72,6 +74,18 @@ impl RedisSchedulerLeaseStore {
             expires_at_epoch_ms: now_epoch_ms.saturating_add(remaining_ttl_ms.max(0)),
         })
     }
+}
+
+fn scheduler_lock_set_result(
+    result: redis::RedisResult<bool>,
+) -> Result<bool, RedisSchedulerLockError> {
+    result.map_err(RedisSchedulerLockError::Redis)
+}
+
+fn scheduler_lock_ttl_result(
+    result: redis::RedisResult<i64>,
+) -> Result<i64, RedisSchedulerLockError> {
+    result.map_err(RedisSchedulerLockError::Redis)
 }
 
 pub fn build_redis_scheduler_lock_write(
@@ -92,10 +106,20 @@ pub fn build_redis_scheduler_lock_write(
 
 #[cfg(test)]
 mod tests {
-    use super::build_redis_scheduler_lock_write;
+    use super::{
+        RedisSchedulerLockError, build_redis_scheduler_lock_write, scheduler_lock_set_result,
+        scheduler_lock_ttl_result,
+    };
     use crate::scheduler_lock::{
         SchedulerLeaseDecision, build_scheduler_lease_request, decide_scheduler_lease,
     };
+
+    fn redis_test_error() -> redis::RedisError {
+        redis::RedisError::from((
+            redis::ErrorKind::IoError,
+            "forced scheduler lock redis failure",
+        ))
+    }
 
     #[test]
     fn redis_scheduler_lock_write_uses_set_px_nx_shape() {
@@ -138,5 +162,21 @@ mod tests {
         let write = build_redis_scheduler_lock_write(&lease, 2_010);
 
         assert_eq!(write.ttl_ms, 1);
+    }
+
+    #[test]
+    fn redis_scheduler_lock_set_errors_are_propagated() {
+        let error = scheduler_lock_set_result(Err(redis_test_error())).unwrap_err();
+
+        assert!(matches!(error, RedisSchedulerLockError::Redis(_)));
+        assert_eq!(scheduler_lock_set_result(Ok(false)).unwrap(), false);
+    }
+
+    #[test]
+    fn redis_scheduler_lock_ttl_errors_are_propagated() {
+        let error = scheduler_lock_ttl_result(Err(redis_test_error())).unwrap_err();
+
+        assert!(matches!(error, RedisSchedulerLockError::Redis(_)));
+        assert_eq!(scheduler_lock_ttl_result(Ok(1_234)).unwrap(), 1_234);
     }
 }
