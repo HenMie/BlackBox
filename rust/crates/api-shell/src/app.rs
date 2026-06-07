@@ -13988,6 +13988,8 @@ mod tests {
             },
             "python_old_emitter_shutdown_evidence": "",
             "no_dual_scheduler_observation": {
+                "lock_key": "",
+                "schedule_key": "",
                 "rust_scheduler_identity": "",
                 "python_scheduler_identity": "",
                 "python_emitter_stopped": false,
@@ -14535,6 +14537,8 @@ mod tests {
             },
             "python_old_emitter_shutdown_evidence": "Python cron emitter disabled and container restarted",
             "no_dual_scheduler_observation": {
+                "lock_key": "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583",
+                "schedule_key": "daily:2026-05-22",
                 "rust_scheduler_identity": "blackbox-rust-scheduler-1",
                 "python_scheduler_identity": "blackbox-taskiq-scheduler",
                 "python_emitter_stopped": true,

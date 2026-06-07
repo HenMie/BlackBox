@@ -1870,7 +1870,7 @@ work:
    evidence before any table_fill/all Rust queue adoption, scheduler handoff
    evidence packet is Phase 2 decision evidence only and requires
    job-semantics approval evidence, live scheduler uniqueness observation,
-   Python old-emitter shutdown evidence, no-dual-scheduler observation,
+   Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key,
    rollback behavior, in-flight duplicate policy, and rollback-target evidence
    before any scheduler owner flip decision, moments/diary worker
    contracts are Phase 2 prep only with `rust-moments-worker`,
@@ -1940,7 +1940,7 @@ work:
    **not** worker owner transfer, **not** Python old-consumer shutdown proof,
    **not** queue-drain proof, **not** worker handoff evidence completion,
    **not** memory rebuild table_fill/all handoff evidence completion,
-   **not** scheduler handoff evidence completion, **not** live old-emitter shutdown, **not** no-dual-scheduler production observation,
+   **not** scheduler handoff evidence completion, **not** live old-emitter shutdown, **not** same-schedule no-dual-scheduler production observation,
    **not** reliable-queue adapter production wiring,
    **not** memory writeback Python worker shutdown proof,
    **not** memory rebuild table-fill/all Python worker shutdown proof,

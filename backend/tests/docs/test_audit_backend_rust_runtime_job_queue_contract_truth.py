@@ -339,6 +339,42 @@ def test_scheduler_handoff_source_missing_no_dual_observation_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_handoff_source_missing_no_dual_schedule_binding_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "&& observation.schedule_key == uniqueness.schedule_key",
+            "&& true /* removed no-dual schedule binding */",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_scheduler_handoff_source_missing_no_dual_lock_binding_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "&& observation.lock_key == uniqueness.lock_key",
+            "&& true /* removed no-dual lock binding */",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_scheduler_handoff_source_missing_redis_owner_probe_fails_audit():
     module = _load_module()
     source = (

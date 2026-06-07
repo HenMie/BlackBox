@@ -5,7 +5,7 @@ use crate::{
     evaluate_scheduler_owner_flip_guard, scheduler_lock::SchedulerLeaseDecision,
 };
 
-pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
+pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerUniquenessObservation {
@@ -34,6 +34,8 @@ pub enum SchedulerUniquenessObservationBuildError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerNoDualObservation {
+    pub lock_key: String,
+    pub schedule_key: String,
     pub rust_scheduler_identity: String,
     pub python_scheduler_identity: String,
     pub python_emitter_stopped: bool,
@@ -77,6 +79,7 @@ pub fn evaluate_scheduler_handoff_evidence(
             &input.python_old_emitter_shutdown_evidence,
         ),
         no_dual_scheduler_observed: no_dual_scheduler_observed(
+            &input.live_scheduler_uniqueness_observation,
             &input.no_dual_scheduler_observation,
         ),
         rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence),
@@ -165,10 +168,17 @@ fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -
         && observation.observed_single_owner
 }
 
-fn no_dual_scheduler_observed(observation: &SchedulerNoDualObservation) -> bool {
+fn no_dual_scheduler_observed(
+    uniqueness: &SchedulerUniquenessObservation,
+    observation: &SchedulerNoDualObservation,
+) -> bool {
     has_evidence(&observation.rust_scheduler_identity)
         && has_evidence(&observation.python_scheduler_identity)
+        && has_evidence(&observation.lock_key)
+        && has_evidence(&observation.schedule_key)
         && has_evidence(&observation.evidence_ref)
+        && observation.lock_key == uniqueness.lock_key
+        && observation.schedule_key == uniqueness.schedule_key
         && observation.python_emitter_stopped
         && observation.rust_scheduler_single_owner
         && observation.same_schedule_key_checked
@@ -210,6 +220,8 @@ mod tests {
             python_old_emitter_shutdown_evidence:
                 "Python cron emitter disabled and container restarted".to_string(),
             no_dual_scheduler_observation: SchedulerNoDualObservation {
+                lock_key: format!("rust:scheduler-lock:{domain}:daily-2026-05-22:1779382583"),
+                schedule_key: "daily:2026-05-22".to_string(),
                 rust_scheduler_identity: "blackbox-rust-scheduler-1".to_string(),
                 python_scheduler_identity: "blackbox-taskiq-scheduler".to_string(),
                 python_emitter_stopped: true,
@@ -421,6 +433,39 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_handoff_evidence_requires_no_dual_to_match_uniqueness_schedule() {
+        let mut input = ready_input("backup_cron");
+        input.no_dual_scheduler_observation.schedule_key = "daily:2026-05-23".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_no_dual_to_match_uniqueness_lock_key() {
+        let mut input = ready_input("diary_cron");
+        input.no_dual_scheduler_observation.lock_key =
+            "rust:scheduler-lock:diary_cron:other:1779382583".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
     fn scheduler_handoff_evidence_allows_only_complete_supported_domains() {
         for domain in ["backup_cron", "moments_cron", "diary_cron"] {
             let decision = evaluate_scheduler_handoff_evidence(ready_input(domain));
@@ -452,6 +497,7 @@ mod tests {
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("duplicate-probe owner evidence"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Python old-emitter shutdown"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-scheduler"));
+        assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("same schedule key and lock key"));
         assert!(
             SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("does not acquire production cron locks")
         );
