@@ -425,19 +425,7 @@ impl RedisReliableQueueStore {
 }
 
 pub fn default_redis_reliable_queue_names(domain: &str) -> RedisReliableQueueNames {
-    let normalized = domain
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let domain = if normalized.is_empty() {
-        "unknown".to_string()
-    } else {
-        normalized
-    };
+    let domain = normalize_reliable_queue_domain(domain);
     RedisReliableQueueNames {
         ready_queue_name: format!("rust-reliable:{domain}:ready"),
         processing_queue_name: format!("rust-reliable:{domain}:processing"),
@@ -582,6 +570,28 @@ pub fn validate_ack_matches_lease(
     Ok(())
 }
 
+fn normalize_reliable_queue_domain(domain: &str) -> String {
+    let mut normalized = String::new();
+    let mut last_was_separator = false;
+
+    for character in domain.trim().chars() {
+        if character.is_ascii_alphanumeric() {
+            normalized.push(character.to_ascii_lowercase());
+            last_was_separator = false;
+        } else if !last_was_separator && !normalized.is_empty() {
+            normalized.push('-');
+            last_was_separator = true;
+        }
+    }
+
+    let normalized = normalized.trim_end_matches('-').to_string();
+    if normalized.is_empty() {
+        "unknown".to_string()
+    } else {
+        normalized
+    }
+}
+
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
     if names.ready_queue_name.trim().is_empty()
         || names.processing_queue_name.trim().is_empty()
@@ -624,9 +634,19 @@ mod tests {
         build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
         build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
-        serialized_processing_message_for_lease, validate_ack_matches_lease,
+        normalize_reliable_queue_domain, serialized_processing_message_for_lease,
+        validate_ack_matches_lease,
     };
     use crate::reliable_queue::{build_reliable_queue_message, claim_reliable_queue_message};
+
+    #[test]
+    fn reliable_queue_redis_domain_normalization_collapses_separator_runs() {
+        assert_eq!(
+            normalize_reliable_queue_domain("  Export / Artifact :: Execute  "),
+            "export-artifact-execute"
+        );
+        assert_eq!(normalize_reliable_queue_domain("***"), "unknown");
+    }
 
     #[test]
     fn reliable_queue_redis_names_are_domain_scoped() {
