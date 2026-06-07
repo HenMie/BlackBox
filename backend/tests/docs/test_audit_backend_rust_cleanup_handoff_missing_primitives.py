@@ -988,6 +988,25 @@ def test_phase5_blocker_missing_media_guard_context_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_phase5_blocker_missing_generated_image_rollback_visibility_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            "generated-image rollback visibility prepare evidence as prep-only "
+            "delete-request materialization, ",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_route_owner_manifest_missing_python_storage_owner_boundary_fails_audit():
     module = _load_module()
     manifest = (
@@ -1142,6 +1161,9 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     ][2]
     assert "every-class artifact proof" in summary["ready_now_next_steps"][1]
     assert "generated-image candidate upload/link prep" in summary["ready_now_next_steps"][2]
+    old_owner_truth = summary["missing_primitives"][1]["current_repo_truth"]
+    assert "generated-image rollback visibility prepare evidence" in old_owner_truth
+    assert "mixed old/new compatibility evidence" in old_owner_truth
 
 
 def test_backup_cleanup_disabled_window_evidence_missing_keeps_per_artifact_gate_false(monkeypatch):
