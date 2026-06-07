@@ -8945,6 +8945,44 @@ async fn claim_moments_diary_worker_domain_once(
     }
 }
 
+fn build_moments_diary_worker_claim_once_summary(
+    worker_owner_id: String,
+    claim_enabled: bool,
+    max_expired_requeues: usize,
+    moments: MomentsDiaryWorkerClaimOnceDomainSummary,
+    diary: MomentsDiaryWorkerClaimOnceDomainSummary,
+) -> MomentsDiaryWorkerClaimOnceSummary {
+    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
+    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
+    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
+    let status = if failed > 0 {
+        "partial_error"
+    } else if claimed > 0 {
+        "claimed"
+    } else if expired_requeued > 0 {
+        "requeued_expired"
+    } else {
+        "idle"
+    };
+    MomentsDiaryWorkerClaimOnceSummary {
+        status: status.to_string(),
+        reason: if failed > 0 {
+            Some("claim_cycle_error".to_string())
+        } else {
+            None
+        },
+        worker_owner_id,
+        claim_enabled,
+        max_expired_requeues,
+        moments,
+        diary,
+        expired_requeued,
+        claimed,
+        failed,
+        stop_line: MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE,
+    }
+}
+
 pub async fn run_moments_diary_worker_claim_once(
     config: &CandidateWriteConfig,
 ) -> Result<MomentsDiaryWorkerClaimOnceSummary, CandidateWriteError> {
@@ -8999,35 +9037,13 @@ pub async fn run_moments_diary_worker_claim_once(
         max_expired_requeues,
     )
     .await;
-    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
-    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
-    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
-    let status = if failed > 0 {
-        "partial_error"
-    } else if claimed > 0 {
-        "claimed"
-    } else if expired_requeued > 0 {
-        "requeued_expired"
-    } else {
-        "idle"
-    };
-    Ok(MomentsDiaryWorkerClaimOnceSummary {
-        status: status.to_string(),
-        reason: if failed > 0 {
-            Some("claim_cycle_error".to_string())
-        } else {
-            None
-        },
+    Ok(build_moments_diary_worker_claim_once_summary(
         worker_owner_id,
         claim_enabled,
         max_expired_requeues,
         moments,
         diary,
-        expired_requeued,
-        claimed,
-        failed,
-        stop_line: MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE,
-    })
+    ))
 }
 
 fn moments_diary_worker_dispose_once_skip_reason(
@@ -11032,6 +11048,99 @@ mod tests {
             moments_diary_worker_failure_disposition_label(&dead_letter),
             "dead_letter"
         );
+    }
+
+    fn claim_once_test_domain_summary(
+        domain: &'static str,
+        status: &str,
+        expired_requeued: usize,
+        claimed: bool,
+    ) -> MomentsDiaryWorkerClaimOnceDomainSummary {
+        MomentsDiaryWorkerClaimOnceDomainSummary {
+            domain,
+            status: status.to_string(),
+            reason: if status == "error" {
+                Some("claim_cycle_inspection_error".to_string())
+            } else {
+                None
+            },
+            queue_names: crate::reliable_queue_redis::default_redis_reliable_queue_names(domain),
+            worker_owner_id: "worker-test".to_string(),
+            max_expired_requeues: 3,
+            expired_requeued,
+            claimed,
+            inspection: None,
+            error: if status == "error" {
+                Some("claim failed".to_string())
+            } else {
+                None
+            },
+        }
+    }
+
+    #[test]
+    fn moments_diary_worker_claim_once_summary_counts_domain_claims() {
+        let summary = build_moments_diary_worker_claim_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            claim_once_test_domain_summary(crate::MOMENTS_WORKER_DOMAIN, "claimed", 2, true),
+            claim_once_test_domain_summary(crate::DIARY_GENERATION_WORKER_DOMAIN, "idle", 0, false),
+        );
+
+        assert_eq!(summary.status, "claimed");
+        assert_eq!(summary.reason, None);
+        assert!(summary.claim_enabled);
+        assert_eq!(summary.worker_owner_id, "worker-test");
+        assert_eq!(summary.max_expired_requeues, 3);
+        assert_eq!(summary.expired_requeued, 2);
+        assert_eq!(summary.claimed, 1);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.stop_line, MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE);
+    }
+
+    #[test]
+    fn moments_diary_worker_claim_once_summary_prefers_error_over_claimed_status() {
+        let summary = build_moments_diary_worker_claim_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            claim_once_test_domain_summary(crate::MOMENTS_WORKER_DOMAIN, "error", 0, false),
+            claim_once_test_domain_summary(
+                crate::DIARY_GENERATION_WORKER_DOMAIN,
+                "claimed",
+                0,
+                true,
+            ),
+        );
+
+        assert_eq!(summary.status, "partial_error");
+        assert_eq!(summary.reason, Some("claim_cycle_error".to_string()));
+        assert_eq!(summary.claimed, 1);
+        assert_eq!(summary.failed, 1);
+        assert_eq!(summary.expired_requeued, 0);
+    }
+
+    #[test]
+    fn moments_diary_worker_claim_once_summary_reports_requeue_only_without_claim() {
+        let summary = build_moments_diary_worker_claim_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            claim_once_test_domain_summary(
+                crate::MOMENTS_WORKER_DOMAIN,
+                "requeued_expired",
+                2,
+                false,
+            ),
+            claim_once_test_domain_summary(crate::DIARY_GENERATION_WORKER_DOMAIN, "idle", 0, false),
+        );
+
+        assert_eq!(summary.status, "requeued_expired");
+        assert_eq!(summary.reason, None);
+        assert_eq!(summary.expired_requeued, 2);
+        assert_eq!(summary.claimed, 0);
+        assert_eq!(summary.failed, 0);
     }
 
     fn dispose_once_test_failure_plan(
