@@ -177,6 +177,8 @@ pub enum RedisReliableQueueFailurePlan {
 pub enum RedisReliableQueueError {
     #[error("reliable queue name must not be empty")]
     EmptyQueueName,
+    #[error("reliable queue name must not include surrounding whitespace")]
+    NonCanonicalQueueName,
     #[error("reliable queue names must be distinct")]
     DuplicateQueueName,
     #[error("reliable queue processing key must not be empty")]
@@ -768,14 +770,22 @@ fn normalize_reliable_queue_domain(domain: &str) -> String {
 }
 
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
-    let queue_names = [
-        names.ready_queue_name.trim(),
-        names.processing_queue_name.trim(),
-        names.processing_deadline_set_name.trim(),
-        names.dead_letter_queue_name.trim(),
+    let raw_queue_names = [
+        names.ready_queue_name.as_str(),
+        names.processing_queue_name.as_str(),
+        names.processing_deadline_set_name.as_str(),
+        names.dead_letter_queue_name.as_str(),
     ];
+    let queue_names = raw_queue_names.map(str::trim);
     if queue_names.iter().any(|name| name.is_empty()) {
         return Err(RedisReliableQueueError::EmptyQueueName);
+    }
+    if raw_queue_names
+        .iter()
+        .zip(queue_names.iter())
+        .any(|(raw, trimmed)| raw != trimmed)
+    {
+        return Err(RedisReliableQueueError::NonCanonicalQueueName);
     }
     for (index, queue_name) in queue_names.iter().enumerate() {
         if queue_names[index + 1..].contains(queue_name) {
@@ -906,12 +916,36 @@ mod tests {
             ready_queue_name: "rust-restore-artifact".to_string(),
             processing_queue_name: "rust-restore-artifact-processing".to_string(),
             processing_deadline_set_name: "rust-restore-artifact-dead-letter".to_string(),
-            dead_letter_queue_name: " rust-restore-artifact-dead-letter ".to_string(),
+            dead_letter_queue_name: "rust-restore-artifact-dead-letter".to_string(),
         };
 
         assert!(matches!(
             build_redis_reliable_queue_depths(&duplicate_deadline_dead_letter, 0, 0, 0, 0, 1000),
             Err(RedisReliableQueueError::DuplicateQueueName)
+        ));
+    }
+
+    #[test]
+    fn reliable_queue_redis_rejects_noncanonical_queue_names() {
+        let names = RedisReliableQueueNames {
+            ready_queue_name: " rust-backup-artifact ".to_string(),
+            processing_queue_name: "rust-backup-artifact-processing".to_string(),
+            processing_deadline_set_name: "rust-backup-artifact-processing-deadline".to_string(),
+            dead_letter_queue_name: "rust-backup-artifact-dead-letter".to_string(),
+        };
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:noncanonical",
+            json!({"job_id":"noncanonical"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+
+        assert!(matches!(
+            build_redis_reliable_queue_enqueue_plan(&names, &message),
+            Err(RedisReliableQueueError::NonCanonicalQueueName)
         ));
     }
 
