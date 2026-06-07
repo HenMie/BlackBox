@@ -413,7 +413,8 @@ pub fn build_moments_diary_reliable_queue_ack_plan(
     )?;
     let serialized_processing_message =
         serialized_moments_diary_processing_message_for_lease(lease)?;
-    let ack = build_redis_reliable_queue_ack(lease);
+    let ack = build_redis_reliable_queue_ack(lease)
+        .map_err(|_| MomentsDiaryWorkerContractError::ReliableQueueLeaseState)?;
 
     Ok(MomentsDiaryWorkerClaimAckPlan {
         domain: lease.message.domain.clone(),

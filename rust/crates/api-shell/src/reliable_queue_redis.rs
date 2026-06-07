@@ -647,7 +647,8 @@ pub fn build_redis_reliable_queue_failure_plan(
     retry_delay_ms: i64,
 ) -> Result<RedisReliableQueueFailurePlan, RedisReliableQueueError> {
     validate_queue_names(names)?;
-    let disposition = handle_reliable_queue_failure(lease, error, now_epoch_ms, retry_delay_ms);
+    let disposition = handle_reliable_queue_failure(lease, error, now_epoch_ms, retry_delay_ms)
+        .map_err(redis_error_for_reliable_queue_lease_error)?;
     match disposition {
         ReliableQueueFailureDisposition::Retry {
             message,
@@ -733,8 +734,10 @@ pub fn build_redis_reliable_queue_invalid_dead_letter_plan(
     })
 }
 
-pub fn build_redis_reliable_queue_ack(lease: &ReliableQueueLease) -> ReliableQueueAck {
-    acknowledge_reliable_queue_message(lease)
+pub fn build_redis_reliable_queue_ack(
+    lease: &ReliableQueueLease,
+) -> Result<ReliableQueueAck, RedisReliableQueueError> {
+    acknowledge_reliable_queue_message(lease).map_err(redis_error_for_reliable_queue_lease_error)
 }
 
 pub fn validate_ack_matches_lease(
@@ -829,6 +832,22 @@ fn redis_error_for_reliable_queue_claim_error(
         }
         crate::reliable_queue::ReliableQueueClaimError::NonCanonicalProcessingKey => {
             RedisReliableQueueError::NonCanonicalProcessingKey
+        }
+    }
+}
+
+fn redis_error_for_reliable_queue_lease_error(
+    error: crate::reliable_queue::ReliableQueueLeaseError,
+) -> RedisReliableQueueError {
+    match error {
+        crate::reliable_queue::ReliableQueueLeaseError::EmptyProcessingKey => {
+            RedisReliableQueueError::EmptyProcessingKey
+        }
+        crate::reliable_queue::ReliableQueueLeaseError::NonCanonicalProcessingKey => {
+            RedisReliableQueueError::NonCanonicalProcessingKey
+        }
+        crate::reliable_queue::ReliableQueueLeaseError::UnclaimedMessage => {
+            RedisReliableQueueError::InvalidLeaseState
         }
     }
 }
@@ -1321,7 +1340,7 @@ mod tests {
         .expect("message should build");
         let lease = claim_reliable_queue_message(message.clone(), "export-worker-1", 1000, 10_000)
             .expect("canonical processing key should claim");
-        let ack = build_redis_reliable_queue_ack(&lease);
+        let ack = build_redis_reliable_queue_ack(&lease).expect("claimed lease should ack");
 
         validate_ack_matches_lease(&lease, &ack).expect("ack should match");
 

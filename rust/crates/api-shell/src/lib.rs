@@ -729,9 +729,10 @@ pub use public_route_family_contracts::{
 };
 pub use reliable_queue::{
     ReliableQueueAck, ReliableQueueBuildError, ReliableQueueClaimError, ReliableQueueDeadLetter,
-    ReliableQueueFailureDisposition, ReliableQueueLease, ReliableQueueMessage,
-    acknowledge_reliable_queue_message, build_reliable_queue_message, claim_reliable_queue_message,
-    handle_reliable_queue_failure, lease_is_expired,
+    ReliableQueueFailureDisposition, ReliableQueueLease, ReliableQueueLeaseError,
+    ReliableQueueMessage, acknowledge_reliable_queue_message, build_reliable_queue_message,
+    claim_reliable_queue_message, handle_reliable_queue_failure, lease_is_expired,
+    validate_reliable_queue_lease,
 };
 pub use reliable_queue_redis::{
     RedisReliableQueueClaimCyclePlan, RedisReliableQueueClaimPlan,
