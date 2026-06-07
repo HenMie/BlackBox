@@ -158,10 +158,13 @@ pub enum MomentsDiaryWorkerFailureDisposition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MomentsDiaryWorkerContractError {
     EmptyTriggerType,
+    NonCanonicalTriggerType,
     EmptyRequestKey,
+    NonCanonicalRequestKey,
     EmptyMomentContent,
     EmptyUserComment,
     EmptyTargetDate,
+    NonCanonicalTargetDate,
     UnexpectedTaskName,
     TaskNamePayloadMismatch,
     InvalidAttemptBudget,
@@ -188,9 +191,15 @@ pub fn build_moment_publish_worker_message_plan(
     if trigger_type.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::EmptyTriggerType);
     }
+    if trigger_type != trigger_type.trim() {
+        return Err(MomentsDiaryWorkerContractError::NonCanonicalTriggerType);
+    }
     let request_key = request_key.into();
     if request_key.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::EmptyRequestKey);
+    }
+    if request_key != request_key.trim() {
+        return Err(MomentsDiaryWorkerContractError::NonCanonicalRequestKey);
     }
 
     Ok(MomentsDiaryWorkerRuntimeMessagePlan {
@@ -199,8 +208,7 @@ pub fn build_moment_publish_worker_message_plan(
         dead_letter_queue_name: MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
         task_name: MOMENT_PUBLISH_EXECUTE_TASK_NAME,
         idempotency_key: format!(
-            "moment_publish:{request_key}:{user_id}:{character_id}:{}",
-            trigger_type.trim()
+            "moment_publish:{request_key}:{user_id}:{character_id}:{trigger_type}"
         ),
         max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
         visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
@@ -263,6 +271,9 @@ pub fn build_diary_generation_worker_message_plan(
     let target_date = target_date.into();
     if target_date.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::EmptyTargetDate);
+    }
+    if target_date != target_date.trim() {
+        return Err(MomentsDiaryWorkerContractError::NonCanonicalTargetDate);
     }
 
     Ok(MomentsDiaryWorkerRuntimeMessagePlan {
@@ -566,8 +577,12 @@ pub fn validate_moments_diary_worker_task_envelope(
         ) => {
             if trigger_type.trim().is_empty() {
                 Err(MomentsDiaryWorkerContractError::EmptyTriggerType)
+            } else if trigger_type != trigger_type.trim() {
+                Err(MomentsDiaryWorkerContractError::NonCanonicalTriggerType)
             } else if request_key.trim().is_empty() {
                 Err(MomentsDiaryWorkerContractError::EmptyRequestKey)
+            } else if request_key != request_key.trim() {
+                Err(MomentsDiaryWorkerContractError::NonCanonicalRequestKey)
             } else {
                 Ok(())
             }
@@ -594,6 +609,8 @@ pub fn validate_moments_diary_worker_task_envelope(
         ) => {
             if target_date.trim().is_empty() {
                 Err(MomentsDiaryWorkerContractError::EmptyTargetDate)
+            } else if target_date != target_date.trim() {
+                Err(MomentsDiaryWorkerContractError::NonCanonicalTargetDate)
             } else {
                 Ok(())
             }
@@ -868,6 +885,30 @@ mod tests {
     }
 
     #[test]
+    fn moment_publish_contract_rejects_noncanonical_idempotency_inputs() {
+        assert_eq!(
+            build_moment_publish_worker_message_plan(
+                USER_ID,
+                CHARACTER_ID,
+                " fixed_time ",
+                "2026-05-22T10:30Z",
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTriggerType
+        );
+        assert_eq!(
+            build_moment_publish_worker_message_plan(
+                USER_ID,
+                CHARACTER_ID,
+                "fixed_time",
+                " 2026-05-22T10:30Z ",
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalRequestKey
+        );
+    }
+
+    #[test]
     fn ai_reply_contract_uses_comment_interaction_as_idempotency_key() {
         let plan = build_moment_ai_reply_worker_message_plan(
             USER_ID,
@@ -910,6 +951,15 @@ mod tests {
         assert!(plan.stop_line.contains("do not call LLMs"));
         assert!(plan.stop_line.contains("do not"));
         assert!(plan.stop_line.contains("stop Python workers"));
+    }
+
+    #[test]
+    fn diary_generation_contract_rejects_noncanonical_target_date() {
+        assert_eq!(
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, " 2026-05-22 ")
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTargetDate
+        );
     }
 
     #[test]
@@ -1035,6 +1085,46 @@ mod tests {
         assert_eq!(
             inspection.stop_line,
             MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_inspection_rejects_noncanonical_worker_payload_identity() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.payload = serde_json::to_value(MomentsDiaryWorkerExecuteTask::MomentPublish {
+            user_id: USER_ID,
+            character_id: CHARACTER_ID,
+            trigger_type: " fixed_time ".to_string(),
+            request_key: "2026-05-22T10:30Z".to_string(),
+        })
+        .expect("payload should serialize");
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTriggerType
+        );
+
+        message.payload = serde_json::to_value(MomentsDiaryWorkerExecuteTask::DiaryGenerate {
+            user_id: USER_ID,
+            character_id: CHARACTER_ID,
+            target_date: " 2026-05-22 ".to_string(),
+        })
+        .expect("payload should serialize");
+        message.domain = DIARY_GENERATION_WORKER_DOMAIN.to_string();
+        message.task_name = DIARY_GENERATION_EXECUTE_TASK_NAME.to_string();
+        message.idempotency_key = format!("diary_generation:2026-05-22:{USER_ID}:{CHARACTER_ID}");
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTargetDate
         );
     }
 
