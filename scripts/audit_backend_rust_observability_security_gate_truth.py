@@ -549,13 +549,25 @@ def audit_runtime_state_storage_owner_shape(
             "pub struct RuntimeRouteFamilyReadiness {",
             "pub storage_owner: String,",
             "pub python_fallback_usage_routes: Vec<String>,",
-            "pub python_fallback_usage_routes: Vec<String>, pub python_fallback_usage_route_count: usize, pub production_config: RuntimeProductionConfigSummary,",
+            "pub python_fallback_usage_route_count: usize,",
+            "pub python_fallback_usage_routes: Vec<String>, pub python_fallback_usage_route_count: usize, pub expected_python_fallback_usage_routes: Vec<String>,",
+            "pub expected_python_fallback_usage_routes: Vec<String>,",
+            "pub expected_python_fallback_usage_route_count: usize,",
+            "pub unexpected_python_fallback_usage_routes: Vec<String>,",
+            "pub unexpected_python_fallback_usage_route_count: usize,",
+            "pub unexpected_python_fallback_usage_status: &'static str,",
+            "RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE",
             "storage_owner: contract.storage_owner,",
             "RUNTIME_STORAGE_OWNER_MODE: &str = \"route_family_readiness.storage_owner\"",
+            "runtime_unexpected_python_fallback_usage_routes(&route_family_readiness)",
+            "unexpected_python_fallback_usage_route_count",
+            "\"none_declared_by_route_contracts\"",
             "runtime_state_payload_exposes_explicit_storage_owner_field",
             "runtime_python_fallback_usage_routes(&route_family_readiness)",
             "payload.python_fallback_usage_routes.len(), 19",
             "payload.python_fallback_usage_route_count, 19",
+            "payload.unexpected_python_fallback_usage_routes.len(), 0",
+            "payload.unexpected_python_fallback_usage_route_count, 0",
             "assert_eq!(export_trigger.storage_owner, \"Python\");",
             "assert_eq!(backup_trigger.storage_owner, \"Python\");",
         ),
@@ -567,6 +579,10 @@ def audit_runtime_state_storage_owner_shape(
             "python_fallback_usage_routes",
             "json[\"python_fallback_usage_routes\"]",
             "json[\"python_fallback_usage_route_count\"]",
+            "json[\"expected_python_fallback_usage_route_count\"]",
+            "json[\"unexpected_python_fallback_usage_route_count\"]",
+            "json[\"unexpected_python_fallback_usage_status\"]",
+            "RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE",
             "backup_trigger[\"storage_owner\"]",
             "serde_json::to_value(expected).expect(\"expected state payload should serialize\")",
             "assert_eq!(backup_trigger[\"storage_owner\"], \"Python\");",
@@ -677,7 +693,12 @@ def audit_runtime_state_storage_owner_shape(
             '"rollback_mode": "route_family_readiness.rollback_target"',
             '"python_fallback_usage_routes"',
             '"python_fallback_usage_route_count"',
+            '"expected_python_fallback_usage_route_count"',
+            '"unexpected_python_fallback_usage_route_count"',
+            '"unexpected_python_fallback_usage_status"',
+            "RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE",
             "python_fallback_usage_routes.len(), 19",
+            "unexpected_python_fallback_usage_routes.len(), 0",
             "runtime_state_payload_with_config(",
         ),
     }
@@ -697,7 +718,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "G007 observability/security gate truth executable",
             "request-id propagation and unhandled-error persistence",
             "runtime-state `storage_owner` shape",
-            "runtime fallback-route count",
+            "runtime expected/unexpected fallback-route counts",
             "runtime queue-name visibility",
             "safe auth config metadata",
             "admin audit/error-log sidecars",
@@ -712,7 +733,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             verification_normalized,
             "python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit",
             "request-id propagation and unhandled-error persistence stay machine-verifiable through",
-            "runtime-state `storage_owner` shape, runtime fallback-route count, runtime queue-name visibility, safe auth config metadata, and exact error-report create contracts",
+            "runtime-state `storage_owner` shape, runtime expected/unexpected fallback-route counts, runtime queue-name visibility, safe auth config metadata, and exact error-report create contracts",
             "admin audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime transfer",
             "provider custom `base_url` validation stays public HTTPS-only",
             "credential crypto parity stays locked to AES-256-GCM",
@@ -987,7 +1008,7 @@ def build_summary(
         "conclusion": (
             "G007 observability/security gate truth is executable: request-id "
             "propagation and unhandled-error persistence, runtime-state "
-            "storage_owner shape, runtime fallback-route count, runtime queue-name "
+            "storage_owner shape, runtime expected/unexpected fallback-route counts, runtime queue-name "
             "visibility, safe auth config "
             "metadata, bounded admin audit/error-log surfaces, public HTTPS-only "
             "provider custom base_url validation, and AES-256-GCM credential crypto "

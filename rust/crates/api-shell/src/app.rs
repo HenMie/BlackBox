@@ -3539,6 +3539,7 @@ mod tests {
         RUNTIME_JOB_OWNER_MODE, RUNTIME_JOB_QUEUE_METRICS_STOP_LINE, RUNTIME_PYTHON_FALLBACK_USAGE,
         RUNTIME_ROLLBACK_MODE, RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_METRICS_STOP_LINE,
         RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
+        RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE,
         default_runtime_production_config_summary, runtime_observability_dimensions,
     };
     use crate::runtime_state_payload;
@@ -5169,6 +5170,30 @@ mod tests {
             19
         );
         assert_eq!(json["python_fallback_usage_route_count"], 19);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
+        assert_eq!(
+            json["unexpected_python_fallback_usage_status"],
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            json["unexpected_python_fallback_usage_stop_line"],
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
+        assert_eq!(
+            json["expected_python_fallback_usage_routes"]
+                .as_array()
+                .expect("expected_python_fallback_usage_routes array")
+                .len(),
+            19
+        );
+        assert_eq!(
+            json["unexpected_python_fallback_usage_routes"]
+                .as_array()
+                .expect("unexpected_python_fallback_usage_routes array")
+                .len(),
+            0
+        );
         assert!(
             json["python_fallback_usage_routes"]
                 .as_array()
@@ -5381,6 +5406,16 @@ mod tests {
         assert_eq!(
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
+        );
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
+        assert_eq!(
+            json["unexpected_python_fallback_usage_status"],
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            json["unexpected_python_fallback_usage_stop_line"],
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
         assert_eq!(
             json,
@@ -5611,6 +5646,16 @@ mod tests {
         assert_eq!(
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
+        );
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
+        assert_eq!(
+            json["unexpected_python_fallback_usage_status"],
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            json["unexpected_python_fallback_usage_stop_line"],
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
         assert_eq!(json["route_family_counts"]["disabled"], 1);
         assert_eq!(json["route_family_counts"]["shadow"], 6);

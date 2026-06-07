@@ -27,6 +27,7 @@ pub const RUNTIME_SCHEDULER_OWNER_MODE: &str = "ownership_surfaces.scheduler_own
 pub const RUNTIME_STORAGE_OWNER_MODE: &str = "route_family_readiness.storage_owner";
 pub const RUNTIME_ROLLBACK_MODE: &str = "route_family_readiness.rollback_target";
 pub const RUNTIME_PYTHON_FALLBACK_USAGE: &str = "write_owner_and_rollback_target";
+pub const RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE: &str = "Unexpected Python fallback usage is a static route-contract observation only: expected rollback/fallback routes stay listed separately, unexpected routes must remain empty before owner-transfer claims, and this does not prove live traffic absence, broad /api cutover, Python worker shutdown, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeStatePayload {
@@ -38,6 +39,12 @@ pub struct RuntimeStatePayload {
     pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
     pub python_fallback_usage_routes: Vec<String>,
     pub python_fallback_usage_route_count: usize,
+    pub expected_python_fallback_usage_routes: Vec<String>,
+    pub expected_python_fallback_usage_route_count: usize,
+    pub unexpected_python_fallback_usage_routes: Vec<String>,
+    pub unexpected_python_fallback_usage_route_count: usize,
+    pub unexpected_python_fallback_usage_status: &'static str,
+    pub unexpected_python_fallback_usage_stop_line: &'static str,
     pub production_config: RuntimeProductionConfigSummary,
     pub observability_dimensions: RuntimeObservabilityDimensions,
     pub owner_modes: RuntimeOwnerModeSummary,
@@ -62,6 +69,10 @@ pub struct RuntimeMetricsPayload {
     pub route_family_counts: RuntimeRouteFamilyReadinessCounts,
     pub ownership_surface_counts: RuntimeOwnershipSurfaceCounts,
     pub python_fallback_usage_route_count: usize,
+    pub expected_python_fallback_usage_route_count: usize,
+    pub unexpected_python_fallback_usage_route_count: usize,
+    pub unexpected_python_fallback_usage_status: &'static str,
+    pub unexpected_python_fallback_usage_stop_line: &'static str,
     pub job_queue_metrics: RuntimeJobQueueMetricsPayload,
     pub scheduler_metrics: RuntimeSchedulerMetricsPayload,
     pub python_runtime_gates: PythonRuntimeGatesPayload,
@@ -231,6 +242,15 @@ pub fn runtime_state_payload_with_config(
     let python_fallback_usage_routes =
         runtime_python_fallback_usage_routes(&route_family_readiness);
     let python_fallback_usage_route_count = python_fallback_usage_routes.len();
+    let expected_python_fallback_usage_routes = python_fallback_usage_routes.clone();
+    let expected_python_fallback_usage_route_count = expected_python_fallback_usage_routes.len();
+    let unexpected_python_fallback_usage_routes =
+        runtime_unexpected_python_fallback_usage_routes(&route_family_readiness);
+    let unexpected_python_fallback_usage_route_count =
+        unexpected_python_fallback_usage_routes.len();
+    let unexpected_python_fallback_usage_status = runtime_unexpected_python_fallback_usage_status(
+        unexpected_python_fallback_usage_route_count,
+    );
     let owner_modes = runtime_owner_mode_summary(
         mode,
         runtime_state_write_owner(production_write_allowed),
@@ -248,6 +268,13 @@ pub fn runtime_state_payload_with_config(
         route_family_readiness,
         python_fallback_usage_routes,
         python_fallback_usage_route_count,
+        expected_python_fallback_usage_routes,
+        expected_python_fallback_usage_route_count,
+        unexpected_python_fallback_usage_routes,
+        unexpected_python_fallback_usage_route_count,
+        unexpected_python_fallback_usage_status,
+        unexpected_python_fallback_usage_stop_line:
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE,
         production_config,
         observability_dimensions: runtime_observability_dimensions(),
         owner_modes,
@@ -390,6 +417,28 @@ fn runtime_python_fallback_usage_routes(
         .collect()
 }
 
+fn runtime_unexpected_python_fallback_usage_routes(
+    route_family_readiness: &[RuntimeRouteFamilyReadiness],
+) -> Vec<String> {
+    route_family_readiness
+        .iter()
+        .filter(|route| {
+            route.traffic_owner != "Python"
+                && route.rollback_target.starts_with("Python")
+                && route.stop_line.contains("unexpected Python fallback")
+        })
+        .map(|route| route.route_family.clone())
+        .collect()
+}
+
+fn runtime_unexpected_python_fallback_usage_status(route_count: usize) -> &'static str {
+    if route_count == 0 {
+        "none_declared_by_route_contracts"
+    } else {
+        "unexpected_python_fallback_routes_declared"
+    }
+}
+
 pub fn runtime_metrics_payload(mode: RuntimeMode) -> RuntimeMetricsPayload {
     runtime_metrics_payload_with_job_queue_metrics(
         mode,
@@ -472,6 +521,15 @@ pub fn runtime_metrics_payload_with_runtime_gates(
         route_family_counts,
         ownership_surface_counts,
         python_fallback_usage_route_count: state.python_fallback_usage_routes.len(),
+        expected_python_fallback_usage_route_count: state
+            .expected_python_fallback_usage_routes
+            .len(),
+        unexpected_python_fallback_usage_route_count: state
+            .unexpected_python_fallback_usage_routes
+            .len(),
+        unexpected_python_fallback_usage_status: state.unexpected_python_fallback_usage_status,
+        unexpected_python_fallback_usage_stop_line: state
+            .unexpected_python_fallback_usage_stop_line,
         job_queue_metrics,
         scheduler_metrics,
         python_runtime_gates,
@@ -966,10 +1024,11 @@ mod tests {
     use super::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-        RuntimeAuthConfigSummary, RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions,
-        RuntimeProductionConfigSummary, RuntimeQueueConfigSummary,
-        default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
-        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
+        RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE, RuntimeAuthConfigSummary,
+        RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
+        RuntimeQueueConfigSummary, default_runtime_job_queue_metric_names,
+        default_runtime_production_config_summary, python_runtime_gate_targets,
+        runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_owner_mode_summary,
         runtime_route_family_readiness, runtime_scheduler_metric_targets, runtime_state_payload,
     };
@@ -1025,6 +1084,16 @@ mod tests {
         assert_eq!(metrics.route_family_counts.shadow, 6);
         assert_eq!(metrics.route_family_counts.disabled, 1);
         assert_eq!(metrics.route_family_counts.rust_owner, 0);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
+        assert_eq!(
+            metrics.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            metrics.unexpected_python_fallback_usage_stop_line,
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
         assert_eq!(
             metrics.job_queue_metrics.queues.len(),
             runtime_job_queue_metric_targets(&default_runtime_job_queue_metric_names()).len()
@@ -1169,6 +1238,12 @@ mod tests {
         assert_eq!(metrics.ownership_surface_counts.python, 0);
         assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
         assert_eq!(metrics.python_fallback_usage_route_count, 19);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
+        assert_eq!(
+            metrics.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
     }
 
     #[test]
@@ -1231,6 +1306,18 @@ mod tests {
 
         assert_eq!(payload.python_fallback_usage_routes.len(), 19);
         assert_eq!(payload.python_fallback_usage_route_count, 19);
+        assert_eq!(payload.expected_python_fallback_usage_routes.len(), 19);
+        assert_eq!(payload.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(payload.unexpected_python_fallback_usage_routes.len(), 0);
+        assert_eq!(payload.unexpected_python_fallback_usage_route_count, 0);
+        assert_eq!(
+            payload.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            payload.unexpected_python_fallback_usage_stop_line,
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
         assert_eq!(payload.owner_modes.route_owner_mode, "candidate_write");
         assert_eq!(payload.owner_modes.job_owner_mode, "hybrid");
         assert_eq!(

@@ -466,6 +466,7 @@ mod tests {
     use blackbox_api_shell::observability::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
+        RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE,
     };
 
     fn to_args(values: &[&str]) -> Vec<String> {
@@ -528,6 +529,21 @@ mod tests {
         );
         assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
         assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
+        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 19);
+        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(
+            bundle.state.unexpected_python_fallback_usage_routes.len(),
+            0
+        );
+        assert_eq!(bundle.state.unexpected_python_fallback_usage_route_count, 0);
+        assert_eq!(
+            bundle.state.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            bundle.state.unexpected_python_fallback_usage_stop_line,
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
         assert!(
             bundle
                 .state
@@ -564,6 +580,22 @@ mod tests {
                 .observability_dimensions
                 .python_fallback_usage,
             "write_owner_and_rollback_target"
+        );
+        assert_eq!(
+            bundle.metrics.expected_python_fallback_usage_route_count,
+            19
+        );
+        assert_eq!(
+            bundle.metrics.unexpected_python_fallback_usage_route_count,
+            0
+        );
+        assert_eq!(
+            bundle.metrics.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            bundle.metrics.unexpected_python_fallback_usage_stop_line,
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
     }
 
@@ -660,6 +692,17 @@ mod tests {
         );
         assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
         assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
+        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 19);
+        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(
+            bundle.state.unexpected_python_fallback_usage_routes.len(),
+            0
+        );
+        assert_eq!(bundle.state.unexpected_python_fallback_usage_route_count, 0);
+        assert_eq!(
+            bundle.state.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
         assert!(
             bundle
                 .state
@@ -691,6 +734,18 @@ mod tests {
             }
         );
         assert_eq!(bundle.metrics.python_fallback_usage_route_count, 19);
+        assert_eq!(
+            bundle.metrics.expected_python_fallback_usage_route_count,
+            19
+        );
+        assert_eq!(
+            bundle.metrics.unexpected_python_fallback_usage_route_count,
+            0
+        );
+        assert_eq!(
+            bundle.metrics.unexpected_python_fallback_usage_status,
+            "none_declared_by_route_contracts"
+        );
         assert!(bundle.metrics.ownership_surface_counts.rust > 0);
     }
 
@@ -860,6 +915,16 @@ mod tests {
             19
         );
         assert_eq!(output["python_fallback_usage_route_count"], 19);
+        assert_eq!(output["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(output["unexpected_python_fallback_usage_route_count"], 0);
+        assert_eq!(
+            output["unexpected_python_fallback_usage_status"],
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            output["unexpected_python_fallback_usage_stop_line"],
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
         assert!(output.get("metrics").is_none());
     }
 
@@ -884,6 +949,16 @@ mod tests {
             })
         );
         assert_eq!(output["python_fallback_usage_route_count"], 19);
+        assert_eq!(output["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(output["unexpected_python_fallback_usage_route_count"], 0);
+        assert_eq!(
+            output["unexpected_python_fallback_usage_status"],
+            "none_declared_by_route_contracts"
+        );
+        assert_eq!(
+            output["unexpected_python_fallback_usage_stop_line"],
+            RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
+        );
         assert!(output.get("job_queue_metrics").is_some());
         assert!(output.get("scheduler_metrics").is_some());
         assert!(output.get("python_runtime_gates").is_some());
