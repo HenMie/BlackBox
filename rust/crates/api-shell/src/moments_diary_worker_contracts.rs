@@ -2,10 +2,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::reliable_queue::{
-    ReliableQueueBuildError, ReliableQueueMessage, build_reliable_queue_message,
+    ReliableQueueAck, ReliableQueueBuildError, ReliableQueueLease, ReliableQueueMessage,
+    build_reliable_queue_message,
 };
 use crate::reliable_queue_redis::{
-    RedisReliableQueueEnqueuePlan, RedisReliableQueueNames, build_redis_reliable_queue_enqueue_plan,
+    RedisReliableQueueEnqueuePlan, RedisReliableQueueFailurePlan, RedisReliableQueueNames,
+    build_redis_reliable_queue_ack, build_redis_reliable_queue_enqueue_plan,
+    build_redis_reliable_queue_failure_plan,
 };
 
 pub const MOMENTS_WORKER_DOMAIN: &str = "moments_publish_ai_reply";
@@ -86,6 +89,36 @@ pub struct MomentsDiaryWorkerClaimInspection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerClaimAckPlan {
+    pub domain: String,
+    pub task_name: String,
+    pub idempotency_key: String,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub processing_key: String,
+    pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub serialized_processing_message: String,
+    pub ack: ReliableQueueAck,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerClaimFailurePlan {
+    pub domain: String,
+    pub task_name: String,
+    pub idempotency_key: String,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub processing_key: String,
+    pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub serialized_processing_message: String,
+    pub failure: RedisReliableQueueFailurePlan,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MomentsDiaryWorkerFailureDisposition {
     Retry(MomentsDiaryWorkerTaskEnvelope),
@@ -106,6 +139,8 @@ pub enum MomentsDiaryWorkerContractError {
     ReliableQueueBuild(ReliableQueueBuildError),
     ReliableQueueMessageMismatch,
     ReliableQueueEnqueuePlan,
+    ReliableQueueLeaseState,
+    ReliableQueueFailurePlan,
 }
 
 fn default_moments_diary_worker_max_attempts() -> u32 {
@@ -310,6 +345,69 @@ pub fn inspect_moments_diary_reliable_queue_claim(
     })
 }
 
+pub fn build_moments_diary_reliable_queue_ack_plan(
+    lease: &ReliableQueueLease,
+) -> Result<MomentsDiaryWorkerClaimAckPlan, MomentsDiaryWorkerContractError> {
+    validate_moments_diary_reliable_queue_lease(lease)?;
+    let names = build_moments_diary_reliable_queue_names_for_domain_task(
+        &lease.message.domain,
+        &lease.message.task_name,
+    )?;
+    let serialized_processing_message =
+        serialized_moments_diary_processing_message_for_lease(lease)?;
+    let ack = build_redis_reliable_queue_ack(lease);
+
+    Ok(MomentsDiaryWorkerClaimAckPlan {
+        domain: lease.message.domain.clone(),
+        task_name: lease.message.task_name.clone(),
+        idempotency_key: lease.message.idempotency_key.clone(),
+        attempts: lease.message.attempts,
+        max_attempts: lease.message.max_attempts,
+        processing_key: lease.processing_key.clone(),
+        processing_queue_name: names.processing_queue_name,
+        processing_deadline_set_name: names.processing_deadline_set_name,
+        serialized_processing_message,
+        ack,
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
+pub fn build_moments_diary_reliable_queue_failure_plan(
+    lease: &ReliableQueueLease,
+    error: &str,
+    now_epoch_ms: i64,
+) -> Result<MomentsDiaryWorkerClaimFailurePlan, MomentsDiaryWorkerContractError> {
+    validate_moments_diary_reliable_queue_lease(lease)?;
+    let names = build_moments_diary_reliable_queue_names_for_domain_task(
+        &lease.message.domain,
+        &lease.message.task_name,
+    )?;
+    let serialized_processing_message =
+        serialized_moments_diary_processing_message_for_lease(lease)?;
+    let failure = build_redis_reliable_queue_failure_plan(
+        &names,
+        lease.clone(),
+        error,
+        now_epoch_ms,
+        MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
+    )
+    .map_err(|_| MomentsDiaryWorkerContractError::ReliableQueueFailurePlan)?;
+
+    Ok(MomentsDiaryWorkerClaimFailurePlan {
+        domain: lease.message.domain.clone(),
+        task_name: lease.message.task_name.clone(),
+        idempotency_key: lease.message.idempotency_key.clone(),
+        attempts: lease.message.attempts,
+        max_attempts: lease.message.max_attempts,
+        processing_key: lease.processing_key.clone(),
+        processing_queue_name: names.processing_queue_name,
+        processing_deadline_set_name: names.processing_deadline_set_name,
+        serialized_processing_message,
+        failure,
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
 pub fn parse_moments_diary_worker_task_envelope(
     raw_payload: &str,
 ) -> Result<MomentsDiaryWorkerTaskEnvelope, MomentsDiaryWorkerContractError> {
@@ -456,6 +554,52 @@ fn validate_moments_diary_message_domain_task(
     }
 }
 
+fn build_moments_diary_reliable_queue_names_for_domain_task(
+    domain: &str,
+    task_name: &str,
+) -> Result<RedisReliableQueueNames, MomentsDiaryWorkerContractError> {
+    validate_moments_diary_message_domain_task(domain, task_name)?;
+    match domain {
+        MOMENTS_WORKER_DOMAIN => Ok(RedisReliableQueueNames {
+            ready_queue_name: MOMENTS_WORKER_QUEUE_NAME.to_string(),
+            processing_queue_name: format!("{MOMENTS_WORKER_QUEUE_NAME}-processing"),
+            processing_deadline_set_name: format!(
+                "{MOMENTS_WORKER_QUEUE_NAME}-processing-deadline"
+            ),
+            dead_letter_queue_name: MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
+        }),
+        DIARY_GENERATION_WORKER_DOMAIN => Ok(RedisReliableQueueNames {
+            ready_queue_name: DIARY_WORKER_QUEUE_NAME.to_string(),
+            processing_queue_name: format!("{DIARY_WORKER_QUEUE_NAME}-processing"),
+            processing_deadline_set_name: format!("{DIARY_WORKER_QUEUE_NAME}-processing-deadline"),
+            dead_letter_queue_name: DIARY_WORKER_DEAD_LETTER_QUEUE_NAME.to_string(),
+        }),
+        _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
+    }
+}
+
+fn validate_moments_diary_reliable_queue_lease(
+    lease: &ReliableQueueLease,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    if lease.processing_key.trim().is_empty() || lease.message.attempts == 0 {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueLeaseState);
+    }
+    inspect_moments_diary_reliable_queue_claim(&lease.message)?;
+    Ok(())
+}
+
+fn serialized_moments_diary_processing_message_for_lease(
+    lease: &ReliableQueueLease,
+) -> Result<String, MomentsDiaryWorkerContractError> {
+    let mut message = lease.message.clone();
+    message.attempts = message
+        .attempts
+        .checked_sub(1)
+        .ok_or(MomentsDiaryWorkerContractError::ReliableQueueLeaseState)?;
+    serde_json::to_string(&message)
+        .map_err(|_| MomentsDiaryWorkerContractError::PayloadSerialization)
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::uuid;
@@ -464,16 +608,21 @@ mod tests {
         DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
         DIARY_WORKER_QUEUE_NAME, MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
         MOMENT_PUBLISH_EXECUTE_TASK_NAME, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
-        MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
-        MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME, MomentsDiaryWorkerContractError,
-        MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
-        build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
-        build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_enqueue_plan,
+        MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
+        MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
+        MomentsDiaryWorkerFailureDisposition, build_diary_generation_worker_message_plan,
+        build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
+        build_moments_diary_reliable_queue_ack_plan,
+        build_moments_diary_reliable_queue_enqueue_plan,
+        build_moments_diary_reliable_queue_failure_plan,
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
         build_moments_diary_worker_task_envelope, inspect_moments_diary_reliable_queue_claim,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
+    use crate::reliable_queue::ReliableQueueMessage;
+    use crate::reliable_queue_redis::RedisReliableQueueFailurePlan;
 
     const USER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000001");
     const CHARACTER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000002");
@@ -733,6 +882,200 @@ mod tests {
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
             MomentsDiaryWorkerContractError::InvalidAttemptBudget
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_ack_plan_targets_processing_payload_without_ack_mutation() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        let original_message_id = message.id;
+        let lease = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "moments-worker-ack",
+            1_700_000_000_100,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+
+        let ack_plan =
+            build_moments_diary_reliable_queue_ack_plan(&lease).expect("ack plan should build");
+        let processing_message: ReliableQueueMessage =
+            serde_json::from_str(&ack_plan.serialized_processing_message)
+                .expect("processing message should parse");
+
+        assert_eq!(ack_plan.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(ack_plan.task_name, MOMENT_PUBLISH_EXECUTE_TASK_NAME);
+        assert_eq!(ack_plan.processing_key, "moments-worker-ack");
+        assert_eq!(
+            ack_plan.processing_queue_name,
+            "rust-moments-worker-processing"
+        );
+        assert_eq!(
+            ack_plan.processing_deadline_set_name,
+            "rust-moments-worker-processing-deadline"
+        );
+        assert_eq!(ack_plan.ack.message_id, original_message_id);
+        assert_eq!(ack_plan.ack.processing_key, "moments-worker-ack");
+        assert_eq!(processing_message.id, original_message_id);
+        assert_eq!(processing_message.attempts, 0);
+        assert_eq!(
+            processing_message.task_name,
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME
+        );
+        assert_eq!(ack_plan.stop_line, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE);
+    }
+
+    #[test]
+    fn reliable_queue_claim_failure_plan_materializes_retry_without_retry_mutation() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        let lease = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "diary-worker-retry",
+            1_700_000_001_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+
+        let failure_plan = build_moments_diary_reliable_queue_failure_plan(
+            &lease,
+            "temporary diary provider failure",
+            1_700_000_002_000,
+        )
+        .expect("failure plan should build");
+        let processing_message: ReliableQueueMessage =
+            serde_json::from_str(&failure_plan.serialized_processing_message)
+                .expect("processing message should parse");
+
+        assert_eq!(failure_plan.domain, DIARY_GENERATION_WORKER_DOMAIN);
+        assert_eq!(failure_plan.processing_key, "diary-worker-retry");
+        assert_eq!(
+            failure_plan.processing_queue_name,
+            "rust-diary-worker-processing"
+        );
+        assert_eq!(
+            failure_plan.processing_deadline_set_name,
+            "rust-diary-worker-processing-deadline"
+        );
+        assert_eq!(processing_message.attempts, 0);
+        match failure_plan.failure {
+            RedisReliableQueueFailurePlan::Retry(retry) => {
+                assert_eq!(retry.queue_name, DIARY_WORKER_QUEUE_NAME);
+                assert_eq!(retry.retry_at_epoch_ms, 1_700_000_062_000);
+                let retry_message: ReliableQueueMessage =
+                    serde_json::from_str(&retry.serialized_message)
+                        .expect("retry message should parse");
+                assert_eq!(retry_message.attempts, 1);
+                assert_eq!(retry_message.available_at_epoch_ms, 1_700_000_062_000);
+            }
+            RedisReliableQueueFailurePlan::DeadLetter(_) => {
+                panic!("first claimed diary failure should retry")
+            }
+        }
+    }
+
+    #[test]
+    fn reliable_queue_claim_failure_plan_materializes_dead_letter_without_dead_letter_mutation() {
+        let plan = build_moment_ai_reply_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            MOMENT_ID,
+            INTERACTION_ID,
+            "moment content",
+            "user comment",
+        )
+        .expect("ai reply plan");
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.attempts = MOMENTS_DIARY_WORKER_MAX_ATTEMPTS - 1;
+        let lease = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "moments-worker-dead-letter",
+            1_700_000_001_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+
+        let failure_plan = build_moments_diary_reliable_queue_failure_plan(
+            &lease,
+            "permanent moments provider failure",
+            1_700_000_002_000,
+        )
+        .expect("failure plan should build");
+
+        match failure_plan.failure {
+            RedisReliableQueueFailurePlan::DeadLetter(dead_letter) => {
+                assert_eq!(
+                    dead_letter.queue_name,
+                    MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
+                );
+                assert_eq!(
+                    dead_letter.dead_letter.error,
+                    "permanent moments provider failure"
+                );
+                assert_eq!(
+                    dead_letter.dead_letter.failed_at_epoch_ms,
+                    1_700_000_002_000
+                );
+                assert_eq!(
+                    dead_letter.dead_letter.message.attempts,
+                    MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+                );
+                assert!(
+                    dead_letter
+                        .serialized_dead_letter
+                        .contains("permanent moments")
+                );
+            }
+            RedisReliableQueueFailurePlan::Retry(_) => {
+                panic!("max-attempt moments failure should dead-letter")
+            }
+        }
+    }
+
+    #[test]
+    fn reliable_queue_claim_result_plans_reject_unclaimed_or_wrong_domain_leases() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        let unclaimed_lease = crate::reliable_queue::ReliableQueueLease {
+            message: message.clone(),
+            processing_key: "moments-worker-invalid".to_string(),
+            leased_until_epoch_ms: 1_700_000_300_000,
+        };
+        assert_eq!(
+            build_moments_diary_reliable_queue_ack_plan(&unclaimed_lease).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueLeaseState
+        );
+
+        let mut wrong_domain = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "moments-worker-invalid",
+            1_700_000_001_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+        wrong_domain.message.domain = "memory_writeback_execute".to_string();
+        assert_eq!(
+            build_moments_diary_reliable_queue_failure_plan(
+                &wrong_domain,
+                "wrong domain",
+                1_700_000_002_000,
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::UnexpectedTaskName
         );
     }
 

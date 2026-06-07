@@ -1885,8 +1885,9 @@ work:
    contracts are Phase 2 prep only with `rust-moments-worker`,
    `rust-diary-worker`, `rust.moments.publish.execute`,
    `rust.moments.ai_reply.execute`, and `rust.diary.generate.execute` envelope
-   plus reliable-queue message shapes and claim-inspection envelope validation
-   below any enqueue, worker execution, Redis claim/ack/retry/dead-letter mutation,
+   plus reliable-queue message shapes, claim-inspection envelope validation,
+   and claim-result ack/retry/dead-letter plans below any enqueue, worker
+   execution, Redis claim/ack/retry/dead-letter mutation,
    or LLM/DB mutation owner transfer, `.env.example` and
    `.env.dev.example` expose the default `RUST_MOMENTS_QUEUE_NAME`,
    `RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME`, `RUST_DIARY_QUEUE_NAME`, and
