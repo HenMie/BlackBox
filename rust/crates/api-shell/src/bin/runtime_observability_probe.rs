@@ -660,7 +660,7 @@ mod tests {
         assert_eq!(bundle.state.runtime_mode, "candidate_write");
         assert_eq!(bundle.state.write_owner, "hybrid");
         assert_eq!(bundle.state.owner_modes.route_owner_mode, "candidate_write");
-        assert_eq!(bundle.state.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(bundle.state.owner_modes.job_owner_mode, "rust");
         assert_eq!(
             bundle.state.owner_modes.scheduler_owner_mode,
             "python_current_with_rust_observation_targets"
@@ -750,7 +750,7 @@ mod tests {
             bundle.metrics.owner_modes.route_owner_mode,
             "candidate_write"
         );
-        assert_eq!(bundle.metrics.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(bundle.metrics.owner_modes.job_owner_mode, "rust");
         assert_eq!(
             bundle.metrics.owner_modes.scheduler_owner_mode,
             "python_current_with_rust_observation_targets"

@@ -251,9 +251,10 @@ pub fn runtime_state_payload_with_config(
     let unexpected_python_fallback_usage_status = runtime_unexpected_python_fallback_usage_status(
         unexpected_python_fallback_usage_route_count,
     );
+    let ownership_surfaces = runtime_state_ownership_surfaces(production_write_allowed);
     let owner_modes = runtime_owner_mode_summary(
         mode,
-        runtime_state_write_owner(production_write_allowed),
+        &ownership_surfaces,
         &route_family_readiness,
         python_fallback_usage_route_count,
     );
@@ -264,7 +265,7 @@ pub fn runtime_state_payload_with_config(
         candidate_domains: CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec(),
-        ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
+        ownership_surfaces,
         route_family_readiness,
         python_fallback_usage_routes,
         python_fallback_usage_route_count,
@@ -342,13 +343,17 @@ pub(crate) fn runtime_observability_dimensions() -> RuntimeObservabilityDimensio
 
 pub(crate) fn runtime_owner_mode_summary(
     mode: RuntimeMode,
-    write_owner: &str,
+    ownership_surfaces: &[RuntimeDomainOwnershipSurface],
     route_family_readiness: &[RuntimeRouteFamilyReadiness],
     python_fallback_usage_route_count: usize,
 ) -> RuntimeOwnerModeSummary {
     RuntimeOwnerModeSummary {
         route_owner_mode: mode.as_str().to_string(),
-        job_owner_mode: write_owner.to_string(),
+        job_owner_mode: summarize_owner_values(
+            ownership_surfaces
+                .iter()
+                .map(|surface| surface.owner.as_str()),
+        ),
         scheduler_owner_mode: "python_current_with_rust_observation_targets".to_string(),
         storage_owner_mode: summarize_owner_values(
             route_family_readiness
@@ -1264,11 +1269,16 @@ mod tests {
     #[test]
     fn runtime_owner_mode_summary_exposes_current_owner_values_without_transfer_claims() {
         let readiness = runtime_route_family_readiness();
-        let summary =
-            runtime_owner_mode_summary(RuntimeMode::CandidateWrite, "hybrid", &readiness, 19);
+        let ownership_surfaces = crate::runtime_state_ownership_surfaces(true);
+        let summary = runtime_owner_mode_summary(
+            RuntimeMode::CandidateWrite,
+            &ownership_surfaces,
+            &readiness,
+            19,
+        );
 
         assert_eq!(summary.route_owner_mode, "candidate_write");
-        assert_eq!(summary.job_owner_mode, "hybrid");
+        assert_eq!(summary.job_owner_mode, "rust");
         assert_eq!(
             summary.scheduler_owner_mode,
             "python_current_with_rust_observation_targets"
@@ -1319,7 +1329,7 @@ mod tests {
             RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
         assert_eq!(payload.owner_modes.route_owner_mode, "candidate_write");
-        assert_eq!(payload.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(payload.owner_modes.job_owner_mode, "rust");
         assert_eq!(
             payload.owner_modes.scheduler_owner_mode,
             "python_current_with_rust_observation_targets"

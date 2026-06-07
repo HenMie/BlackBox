@@ -387,6 +387,27 @@ def test_runtime_fallback_route_count_drift_fails_audit():
     assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
 
 
+def test_runtime_job_owner_mode_must_use_ownership_surfaces():
+    module = _load_module()
+    observability = (
+        REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_observability=observability.replace(
+            "job_owner_mode: summarize_owner_values(",
+            "job_owner_mode: write_owner.to_string(/* stale global owner */",
+            1,
+        ),
+    )
+
+    assert summary["details"]["runtime_state_storage_owner_shape"][
+        "runtime_state_payload_exposes_explicit_storage_owner_field"
+    ] is False
+    assert summary["stop_line"]["runtime_state_storage_owner_shape_ready"] is False
+    assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
+
+
 def test_runtime_auth_config_secret_exposure_guard_drift_fails_audit():
     module = _load_module()
     rust_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
