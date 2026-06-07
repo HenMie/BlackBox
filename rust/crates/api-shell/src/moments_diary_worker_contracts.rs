@@ -526,6 +526,12 @@ pub fn inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
             if claim.lease.message.domain != domain {
                 return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
             }
+            let expected_lease_deadline = cycle
+                .claimed_at_epoch_ms
+                .saturating_add(cycle.visibility_timeout_ms);
+            if claim.lease.leased_until_epoch_ms != expected_lease_deadline {
+                return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
+            }
             let processing_message =
                 serialized_moments_diary_processing_message_for_lease(&claim.lease)?;
             if processing_message != claim.serialized_message {
@@ -2039,6 +2045,44 @@ mod tests {
         };
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim_cycle(&mismatched_claim_cycle).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_rejects_claim_lease_deadline_drift() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let names = build_moments_diary_reliable_queue_names(&plan).expect("moments names");
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("moments message should build");
+        let mut claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serde_json::to_string(&message).expect("moments message should serialize"),
+            "moments-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        )
+        .expect("moments claim should build");
+        claim.lease.leased_until_epoch_ms += 1;
+        let cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "moments-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            0,
+            Vec::new(),
+            Some(claim),
+        )
+        .expect("claim cycle should build");
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
             MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
         );
     }
