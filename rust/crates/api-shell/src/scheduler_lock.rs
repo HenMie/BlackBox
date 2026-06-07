@@ -49,6 +49,7 @@ pub enum SchedulerLeaseBuildError {
     EmptyDomain,
     EmptyScheduleKey,
     EmptyOwnerId,
+    NonCanonicalOwnerId,
     InvalidTtl,
 }
 
@@ -70,6 +71,9 @@ pub fn build_scheduler_lease_request(
     let owner_id = owner_id.into();
     if owner_id.trim().is_empty() {
         return Err(SchedulerLeaseBuildError::EmptyOwnerId);
+    }
+    if owner_id != owner_id.trim() {
+        return Err(SchedulerLeaseBuildError::NonCanonicalOwnerId);
     }
     if ttl_ms <= 0 {
         return Err(SchedulerLeaseBuildError::InvalidTtl);
@@ -176,6 +180,11 @@ mod tests {
         assert_eq!(
             build_scheduler_lease_request("backup", "daily", "", 1000, 60_000).unwrap_err(),
             SchedulerLeaseBuildError::EmptyOwnerId
+        );
+        assert_eq!(
+            build_scheduler_lease_request("backup", "daily", " scheduler-1 ", 1000, 60_000)
+                .unwrap_err(),
+            SchedulerLeaseBuildError::NonCanonicalOwnerId
         );
         assert_eq!(
             build_scheduler_lease_request("backup", "daily", "scheduler-1", 1000, 0).unwrap_err(),
