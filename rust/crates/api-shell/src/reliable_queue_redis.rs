@@ -191,6 +191,8 @@ pub enum RedisReliableQueueError {
     ClaimQueueMismatch,
     #[error("reliable queue claim processing key does not match cycle key")]
     ClaimProcessingKeyMismatch,
+    #[error("reliable queue processing key must not include surrounding whitespace")]
+    NonCanonicalProcessingKey,
     #[error("reliable queue message id does not match ack id")]
     AckMessageMismatch,
     #[error("reliable queue processing key does not match ack key")]
@@ -799,6 +801,9 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
     if processing_key.trim().is_empty() {
         return Err(RedisReliableQueueError::EmptyProcessingKey);
     }
+    if processing_key != processing_key.trim() {
+        return Err(RedisReliableQueueError::NonCanonicalProcessingKey);
+    }
     Ok(())
 }
 
@@ -1005,6 +1010,32 @@ mod tests {
         assert_eq!(plan.processing_key, "backup-worker-1");
         assert_eq!(plan.lease.message.attempts, 1);
         assert_eq!(plan.lease.leased_until_epoch_ms, 32_000);
+    }
+
+    #[test]
+    fn reliable_queue_redis_rejects_noncanonical_processing_keys() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:noncanonical-processing-key",
+            json!({"job_id":"noncanonical-processing-key"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+        let serialized = serde_json::to_string(&message).expect("message should serialize");
+
+        assert!(matches!(
+            build_redis_reliable_queue_claim_plan(
+                &names,
+                serialized,
+                " backup-worker-1 ",
+                2000,
+                30_000,
+            ),
+            Err(RedisReliableQueueError::NonCanonicalProcessingKey)
+        ));
     }
 
     #[test]
