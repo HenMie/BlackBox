@@ -177,6 +177,8 @@ pub enum RedisReliableQueueFailurePlan {
 pub enum RedisReliableQueueError {
     #[error("reliable queue name must not be empty")]
     EmptyQueueName,
+    #[error("reliable queue names must be distinct")]
+    DuplicateQueueName,
     #[error("reliable queue processing key must not be empty")]
     EmptyProcessingKey,
     #[error("reliable queue lease state does not match a claim payload")]
@@ -766,12 +768,19 @@ fn normalize_reliable_queue_domain(domain: &str) -> String {
 }
 
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
-    if names.ready_queue_name.trim().is_empty()
-        || names.processing_queue_name.trim().is_empty()
-        || names.processing_deadline_set_name.trim().is_empty()
-        || names.dead_letter_queue_name.trim().is_empty()
-    {
+    let queue_names = [
+        names.ready_queue_name.trim(),
+        names.processing_queue_name.trim(),
+        names.processing_deadline_set_name.trim(),
+        names.dead_letter_queue_name.trim(),
+    ];
+    if queue_names.iter().any(|name| name.is_empty()) {
         return Err(RedisReliableQueueError::EmptyQueueName);
+    }
+    for (index, queue_name) in queue_names.iter().enumerate() {
+        if queue_names[index + 1..].contains(queue_name) {
+            return Err(RedisReliableQueueError::DuplicateQueueName);
+        }
     }
     Ok(())
 }
@@ -828,10 +837,11 @@ mod tests {
         REMOVE_PROCESSING_MESSAGE_SCRIPT, REQUEUE_EXPIRED_PROCESSING_MESSAGE_SCRIPT,
         RedisReliableQueueDepths, RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
-        RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
-        build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
-        build_redis_reliable_queue_depths, build_redis_reliable_queue_enqueue_plan,
-        build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
+        RedisReliableQueueInvalidProcessingLease, RedisReliableQueueNames,
+        build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_cycle_plan,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+        build_redis_reliable_queue_enqueue_plan, build_redis_reliable_queue_expired_requeue_plan,
+        build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         normalize_reliable_queue_domain, serialized_processing_message_for_lease,
         validate_ack_matches_lease,
@@ -867,6 +877,42 @@ mod tests {
             names.dead_letter_queue_name,
             "rust-reliable:export-artifact-execute:dead-letter"
         );
+    }
+
+    #[test]
+    fn reliable_queue_redis_rejects_overlapping_runtime_lanes() {
+        let duplicate_ready_processing = RedisReliableQueueNames {
+            ready_queue_name: "rust-backup-artifact".to_string(),
+            processing_queue_name: "rust-backup-artifact".to_string(),
+            processing_deadline_set_name: "rust-backup-artifact-processing-deadline".to_string(),
+            dead_letter_queue_name: "rust-backup-artifact-dead-letter".to_string(),
+        };
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:789:2026-06-07",
+            json!({"job_id":"789"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+
+        assert!(matches!(
+            build_redis_reliable_queue_enqueue_plan(&duplicate_ready_processing, &message),
+            Err(RedisReliableQueueError::DuplicateQueueName)
+        ));
+
+        let duplicate_deadline_dead_letter = RedisReliableQueueNames {
+            ready_queue_name: "rust-restore-artifact".to_string(),
+            processing_queue_name: "rust-restore-artifact-processing".to_string(),
+            processing_deadline_set_name: "rust-restore-artifact-dead-letter".to_string(),
+            dead_letter_queue_name: " rust-restore-artifact-dead-letter ".to_string(),
+        };
+
+        assert!(matches!(
+            build_redis_reliable_queue_depths(&duplicate_deadline_dead_letter, 0, 0, 0, 0, 1000),
+            Err(RedisReliableQueueError::DuplicateQueueName)
+        ));
     }
 
     #[test]
