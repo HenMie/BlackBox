@@ -169,6 +169,23 @@ pub struct RuntimeProductionConfigSummary {
     pub encryption_key_configured: bool,
     pub provider_validation_public_https_only: bool,
     pub openai_compat_litellm_enabled: bool,
+    pub runtime_queue_names: RuntimeQueueConfigSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeQueueConfigSummary {
+    pub task_queue_name: String,
+    pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
+    pub backup_queue_name: String,
+    pub restore_queue_name: String,
+    pub moments_queue_name: String,
+    pub moments_dead_letter_queue_name: String,
+    pub diary_queue_name: String,
+    pub diary_dead_letter_queue_name: String,
+    pub error_log_cleanup_queue_name: String,
+    pub error_log_cleanup_dead_letter_queue_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -241,6 +258,29 @@ pub(crate) fn default_runtime_production_config_summary() -> RuntimeProductionCo
         encryption_key_configured: false,
         provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+        runtime_queue_names: RuntimeQueueConfigSummary::from(
+            default_runtime_job_queue_metric_names(),
+        ),
+    }
+}
+
+impl From<RuntimeJobQueueMetricNames> for RuntimeQueueConfigSummary {
+    fn from(value: RuntimeJobQueueMetricNames) -> Self {
+        Self {
+            task_queue_name: value.task_queue_name,
+            memory_writeback_queue_name: value.memory_writeback_queue_name,
+            memory_rebuild_queue_name: value.memory_rebuild_queue_name,
+            export_queue_name: value.export_queue_name,
+            backup_queue_name: value.backup_queue_name,
+            restore_queue_name: value.restore_queue_name,
+            moments_queue_name: value.moments_queue_name,
+            moments_dead_letter_queue_name: value.moments_dead_letter_queue_name,
+            diary_queue_name: value.diary_queue_name,
+            diary_dead_letter_queue_name: value.diary_dead_letter_queue_name,
+            error_log_cleanup_queue_name: value.error_log_cleanup_queue_name,
+            error_log_cleanup_dead_letter_queue_name: value
+                .error_log_cleanup_dead_letter_queue_name,
+        }
     }
 }
 
@@ -903,8 +943,9 @@ mod tests {
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
         RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
-        default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
-        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
+        RuntimeQueueConfigSummary, default_runtime_job_queue_metric_names,
+        default_runtime_production_config_summary, python_runtime_gate_targets,
+        runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_owner_mode_summary,
         runtime_route_family_readiness, runtime_scheduler_metric_targets, runtime_state_payload,
     };
@@ -1237,6 +1278,9 @@ mod tests {
                 provider_validation_public_https_only:
                     DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
                 openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
+                runtime_queue_names: RuntimeQueueConfigSummary::from(
+                    default_runtime_job_queue_metric_names(),
+                ),
             }
         );
     }

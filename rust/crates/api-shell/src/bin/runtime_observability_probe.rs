@@ -7,7 +7,7 @@ use blackbox_api_shell::config::{
 };
 use blackbox_api_shell::{
     RuntimeJobQueueMetricNames, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
-    RuntimeStatePayload, default_runtime_job_queue_metric_names,
+    RuntimeQueueConfigSummary, RuntimeStatePayload, default_runtime_job_queue_metric_names,
     runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_job_queue_metrics,
     runtime_state_payload_with_config,
 };
@@ -369,6 +369,9 @@ fn materialize_runtime_production_config_summary(
         encryption_key_configured: options.encryption_key_configured,
         provider_validation_public_https_only: options.provider_validation_public_https_only,
         openai_compat_litellm_enabled: options.openai_compat_litellm_enabled,
+        runtime_queue_names: RuntimeQueueConfigSummary::from(
+            materialize_runtime_job_queue_metric_names(options),
+        ),
     }
 }
 

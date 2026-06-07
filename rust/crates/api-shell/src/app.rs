@@ -148,8 +148,8 @@ use crate::{
     RestoreStartMaterializeRequest, RestoreUploadStageResult, RuntimeDomainOwnershipContracts,
     RuntimeJobQueueContracts, RuntimeJobQueueMetric, RuntimeJobQueueMetricNames,
     RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
-    RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload, RuntimeStatePayload,
-    SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
+    RuntimeQueueConfigSummary, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
+    RuntimeStatePayload, SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
     SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
     SettingsModelPresetValidationResponseContract, StickerContracts,
     StorageArtifactHandoffContracts, UserProfileContracts, WorkerHandoffEvidenceDecision,
@@ -1044,6 +1044,22 @@ fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
         encryption_key_configured: state.encryption_key_b64.is_some(),
         provider_validation_public_https_only: state.provider_validation_public_https_only,
         openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
+        runtime_queue_names: RuntimeQueueConfigSummary {
+            task_queue_name: state.task_queue_name.clone(),
+            memory_writeback_queue_name: state.memory_writeback_queue_name.clone(),
+            memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
+            export_queue_name: state.export_queue_name.clone(),
+            backup_queue_name: state.backup_queue_name.clone(),
+            restore_queue_name: state.restore_queue_name.clone(),
+            moments_queue_name: state.moments_queue_name.clone(),
+            moments_dead_letter_queue_name: state.moments_dead_letter_queue_name.clone(),
+            diary_queue_name: state.diary_queue_name.clone(),
+            diary_dead_letter_queue_name: state.diary_dead_letter_queue_name.clone(),
+            error_log_cleanup_queue_name: state.error_log_cleanup_queue_name.clone(),
+            error_log_cleanup_dead_letter_queue_name: state
+                .error_log_cleanup_dead_letter_queue_name
+                .clone(),
+        },
     }
 }
 
