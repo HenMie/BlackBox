@@ -177,6 +177,7 @@ pub enum MomentsDiaryWorkerContractError {
     TaskNamePayloadMismatch,
     StatusCloseoutOwnerMismatch,
     WorkerPolicyMismatch,
+    WorkerQueueLaneMismatch,
     InvalidAttemptBudget,
     PayloadSerialization,
     ReliableQueueBuild(ReliableQueueBuildError),
@@ -712,6 +713,14 @@ fn validate_plan_payload_matches_task_name(
     {
         return Err(MomentsDiaryWorkerContractError::StatusCloseoutOwnerMismatch);
     }
+    let (expected_domain, expected_queue_name, expected_dead_letter_queue_name) =
+        expected_moments_diary_worker_queue_lanes(&envelope)?;
+    if plan.domain != expected_domain
+        || plan.queue_name != expected_queue_name
+        || plan.dead_letter_queue_name != expected_dead_letter_queue_name
+    {
+        return Err(MomentsDiaryWorkerContractError::WorkerQueueLaneMismatch);
+    }
     Ok(())
 }
 
@@ -769,6 +778,37 @@ fn expected_moments_diary_worker_status_closeout_owner(
             | DIARY_GENERATION_EXECUTE_TASK_NAME,
             _,
         ) => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+        _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
+    }
+}
+
+fn expected_moments_diary_worker_queue_lanes(
+    envelope: &MomentsDiaryWorkerTaskEnvelope,
+) -> Result<(&'static str, &'static str, &'static str), MomentsDiaryWorkerContractError> {
+    match (&*envelope.task_name, &envelope.kwargs) {
+        (MOMENT_PUBLISH_EXECUTE_TASK_NAME, MomentsDiaryWorkerExecuteTask::MomentPublish { .. })
+        | (
+            MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentAiReply { .. },
+        ) => Ok((
+            MOMENTS_WORKER_DOMAIN,
+            MOMENTS_WORKER_QUEUE_NAME,
+            MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
+        )),
+        (MOMENT_PUBLISH_EXECUTE_TASK_NAME | MOMENT_AI_REPLY_EXECUTE_TASK_NAME, _) => {
+            Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch)
+        }
+        (
+            DIARY_GENERATION_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::DiaryGenerate { .. },
+        ) => Ok((
+            DIARY_GENERATION_WORKER_DOMAIN,
+            DIARY_WORKER_QUEUE_NAME,
+            DIARY_WORKER_DEAD_LETTER_QUEUE_NAME,
+        )),
+        (DIARY_GENERATION_EXECUTE_TASK_NAME, _) => {
+            Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch)
+        }
         _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
     }
 }
@@ -968,15 +1008,15 @@ mod tests {
 
     use super::{
         DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
-        DIARY_WORKER_QUEUE_NAME, MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
-        MOMENT_PUBLISH_EXECUTE_TASK_NAME, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
-        MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
-        MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS, MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
-        MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME, MomentsDiaryWorkerContractError,
-        MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
-        ReliableQueueBuildError, build_diary_generation_worker_message_plan,
-        build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
-        build_moments_diary_reliable_queue_ack_plan,
+        DIARY_WORKER_DEAD_LETTER_QUEUE_NAME, DIARY_WORKER_QUEUE_NAME,
+        MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+        MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE, MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS,
+        MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
+        MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
+        MomentsDiaryWorkerFailureDisposition, ReliableQueueBuildError,
+        build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
+        build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_ack_plan,
         build_moments_diary_reliable_queue_enqueue_plan,
         build_moments_diary_reliable_queue_failure_plan,
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
@@ -1151,6 +1191,39 @@ mod tests {
         assert_eq!(
             build_moments_diary_reliable_queue_names(&wrong_retry).unwrap_err(),
             MomentsDiaryWorkerContractError::WorkerPolicyMismatch
+        );
+    }
+
+    #[test]
+    fn worker_message_plan_rejects_domain_or_queue_lane_drift() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+
+        let mut wrong_domain = plan.clone();
+        wrong_domain.domain = DIARY_GENERATION_WORKER_DOMAIN;
+        assert_eq!(
+            build_moments_diary_reliable_queue_message(&wrong_domain, 1_700_000_000_000)
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerQueueLaneMismatch
+        );
+
+        let mut wrong_ready_queue = plan.clone();
+        wrong_ready_queue.queue_name = DIARY_WORKER_QUEUE_NAME;
+        assert_eq!(
+            build_moments_diary_reliable_queue_names(&wrong_ready_queue).unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerQueueLaneMismatch
+        );
+
+        let mut wrong_dead_letter_queue = plan;
+        wrong_dead_letter_queue.dead_letter_queue_name = DIARY_WORKER_DEAD_LETTER_QUEUE_NAME;
+        assert_eq!(
+            build_moments_diary_worker_task_envelope(&wrong_dead_letter_queue).unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerQueueLaneMismatch
         );
     }
 
