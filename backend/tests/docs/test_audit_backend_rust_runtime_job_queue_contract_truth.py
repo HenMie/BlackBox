@@ -1157,6 +1157,58 @@ def test_candidate_write_missing_maintenance_cleanup_nonblocking_claim_fails_aud
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_candidate_write_missing_maintenance_cleanup_dispose_once_gate_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "RUST_ERROR_LOG_CLEANUP_WORKER_DISPOSE_ONCE_ENABLED",
+            "RUST_ERROR_LOG_CLEANUP_WORKER_DISPOSE_ONCE_REMOVED",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_maintenance_cleanup_dispose_once_run_function_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "pub async fn run_maintenance_error_log_cleanup_worker_dispose_once",
+            "pub async fn run_maintenance_error_log_cleanup_worker_dispose_removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_candidate_write_missing_maintenance_cleanup_dispose_failure_record_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "record_error_log_cleanup_failure",
+            "maintenance_failure_record_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_queue_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_main_missing_moments_diary_claim_once_role_fails_audit():
     module = _load_module()
     main_rs = (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text()
@@ -1197,6 +1249,22 @@ def test_main_missing_maintenance_cleanup_claim_once_role_fails_audit():
         main_rs=main_rs.replace(
             'Some("maintenance-error-log-cleanup-worker-claim-once")',
             'Some("maintenance-error-log-cleanup-worker-claim-removed")',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_main_missing_maintenance_cleanup_dispose_once_role_fails_audit():
+    module = _load_module()
+    main_rs = (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text()
+    summary = _summary(
+        module,
+        main_rs=main_rs.replace(
+            'Some("maintenance-error-log-cleanup-worker-dispose-once")',
+            'Some("maintenance-error-log-cleanup-worker-dispose-removed")',
             1,
         ),
     )
