@@ -1,6 +1,7 @@
 use crate::reliable_queue::{
     ReliableQueueAck, ReliableQueueDeadLetter, ReliableQueueFailureDisposition, ReliableQueueLease,
-    ReliableQueueMessage, acknowledge_reliable_queue_message, claim_reliable_queue_message,
+    ReliableQueueMessage, acknowledge_reliable_queue_message,
+    acknowledge_reliable_queue_message_at, claim_reliable_queue_message,
     handle_reliable_queue_failure,
 };
 use redis::AsyncCommands;
@@ -186,6 +187,8 @@ pub enum RedisReliableQueueError {
     EmptyProcessingKey,
     #[error("reliable queue lease state does not match a claim payload")]
     InvalidLeaseState,
+    #[error("reliable queue lease already expired")]
+    ExpiredLease,
     #[error("reliable queue failure reason must not be empty")]
     EmptyFailureReason,
     #[error("reliable queue failure reason must not include surrounding whitespace")]
@@ -386,6 +389,18 @@ impl RedisReliableQueueStore {
         ack: &ReliableQueueAck,
     ) -> Result<i64, RedisReliableQueueError> {
         validate_ack_matches_lease(lease, ack)?;
+        self.remove_processing_message(lease).await
+    }
+
+    pub async fn ack_at(
+        &self,
+        lease: &ReliableQueueLease,
+        ack: &ReliableQueueAck,
+        now_epoch_ms: i64,
+    ) -> Result<i64, RedisReliableQueueError> {
+        let live_ack = build_redis_reliable_queue_ack_at(lease, now_epoch_ms)?;
+        validate_ack_matches_lease(lease, ack)?;
+        validate_ack_matches_lease(lease, &live_ack)?;
         self.remove_processing_message(lease).await
     }
 
@@ -753,6 +768,14 @@ pub fn build_redis_reliable_queue_ack(
     acknowledge_reliable_queue_message(lease).map_err(redis_error_for_reliable_queue_lease_error)
 }
 
+pub fn build_redis_reliable_queue_ack_at(
+    lease: &ReliableQueueLease,
+    now_epoch_ms: i64,
+) -> Result<ReliableQueueAck, RedisReliableQueueError> {
+    acknowledge_reliable_queue_message_at(lease, now_epoch_ms)
+        .map_err(redis_error_for_reliable_queue_lease_error)
+}
+
 pub fn validate_ack_matches_lease(
     lease: &ReliableQueueLease,
     ack: &ReliableQueueAck,
@@ -869,6 +892,9 @@ fn redis_error_for_reliable_queue_lease_error(
         crate::reliable_queue::ReliableQueueLeaseError::UnclaimedMessage => {
             RedisReliableQueueError::InvalidLeaseState
         }
+        crate::reliable_queue::ReliableQueueLeaseError::ExpiredLease => {
+            RedisReliableQueueError::ExpiredLease
+        }
         crate::reliable_queue::ReliableQueueLeaseError::EmptyFailureReason => {
             RedisReliableQueueError::EmptyFailureReason
         }
@@ -924,10 +950,10 @@ mod tests {
         RedisReliableQueueDepths, RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
         RedisReliableQueueInvalidProcessingLease, RedisReliableQueueNames,
-        build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_cycle_plan,
-        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
-        build_redis_reliable_queue_enqueue_plan, build_redis_reliable_queue_expired_requeue_plan,
-        build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_ack, build_redis_reliable_queue_ack_at,
+        build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
+        build_redis_reliable_queue_depths, build_redis_reliable_queue_enqueue_plan,
+        build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         normalize_reliable_queue_domain, serialized_processing_message_for_lease,
         validate_ack_matches_lease,
@@ -1389,6 +1415,32 @@ mod tests {
         assert!(matches!(
             validate_ack_matches_lease(&other, &ack),
             Err(RedisReliableQueueError::AckProcessingKeyMismatch)
+        ));
+    }
+
+    #[test]
+    fn reliable_queue_redis_timed_ack_and_failure_reject_expired_lease() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:expired-redis-lease",
+            json!({"job_id":"expired-redis-lease"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message, "backup-worker-1", 2000, 10_000)
+            .expect("canonical processing key should claim");
+
+        build_redis_reliable_queue_ack_at(&lease, 11_999).expect("lease should still ack");
+        assert!(matches!(
+            build_redis_reliable_queue_ack_at(&lease, 12_000),
+            Err(RedisReliableQueueError::ExpiredLease)
+        ));
+        assert!(matches!(
+            build_redis_reliable_queue_failure_plan(&names, lease, "stale-worker", 12_000, 5_000),
+            Err(RedisReliableQueueError::ExpiredLease)
         ));
     }
 

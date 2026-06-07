@@ -68,6 +68,7 @@ pub enum ReliableQueueLeaseError {
     EmptyProcessingKey,
     NonCanonicalProcessingKey,
     UnclaimedMessage,
+    ExpiredLease,
     EmptyFailureReason,
     NonCanonicalFailureReason,
 }
@@ -150,13 +151,24 @@ pub fn acknowledge_reliable_queue_message(
     })
 }
 
+pub fn acknowledge_reliable_queue_message_at(
+    lease: &ReliableQueueLease,
+    now_epoch_ms: i64,
+) -> Result<ReliableQueueAck, ReliableQueueLeaseError> {
+    validate_reliable_queue_live_lease(lease, now_epoch_ms)?;
+    Ok(ReliableQueueAck {
+        message_id: lease.message.id,
+        processing_key: lease.processing_key.clone(),
+    })
+}
+
 pub fn handle_reliable_queue_failure(
     lease: ReliableQueueLease,
     error: impl Into<String>,
     now_epoch_ms: i64,
     retry_delay_ms: i64,
 ) -> Result<ReliableQueueFailureDisposition, ReliableQueueLeaseError> {
-    validate_reliable_queue_lease(&lease)?;
+    validate_reliable_queue_live_lease(&lease, now_epoch_ms)?;
     let error = error.into();
     validate_reliable_queue_failure_reason(&error)?;
     if lease.message.attempts >= lease.message.max_attempts {
@@ -194,6 +206,17 @@ pub fn validate_reliable_queue_lease(
     Ok(())
 }
 
+pub fn validate_reliable_queue_live_lease(
+    lease: &ReliableQueueLease,
+    now_epoch_ms: i64,
+) -> Result<(), ReliableQueueLeaseError> {
+    validate_reliable_queue_lease(lease)?;
+    if lease_is_expired(lease, now_epoch_ms) {
+        return Err(ReliableQueueLeaseError::ExpiredLease);
+    }
+    Ok(())
+}
+
 pub fn validate_reliable_queue_failure_reason(reason: &str) -> Result<(), ReliableQueueLeaseError> {
     if reason.trim().is_empty() {
         return Err(ReliableQueueLeaseError::EmptyFailureReason);
@@ -215,8 +238,10 @@ mod tests {
     use super::{
         ReliableQueueBuildError, ReliableQueueClaimError, ReliableQueueFailureDisposition,
         ReliableQueueLease, ReliableQueueLeaseError, acknowledge_reliable_queue_message,
-        build_reliable_queue_message, claim_reliable_queue_message, handle_reliable_queue_failure,
-        lease_is_expired, validate_reliable_queue_failure_reason, validate_reliable_queue_lease,
+        acknowledge_reliable_queue_message_at, build_reliable_queue_message,
+        claim_reliable_queue_message, handle_reliable_queue_failure, lease_is_expired,
+        validate_reliable_queue_failure_reason, validate_reliable_queue_lease,
+        validate_reliable_queue_live_lease,
     };
 
     #[test]
@@ -303,13 +328,16 @@ mod tests {
             1000,
         )
         .expect("message should build");
-        let lease = claim_reliable_queue_message(message, "backup-worker", 2000, -30_000)
+        let expired_lease =
+            claim_reliable_queue_message(message.clone(), "backup-worker", 2000, -30_000)
+                .expect("canonical processing key should claim");
+
+        assert_eq!(expired_lease.leased_until_epoch_ms, 2000);
+        assert!(lease_is_expired(&expired_lease, 2000));
+
+        let live_lease = claim_reliable_queue_message(message, "backup-worker", 2000, 10_000)
             .expect("canonical processing key should claim");
-
-        assert_eq!(lease.leased_until_epoch_ms, 2000);
-        assert!(lease_is_expired(&lease, 2000));
-
-        let retry = handle_reliable_queue_failure(lease, "retry-now", 3000, -5_000)
+        let retry = handle_reliable_queue_failure(live_lease, "retry-now", 3000, -5_000)
             .expect("claimed lease failure should plan retry");
         match retry {
             ReliableQueueFailureDisposition::Retry {
@@ -478,6 +506,36 @@ mod tests {
         assert_eq!(
             handle_reliable_queue_failure(noncanonical, "noncanonical", 2_000, 5_000).unwrap_err(),
             ReliableQueueLeaseError::NonCanonicalProcessingKey
+        );
+    }
+
+    #[test]
+    fn reliable_queue_timed_ack_and_failure_reject_expired_lease() {
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:expired-lease",
+            json!({"job_id":"expired-lease"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message, "backup-worker", 2000, 10_000)
+            .expect("canonical processing key should claim");
+
+        validate_reliable_queue_live_lease(&lease, 11_999)
+            .expect("lease should still be live before deadline");
+        assert_eq!(
+            validate_reliable_queue_live_lease(&lease, 12_000).unwrap_err(),
+            ReliableQueueLeaseError::ExpiredLease
+        );
+        assert_eq!(
+            acknowledge_reliable_queue_message_at(&lease, 12_000).unwrap_err(),
+            ReliableQueueLeaseError::ExpiredLease
+        );
+        assert_eq!(
+            handle_reliable_queue_failure(lease, "stale-worker", 12_000, 5_000).unwrap_err(),
+            ReliableQueueLeaseError::ExpiredLease
         );
     }
 }

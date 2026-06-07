@@ -1345,6 +1345,46 @@ def test_reliable_queue_missing_failure_reason_validation_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_reliable_queue_missing_live_lease_guard_fails_audit():
+    module = _load_module()
+    reliable_queue = (
+        REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        reliable_queue_rs=reliable_queue.replace(
+            "validate_reliable_queue_live_lease",
+            "validate_reliable_queue_stale_lease",
+        ),
+    )
+
+    assert summary["details"]["reliable_queue_scaffold_source"][
+        "pure_contract_types_cover_claim_ack_retry_dead_letter"
+    ] is False
+    assert summary["stop_line"]["reliable_queue_scaffold_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_reliable_queue_redis_missing_timed_ack_guard_fails_audit():
+    module = _load_module()
+    reliable_queue_redis = (
+        REPO_ROOT / "rust/crates/api-shell/src/reliable_queue_redis.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        reliable_queue_redis_rs=reliable_queue_redis.replace(
+            "build_redis_reliable_queue_ack_at",
+            "build_redis_reliable_queue_stale_ack",
+        ),
+    )
+
+    assert summary["details"]["reliable_queue_redis_adapter_source"][
+        "redis_adapter_exposes_claim_ack_retry_dead_letter_plans"
+    ] is False
+    assert summary["stop_line"]["reliable_queue_redis_adapter_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (
