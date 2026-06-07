@@ -483,6 +483,9 @@ pub fn inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
     if validate_redis_reliable_queue_processing_key(&cycle.processing_key).is_err() {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
     }
+    if cycle.visibility_timeout_ms != MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
+    }
     validate_moments_diary_queue_lanes(
         &cycle.expired_requeue_batch.ready_queue_name,
         &cycle.expired_requeue_batch.processing_queue_name,
@@ -1838,6 +1841,36 @@ mod tests {
         .expect("empty diary cycle should build");
 
         cycle.processing_key = " diary-worker-cycle ".to_string();
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+                DIARY_GENERATION_WORKER_DOMAIN,
+                &cycle,
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_rejects_visibility_timeout_drift() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+        let names = build_moments_diary_reliable_queue_names(&plan).expect("diary names");
+        let cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "diary-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS + 1,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("empty diary cycle should build");
 
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
