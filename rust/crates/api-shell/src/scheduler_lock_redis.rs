@@ -105,6 +105,12 @@ fn build_redis_duplicate_suppressed_decision(
                 reason: "missing_current_owner_after_set_nx_conflict",
             },
         )?;
+    if current_owner_id != current_owner_id.trim() {
+        return Err(RedisSchedulerLockError::InconsistentDuplicateObservation {
+            key: lock_key.to_string(),
+            reason: "noncanonical_current_owner_after_set_nx_conflict",
+        });
+    }
     if remaining_ttl_ms < 0 {
         return Err(RedisSchedulerLockError::InconsistentDuplicateObservation {
             key: lock_key.to_string(),
@@ -236,6 +242,21 @@ mod tests {
             blank_owner_error,
             RedisSchedulerLockError::InconsistentDuplicateObservation {
                 reason: "missing_current_owner_after_set_nx_conflict",
+                ..
+            }
+        ));
+
+        let noncanonical_owner_error = build_redis_duplicate_suppressed_decision(
+            "rust:scheduler-lock:test",
+            Some(" scheduler-a ".to_string()),
+            5_000,
+            100,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            noncanonical_owner_error,
+            RedisSchedulerLockError::InconsistentDuplicateObservation {
+                reason: "noncanonical_current_owner_after_set_nx_conflict",
                 ..
             }
         ));
