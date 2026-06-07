@@ -1891,7 +1891,7 @@ fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanu
     }
 }
 
-pub(crate) fn cleanup_retention_execute_response_from_report(
+pub fn cleanup_retention_execute_response_from_report(
     report: CleanupExecutionReport,
 ) -> CandidateCleanupRetentionExecuteResponse {
     let cleanup = cleanup_execution_summary(&report);
