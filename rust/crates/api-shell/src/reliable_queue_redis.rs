@@ -777,6 +777,12 @@ pub fn validate_redis_reliable_queue_names(
     validate_queue_names(names)
 }
 
+pub fn validate_redis_reliable_queue_processing_key(
+    processing_key: &str,
+) -> Result<(), RedisReliableQueueError> {
+    validate_processing_key(processing_key)
+}
+
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
     let raw_queue_names = [
         names.ready_queue_name.as_str(),
