@@ -37,6 +37,7 @@ pub struct RuntimeStatePayload {
     pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
     pub route_family_readiness: Vec<RuntimeRouteFamilyReadiness>,
     pub python_fallback_usage_routes: Vec<String>,
+    pub python_fallback_usage_route_count: usize,
     pub production_config: RuntimeProductionConfigSummary,
     pub observability_dimensions: RuntimeObservabilityDimensions,
     pub owner_modes: RuntimeOwnerModeSummary,
@@ -229,11 +230,12 @@ pub fn runtime_state_payload_with_config(
     let route_family_readiness = runtime_route_family_readiness();
     let python_fallback_usage_routes =
         runtime_python_fallback_usage_routes(&route_family_readiness);
+    let python_fallback_usage_route_count = python_fallback_usage_routes.len();
     let owner_modes = runtime_owner_mode_summary(
         mode,
         runtime_state_write_owner(production_write_allowed),
         &route_family_readiness,
-        python_fallback_usage_routes.len(),
+        python_fallback_usage_route_count,
     );
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
@@ -245,6 +247,7 @@ pub fn runtime_state_payload_with_config(
         ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
         route_family_readiness,
         python_fallback_usage_routes,
+        python_fallback_usage_route_count,
         production_config,
         observability_dimensions: runtime_observability_dimensions(),
         owner_modes,
@@ -1219,6 +1222,7 @@ mod tests {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
 
         assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert_eq!(payload.python_fallback_usage_route_count, 19);
         assert_eq!(payload.owner_modes.route_owner_mode, "candidate_write");
         assert_eq!(payload.owner_modes.job_owner_mode, "hybrid");
         assert_eq!(

@@ -5168,6 +5168,7 @@ mod tests {
                 .len(),
             19
         );
+        assert_eq!(json["python_fallback_usage_route_count"], 19);
         assert!(
             json["python_fallback_usage_routes"]
                 .as_array()
@@ -5298,6 +5299,7 @@ mod tests {
                 .len(),
             21
         );
+        assert_eq!(json["python_fallback_usage_route_count"], 19);
         assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())

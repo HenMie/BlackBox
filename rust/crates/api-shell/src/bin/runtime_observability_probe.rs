@@ -527,6 +527,7 @@ mod tests {
             }
         );
         assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
+        assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
         assert!(
             bundle
                 .state
@@ -658,6 +659,7 @@ mod tests {
             }
         );
         assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
+        assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
         assert!(
             bundle
                 .state
@@ -806,6 +808,7 @@ mod tests {
                 .len(),
             19
         );
+        assert_eq!(output["python_fallback_usage_route_count"], 19);
         assert!(output.get("metrics").is_none());
     }
 
