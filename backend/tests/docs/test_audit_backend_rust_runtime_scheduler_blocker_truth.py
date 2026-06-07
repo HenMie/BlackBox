@@ -346,7 +346,7 @@ def test_moments_diary_cron_audit_missing_lease_gate_boundary_fails_audit():
     assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
 
 
-def test_moments_diary_cron_audit_missing_worker_message_preview_boundary_fails_audit():
+def test_moments_diary_cron_audit_missing_worker_envelope_preview_boundary_fails_audit():
     module = _load_module()
     audit = (
         REPO_ROOT / "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py"
@@ -354,8 +354,8 @@ def test_moments_diary_cron_audit_missing_worker_message_preview_boundary_fails_
     summary = _summary(
         module,
         moments_diary_cron_audit=audit.replace(
-            '"preview_role_materializes_worker_message_previews_without_envelopes"',
-            '"preview_worker_message_boundary_removed"',
+            '"preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"',
+            '"preview_worker_envelope_boundary_removed"',
             1,
         ),
     )
