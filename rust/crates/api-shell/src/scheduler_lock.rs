@@ -181,6 +181,10 @@ mod tests {
             build_scheduler_lease_request("backup", "daily", "scheduler-1", 1000, 0).unwrap_err(),
             SchedulerLeaseBuildError::InvalidTtl
         );
+        assert_eq!(
+            build_scheduler_lease_request("backup", "daily", "scheduler-1", 1000, -1).unwrap_err(),
+            SchedulerLeaseBuildError::InvalidTtl
+        );
     }
 
     #[test]
