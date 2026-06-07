@@ -6824,11 +6824,38 @@ fn maintenance_error_log_cleanup_claim_once_owner_id() -> Result<String, Candida
     )
 }
 
-fn maintenance_error_log_cleanup_worker_max_expired_requeues() -> usize {
-    std::env::var("RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(1)
+fn worker_max_expired_requeues_from_env_value(
+    raw_max_expired_requeues: Option<String>,
+    default_max_expired_requeues: usize,
+    env_name: &'static str,
+    worker_lane: &'static str,
+) -> Result<usize, CandidateWriteError> {
+    let Some(raw_max_expired_requeues) = raw_max_expired_requeues else {
+        return Ok(default_max_expired_requeues);
+    };
+    if raw_max_expired_requeues.trim().is_empty() {
+        return Ok(default_max_expired_requeues);
+    }
+    if raw_max_expired_requeues != raw_max_expired_requeues.trim() {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "{env_name} invalid for {worker_lane} max expired requeues: surrounding whitespace is not allowed"
+        )));
+    }
+    raw_max_expired_requeues.parse::<usize>().map_err(|_error| {
+        CandidateWriteError::InvalidInput(format!(
+            "{env_name} invalid for {worker_lane} max expired requeues: expected non-negative integer"
+        ))
+    })
+}
+
+fn maintenance_error_log_cleanup_worker_max_expired_requeues() -> Result<usize, CandidateWriteError>
+{
+    worker_max_expired_requeues_from_env_value(
+        std::env::var("RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES").ok(),
+        1,
+        "RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES",
+        "maintenance error-log cleanup worker",
+    )
 }
 
 #[cfg(test)]
@@ -6957,7 +6984,7 @@ pub async fn run_maintenance_error_log_cleanup_worker_claim_once(
     config: &CandidateWriteConfig,
 ) -> Result<MaintenanceErrorLogCleanupWorkerClaimOnceSummary, CandidateWriteError> {
     let worker_owner_id = maintenance_error_log_cleanup_claim_once_owner_id()?;
-    let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues();
+    let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues()?;
     let queue = RedisErrorLogCleanupWorkerQueue::new(
         &config.redis_url,
         config.error_log_cleanup_queue_name.clone(),
@@ -7196,7 +7223,7 @@ pub async fn run_maintenance_error_log_cleanup_worker_dispose_once(
     config: &CandidateWriteConfig,
 ) -> Result<MaintenanceErrorLogCleanupWorkerDisposeOnceSummary, CandidateWriteError> {
     let worker_owner_id = maintenance_error_log_cleanup_dispose_once_owner_id()?;
-    let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues();
+    let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues()?;
     let queue = RedisErrorLogCleanupWorkerQueue::new(
         &config.redis_url,
         config.error_log_cleanup_queue_name.clone(),
@@ -8825,11 +8852,13 @@ fn moments_diary_worker_claim_once_owner_id() -> Result<String, CandidateWriteEr
     )
 }
 
-fn moments_diary_worker_max_expired_requeues() -> usize {
-    std::env::var("RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(1)
+fn moments_diary_worker_max_expired_requeues() -> Result<usize, CandidateWriteError> {
+    worker_max_expired_requeues_from_env_value(
+        std::env::var("RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES").ok(),
+        1,
+        "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES",
+        "moments/diary worker",
+    )
 }
 
 fn build_moments_diary_configured_reliable_queue_names_for_domain(
@@ -9054,7 +9083,7 @@ pub async fn run_moments_diary_worker_claim_once(
     config: &CandidateWriteConfig,
 ) -> Result<MomentsDiaryWorkerClaimOnceSummary, CandidateWriteError> {
     let worker_owner_id = moments_diary_worker_claim_once_owner_id()?;
-    let max_expired_requeues = moments_diary_worker_max_expired_requeues();
+    let max_expired_requeues = moments_diary_worker_max_expired_requeues()?;
     let moments_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
         config,
         crate::MOMENTS_WORKER_DOMAIN,
@@ -9446,7 +9475,7 @@ pub async fn run_moments_diary_worker_dispose_once(
     config: &CandidateWriteConfig,
 ) -> Result<MomentsDiaryWorkerDisposeOnceSummary, CandidateWriteError> {
     let worker_owner_id = moments_diary_worker_dispose_once_owner_id()?;
-    let max_expired_requeues = moments_diary_worker_max_expired_requeues();
+    let max_expired_requeues = moments_diary_worker_max_expired_requeues()?;
     let moments_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
         config,
         crate::MOMENTS_WORKER_DOMAIN,
@@ -9993,6 +10022,72 @@ mod tests {
                 assert!(message.contains("surrounding whitespace"));
             }
             other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn worker_max_expired_requeues_falls_back_for_missing_or_blank_values() {
+        assert_eq!(
+            worker_max_expired_requeues_from_env_value(
+                None,
+                1,
+                "RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES",
+                "maintenance error-log cleanup worker",
+            )
+            .expect("missing max expired requeues should fall back"),
+            1
+        );
+        assert_eq!(
+            worker_max_expired_requeues_from_env_value(
+                Some("   ".to_string()),
+                2,
+                "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES",
+                "moments/diary worker",
+            )
+            .expect("blank max expired requeues should fall back"),
+            2
+        );
+    }
+
+    #[test]
+    fn worker_max_expired_requeues_rejects_noncanonical_or_nonnumeric_values() {
+        assert_eq!(
+            worker_max_expired_requeues_from_env_value(
+                Some("0".to_string()),
+                1,
+                "RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES",
+                "maintenance error-log cleanup worker",
+            )
+            .expect("zero max expired requeues should pass"),
+            0
+        );
+        assert_eq!(
+            worker_max_expired_requeues_from_env_value(
+                Some("3".to_string()),
+                1,
+                "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES",
+                "moments/diary worker",
+            )
+            .expect("canonical max expired requeues should pass"),
+            3
+        );
+
+        for raw in [" 3 ", "-1", "not-a-number"] {
+            let error = worker_max_expired_requeues_from_env_value(
+                Some(raw.to_string()),
+                1,
+                "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES",
+                "moments/diary worker",
+            )
+            .expect_err("invalid max expired requeues should be rejected");
+            match error {
+                CandidateWriteError::InvalidInput(message) => {
+                    assert!(message.contains("RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES"));
+                    assert!(message.contains("moments/diary worker"));
+                    assert!(message.contains("max expired requeues"));
+                }
+                other => panic!("unexpected error: {other:?}"),
+            }
         }
     }
 
