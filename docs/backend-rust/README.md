@@ -931,6 +931,16 @@ work:
    `AIMoment`/`AIDiaryEntry` rows, prove Python worker or scheduler shutdown,
    prove no-dual-consumer/no-dual-scheduler production state, transfer
    scheduler/runtime ownership, broaden `/api`, or retire Python. The separate
+   `moments-diary-cron-scheduler-duplicate-probe` role is candidate_write-only
+   and requires explicit `PYTHON_MOMENTS_CRON_ENABLED=false`, explicit
+   `PYTHON_DIARY_CRON_ENABLED=false`, and explicit
+   `RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED=true`; it acquires each
+   Rust moments/diary scheduler lock once and immediately probes the same lock
+   for Redis duplicate suppression without reading candidates, enqueueing
+   workers, calling LLMs, writing `AIMoment`/`AIDiaryEntry` rows, proving
+   Python TaskIQ scheduler shutdown, proving no-dual-scheduler production
+   state, transferring scheduler/runtime ownership, broadening `/api`, or
+   retiring Python. The separate
    `moments-diary-worker-claim-once` role is also candidate_write-only and
    requires explicit `PYTHON_MOMENTS_WORKER_ENABLED=false`, explicit
    `PYTHON_DIARY_WORKER_ENABLED=false`, and explicit

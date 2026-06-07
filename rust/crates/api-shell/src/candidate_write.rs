@@ -692,6 +692,7 @@ pub struct BackupCronSchedulerOnceSummary {
 
 pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str = "Moments/diary cron scheduler preview is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled, reads candidate user/character pairs, acquires Rust scheduler leases, and returns lease-gated dispatch previews without enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str = "Moments/diary cron scheduler enqueue-once is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED is explicitly enabled, acquires Rust scheduler leases, and enqueues lease-gated reliable-queue messages to the Rust moments/diary worker queues without executing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python worker or scheduler shutdown, proving no-dual-consumer/no-dual-scheduler production state, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
+pub const MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE: &str = "Moments/diary cron scheduler duplicate-probe is a Phase 2 candidate scheduler lock drill only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED is explicitly enabled, acquires each Rust moments/diary scheduler lock once and immediately probes the same lock for Redis duplicate suppression without reading candidates, enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, proving no-dual-scheduler production state, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE: &str = "Moments/diary worker claim-once is a Phase 2 candidate worker drill only: it runs only in candidate_write mode when PYTHON_MOMENTS_WORKER_ENABLED and PYTHON_DIARY_WORKER_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED is explicitly enabled, requeues expired processing payloads and claims at most one ready payload per configured Rust moments/diary reliable queue, then returns claim-cycle inspection summaries without ack/retry/dead-letter, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE: &str = "Moments/diary worker dispose-once is a Phase 2 candidate worker disposition drill only: it runs only in candidate_write mode when PYTHON_MOMENTS_WORKER_ENABLED and PYTHON_DIARY_WORKER_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED is explicitly enabled, requeues expired processing payloads, claims at most one ready payload per configured Rust moments/diary reliable queue, then records a deterministic execution-unavailable failure to exercise retry/dead-letter mutation without success ack, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, vectorization, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_WORKER_DISPOSE_ONCE_FAILURE: &str =
@@ -767,6 +768,38 @@ pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary {
     pub moments: MomentsDiaryCronSchedulerEnqueueDomainSummary,
     pub diary: MomentsDiaryCronSchedulerEnqueueDomainSummary,
     pub enqueued: usize,
+    pub failed: usize,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+    pub domain: &'static str,
+    pub status: String,
+    pub reason: Option<String>,
+    pub schedule_key: String,
+    pub scheduler_owner_id: String,
+    pub run_at_epoch_ms: i64,
+    pub first_lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
+    pub duplicate_probe_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
+    pub duplicate_suppressed: bool,
+    pub failed: bool,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerDuplicateProbeSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub target_minute: String,
+    pub target_date: String,
+    pub moments_schedule_key: String,
+    pub diary_schedule_key: String,
+    pub scheduler_owner_id: String,
+    pub duplicate_probe_enabled: bool,
+    pub moments: MomentsDiaryCronSchedulerDuplicateProbeDomainSummary,
+    pub diary: MomentsDiaryCronSchedulerDuplicateProbeDomainSummary,
+    pub duplicate_suppressed: usize,
     pub failed: usize,
     pub stop_line: &'static str,
 }
@@ -991,6 +1024,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "backup-cron-scheduler-once"
                     | "moments-diary-cron-scheduler-preview"
                     | "moments-diary-cron-scheduler-enqueue-once"
+                    | "moments-diary-cron-scheduler-duplicate-probe"
                     | "moments-diary-worker-claim-once"
                     | "moments-diary-worker-dispose-once"
                     | "restore-worker"
@@ -7072,6 +7106,301 @@ fn moments_diary_cron_scheduler_enqueue_once_skip_reason(
     })
 }
 
+fn moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_moments_cron_enabled: Option<&str>,
+    python_diary_cron_enabled: Option<&str>,
+    rust_duplicate_probe_enabled: Option<&str>,
+) -> Option<&'static str> {
+    moments_diary_cron_scheduler_skip_reason(
+        runtime_mode,
+        python_moments_cron_enabled,
+        python_diary_cron_enabled,
+    )
+    .or_else(|| {
+        if env_flag_explicitly_enabled(rust_duplicate_probe_enabled) {
+            None
+        } else {
+            Some("rust_moments_diary_cron_duplicate_probe_not_enabled")
+        }
+    })
+}
+
+fn skipped_moments_diary_cron_duplicate_probe_domain_summary(
+    domain: &'static str,
+    reason: &'static str,
+    schedule_key: String,
+    scheduler_owner_id: &str,
+    run_at_epoch_ms: i64,
+) -> MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+    MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+        domain,
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        schedule_key,
+        scheduler_owner_id: scheduler_owner_id.to_string(),
+        run_at_epoch_ms,
+        first_lease_decision: None,
+        duplicate_probe_decision: None,
+        duplicate_suppressed: false,
+        failed: false,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+    }
+}
+
+fn skipped_moments_diary_cron_duplicate_probe_summary(
+    reason: &'static str,
+    target_minute: String,
+    target_date: String,
+    moments_schedule_key: String,
+    diary_schedule_key: String,
+    scheduler_owner_id: String,
+    duplicate_probe_enabled: bool,
+    run_at_epoch_ms: i64,
+) -> MomentsDiaryCronSchedulerDuplicateProbeSummary {
+    MomentsDiaryCronSchedulerDuplicateProbeSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        target_minute,
+        target_date,
+        moments: skipped_moments_diary_cron_duplicate_probe_domain_summary(
+            crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
+            reason,
+            moments_schedule_key.clone(),
+            &scheduler_owner_id,
+            run_at_epoch_ms,
+        ),
+        diary: skipped_moments_diary_cron_duplicate_probe_domain_summary(
+            crate::DIARY_CRON_SCHEDULER_DOMAIN,
+            reason,
+            diary_schedule_key.clone(),
+            &scheduler_owner_id,
+            run_at_epoch_ms,
+        ),
+        moments_schedule_key,
+        diary_schedule_key,
+        scheduler_owner_id,
+        duplicate_probe_enabled,
+        duplicate_suppressed: 0,
+        failed: 0,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+    }
+}
+
+async fn run_moments_diary_cron_duplicate_probe_domain(
+    lease_store: &RedisSchedulerLeaseStore,
+    domain: &'static str,
+    schedule_key: String,
+    scheduler_owner_id: &str,
+    run_at_epoch_ms: i64,
+    lease_ttl_ms: i64,
+) -> MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+    let request = match crate::scheduler_lock::build_scheduler_lease_request(
+        domain,
+        schedule_key.clone(),
+        scheduler_owner_id.to_string(),
+        run_at_epoch_ms,
+        lease_ttl_ms,
+    ) {
+        Ok(request) => request,
+        Err(_error) => {
+            return MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+                domain,
+                status: "error".to_string(),
+                reason: Some("scheduler_lease_request_error".to_string()),
+                schedule_key,
+                scheduler_owner_id: scheduler_owner_id.to_string(),
+                run_at_epoch_ms,
+                first_lease_decision: None,
+                duplicate_probe_decision: None,
+                duplicate_suppressed: false,
+                failed: true,
+                stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+            };
+        }
+    };
+    let first_lease_decision = match lease_store
+        .acquire_or_suppress_duplicate(request.clone(), run_at_epoch_ms)
+        .await
+    {
+        Ok(decision) => decision,
+        Err(error) => {
+            return MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+                domain,
+                status: "error".to_string(),
+                reason: Some(format!("scheduler_first_lock_error:{error}")),
+                schedule_key,
+                scheduler_owner_id: scheduler_owner_id.to_string(),
+                run_at_epoch_ms,
+                first_lease_decision: None,
+                duplicate_probe_decision: None,
+                duplicate_suppressed: false,
+                failed: true,
+                stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+            };
+        }
+    };
+    let duplicate_probe_decision = match lease_store
+        .acquire_or_suppress_duplicate(request, run_at_epoch_ms)
+        .await
+    {
+        Ok(decision) => decision,
+        Err(error) => {
+            return MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+                domain,
+                status: "error".to_string(),
+                reason: Some(format!("scheduler_duplicate_probe_error:{error}")),
+                schedule_key,
+                scheduler_owner_id: scheduler_owner_id.to_string(),
+                run_at_epoch_ms,
+                first_lease_decision: Some(first_lease_decision),
+                duplicate_probe_decision: None,
+                duplicate_suppressed: false,
+                failed: true,
+                stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+            };
+        }
+    };
+    let duplicate_suppressed = matches!(
+        duplicate_probe_decision,
+        crate::scheduler_lock::SchedulerLeaseDecision::DuplicateSuppressed { .. }
+    );
+    MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+        domain,
+        status: if duplicate_suppressed {
+            "duplicate_suppressed".to_string()
+        } else {
+            "probe_failed".to_string()
+        },
+        reason: if duplicate_suppressed {
+            Some("second_probe_suppressed_by_redis_lock".to_string())
+        } else {
+            Some("second_probe_was_not_duplicate_suppressed".to_string())
+        },
+        schedule_key,
+        scheduler_owner_id: scheduler_owner_id.to_string(),
+        run_at_epoch_ms,
+        first_lease_decision: Some(first_lease_decision),
+        duplicate_probe_decision: Some(duplicate_probe_decision),
+        duplicate_suppressed,
+        failed: !duplicate_suppressed,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+    }
+}
+
+fn build_moments_diary_cron_duplicate_probe_summary(
+    target_minute: String,
+    target_date: String,
+    moments_schedule_key: String,
+    diary_schedule_key: String,
+    scheduler_owner_id: String,
+    duplicate_probe_enabled: bool,
+    moments: MomentsDiaryCronSchedulerDuplicateProbeDomainSummary,
+    diary: MomentsDiaryCronSchedulerDuplicateProbeDomainSummary,
+) -> MomentsDiaryCronSchedulerDuplicateProbeSummary {
+    let duplicate_suppressed =
+        usize::from(moments.duplicate_suppressed) + usize::from(diary.duplicate_suppressed);
+    let failed = usize::from(moments.failed) + usize::from(diary.failed);
+    MomentsDiaryCronSchedulerDuplicateProbeSummary {
+        status: if failed > 0 {
+            "partial_error".to_string()
+        } else if duplicate_suppressed > 0 {
+            "duplicate_suppressed".to_string()
+        } else {
+            "idle".to_string()
+        },
+        reason: if failed > 0 {
+            Some("scheduler_duplicate_probe_error".to_string())
+        } else if duplicate_suppressed > 0 {
+            Some("second_probe_suppressed_by_redis_lock".to_string())
+        } else {
+            None
+        },
+        target_minute,
+        target_date,
+        moments_schedule_key,
+        diary_schedule_key,
+        scheduler_owner_id,
+        duplicate_probe_enabled,
+        moments,
+        diary,
+        duplicate_suppressed,
+        failed,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+    }
+}
+
+pub async fn run_moments_diary_cron_scheduler_duplicate_probe(
+    config: &CandidateWriteConfig,
+) -> Result<MomentsDiaryCronSchedulerDuplicateProbeSummary, CandidateWriteError> {
+    let target_minute = moments_diary_cron_scheduler_target_minute();
+    let target_date = moments_diary_cron_scheduler_target_date();
+    let duplicate_probe_moments_schedule_key = moments_cron_schedule_key(&target_minute);
+    let duplicate_probe_diary_schedule_key = diary_cron_schedule_key(&target_minute);
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    let duplicate_probe_enabled = env_flag_explicitly_enabled(
+        std::env::var("RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED")
+            .ok()
+            .as_deref(),
+    );
+    let run_at_epoch_ms = Utc::now().timestamp_millis();
+    if let Some(reason) = moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
+        std::env::var("PYTHON_DIARY_CRON_ENABLED").ok().as_deref(),
+        std::env::var("RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED")
+            .ok()
+            .as_deref(),
+    ) {
+        return Ok(skipped_moments_diary_cron_duplicate_probe_summary(
+            reason,
+            target_minute,
+            target_date,
+            duplicate_probe_moments_schedule_key,
+            duplicate_probe_diary_schedule_key,
+            scheduler_owner_id,
+            duplicate_probe_enabled,
+            run_at_epoch_ms,
+        ));
+    }
+
+    let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "moments/diary cron duplicate-probe lock store failed: {error}"
+        ))
+    })?;
+    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms();
+    let moments = run_moments_diary_cron_duplicate_probe_domain(
+        &lease_store,
+        crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
+        duplicate_probe_moments_schedule_key.clone(),
+        &scheduler_owner_id,
+        run_at_epoch_ms,
+        lease_ttl_ms,
+    )
+    .await;
+    let diary = run_moments_diary_cron_duplicate_probe_domain(
+        &lease_store,
+        crate::DIARY_CRON_SCHEDULER_DOMAIN,
+        duplicate_probe_diary_schedule_key.clone(),
+        &scheduler_owner_id,
+        run_at_epoch_ms,
+        lease_ttl_ms,
+    )
+    .await;
+
+    Ok(build_moments_diary_cron_duplicate_probe_summary(
+        target_minute,
+        target_date,
+        duplicate_probe_moments_schedule_key,
+        duplicate_probe_diary_schedule_key,
+        scheduler_owner_id,
+        duplicate_probe_enabled,
+        moments,
+        diary,
+    ))
+}
+
 fn skipped_moments_diary_cron_enqueue_domain_summary(
     domain: &'static str,
     reason: &'static str,
@@ -8831,6 +9160,31 @@ mod tests {
     }
 
     #[test]
+    fn candidate_write_config_requires_assets_for_moments_diary_cron_scheduler_duplicate_probe_role()
+     {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("moments-diary-cron-scheduler-duplicate-probe".to_string()),
+        )
+        .expect("moments/diary cron duplicate-probe should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.storage_path, "/app/backend/storage");
+    }
+
+    #[test]
     fn candidate_write_config_requires_assets_for_moments_diary_worker_claim_once_role() {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
@@ -8969,6 +9323,56 @@ mod tests {
         );
         assert_eq!(
             moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("0"),
+                Some("off"),
+                Some("yes"),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_duplicate_probe_requires_candidate_write_python_cron_disablement_and_rust_gate()
+     {
+        assert_eq!(
+            moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+                RuntimeMode::Shadow,
+                Some("false"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("true"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("python_moments_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                None,
+                Some("true")
+            ),
+            Some("python_diary_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_duplicate_probe_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("false"),
+                None,
+            ),
+            Some("rust_moments_diary_cron_duplicate_probe_not_enabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_duplicate_probe_skip_reason(
                 RuntimeMode::CandidateWrite,
                 Some("0"),
                 Some("off"),
@@ -9457,6 +9861,168 @@ mod tests {
         assert_eq!(summary.retried, 0);
         assert_eq!(summary.dead_lettered, 0);
         assert_eq!(summary.failed, 0);
+    }
+
+    fn duplicate_probe_test_domain_summary(
+        domain: &'static str,
+        schedule_key: String,
+        duplicate_suppressed: bool,
+        failed: bool,
+    ) -> MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+        let first_lease_decision = Some(crate::scheduler_lock::SchedulerLeaseDecision::Acquired {
+            lease: crate::scheduler_lock::SchedulerLease {
+                lock_key: crate::scheduler_lock::scheduler_lock_key(domain, &schedule_key, 1_000),
+                domain: domain.to_string(),
+                schedule_key: schedule_key.clone(),
+                owner_id: "scheduler-test".to_string(),
+                run_at_epoch_ms: 1_000,
+                expires_at_epoch_ms: 61_000,
+            },
+        });
+        let duplicate_probe_decision = if duplicate_suppressed {
+            Some(
+                crate::scheduler_lock::SchedulerLeaseDecision::DuplicateSuppressed {
+                    lock_key: crate::scheduler_lock::scheduler_lock_key(
+                        domain,
+                        &schedule_key,
+                        1_000,
+                    ),
+                    current_owner_id: "scheduler-test".to_string(),
+                    expires_at_epoch_ms: 61_000,
+                },
+            )
+        } else {
+            None
+        };
+        MomentsDiaryCronSchedulerDuplicateProbeDomainSummary {
+            domain,
+            status: if failed {
+                "error".to_string()
+            } else if duplicate_suppressed {
+                "duplicate_suppressed".to_string()
+            } else {
+                "idle".to_string()
+            },
+            reason: None,
+            schedule_key,
+            scheduler_owner_id: "scheduler-test".to_string(),
+            run_at_epoch_ms: 1_000,
+            first_lease_decision,
+            duplicate_probe_decision,
+            duplicate_suppressed,
+            failed,
+            stop_line: MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE,
+        }
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_duplicate_probe_summary_counts_duplicate_suppression() {
+        let summary = build_moments_diary_cron_duplicate_probe_summary(
+            "2026-05-14T12:30Z".to_string(),
+            "2026-05-14".to_string(),
+            moments_cron_schedule_key("2026-05-14T12:30Z"),
+            diary_cron_schedule_key("2026-05-14T12:30Z"),
+            "scheduler-test".to_string(),
+            true,
+            duplicate_probe_test_domain_summary(
+                crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
+                moments_cron_schedule_key("2026-05-14T12:30Z"),
+                true,
+                false,
+            ),
+            duplicate_probe_test_domain_summary(
+                crate::DIARY_CRON_SCHEDULER_DOMAIN,
+                diary_cron_schedule_key("2026-05-14T12:30Z"),
+                true,
+                false,
+            ),
+        );
+
+        assert_eq!(summary.status, "duplicate_suppressed");
+        assert_eq!(
+            summary.reason,
+            Some("second_probe_suppressed_by_redis_lock".to_string())
+        );
+        assert!(summary.duplicate_probe_enabled);
+        assert_eq!(summary.duplicate_suppressed, 2);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.moments_schedule_key, "moments:2026-05-14T12:30Z");
+        assert_eq!(summary.diary_schedule_key, "diary:2026-05-14T12:30Z");
+        assert!(summary.moments.duplicate_probe_decision.is_some());
+        assert_eq!(
+            summary.stop_line,
+            MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE
+        );
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_duplicate_probe_summary_preserves_partial_errors() {
+        let summary = build_moments_diary_cron_duplicate_probe_summary(
+            "2026-05-14T12:30Z".to_string(),
+            "2026-05-14".to_string(),
+            moments_cron_schedule_key("2026-05-14T12:30Z"),
+            diary_cron_schedule_key("2026-05-14T12:30Z"),
+            "scheduler-test".to_string(),
+            true,
+            duplicate_probe_test_domain_summary(
+                crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
+                moments_cron_schedule_key("2026-05-14T12:30Z"),
+                true,
+                false,
+            ),
+            duplicate_probe_test_domain_summary(
+                crate::DIARY_CRON_SCHEDULER_DOMAIN,
+                diary_cron_schedule_key("2026-05-14T12:30Z"),
+                false,
+                true,
+            ),
+        );
+
+        assert_eq!(summary.status, "partial_error");
+        assert_eq!(
+            summary.reason,
+            Some("scheduler_duplicate_probe_error".to_string())
+        );
+        assert_eq!(summary.duplicate_suppressed, 1);
+        assert_eq!(summary.failed, 1);
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_duplicate_probe_stop_line_keeps_nonclaims() {
+        let summary = skipped_moments_diary_cron_duplicate_probe_summary(
+            "rust_moments_diary_cron_duplicate_probe_not_enabled",
+            "2026-05-14T12:30Z".to_string(),
+            "2026-05-14".to_string(),
+            moments_cron_schedule_key("2026-05-14T12:30Z"),
+            diary_cron_schedule_key("2026-05-14T12:30Z"),
+            "scheduler-test".to_string(),
+            false,
+            1_000,
+        );
+
+        assert_eq!(summary.status, "skipped");
+        assert!(!summary.duplicate_probe_enabled);
+        assert_eq!(summary.duplicate_suppressed, 0);
+        assert_eq!(summary.failed, 0);
+        assert!(summary.stop_line.contains("without reading candidates"));
+        assert!(summary.stop_line.contains("enqueueing workers"));
+        assert!(summary.stop_line.contains("calling LLMs"));
+        assert!(
+            summary
+                .stop_line
+                .contains("writing AIMoment/AIDiaryEntry rows")
+        );
+        assert!(
+            summary
+                .stop_line
+                .contains("proving Python TaskIQ scheduler shutdown")
+        );
+        assert!(
+            summary
+                .stop_line
+                .contains("transferring scheduler/runtime ownership")
+        );
+        assert!(summary.stop_line.contains("retiring Python"));
     }
 
     #[test]

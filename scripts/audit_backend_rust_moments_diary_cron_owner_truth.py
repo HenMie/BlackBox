@@ -342,7 +342,14 @@ def audit_moments_diary_cron_scheduler_preview_source(
         _source_between(
             candidate_write_rs,
             "pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str =",
-            "\n#[derive(Debug, Clone, PartialEq, Eq, Serialize)]",
+            "\npub const MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE: &str =",
+        )
+    )
+    duplicate_probe_stop_line_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE: &str =",
+            "\npub const MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE: &str =",
         )
     )
     enqueue_once_source = _normalize(
@@ -355,6 +362,19 @@ def audit_moments_diary_cron_scheduler_preview_source(
             candidate_write_rs,
             "pub async fn run_moments_diary_cron_scheduler_enqueue_once(",
             "\npub async fn run_memory_writeback_worker(",
+        )
+        + main_rs
+    )
+    duplicate_probe_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "fn moments_diary_cron_scheduler_duplicate_probe_skip_reason(",
+            "\nfn skipped_moments_diary_cron_enqueue_domain_summary(",
+        )
+        + _source_between(
+            candidate_write_rs,
+            "pub async fn run_moments_diary_cron_scheduler_duplicate_probe(",
+            "\nfn skipped_moments_diary_cron_enqueue_domain_summary(",
         )
         + main_rs
     )
@@ -492,6 +512,45 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "moments_diary_cron_scheduler_enqueue_once_uses_configured_queue_names_without_io",
         )
         and candidate_write_rs.count(".enqueue_ready(") == 1,
+        "duplicate_probe_role_is_explicitly_gated_and_nonclaiming": _has_all(
+            candidate,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE: &str =",
+            "pub struct MomentsDiaryCronSchedulerDuplicateProbeSummary",
+            "pub async fn run_moments_diary_cron_scheduler_duplicate_probe(",
+            "fn moments_diary_cron_scheduler_duplicate_probe_skip_reason(",
+            "RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED",
+            "rust_moments_diary_cron_duplicate_probe_not_enabled",
+            "moments-diary-cron-scheduler-duplicate-probe",
+            "moments_diary_cron_scheduler_duplicate_probe_requires_candidate_write_python_cron_disablement_and_rust_gate",
+            "moments_diary_cron_scheduler_duplicate_probe_summary_counts_duplicate_suppression",
+            "candidate_write_config_requires_assets_for_moments_diary_cron_scheduler_duplicate_probe_role",
+        )
+        and _has_all(
+            duplicate_probe_source,
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            "RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED",
+            "RedisSchedulerLeaseStore::new(&config.redis_url)",
+            "acquire_or_suppress_duplicate(request.clone(), run_at_epoch_ms)",
+            "acquire_or_suppress_duplicate(request, run_at_epoch_ms)",
+            'Some("moments-diary-cron-scheduler-duplicate-probe")',
+            "run_moments_diary_cron_scheduler_duplicate_probe(&candidate_config)",
+            "moments/diary cron scheduler duplicate-probe should run once",
+        )
+        and _has_all(
+            duplicate_probe_stop_line_source,
+            "Phase 2 candidate scheduler lock drill only",
+            "Redis duplicate suppression",
+            "without reading candidates",
+            "enqueueing workers",
+            "calling LLMs",
+            "writing AIMoment/AIDiaryEntry rows",
+            "proving Python TaskIQ scheduler shutdown",
+            "proving no-dual-scheduler production state",
+            "transferring scheduler/runtime ownership",
+            "broadening /api",
+            "retiring Python",
+        ),
     }
 
 
@@ -841,6 +900,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "gated enqueue-once role is candidate_write-only and requires explicit PYTHON_MOMENTS_CRON_ENABLED=false, PYTHON_DIARY_CRON_ENABLED=false, and RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true",
             "enqueues only lease-gated reliable-queue messages to the configured Rust moments/diary queues",
             "does not execute workers, call LLMs, write AIMoment/AIDiaryEntry rows, prove Python worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler production state, transfer scheduler/runtime ownership, broaden /api, or retire Python",
+            "gated duplicate-probe role is candidate_write-only and requires explicit PYTHON_MOMENTS_CRON_ENABLED=false, PYTHON_DIARY_CRON_ENABLED=false, and RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED=true",
+            "it acquires each Rust moments/diary scheduler lock once and immediately probes the same lock for Redis duplicate suppression without reading candidates, enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, proving no-dual-scheduler production state, transferring scheduler/runtime ownership, broadening /api, or retiring Python",
             "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
@@ -852,6 +913,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove moments cron runtime migration to Rust",
             "it records Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews only; it does **not** prove worker enqueue or execution",
             "it records gated Rust reliable-queue enqueue-once for moments/diary cron; it does **not** prove worker execution, LLM calls, AIMoment/AIDiaryEntry row writes, Python worker or scheduler shutdown, no-dual-consumer/no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement",
+            "it records gated Rust duplicate-probe for moments/diary cron scheduler locks; it does **not** prove Python TaskIQ scheduler shutdown, no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement",
             "does **not** prove diary cron runtime migration to Rust",
             "does **not** prove diary generation handoff",
             "does **not** prove moments like/comment/generate ownership transfer",
@@ -1040,7 +1102,7 @@ def build_summary(
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
             "diary/moments read-only registration, Rust moments/diary cron schedule "
-            "prep plan, candidate scheduler preview and enqueue-once roles, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
+            "prep plan, candidate scheduler preview, enqueue-once, and duplicate-probe roles, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
@@ -1064,7 +1126,15 @@ def build_summary(
             "execute workers, call LLMs, write AIMoment/AIDiaryEntry rows, prove "
             "Python worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler "
             "production state, transfer scheduler/runtime ownership, broaden /api, "
-            "or retire Python. The scheduler owner-flip guard requires "
+            "or retire Python. The duplicate-probe role requires candidate_write "
+            "mode, explicit Python moments/diary cron disablement, and an explicit "
+            "Rust duplicate-probe gate before acquiring each Rust moments/diary "
+            "scheduler lock once and immediately probing the same lock for Redis "
+            "duplicate suppression; it does not read candidates, enqueue workers, "
+            "call LLMs, write AIMoment/AIDiaryEntry rows, prove Python TaskIQ "
+            "scheduler shutdown, prove no-dual-scheduler production state, "
+            "transfer scheduler/runtime ownership, broaden /api, or retire Python. "
+            "The scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
