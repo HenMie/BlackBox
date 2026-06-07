@@ -479,7 +479,11 @@ pub fn plan_restore_archive_preflight(
 fn collect_existing_upload_file_entries(
     uploads_dir: &Path,
 ) -> Result<Vec<String>, RestoreArchiveInspectionError> {
-    if !uploads_dir.exists() {
+    let Ok(root_file_type) = fs::symlink_metadata(uploads_dir).map(|metadata| metadata.file_type())
+    else {
+        return Ok(vec![]);
+    };
+    if !root_file_type.is_dir() {
         return Ok(vec![]);
     }
 
@@ -498,15 +502,18 @@ fn collect_existing_upload_file_entries_inner(
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
     {
         let entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        let path = entry.path();
-        let metadata = entry
-            .metadata()
+        let file_type = entry
+            .file_type()
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        if metadata.is_dir() {
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
             collect_existing_upload_file_entries_inner(uploads_root, &path, entries)?;
             continue;
         }
-        if !metadata.is_file() {
+        if !file_type.is_file() {
             continue;
         }
         let relative_path = path
@@ -1097,6 +1104,51 @@ mod tests {
             fs::read(uploads_dir.join("user/nested/old-file.txt"))
                 .expect("existing nested upload should survive"),
             b"old-nested"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_rollback_plan_ignores_existing_upload_symlinks() {
+        let path = temp_archive_path("rollback-discoverability-symlink.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/new-image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let outside_dir = root.join("outside-target");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::create_dir_all(&outside_dir).expect("outside target should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        fs::write(outside_dir.join("outside.txt"), b"outside")
+            .expect("outside target should write");
+        std::os::unix::fs::symlink(&outside_dir, uploads_dir.join("linked-dir"))
+            .expect("dir symlink should create");
+        std::os::unix::fs::symlink(
+            outside_dir.join("outside.txt"),
+            uploads_dir.join("linked-file.txt"),
+        )
+        .expect("file symlink should create");
+
+        let plan = plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+            .expect("rollback discoverability should ignore symlinks");
+
+        assert_eq!(
+            plan.existing_upload_file_entries,
+            vec!["uploads/old.txt".to_string()]
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("existing upload should survive"),
+            b"old"
+        );
+        assert_eq!(
+            fs::read(outside_dir.join("outside.txt")).expect("outside target should survive"),
+            b"outside"
         );
         let _ = fs::remove_dir_all(root);
     }
