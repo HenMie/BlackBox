@@ -222,54 +222,54 @@ impl ApiShellConfig {
                 .unwrap_or(DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY_RAW),
         )?;
         let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
-        let task_queue_name = parts
-            .task_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.task_queue_name);
-        let memory_writeback_queue_name = parts
-            .memory_writeback_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.memory_writeback_queue_name);
-        let memory_rebuild_queue_name = parts
-            .memory_rebuild_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.memory_rebuild_queue_name);
-        let export_queue_name = parts
-            .export_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.export_queue_name);
-        let backup_queue_name = parts
-            .backup_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.backup_queue_name);
-        let restore_queue_name = parts
-            .restore_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.restore_queue_name);
-        let moments_queue_name = parts
-            .moments_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.moments_queue_name);
-        let moments_dead_letter_queue_name = parts
-            .moments_dead_letter_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.moments_dead_letter_queue_name);
-        let diary_queue_name = parts
-            .diary_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.diary_queue_name);
-        let diary_dead_letter_queue_name = parts
-            .diary_dead_letter_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.diary_dead_letter_queue_name);
-        let error_log_cleanup_queue_name = parts
-            .error_log_cleanup_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.error_log_cleanup_queue_name);
-        let error_log_cleanup_dead_letter_queue_name = parts
-            .error_log_cleanup_dead_letter_queue_name
-            .map(str::to_owned)
-            .unwrap_or(default_job_queue_names.error_log_cleanup_dead_letter_queue_name);
+        let task_queue_name = parse_runtime_queue_name(
+            parts.task_queue_name,
+            &default_job_queue_names.task_queue_name,
+        )?;
+        let memory_writeback_queue_name = parse_runtime_queue_name(
+            parts.memory_writeback_queue_name,
+            &default_job_queue_names.memory_writeback_queue_name,
+        )?;
+        let memory_rebuild_queue_name = parse_runtime_queue_name(
+            parts.memory_rebuild_queue_name,
+            &default_job_queue_names.memory_rebuild_queue_name,
+        )?;
+        let export_queue_name = parse_runtime_queue_name(
+            parts.export_queue_name,
+            &default_job_queue_names.export_queue_name,
+        )?;
+        let backup_queue_name = parse_runtime_queue_name(
+            parts.backup_queue_name,
+            &default_job_queue_names.backup_queue_name,
+        )?;
+        let restore_queue_name = parse_runtime_queue_name(
+            parts.restore_queue_name,
+            &default_job_queue_names.restore_queue_name,
+        )?;
+        let moments_queue_name = parse_runtime_queue_name(
+            parts.moments_queue_name,
+            &default_job_queue_names.moments_queue_name,
+        )?;
+        let moments_dead_letter_queue_name = parse_runtime_queue_name(
+            parts.moments_dead_letter_queue_name,
+            &default_job_queue_names.moments_dead_letter_queue_name,
+        )?;
+        let diary_queue_name = parse_runtime_queue_name(
+            parts.diary_queue_name,
+            &default_job_queue_names.diary_queue_name,
+        )?;
+        let diary_dead_letter_queue_name = parse_runtime_queue_name(
+            parts.diary_dead_letter_queue_name,
+            &default_job_queue_names.diary_dead_letter_queue_name,
+        )?;
+        let error_log_cleanup_queue_name = parse_runtime_queue_name(
+            parts.error_log_cleanup_queue_name,
+            &default_job_queue_names.error_log_cleanup_queue_name,
+        )?;
+        let error_log_cleanup_dead_letter_queue_name = parse_runtime_queue_name(
+            parts.error_log_cleanup_dead_letter_queue_name,
+            &default_job_queue_names.error_log_cleanup_dead_letter_queue_name,
+        )?;
         let secret_key =
             required_non_empty("SECRET_KEY", parts.secret_key.unwrap_or(DEFAULT_SECRET_KEY))?
                 .to_string();
@@ -487,6 +487,19 @@ fn parse_cors_origins(raw: &str) -> Result<Vec<String>, ConfigError> {
         ));
     }
     Ok(origins)
+}
+
+fn parse_runtime_queue_name(raw: Option<&str>, default: &str) -> Result<String, ConfigError> {
+    let value = raw.unwrap_or(default);
+    if value.trim().is_empty() {
+        return Err(ConfigError::Invalid("runtime queue name must not be empty"));
+    }
+    if value != value.trim() {
+        return Err(ConfigError::Invalid(
+            "runtime queue name must not include surrounding whitespace",
+        ));
+    }
+    Ok(value.to_string())
 }
 
 fn parse_jwt_algorithm(raw: &str) -> Result<String, ConfigError> {
@@ -785,6 +798,29 @@ mod tests {
         assert_eq!(
             config.error_log_cleanup_dead_letter_queue_name,
             "cleanup-dl-custom"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_or_noncanonical_runtime_queue_names() {
+        let blank_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            memory_rebuild_queue_name: Some("   "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("blank runtime queue name should be rejected");
+        assert_eq!(
+            blank_error.to_string(),
+            "invalid configuration: runtime queue name must not be empty"
+        );
+
+        let noncanonical_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            moments_queue_name: Some(" moments-custom "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("runtime queue name with surrounding whitespace should be rejected");
+        assert_eq!(
+            noncanonical_error.to_string(),
+            "invalid configuration: runtime queue name must not include surrounding whitespace"
         );
     }
 

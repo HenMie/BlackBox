@@ -11235,7 +11235,8 @@ mod tests {
     }
 
     #[test]
-    fn moments_diary_worker_claim_once_rejects_noncanonical_configured_queue_names_before_io() {
+    fn moments_diary_worker_claim_once_rejects_noncanonical_configured_queue_names_at_config_load()
+    {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
@@ -11250,23 +11251,12 @@ mod tests {
                 diary_dead_letter_queue_name: Some("diary-dl-custom"),
                 ..crate::config::ApiShellConfigParts::default()
             })
-            .expect("api shell config should load");
-        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
-            .expect("candidate write config should bridge api shell config");
+            .expect_err("noncanonical moments queue name should be rejected at config load");
 
-        let error = build_moments_diary_configured_reliable_queue_names_for_domain(
-            &config,
-            crate::MOMENTS_WORKER_DOMAIN,
-        )
-        .expect_err("noncanonical moments queue name should be rejected before Redis I/O");
-
-        match error {
-            CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains(crate::MOMENTS_WORKER_DOMAIN));
-                assert!(message.contains("surrounding whitespace"));
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
+        assert_eq!(
+            api_config.to_string(),
+            "invalid configuration: runtime queue name must not include surrounding whitespace"
+        );
     }
 
     #[test]
@@ -11343,7 +11333,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_diary_worker_dispose_once_rejects_empty_configured_dead_letter_before_io() {
+    fn moments_diary_worker_dispose_once_rejects_empty_configured_dead_letter_at_config_load() {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
@@ -11358,23 +11348,12 @@ mod tests {
                 diary_dead_letter_queue_name: Some("   "),
                 ..crate::config::ApiShellConfigParts::default()
             })
-            .expect("api shell config should load");
-        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
-            .expect("candidate write config should bridge api shell config");
+            .expect_err("empty diary dead-letter queue name should be rejected at config load");
 
-        let error = build_moments_diary_configured_reliable_queue_names_for_domain(
-            &config,
-            crate::DIARY_GENERATION_WORKER_DOMAIN,
-        )
-        .expect_err("empty diary dead-letter queue name should be rejected before Redis I/O");
-
-        match error {
-            CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains(crate::DIARY_GENERATION_WORKER_DOMAIN));
-                assert!(message.contains("must not be empty"));
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
+        assert_eq!(
+            api_config.to_string(),
+            "invalid configuration: runtime queue name must not be empty"
+        );
     }
 
     #[test]
