@@ -568,10 +568,25 @@ fn validate_media_upload_same_user_storage_path(
     user_id: Uuid,
     storage_path: &str,
 ) -> Result<(), MediaUploadError> {
-    let expected_prefix = format!("uploads/{user_id}/");
-    if !storage_path.starts_with(&expected_prefix)
-        || !media_relative_storage_path_is_safe(storage_path)
-    {
+    if !media_relative_storage_path_is_safe(storage_path) {
+        return Err(MediaUploadError::InvalidInput(
+            "Invalid storage path".to_string(),
+        ));
+    }
+    let parts: Vec<&str> = storage_path.split('/').collect();
+    let expected_user_id = user_id.to_string();
+    let valid_shape = parts.len() == 5
+        && parts[0] == "uploads"
+        && parts[1] == expected_user_id.as_str()
+        && parts[2].len() == 4
+        && parts[2].chars().all(|ch| ch.is_ascii_digit())
+        && parts[3].len() == 2
+        && parts[3].chars().all(|ch| ch.is_ascii_digit())
+        && parts[3]
+            .parse::<u8>()
+            .is_ok_and(|month| (1..=12).contains(&month))
+        && !parts[4].trim().is_empty();
+    if !valid_shape {
         return Err(MediaUploadError::InvalidInput(
             "Invalid storage path".to_string(),
         ));
@@ -2803,6 +2818,32 @@ mod tests {
     }
 
     #[test]
+    fn public_route_candidate_rejects_malformed_dated_storage_path_shape() {
+        let user_id = valid_request().user_id;
+
+        for storage_path in [
+            "uploads/00000000-0000-0000-0000-000000000123/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/year/04/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/4/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/00/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/13/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/nested/photo.png",
+        ] {
+            let error = validate_media_upload_public_route_candidate(
+                user_id,
+                storage_path,
+                "image/png",
+                &valid_request().allowed_mime_prefixes,
+                &png_bytes_with_dimensions(1, 2),
+            )
+            .expect_err("malformed storage path shape should fail");
+
+            assert_eq!(error.message(), "Invalid storage path");
+        }
+    }
+
+    #[test]
     fn rejects_unsafe_asset_storage_path() {
         let mut request = valid_request();
         request.storage_path = "uploads/../../secret.png".to_string();
@@ -2863,6 +2904,22 @@ mod tests {
         let error = validate_media_upload_delete_request(&request)
             .expect_err("cross-user delete path should fail");
         assert_eq!(error.message(), "Invalid storage path");
+    }
+
+    #[test]
+    fn public_route_candidate_delete_rejects_malformed_dated_storage_path_shape() {
+        for storage_path in [
+            "uploads/00000000-0000-0000-0000-000000000123/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/photo.png",
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/nested/photo.png",
+        ] {
+            let mut request = valid_delete_request();
+            request.storage_path = storage_path.to_string();
+
+            let error = validate_media_upload_delete_request(&request)
+                .expect_err("malformed delete path shape should fail");
+            assert_eq!(error.message(), "Invalid storage path");
+        }
     }
 
     #[test]
