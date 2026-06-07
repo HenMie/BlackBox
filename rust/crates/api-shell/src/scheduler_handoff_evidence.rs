@@ -5,7 +5,7 @@ use crate::{
     evaluate_scheduler_owner_flip_guard,
 };
 
-pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation, Python old-emitter shutdown evidence, no-dual-scheduler observation, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
+pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerUniquenessObservation {
@@ -13,7 +13,10 @@ pub struct SchedulerUniquenessObservation {
     pub schedule_key: String,
     pub run_at_epoch_ms: i64,
     pub rust_scheduler_owner_id: String,
+    pub redis_set_px_nx_acquired: bool,
     pub duplicate_suppressed: bool,
+    pub duplicate_probe_current_owner_id: String,
+    pub duplicate_probe_remaining_ttl_ms: i64,
     pub observed_single_owner: bool,
     pub evidence_ref: String,
 }
@@ -89,9 +92,13 @@ fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -
     has_evidence(&observation.lock_key)
         && has_evidence(&observation.schedule_key)
         && has_evidence(&observation.rust_scheduler_owner_id)
+        && has_evidence(&observation.duplicate_probe_current_owner_id)
         && has_evidence(&observation.evidence_ref)
         && observation.run_at_epoch_ms >= 0
+        && observation.redis_set_px_nx_acquired
         && observation.duplicate_suppressed
+        && observation.duplicate_probe_current_owner_id == observation.rust_scheduler_owner_id
+        && observation.duplicate_probe_remaining_ttl_ms > 0
         && observation.observed_single_owner
 }
 
@@ -123,7 +130,10 @@ mod tests {
                 schedule_key: "daily:2026-05-22".to_string(),
                 run_at_epoch_ms: 1_779_382_583,
                 rust_scheduler_owner_id: "blackbox-rust-scheduler-1".to_string(),
+                redis_set_px_nx_acquired: true,
                 duplicate_suppressed: true,
+                duplicate_probe_current_owner_id: "blackbox-rust-scheduler-1".to_string(),
+                duplicate_probe_remaining_ttl_ms: 30_000,
                 observed_single_owner: true,
                 evidence_ref: "Redis SET PX NX + duplicate probe artifact".to_string(),
             },
@@ -171,6 +181,45 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_handoff_evidence_requires_explicit_redis_acquisition_and_owner_probe() {
+        let mut input = ready_input("diary_cron");
+        input
+            .live_scheduler_uniqueness_observation
+            .redis_set_px_nx_acquired = false;
+        input
+            .live_scheduler_uniqueness_observation
+            .duplicate_probe_current_owner_id = "blackbox-rust-scheduler-2".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_positive_duplicate_probe_ttl() {
+        let mut input = ready_input("backup_cron");
+        input
+            .live_scheduler_uniqueness_observation
+            .duplicate_probe_remaining_ttl_ms = 0;
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
+        );
+    }
+
+    #[test]
     fn scheduler_handoff_evidence_blocks_dual_scheduler_windows() {
         let mut input = ready_input("moments_cron");
         input.no_dual_scheduler_observation.python_emitter_stopped = false;
@@ -214,6 +263,8 @@ mod tests {
     fn stop_line_keeps_evidence_packet_non_runtime_handoff() {
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Phase 2 decision evidence only"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("live scheduler uniqueness"));
+        assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Redis SET PX NX acquisition"));
+        assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("duplicate-probe owner evidence"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Python old-emitter shutdown"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-scheduler"));
         assert!(

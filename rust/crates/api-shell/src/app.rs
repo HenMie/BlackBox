@@ -4605,7 +4605,7 @@ mod tests {
         );
         assert_eq!(
             scheduler_handoff.visibility_timeout,
-            "n/a evidence packet; live scheduler uniqueness observation must include lock key and duplicate suppression evidence"
+            "n/a evidence packet; live scheduler uniqueness observation must include lock key, Redis SET PX NX acquisition evidence, duplicate probe current owner evidence, and remaining TTL evidence"
         );
         assert_eq!(
             scheduler_handoff.dead_letter,
@@ -13979,7 +13979,10 @@ mod tests {
                 "schedule_key": "",
                 "run_at_epoch_ms": -1,
                 "rust_scheduler_owner_id": "",
+                "redis_set_px_nx_acquired": false,
                 "duplicate_suppressed": false,
+                "duplicate_probe_current_owner_id": "",
+                "duplicate_probe_remaining_ttl_ms": 0,
                 "observed_single_owner": false,
                 "evidence_ref": ""
             },
@@ -14446,6 +14449,28 @@ mod tests {
                     "old_owner_stop_writing_evidence_ref": "media Python stop-writing evidence"
                 }
             ],
+            "old_cleanup_path_disabled_observations": [
+                {
+                    "artifact_class": "backup_artifact",
+                    "old_cleanup_disabled_evidence_ref": "backup Python cleanup disabled evidence",
+                    "no_duplicate_deletion_or_orphan_evidence_ref": "backup no duplicate deletion evidence"
+                },
+                {
+                    "artifact_class": "export_artifact",
+                    "old_cleanup_disabled_evidence_ref": "export Python cleanup disabled evidence",
+                    "no_duplicate_deletion_or_orphan_evidence_ref": "export no duplicate deletion evidence"
+                },
+                {
+                    "artifact_class": "restore_artifact",
+                    "old_cleanup_disabled_evidence_ref": "restore Python cleanup disabled evidence",
+                    "no_duplicate_deletion_or_orphan_evidence_ref": "restore no duplicate deletion evidence"
+                },
+                {
+                    "artifact_class": "upload_media_generated_image",
+                    "old_cleanup_disabled_evidence_ref": "media Python cleanup disabled evidence",
+                    "no_duplicate_deletion_or_orphan_evidence_ref": "media no duplicate deletion evidence"
+                }
+            ],
             "old_cleanup_path_disabled_evidence_ref": "Python cleanup disabled evidence",
             "rollback_discoverability_after_real_handoff": {
                 "python_rollback_list_evidence_ref": "Python rollback list evidence",
@@ -14501,7 +14526,10 @@ mod tests {
                 "schedule_key": "daily:2026-05-22",
                 "run_at_epoch_ms": 1779382583,
                 "rust_scheduler_owner_id": "blackbox-rust-scheduler-1",
+                "redis_set_px_nx_acquired": true,
                 "duplicate_suppressed": true,
+                "duplicate_probe_current_owner_id": "blackbox-rust-scheduler-1",
+                "duplicate_probe_remaining_ttl_ms": 30000,
                 "observed_single_owner": true,
                 "evidence_ref": "Redis SET PX NX + duplicate probe artifact"
             },
@@ -14603,10 +14631,6 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
-        assert_eq!(
-            cleanup_json["old_cleanup_path_disabled_evidence_ref"],
-            "Python cleanup disabled evidence"
-        );
         assert!(
             cleanup_json["error"]
                 .as_str()
