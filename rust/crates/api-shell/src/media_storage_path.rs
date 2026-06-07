@@ -159,9 +159,10 @@ pub fn media_filename_dangerous_extension(filename: &str) -> Option<String> {
 }
 
 pub fn media_mime_type_allowed(mime_type: &str, allowed_mime_prefixes: &[String]) -> bool {
-    allowed_mime_prefixes
-        .iter()
-        .any(|prefix| mime_type.starts_with(prefix))
+    allowed_mime_prefixes.iter().any(|prefix| {
+        let prefix = prefix.trim();
+        !prefix.is_empty() && mime_type.starts_with(prefix)
+    })
 }
 
 pub fn validate_media_storage_metadata(
@@ -494,6 +495,23 @@ mod tests {
             filename: "photo.png".to_string(),
             detected_mime_type: Some("application/x-shellscript".to_string()),
             allowed_mime_prefixes: vec!["image/".to_string()],
+        };
+
+        assert_eq!(
+            validate_media_storage_metadata(&request),
+            Err(MediaStoragePathValidationError::DisallowedMimeType(
+                "application/x-shellscript".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn validate_media_storage_metadata_rejects_blank_allowed_mime_prefixes() {
+        let request = MediaStoragePathMaterializeRequest {
+            user_id: Uuid::nil(),
+            filename: "photo.png".to_string(),
+            detected_mime_type: Some("application/x-shellscript".to_string()),
+            allowed_mime_prefixes: vec!["".to_string(), "   ".to_string()],
         };
 
         assert_eq!(

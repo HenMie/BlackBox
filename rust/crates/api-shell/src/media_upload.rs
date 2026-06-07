@@ -1843,6 +1843,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_disallowed_mime_prefix_when_allowed_prefixes_are_blank() {
+        let mut request = valid_request();
+        request.allowed_mime_prefixes = vec!["".to_string(), "   ".to_string()];
+        request.mime_type = "application/x-shellscript".to_string();
+        request.content_bytes = b"shell payload".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        refresh_checksum(&mut request);
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("blank allowed prefixes should not allow every MIME type");
+        assert_eq!(
+            error.message(),
+            "File type not allowed: application/x-shellscript"
+        );
+    }
+
+    #[test]
     fn accepts_matching_png_signature() {
         let mut request = valid_request();
         request.content_bytes = png_bytes_with_dimensions(1, 2);
