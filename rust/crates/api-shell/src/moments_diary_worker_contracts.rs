@@ -496,6 +496,9 @@ pub fn inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
     {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
     }
+    if cycle.expired_requeue_batch.requeued_messages.len() > cycle.max_expired_requeues {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
+    }
 
     let expired_requeues = cycle
         .expired_requeue_batch
@@ -2080,6 +2083,49 @@ mod tests {
             Some(claim),
         )
         .expect("claim cycle should build");
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_rejects_expired_requeue_count_drift() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let names = build_moments_diary_reliable_queue_names(&plan).expect("moments names");
+        let first_message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("first expired message should build");
+        let second_message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_001)
+            .expect("second expired message should build");
+        let first_expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            serde_json::to_string(&first_message).expect("first message should serialize"),
+            1_700_000_010_000,
+        )
+        .expect("first expired requeue should build");
+        let second_expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            serde_json::to_string(&second_message).expect("second message should serialize"),
+            1_700_000_010_000,
+        )
+        .expect("second expired requeue should build");
+        let cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "moments-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            1,
+            vec![first_expired, second_expired],
+            None,
+        )
+        .expect("claim cycle with too many expired requeues should build");
 
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
