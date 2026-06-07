@@ -2546,9 +2546,9 @@ exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs
 plus scheduler lease input and the lease-gated dispatch helper only allows
 candidate dispatch after an acquired scheduler lease decision; the candidate
-scheduler preview materializes Rust worker-message and reliable-queue message
-previews without building worker envelopes, enqueueing workers, executing
-workers, or writing moments/diary records; the scheduler
+scheduler preview materializes Rust worker-message, worker-envelope, and
+reliable-queue message previews without enqueueing workers, executing workers,
+or writing moments/diary records; the scheduler
 owner-flip guard requires job-semantics approval, live scheduler uniqueness
 proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
 behavior, in-flight duplicate policy, and Python rollback target verification
@@ -2565,7 +2565,7 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership
 - it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
-- it records Rust worker-message and reliable-queue message previews only; it does **not** prove worker enqueue or execution
+- it records Rust worker-message, worker-envelope, and reliable-queue message previews only; it does **not** prove worker enqueue or execution
 - it records that `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` default on and can skip their Python cron tasks when explicitly disabled; it does **not** prove old-emitter shutdown
 - it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip their Python moments/diary workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove diary cron runtime migration to Rust

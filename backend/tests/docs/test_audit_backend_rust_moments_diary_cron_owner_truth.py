@@ -275,7 +275,28 @@ def test_moments_diary_cron_scheduler_preview_missing_worker_message_preview_fai
     )
 
     assert summary["checks"]["moments_diary_cron_scheduler_preview"][
-        "preview_role_materializes_worker_message_previews_without_envelopes"
+        "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
+def test_moments_diary_cron_scheduler_preview_missing_worker_envelope_preview_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "preview_worker_envelopes: Vec<MomentsDiaryWorkerTaskEnvelope>",
+            "preview_worker_envelopes_removed: Vec<MomentsDiaryWorkerTaskEnvelope>",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"
     ] is False
     assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
     assert summary["moments_diary_cron_current"][

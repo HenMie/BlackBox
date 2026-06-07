@@ -76,8 +76,9 @@ use crate::moments_diary_cron_schedule::{
     build_moments_cron_schedule_plan, build_moments_diary_cron_lease_gated_dispatch_plan,
 };
 use crate::moments_diary_worker_contracts::{
-    MomentsDiaryWorkerRuntimeMessagePlan, build_diary_generation_worker_message_plan,
-    build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_message,
+    MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
+    build_diary_generation_worker_message_plan, build_moment_publish_worker_message_plan,
+    build_moments_diary_reliable_queue_message, build_moments_diary_worker_task_envelope,
 };
 use crate::reliable_queue::ReliableQueueMessage;
 use crate::restore_archive::{
@@ -693,6 +694,7 @@ pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
     pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
     pub preview_starts: Vec<MomentsDiaryCronStartPlan>,
     pub preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
+    pub preview_worker_envelopes: Vec<MomentsDiaryWorkerTaskEnvelope>,
     pub preview_reliable_queue_messages: Vec<ReliableQueueMessage>,
 }
 
@@ -6676,6 +6678,7 @@ fn skipped_moments_diary_cron_domain_summary(
         lease_decision: None,
         preview_starts: vec![],
         preview_worker_messages: vec![],
+        preview_worker_envelopes: vec![],
         preview_reliable_queue_messages: vec![],
     }
 }
@@ -6768,6 +6771,8 @@ fn build_moments_diary_preview_domain_summary(
 ) -> Result<MomentsDiaryCronSchedulerPreviewDomainSummary, CandidateWriteError> {
     let preview_worker_messages =
         build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
+    let preview_worker_envelopes =
+        build_moments_diary_preview_worker_envelopes(&preview_worker_messages)?;
     let preview_reliable_queue_messages = build_moments_diary_preview_reliable_queue_messages(
         &preview_worker_messages,
         now_epoch_ms,
@@ -6789,6 +6794,7 @@ fn build_moments_diary_preview_domain_summary(
         lease_decision: Some(dispatch_plan.lease_decision),
         preview_starts: dispatch_plan.starts,
         preview_worker_messages,
+        preview_worker_envelopes,
         preview_reliable_queue_messages,
     })
 }
@@ -6829,6 +6835,21 @@ fn build_moments_diary_preview_worker_messages(
                     "diary cron worker message preview failed: {error:?}"
                 ))
             }),
+        })
+        .collect()
+}
+
+fn build_moments_diary_preview_worker_envelopes(
+    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
+) -> Result<Vec<MomentsDiaryWorkerTaskEnvelope>, CandidateWriteError> {
+    messages
+        .iter()
+        .map(|message| {
+            build_moments_diary_worker_task_envelope(message).map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "moments/diary worker envelope preview failed: {error:?}"
+                ))
+            })
         })
         .collect()
 }
@@ -7590,12 +7611,14 @@ mod tests {
         );
         assert!(summary.moments.preview_worker_messages.is_empty());
         assert!(summary.diary.preview_worker_messages.is_empty());
+        assert!(summary.moments.preview_worker_envelopes.is_empty());
+        assert!(summary.diary.preview_worker_envelopes.is_empty());
         assert!(summary.moments.preview_reliable_queue_messages.is_empty());
         assert!(summary.diary.preview_reliable_queue_messages.is_empty());
     }
 
     #[test]
-    fn moments_diary_cron_scheduler_preview_materializes_worker_message_previews_only() {
+    fn moments_diary_cron_scheduler_preview_materializes_worker_envelope_and_queue_previews_only() {
         let user_id =
             Uuid::parse_str("00000000-0000-0000-0000-0000000000a1").expect("valid user id");
         let character_id =
@@ -7631,8 +7654,10 @@ mod tests {
 
         assert_eq!(moments_summary.preview_starts.len(), 1);
         assert_eq!(moments_summary.preview_worker_messages.len(), 1);
+        assert_eq!(moments_summary.preview_worker_envelopes.len(), 1);
         assert_eq!(moments_summary.preview_reliable_queue_messages.len(), 1);
         let moments_message = &moments_summary.preview_worker_messages[0];
+        let moments_envelope = &moments_summary.preview_worker_envelopes[0];
         let moments_queue_message = &moments_summary.preview_reliable_queue_messages[0];
         assert_eq!(moments_message.queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
         assert_eq!(
@@ -7660,6 +7685,14 @@ mod tests {
                 .status_closeout_owner
                 .contains("current Python moment_publish_task")
         );
+        assert_eq!(moments_envelope.task_name, moments_message.task_name);
+        assert_eq!(moments_envelope.kwargs, moments_message.payload);
+        assert_eq!(moments_envelope.attempts, 0);
+        assert_eq!(
+            moments_envelope.max_attempts,
+            crate::MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+        );
+        assert!(moments_envelope.last_error.is_none());
         assert_eq!(moments_queue_message.domain, moments_message.domain);
         assert_eq!(moments_queue_message.task_name, moments_message.task_name);
         assert_eq!(
@@ -7704,8 +7737,10 @@ mod tests {
 
         assert_eq!(diary_summary.preview_starts.len(), 1);
         assert_eq!(diary_summary.preview_worker_messages.len(), 1);
+        assert_eq!(diary_summary.preview_worker_envelopes.len(), 1);
         assert_eq!(diary_summary.preview_reliable_queue_messages.len(), 1);
         let diary_message = &diary_summary.preview_worker_messages[0];
+        let diary_envelope = &diary_summary.preview_worker_envelopes[0];
         let diary_queue_message = &diary_summary.preview_reliable_queue_messages[0];
         assert_eq!(diary_message.queue_name, crate::DIARY_WORKER_QUEUE_NAME);
         assert_eq!(
@@ -7730,6 +7765,14 @@ mod tests {
                 .contains("current Python diary_generation_task")
         );
         assert!(diary_message.stop_line.contains("do not call LLMs"));
+        assert_eq!(diary_envelope.task_name, diary_message.task_name);
+        assert_eq!(diary_envelope.kwargs, diary_message.payload);
+        assert_eq!(diary_envelope.attempts, 0);
+        assert_eq!(
+            diary_envelope.max_attempts,
+            crate::MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+        );
+        assert!(diary_envelope.last_error.is_none());
         assert_eq!(diary_queue_message.domain, diary_message.domain);
         assert_eq!(diary_queue_message.task_name, diary_message.task_name);
         assert_eq!(
