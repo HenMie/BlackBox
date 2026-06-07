@@ -79,10 +79,13 @@ use crate::moments_diary_worker_contracts::{
     MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
     build_diary_generation_worker_message_plan, build_moment_publish_worker_message_plan,
     build_moments_diary_reliable_queue_enqueue_plan, build_moments_diary_reliable_queue_message,
-    build_moments_diary_worker_task_envelope,
+    build_moments_diary_reliable_queue_names, build_moments_diary_worker_task_envelope,
 };
 use crate::reliable_queue::ReliableQueueMessage;
-use crate::reliable_queue_redis::RedisReliableQueueEnqueuePlan;
+use crate::reliable_queue_redis::{
+    RedisReliableQueueEnqueuePlan, RedisReliableQueueNames, RedisReliableQueueStore,
+    build_redis_reliable_queue_enqueue_plan,
+};
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
@@ -685,6 +688,7 @@ pub struct BackupCronSchedulerOnceSummary {
 }
 
 pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str = "Moments/diary cron scheduler preview is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled, reads candidate user/character pairs, acquires Rust scheduler leases, and returns lease-gated dispatch previews without enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
+pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str = "Moments/diary cron scheduler enqueue-once is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED is explicitly enabled, acquires Rust scheduler leases, and enqueues lease-gated reliable-queue messages to the Rust moments/diary worker queues without executing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python worker or scheduler shutdown, proving no-dual-consumer/no-dual-scheduler production state, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
@@ -702,6 +706,34 @@ pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerEnqueueResult {
+    pub idempotency_key: String,
+    pub task_name: String,
+    pub queue_name: String,
+    pub message_id: Uuid,
+    pub ready_depth_after_enqueue: Option<i64>,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerEnqueueDomainSummary {
+    pub domain: &'static str,
+    pub status: String,
+    pub reason: Option<String>,
+    pub candidate_count: usize,
+    pub dispatch_allowed: bool,
+    pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
+    pub scheduled_starts: Vec<MomentsDiaryCronStartPlan>,
+    pub worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
+    pub reliable_queue_messages: Vec<ReliableQueueMessage>,
+    pub reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>,
+    pub enqueue_results: Vec<MomentsDiaryCronSchedulerEnqueueResult>,
+    pub enqueued: usize,
+    pub failed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryCronSchedulerPreviewSummary {
     pub status: String,
     pub reason: Option<String>,
@@ -712,6 +744,23 @@ pub struct MomentsDiaryCronSchedulerPreviewSummary {
     pub scheduler_owner_id: String,
     pub moments: MomentsDiaryCronSchedulerPreviewDomainSummary,
     pub diary: MomentsDiaryCronSchedulerPreviewDomainSummary,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub target_minute: String,
+    pub target_date: String,
+    pub moments_schedule_key: String,
+    pub diary_schedule_key: String,
+    pub scheduler_owner_id: String,
+    pub enqueue_enabled: bool,
+    pub moments: MomentsDiaryCronSchedulerEnqueueDomainSummary,
+    pub diary: MomentsDiaryCronSchedulerEnqueueDomainSummary,
+    pub enqueued: usize,
+    pub failed: usize,
     pub stop_line: &'static str,
 }
 
@@ -852,6 +901,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "backup-worker"
                     | "backup-cron-scheduler-once"
                     | "moments-diary-cron-scheduler-preview"
+                    | "moments-diary-cron-scheduler-enqueue-once"
                     | "restore-worker"
                     | "maintenance-worker"
             )
@@ -6437,6 +6487,13 @@ fn env_flag_explicitly_disabled(raw: Option<&str>) -> bool {
     )
 }
 
+fn env_flag_explicitly_enabled(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    )
+}
+
 fn backup_cron_scheduler_skip_reason(
     runtime_mode: RuntimeMode,
     python_backup_cron_enabled: Option<&str>,
@@ -6904,41 +6961,286 @@ fn build_moments_diary_preview_reliable_queue_enqueue_plans(
         .collect()
 }
 
-pub async fn run_moments_diary_cron_scheduler_preview(
-    config: &CandidateWriteConfig,
-) -> Result<MomentsDiaryCronSchedulerPreviewSummary, CandidateWriteError> {
-    let target_minute = moments_diary_cron_scheduler_target_minute();
-    let target_date = moments_diary_cron_scheduler_target_date();
-    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
-    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
-    if let Some(reason) = moments_diary_cron_scheduler_skip_reason(
-        config.runtime_mode,
-        std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
-        std::env::var("PYTHON_DIARY_CRON_ENABLED").ok().as_deref(),
-    ) {
-        return Ok(skipped_moments_diary_cron_scheduler_summary(
+fn moments_diary_cron_scheduler_enqueue_once_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_moments_cron_enabled: Option<&str>,
+    python_diary_cron_enabled: Option<&str>,
+    rust_enqueue_enabled: Option<&str>,
+) -> Option<&'static str> {
+    moments_diary_cron_scheduler_skip_reason(
+        runtime_mode,
+        python_moments_cron_enabled,
+        python_diary_cron_enabled,
+    )
+    .or_else(|| {
+        if env_flag_explicitly_enabled(rust_enqueue_enabled) {
+            None
+        } else {
+            Some("rust_moments_diary_cron_enqueue_not_enabled")
+        }
+    })
+}
+
+fn skipped_moments_diary_cron_enqueue_domain_summary(
+    domain: &'static str,
+    reason: &'static str,
+) -> MomentsDiaryCronSchedulerEnqueueDomainSummary {
+    MomentsDiaryCronSchedulerEnqueueDomainSummary {
+        domain,
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        candidate_count: 0,
+        dispatch_allowed: false,
+        lease_decision: None,
+        scheduled_starts: vec![],
+        worker_messages: vec![],
+        reliable_queue_messages: vec![],
+        reliable_queue_enqueue_plans: vec![],
+        enqueue_results: vec![],
+        enqueued: 0,
+        failed: 0,
+    }
+}
+
+fn skipped_moments_diary_cron_enqueue_summary(
+    reason: &'static str,
+    target_minute: String,
+    target_date: String,
+    moments_schedule_key: String,
+    diary_schedule_key: String,
+    scheduler_owner_id: String,
+    enqueue_enabled: bool,
+) -> MomentsDiaryCronSchedulerEnqueueOnceSummary {
+    MomentsDiaryCronSchedulerEnqueueOnceSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        target_minute,
+        target_date,
+        moments_schedule_key,
+        diary_schedule_key,
+        scheduler_owner_id,
+        enqueue_enabled,
+        moments: skipped_moments_diary_cron_enqueue_domain_summary(
+            crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
             reason,
-            target_minute,
-            target_date,
-            moments_schedule_key,
-            diary_schedule_key,
-            scheduler_owner_id,
+        ),
+        diary: skipped_moments_diary_cron_enqueue_domain_summary(
+            crate::DIARY_CRON_SCHEDULER_DOMAIN,
+            reason,
+        ),
+        enqueued: 0,
+        failed: 0,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE,
+    }
+}
+
+fn build_moments_diary_configured_reliable_queue_names(
+    config: &CandidateWriteConfig,
+    message: &MomentsDiaryWorkerRuntimeMessagePlan,
+) -> Result<RedisReliableQueueNames, CandidateWriteError> {
+    let default_names = build_moments_diary_reliable_queue_names(message).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "moments/diary reliable queue names failed: {error:?}"
+        ))
+    })?;
+    let (ready_queue_name, dead_letter_queue_name) = match message.domain {
+        crate::MOMENTS_WORKER_DOMAIN => (
+            config.moments_queue_name.clone(),
+            config.moments_dead_letter_queue_name.clone(),
+        ),
+        crate::DIARY_GENERATION_WORKER_DOMAIN => (
+            config.diary_queue_name.clone(),
+            config.diary_dead_letter_queue_name.clone(),
+        ),
+        domain => {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected moments/diary worker domain for enqueue: {domain}"
+            )));
+        }
+    };
+    Ok(RedisReliableQueueNames {
+        processing_queue_name: if ready_queue_name == default_names.ready_queue_name {
+            default_names.processing_queue_name
+        } else {
+            format!("{ready_queue_name}-processing")
+        },
+        processing_deadline_set_name: if ready_queue_name == default_names.ready_queue_name {
+            default_names.processing_deadline_set_name
+        } else {
+            format!("{ready_queue_name}-processing-deadline")
+        },
+        ready_queue_name,
+        dead_letter_queue_name,
+    })
+}
+
+fn build_moments_diary_configured_reliable_queue_enqueue_plans(
+    config: &CandidateWriteConfig,
+    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
+    queue_messages: &[ReliableQueueMessage],
+) -> Result<Vec<RedisReliableQueueEnqueuePlan>, CandidateWriteError> {
+    if messages.len() != queue_messages.len() {
+        return Err(CandidateWriteError::InvalidInput(
+            "moments/diary reliable queue enqueue plan mismatch".to_string(),
+        ));
+    }
+    messages
+        .iter()
+        .zip(queue_messages)
+        .map(|(message, queue_message)| {
+            build_moments_diary_reliable_queue_enqueue_plan(message, queue_message).map_err(
+                |error| {
+                    CandidateWriteError::InvalidInput(format!(
+                        "moments/diary reliable queue enqueue plan validation failed: {error:?}"
+                    ))
+                },
+            )?;
+            let names = build_moments_diary_configured_reliable_queue_names(config, message)?;
+            build_redis_reliable_queue_enqueue_plan(&names, queue_message).map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "moments/diary reliable queue configured enqueue plan failed: {error}"
+                ))
+            })
+        })
+        .collect()
+}
+
+fn build_moments_diary_enqueue_domain_summary_without_io(
+    config: &CandidateWriteConfig,
+    dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
+    candidate_count: usize,
+    now_epoch_ms: i64,
+) -> Result<MomentsDiaryCronSchedulerEnqueueDomainSummary, CandidateWriteError> {
+    let worker_messages = build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
+    let reliable_queue_messages =
+        build_moments_diary_preview_reliable_queue_messages(&worker_messages, now_epoch_ms)?;
+    let reliable_queue_enqueue_plans = build_moments_diary_configured_reliable_queue_enqueue_plans(
+        config,
+        &worker_messages,
+        &reliable_queue_messages,
+    )?;
+    Ok(MomentsDiaryCronSchedulerEnqueueDomainSummary {
+        domain: dispatch_plan.domain,
+        status: if dispatch_plan.dispatch_allowed {
+            "enqueue_ready".to_string()
+        } else {
+            "duplicate_suppressed".to_string()
+        },
+        reason: if dispatch_plan.dispatch_allowed {
+            None
+        } else {
+            Some("scheduler_lease_not_acquired".to_string())
+        },
+        candidate_count,
+        dispatch_allowed: dispatch_plan.dispatch_allowed,
+        lease_decision: Some(dispatch_plan.lease_decision),
+        scheduled_starts: dispatch_plan.starts,
+        worker_messages,
+        reliable_queue_messages,
+        reliable_queue_enqueue_plans,
+        enqueue_results: vec![],
+        enqueued: 0,
+        failed: 0,
+    })
+}
+
+async fn enqueue_moments_diary_domain_reliable_queue_messages(
+    config: &CandidateWriteConfig,
+    summary: &mut MomentsDiaryCronSchedulerEnqueueDomainSummary,
+) -> Result<(), CandidateWriteError> {
+    if !summary.dispatch_allowed {
+        return Ok(());
+    }
+    if summary.worker_messages.len() != summary.reliable_queue_messages.len()
+        || summary.worker_messages.len() != summary.reliable_queue_enqueue_plans.len()
+    {
+        return Err(CandidateWriteError::InvalidInput(
+            "moments/diary reliable queue enqueue input mismatch".to_string(),
         ));
     }
 
+    for ((worker_message, queue_message), enqueue_plan) in summary
+        .worker_messages
+        .iter()
+        .zip(&summary.reliable_queue_messages)
+        .zip(&summary.reliable_queue_enqueue_plans)
+    {
+        let queue_names =
+            build_moments_diary_configured_reliable_queue_names(config, worker_message)?;
+        if queue_names.ready_queue_name != enqueue_plan.queue_name {
+            return Err(CandidateWriteError::InvalidInput(
+                "moments/diary reliable queue enqueue plan queue mismatch".to_string(),
+            ));
+        }
+        let store =
+            RedisReliableQueueStore::new(&config.redis_url, queue_names).map_err(|error| {
+                CandidateWriteError::InvalidInput(format!(
+                    "moments/diary reliable queue store failed: {error}"
+                ))
+            })?;
+        let result = match store.enqueue_ready(queue_message).await {
+            Ok(depth) => {
+                summary.enqueued += 1;
+                MomentsDiaryCronSchedulerEnqueueResult {
+                    idempotency_key: worker_message.idempotency_key.clone(),
+                    task_name: worker_message.task_name.to_string(),
+                    queue_name: enqueue_plan.queue_name.clone(),
+                    message_id: queue_message.id,
+                    ready_depth_after_enqueue: Some(depth),
+                    status: "enqueued".to_string(),
+                    error: None,
+                }
+            }
+            Err(error) => {
+                summary.failed += 1;
+                MomentsDiaryCronSchedulerEnqueueResult {
+                    idempotency_key: worker_message.idempotency_key.clone(),
+                    task_name: worker_message.task_name.to_string(),
+                    queue_name: enqueue_plan.queue_name.clone(),
+                    message_id: queue_message.id,
+                    ready_depth_after_enqueue: None,
+                    status: "error".to_string(),
+                    error: Some(error.to_string()),
+                }
+            }
+        };
+        summary.enqueue_results.push(result);
+    }
+    if summary.failed > 0 {
+        summary.status = "partial_error".to_string();
+        summary.reason = Some("reliable_queue_enqueue_error".to_string());
+    } else if summary.enqueued > 0 {
+        summary.status = "enqueued".to_string();
+    }
+    Ok(())
+}
+
+async fn build_moments_diary_cron_dispatch_plans(
+    config: &CandidateWriteConfig,
+    target_minute: &str,
+    target_date: &str,
+    scheduler_owner_id: &str,
+    run_at_epoch_ms: i64,
+) -> Result<
+    (
+        MomentsDiaryCronLeaseGatedDispatchPlan,
+        MomentsDiaryCronLeaseGatedDispatchPlan,
+        usize,
+        usize,
+    ),
+    CandidateWriteError,
+> {
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect_lazy(&config.database_url)?;
-    let run_at_epoch_ms = Utc::now().timestamp_millis();
-    let moments_candidates = load_moments_cron_candidates(&pool, &target_minute).await?;
-    let diary_candidates = load_diary_cron_candidates(&pool, &target_date).await?;
+    let moments_candidates = load_moments_cron_candidates(&pool, target_minute).await?;
+    let diary_candidates = load_diary_cron_candidates(&pool, target_date).await?;
     let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms();
 
     let moments_plan = build_moments_cron_schedule_plan(
         moments_candidates,
-        target_minute.clone(),
-        scheduler_owner_id.clone(),
+        target_minute.to_string(),
+        scheduler_owner_id.to_string(),
         run_at_epoch_ms,
         lease_ttl_ms,
     )
@@ -6947,8 +7249,8 @@ pub async fn run_moments_diary_cron_scheduler_preview(
     })?;
     let diary_plan = build_diary_cron_schedule_plan(
         diary_candidates,
-        target_minute.clone(),
-        scheduler_owner_id.clone(),
+        target_minute.to_string(),
+        scheduler_owner_id.to_string(),
         run_at_epoch_ms,
         lease_ttl_ms,
     )
@@ -6978,6 +7280,8 @@ pub async fn run_moments_diary_cron_scheduler_preview(
             ))
         })?;
 
+    let moments_candidate_count = moments_plan.starts.len();
+    let diary_candidate_count = diary_plan.starts.len();
     let moments_dispatch_plan =
         build_moments_diary_cron_lease_gated_dispatch_plan(&moments_plan, moments_lease_decision)
             .map_err(|error| {
@@ -6993,14 +7297,56 @@ pub async fn run_moments_diary_cron_scheduler_preview(
                 ))
             })?;
 
+    Ok((
+        moments_dispatch_plan,
+        diary_dispatch_plan,
+        moments_candidate_count,
+        diary_candidate_count,
+    ))
+}
+
+pub async fn run_moments_diary_cron_scheduler_preview(
+    config: &CandidateWriteConfig,
+) -> Result<MomentsDiaryCronSchedulerPreviewSummary, CandidateWriteError> {
+    let target_minute = moments_diary_cron_scheduler_target_minute();
+    let target_date = moments_diary_cron_scheduler_target_date();
+    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
+    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    if let Some(reason) = moments_diary_cron_scheduler_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
+        std::env::var("PYTHON_DIARY_CRON_ENABLED").ok().as_deref(),
+    ) {
+        return Ok(skipped_moments_diary_cron_scheduler_summary(
+            reason,
+            target_minute,
+            target_date,
+            moments_schedule_key,
+            diary_schedule_key,
+            scheduler_owner_id,
+        ));
+    }
+
+    let run_at_epoch_ms = Utc::now().timestamp_millis();
+    let (moments_dispatch_plan, diary_dispatch_plan, moments_count, diary_count) =
+        build_moments_diary_cron_dispatch_plans(
+            config,
+            &target_minute,
+            &target_date,
+            &scheduler_owner_id,
+            run_at_epoch_ms,
+        )
+        .await?;
+
     let moments = build_moments_diary_preview_domain_summary(
         moments_dispatch_plan,
-        moments_plan.starts.len(),
+        moments_count,
         run_at_epoch_ms,
     )?;
     let diary = build_moments_diary_preview_domain_summary(
         diary_dispatch_plan,
-        diary_plan.starts.len(),
+        diary_count,
         run_at_epoch_ms,
     )?;
     let status = if moments.dispatch_allowed || diary.dispatch_allowed {
@@ -7024,6 +7370,100 @@ pub async fn run_moments_diary_cron_scheduler_preview(
         moments,
         diary,
         stop_line: MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE,
+    })
+}
+
+pub async fn run_moments_diary_cron_scheduler_enqueue_once(
+    config: &CandidateWriteConfig,
+) -> Result<MomentsDiaryCronSchedulerEnqueueOnceSummary, CandidateWriteError> {
+    let target_minute = moments_diary_cron_scheduler_target_minute();
+    let target_date = moments_diary_cron_scheduler_target_date();
+    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
+    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
+    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id();
+    let enqueue_enabled = env_flag_explicitly_enabled(
+        std::env::var("RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED")
+            .ok()
+            .as_deref(),
+    );
+    if let Some(reason) = moments_diary_cron_scheduler_enqueue_once_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_MOMENTS_CRON_ENABLED").ok().as_deref(),
+        std::env::var("PYTHON_DIARY_CRON_ENABLED").ok().as_deref(),
+        std::env::var("RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED")
+            .ok()
+            .as_deref(),
+    ) {
+        return Ok(skipped_moments_diary_cron_enqueue_summary(
+            reason,
+            target_minute,
+            target_date,
+            moments_schedule_key,
+            diary_schedule_key,
+            scheduler_owner_id,
+            enqueue_enabled,
+        ));
+    }
+
+    let run_at_epoch_ms = Utc::now().timestamp_millis();
+    let (moments_dispatch_plan, diary_dispatch_plan, moments_count, diary_count) =
+        build_moments_diary_cron_dispatch_plans(
+            config,
+            &target_minute,
+            &target_date,
+            &scheduler_owner_id,
+            run_at_epoch_ms,
+        )
+        .await?;
+
+    let mut moments = build_moments_diary_enqueue_domain_summary_without_io(
+        config,
+        moments_dispatch_plan,
+        moments_count,
+        run_at_epoch_ms,
+    )?;
+    let mut diary = build_moments_diary_enqueue_domain_summary_without_io(
+        config,
+        diary_dispatch_plan,
+        diary_count,
+        run_at_epoch_ms,
+    )?;
+    enqueue_moments_diary_domain_reliable_queue_messages(config, &mut moments).await?;
+    enqueue_moments_diary_domain_reliable_queue_messages(config, &mut diary).await?;
+
+    let enqueued = moments.enqueued + diary.enqueued;
+    let failed = moments.failed + diary.failed;
+    let any_dispatch = moments.dispatch_allowed || diary.dispatch_allowed;
+    let status = if failed > 0 {
+        "partial_error"
+    } else if enqueued > 0 {
+        "enqueued"
+    } else if any_dispatch {
+        "enqueue_ready"
+    } else {
+        "duplicate_suppressed"
+    };
+
+    Ok(MomentsDiaryCronSchedulerEnqueueOnceSummary {
+        status: status.to_string(),
+        reason: if status == "duplicate_suppressed" {
+            Some("scheduler_lease_not_acquired".to_string())
+        } else if status == "partial_error" {
+            Some("reliable_queue_enqueue_error".to_string())
+        } else {
+            None
+        },
+        target_minute,
+        target_date,
+        moments_schedule_key,
+        diary_schedule_key,
+        scheduler_owner_id,
+        enqueue_enabled,
+        moments,
+        diary,
+        enqueued,
+        failed,
+        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE,
     })
 }
 
@@ -7587,6 +8027,33 @@ mod tests {
     }
 
     #[test]
+    fn candidate_write_config_requires_assets_for_moments_diary_cron_scheduler_enqueue_once_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some("moments-custom"),
+                diary_queue_name: Some("diary-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("moments-diary-cron-scheduler-enqueue-once".to_string()),
+        )
+        .expect("moments/diary cron scheduler enqueue-once should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.moments_queue_name, "moments-custom");
+        assert_eq!(config.diary_queue_name, "diary-custom");
+    }
+
+    #[test]
     fn moments_diary_cron_scheduler_preview_requires_candidate_write_and_python_cron_disablement() {
         assert_eq!(
             moments_diary_cron_scheduler_skip_reason(
@@ -7617,6 +8084,56 @@ mod tests {
                 RuntimeMode::CandidateWrite,
                 Some("false"),
                 Some("0")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_enqueue_once_requires_candidate_write_python_cron_disablement_and_rust_gate()
+     {
+        assert_eq!(
+            moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::Shadow,
+                Some("false"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("true"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("python_moments_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                None,
+                Some("true")
+            ),
+            Some("python_diary_cron_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("false"),
+                None,
+            ),
+            Some("rust_moments_diary_cron_enqueue_not_enabled")
+        );
+        assert_eq!(
+            moments_diary_cron_scheduler_enqueue_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("0"),
+                Some("off"),
+                Some("yes"),
             ),
             None
         );
@@ -7661,6 +8178,137 @@ mod tests {
                 .preview_reliable_queue_enqueue_plans
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn moments_diary_cron_scheduler_enqueue_once_uses_configured_queue_names_without_io() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some("moments-custom"),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("diary-dl-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-0000000000a1").expect("valid user id");
+        let character_id =
+            Uuid::parse_str("00000000-0000-0000-0000-0000000000b1").expect("valid character id");
+
+        let moments_plan = build_moments_cron_schedule_plan(
+            [MomentsCronCandidate {
+                user_id,
+                character_id,
+                local_minute: "2026-05-14T20:30+08:00".to_string(),
+                trigger_kind: "scheduler_enqueue_once".to_string(),
+            }],
+            "2026-05-14T12:30Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("moments cron schedule plan should build");
+        let moments_dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(
+            &moments_plan,
+            crate::scheduler_lock::decide_scheduler_lease(
+                moments_plan.lease_request.clone(),
+                None,
+                1_500,
+            ),
+        )
+        .expect("acquired lease should build moments dispatch");
+        let moments_summary = build_moments_diary_enqueue_domain_summary_without_io(
+            &config,
+            moments_dispatch,
+            moments_plan.starts.len(),
+            1_500,
+        )
+        .expect("moments enqueue summary should build");
+
+        assert_eq!(moments_summary.worker_messages.len(), 1);
+        assert_eq!(moments_summary.reliable_queue_enqueue_plans.len(), 1);
+        assert_eq!(
+            moments_summary.worker_messages[0].queue_name,
+            crate::MOMENTS_WORKER_QUEUE_NAME
+        );
+        assert_eq!(
+            moments_summary.reliable_queue_enqueue_plans[0].queue_name,
+            "moments-custom"
+        );
+        let moments_names = build_moments_diary_configured_reliable_queue_names(
+            &config,
+            &moments_summary.worker_messages[0],
+        )
+        .expect("configured moments queue names should build");
+        assert_eq!(moments_names.ready_queue_name, "moments-custom");
+        assert_eq!(
+            moments_names.processing_queue_name,
+            "moments-custom-processing"
+        );
+        assert_eq!(
+            moments_names.processing_deadline_set_name,
+            "moments-custom-processing-deadline"
+        );
+        assert_eq!(moments_names.dead_letter_queue_name, "moments-dl-custom");
+
+        let diary_plan = build_diary_cron_schedule_plan(
+            [DiaryCronCandidate {
+                user_id,
+                character_id,
+                target_date: "2026-05-14".to_string(),
+            }],
+            "2026-05-14T12:30Z",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("diary cron schedule plan should build");
+        let diary_dispatch = build_moments_diary_cron_lease_gated_dispatch_plan(
+            &diary_plan,
+            crate::scheduler_lock::decide_scheduler_lease(
+                diary_plan.lease_request.clone(),
+                None,
+                1_500,
+            ),
+        )
+        .expect("acquired lease should build diary dispatch");
+        let diary_summary = build_moments_diary_enqueue_domain_summary_without_io(
+            &config,
+            diary_dispatch,
+            diary_plan.starts.len(),
+            1_500,
+        )
+        .expect("diary enqueue summary should build");
+
+        assert_eq!(
+            diary_summary.worker_messages[0].queue_name,
+            crate::DIARY_WORKER_QUEUE_NAME
+        );
+        assert_eq!(
+            diary_summary.reliable_queue_enqueue_plans[0].queue_name,
+            "diary-custom"
+        );
+        let diary_names = build_moments_diary_configured_reliable_queue_names(
+            &config,
+            &diary_summary.worker_messages[0],
+        )
+        .expect("configured diary queue names should build");
+        assert_eq!(diary_names.ready_queue_name, "diary-custom");
+        assert_eq!(diary_names.processing_queue_name, "diary-custom-processing");
+        assert_eq!(
+            diary_names.processing_deadline_set_name,
+            "diary-custom-processing-deadline"
+        );
+        assert_eq!(diary_names.dead_letter_queue_name, "diary-dl-custom");
     }
 
     #[test]

@@ -2548,7 +2548,15 @@ plus scheduler lease input and the lease-gated dispatch helper only allows
 candidate dispatch after an acquired scheduler lease decision; the candidate
 scheduler preview materializes Rust worker-message, worker-envelope,
 reliable-queue message, and reliable-queue enqueue command-shape previews
-without enqueueing workers, executing workers, or writing moments/diary records; the scheduler
+without enqueueing workers, executing workers, or writing moments/diary records;
+the gated enqueue-once role is candidate_write-only and requires explicit
+PYTHON_MOMENTS_CRON_ENABLED=false, PYTHON_DIARY_CRON_ENABLED=false, and
+RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true; it enqueues only lease-gated
+reliable-queue messages to the configured Rust moments/diary queues and does
+not execute workers, call LLMs, write AIMoment/AIDiaryEntry rows, prove Python
+worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler
+production state, transfer scheduler/runtime ownership, broaden /api, or retire
+Python; the scheduler
 owner-flip guard requires job-semantics approval, live scheduler uniqueness
 proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
 behavior, in-flight duplicate policy, and Python rollback target verification
@@ -2566,6 +2574,7 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
 - it records Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews only; it does **not** prove worker enqueue or execution
+- it records gated Rust reliable-queue enqueue-once for moments/diary cron; it does **not** prove worker execution, LLM calls, AIMoment/AIDiaryEntry row writes, Python worker or scheduler shutdown, no-dual-consumer/no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement
 - it records that `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` default on and can skip their Python cron tasks when explicitly disabled; it does **not** prove old-emitter shutdown
 - it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip their Python moments/diary workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove diary cron runtime migration to Rust

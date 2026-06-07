@@ -921,7 +921,16 @@ work:
    candidate dispatch after an acquired scheduler lease decision, and the
    candidate scheduler preview now also materializes Rust worker-message,
    worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing
-   workers, executing workers, or writing moments/diary records. The scheduler
+   workers, executing workers, or writing moments/diary records. The separate
+   `moments-diary-cron-scheduler-enqueue-once` role remains gated behind
+   `candidate_write` mode, explicit `PYTHON_MOMENTS_CRON_ENABLED=false`,
+   explicit `PYTHON_DIARY_CRON_ENABLED=false`, and explicit
+   `RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true`; it enqueues only
+   lease-gated reliable-queue messages to the configured Rust moments/diary
+   queues and does not execute workers, call LLMs, write
+   `AIMoment`/`AIDiaryEntry` rows, prove Python worker or scheduler shutdown,
+   prove no-dual-consumer/no-dual-scheduler production state, transfer
+   scheduler/runtime ownership, broaden `/api`, or retire Python. The scheduler
    owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
    cron domains that requires job-semantics approval, live scheduler uniqueness
    proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback

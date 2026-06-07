@@ -103,6 +103,18 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _source_between(content: str, start_marker: str, end_marker: str | None = None) -> str:
+    start = content.find(start_marker)
+    if start < 0:
+        return ""
+    if end_marker is None:
+        return content[start:]
+    end = content.find(end_marker, start + len(start_marker))
+    if end < 0:
+        return content[start:]
+    return content[start:end]
+
+
 def _numbered_item_containing(markdown: str, item_id: str, needle: str) -> str:
     lines = markdown.splitlines()
     marker = f"{item_id}."
@@ -300,6 +312,52 @@ def audit_moments_diary_cron_scheduler_preview_source(
 ) -> dict[str, bool]:
     candidate = _normalize(candidate_write_rs)
     main = _normalize(main_rs)
+    preview_dispatch_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "async fn build_moments_diary_cron_dispatch_plans(",
+            "\npub async fn run_moments_diary_cron_scheduler_preview(",
+        )
+        + _source_between(
+            candidate_write_rs,
+            "pub async fn run_moments_diary_cron_scheduler_preview(",
+            "\npub async fn run_moments_diary_cron_scheduler_enqueue_once(",
+        )
+    )
+    preview_queue_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "fn build_moments_diary_preview_worker_messages(",
+            "\nfn moments_diary_cron_scheduler_enqueue_once_skip_reason(",
+        )
+    )
+    preview_stop_line_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str =",
+            "\npub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str =",
+        )
+    )
+    enqueue_once_stop_line_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str =",
+            "\n#[derive(Debug, Clone, PartialEq, Eq, Serialize)]",
+        )
+    )
+    enqueue_once_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "fn moments_diary_cron_scheduler_enqueue_once_skip_reason(",
+            "\nasync fn build_moments_diary_cron_dispatch_plans(",
+        )
+        + _source_between(
+            candidate_write_rs,
+            "pub async fn run_moments_diary_cron_scheduler_enqueue_once(",
+            "\npub async fn run_memory_writeback_worker(",
+        )
+        + main_rs
+    )
     return {
         "preview_role_declares_candidate_write_and_python_cron_guards": _has_all(
             candidate,
@@ -317,7 +375,7 @@ def audit_moments_diary_cron_scheduler_preview_source(
             '"moments-diary-cron-scheduler-preview"',
         ),
         "preview_role_keeps_schedule_key_traceability": _has_all(
-            candidate,
+            preview_dispatch_source,
             "let moments_schedule_key = moments_cron_schedule_key(&target_minute);",
             "let diary_schedule_key = diary_cron_schedule_key(&target_minute);",
             "moments_schedule_key,",
@@ -329,37 +387,45 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "load_diary_cron_candidates(",
             "users.status = 'active' AND ai_characters.moment_enabled = TRUE",
             "users.status = 'active' AND ai_characters.diary_enabled = TRUE",
+        )
+        and _has_all(
+            preview_dispatch_source,
+            "load_moments_cron_candidates(",
+            "load_diary_cron_candidates(",
             "RedisSchedulerLeaseStore::new(&config.redis_url)",
             "acquire_or_suppress_duplicate(",
             "build_moments_diary_cron_lease_gated_dispatch_plan(",
-            "preview_starts",
+            "build_moments_diary_preview_domain_summary(",
             "scheduler_lease_not_acquired",
         )
-        and "enqueue_moments" not in candidate
-        and "enqueue_diary" not in candidate
-        and ".enqueue_ready(" not in candidate,
+        and "enqueue_moments" not in preview_dispatch_source
+        and "enqueue_diary" not in preview_dispatch_source
+        and ".enqueue_ready(" not in preview_dispatch_source,
         "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue": _has_all(
             candidate,
             "preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>",
-            "fn build_moments_diary_preview_worker_messages(",
             "preview_worker_envelopes: Vec<MomentsDiaryWorkerTaskEnvelope>",
-            "fn build_moments_diary_preview_worker_envelopes(",
             "preview_reliable_queue_messages: Vec<ReliableQueueMessage>",
-            "fn build_moments_diary_preview_reliable_queue_messages(",
             "preview_reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>",
+            "moments_diary_cron_scheduler_preview_materializes_worker_envelope_and_queue_previews_only",
+        )
+        and _has_all(
+            preview_queue_source,
+            "fn build_moments_diary_preview_worker_messages(",
+            "fn build_moments_diary_preview_worker_envelopes(",
+            "fn build_moments_diary_preview_reliable_queue_messages(",
             "fn build_moments_diary_preview_reliable_queue_enqueue_plans(",
             "build_moment_publish_worker_message_plan(",
             "build_diary_generation_worker_message_plan(",
             "build_moments_diary_worker_task_envelope(",
             "build_moments_diary_reliable_queue_message(",
             "build_moments_diary_reliable_queue_enqueue_plan(",
-            "moments_diary_cron_scheduler_preview_materializes_worker_envelope_and_queue_previews_only",
         )
-        and "enqueue_moments" not in candidate
-        and "enqueue_diary" not in candidate
-        and ".enqueue_ready(" not in candidate,
+        and "enqueue_moments" not in preview_queue_source
+        and "enqueue_diary" not in preview_queue_source
+        and ".enqueue_ready(" not in preview_queue_source,
         "preview_stop_line_keeps_nonclaims_explicit": _has_all(
-            candidate,
+            preview_stop_line_source,
             "Phase 2 candidate scheduler lane only",
             "returns lease-gated dispatch previews without enqueueing workers",
             "calling LLMs",
@@ -376,6 +442,56 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "moments/diary cron scheduler preview should run once",
         )
         and "scheduler-worker" not in main,
+        "enqueue_once_role_is_explicitly_gated_and_nonclaiming": _has_all(
+            candidate,
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str =",
+            "pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary",
+            "pub async fn run_moments_diary_cron_scheduler_enqueue_once(",
+            "fn moments_diary_cron_scheduler_enqueue_once_skip_reason(",
+        )
+        and _has_all(
+            enqueue_once_stop_line_source,
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED",
+            "candidate_write mode",
+            "enqueues lease-gated reliable-queue messages",
+            "without executing workers",
+            "calling LLMs",
+            "writing AIMoment/AIDiaryEntry rows",
+            "proving Python worker or scheduler shutdown",
+            "proving no-dual-consumer/no-dual-scheduler production state",
+            "transferring scheduler/runtime ownership",
+            "broadening /api",
+            "retiring Python",
+        )
+        and _has_all(
+            enqueue_once_source,
+            "env_flag_explicitly_enabled(",
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED",
+            "rust_moments_diary_cron_enqueue_not_enabled",
+            'Some("moments-diary-cron-scheduler-enqueue-once")',
+            "run_moments_diary_cron_scheduler_enqueue_once(&candidate_config)",
+            "moments/diary cron scheduler enqueue-once should run once",
+        ),
+        "enqueue_once_uses_reliable_queue_enqueue_only_after_gate": _has_all(
+            enqueue_once_source,
+            "fn build_moments_diary_configured_reliable_queue_names(",
+            "fn build_moments_diary_configured_reliable_queue_enqueue_plans(",
+            "fn build_moments_diary_enqueue_domain_summary_without_io(",
+            "async fn enqueue_moments_diary_domain_reliable_queue_messages(",
+            "build_moments_diary_reliable_queue_enqueue_plan(message, queue_message)",
+            "build_redis_reliable_queue_enqueue_plan(&names, queue_message)",
+            "config.moments_queue_name.clone()",
+            "config.diary_queue_name.clone()",
+            "store.enqueue_ready(queue_message).await",
+        )
+        and _has_all(
+            candidate,
+            "moments_diary_cron_scheduler_enqueue_once_requires_candidate_write_python_cron_disablement_and_rust_gate",
+            "moments_diary_cron_scheduler_enqueue_once_uses_configured_queue_names_without_io",
+        )
+        and candidate_write_rs.count(".enqueue_ready(") == 1,
     }
 
 
@@ -670,6 +786,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for Python moments publish/AI-reply and diary generation workers without proving worker shutdown",
             "the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision",
             "candidate scheduler preview now also materializes Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing workers, executing workers, or writing moments/diary records",
+            "The separate `moments-diary-cron-scheduler-enqueue-once` role remains gated behind `candidate_write` mode, explicit `PYTHON_MOMENTS_CRON_ENABLED=false`, explicit `PYTHON_DIARY_CRON_ENABLED=false`, and explicit `RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true`",
+            "it enqueues only lease-gated reliable-queue messages to the configured Rust moments/diary queues",
+            "does not execute workers, call LLMs, write `AIMoment`/`AIDiaryEntry` rows, prove Python worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler production state, transfer scheduler/runtime ownership, broaden `/api`, or retire Python",
             "The scheduler owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary cron domains that requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip; it is not production scheduler integration or scheduler handoff proof.",
         )
         and _has_all(
@@ -719,6 +838,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
             "candidate scheduler preview materializes Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing workers, executing workers, or writing moments/diary records",
+            "gated enqueue-once role is candidate_write-only and requires explicit PYTHON_MOMENTS_CRON_ENABLED=false, PYTHON_DIARY_CRON_ENABLED=false, and RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true",
+            "enqueues only lease-gated reliable-queue messages to the configured Rust moments/diary queues",
+            "does not execute workers, call LLMs, write AIMoment/AIDiaryEntry rows, prove Python worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler production state, transfer scheduler/runtime ownership, broaden /api, or retire Python",
             "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
             "PYTHON_MOMENTS_WORKER_ENABLED",
             "PYTHON_DIARY_WORKER_ENABLED",
@@ -729,6 +851,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership",
             "does **not** prove moments cron runtime migration to Rust",
             "it records Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews only; it does **not** prove worker enqueue or execution",
+            "it records gated Rust reliable-queue enqueue-once for moments/diary cron; it does **not** prove worker execution, LLM calls, AIMoment/AIDiaryEntry row writes, Python worker or scheduler shutdown, no-dual-consumer/no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement",
             "does **not** prove diary cron runtime migration to Rust",
             "does **not** prove diary generation handoff",
             "does **not** prove moments like/comment/generate ownership transfer",
@@ -917,7 +1040,7 @@ def build_summary(
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
             "diary/moments read-only registration, Rust moments/diary cron schedule "
-            "prep plan, candidate scheduler preview role, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
+            "prep plan, candidate scheduler preview and enqueue-once roles, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
             "diary/moments generation/write traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
@@ -925,16 +1048,28 @@ def build_summary(
             "old-emitter stop-writing control surfaces, and "
             "default-on Python moments/diary worker gates provide future "
             "stop-consuming control surfaces without proving worker shutdown, "
-            "and "
             "moments_diary_cron_schedule.rs can only materialize candidate "
             "dispatch inputs plus scheduler lease input, and the lease-gated "
             "dispatch helper only allows candidate dispatch after an acquired "
-            "scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews plus Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing workers, executing workers, or writing moments/diary records; the scheduler owner-flip guard requires "
+            "scheduler lease decision. The candidate preview role can read "
+            "candidate user/character pairs and acquire Rust scheduler leases "
+            "only when both Python cron gates are explicitly disabled, but it "
+            "returns previews plus Rust worker-message, worker-envelope, "
+            "reliable-queue message, and reliable-queue enqueue command-shape "
+            "previews without enqueueing workers, executing workers, or writing "
+            "moments/diary records. The enqueue-once role requires candidate_write "
+            "mode, explicit Python moments/diary cron disablement, and an explicit "
+            "Rust enqueue gate before enqueueing only lease-gated reliable-queue "
+            "messages to the configured Rust moments/diary queues; it does not "
+            "execute workers, call LLMs, write AIMoment/AIDiaryEntry rows, prove "
+            "Python worker or scheduler shutdown, prove no-dual-consumer/no-dual-scheduler "
+            "production state, transfer scheduler/runtime ownership, broaden /api, "
+            "or retire Python. The scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
             "verification before any serial scheduler owner flip; any Rust cron-runtime handoff remains out "
-            "of scope."
+            "of scope. "
             "The Rust moments/diary cron scheduler-preview summary now "
             "also carries explicit moments/diary schedule-key traceability so the "
             "lease keys are visible in emitted evidence instead of only being "

@@ -335,10 +335,28 @@ def test_moments_diary_cron_scheduler_preview_rejects_live_enqueue_call():
     )
 
     assert summary["checks"]["moments_diary_cron_scheduler_preview"][
-        "preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue"
+        "enqueue_once_uses_reliable_queue_enqueue_only_after_gate"
     ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
+def test_moments_diary_cron_scheduler_enqueue_once_missing_rust_gate_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "rust_moments_diary_cron_enqueue_not_enabled",
+            "rust_enqueue_gate_removed",
+            1,
+        ),
+    )
+
     assert summary["checks"]["moments_diary_cron_scheduler_preview"][
-        "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"
+        "enqueue_once_role_is_explicitly_gated_and_nonclaiming"
     ] is False
     assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
     assert summary["moments_diary_cron_current"][
@@ -847,8 +865,8 @@ def test_moments_diary_cron_scheduler_preview_overclaim_fails_audit():
     summary = _summary(
         module,
         candidate_write_rs=candidate_write.replace(
-            "calling LLMs",
-            "calling production workers",
+            "returns lease-gated dispatch previews without enqueueing workers",
+            "returns live worker enqueue proof",
             1,
         ),
     )
