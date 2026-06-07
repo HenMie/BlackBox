@@ -728,7 +728,7 @@ pub use public_route_family_contracts::{
     public_route_family_migration_contracts,
 };
 pub use reliable_queue::{
-    ReliableQueueAck, ReliableQueueBuildError, ReliableQueueDeadLetter,
+    ReliableQueueAck, ReliableQueueBuildError, ReliableQueueClaimError, ReliableQueueDeadLetter,
     ReliableQueueFailureDisposition, ReliableQueueLease, ReliableQueueMessage,
     acknowledge_reliable_queue_message, build_reliable_queue_message, claim_reliable_queue_message,
     handle_reliable_queue_failure, lease_is_expired,

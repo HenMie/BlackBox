@@ -1349,7 +1349,8 @@ mod tests {
             "moments-worker-1",
             1_700_000_000_100,
             30_000,
-        );
+        )
+        .expect("canonical processing key should claim");
 
         let inspection = inspect_moments_diary_reliable_queue_claim(&lease.message)
             .expect("claim inspection should materialize envelope");
@@ -1513,7 +1514,8 @@ mod tests {
             "moments-worker-ack",
             1_700_000_000_100,
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        )
+        .expect("canonical processing key should claim");
 
         let ack_plan =
             build_moments_diary_reliable_queue_ack_plan(&lease).expect("ack plan should build");
@@ -1554,7 +1556,8 @@ mod tests {
             "diary-worker-retry",
             1_700_000_001_000,
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        )
+        .expect("canonical processing key should claim");
 
         let failure_plan = build_moments_diary_reliable_queue_failure_plan(
             &lease,
@@ -1612,7 +1615,8 @@ mod tests {
             "moments-worker-dead-letter",
             1_700_000_001_000,
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        )
+        .expect("canonical processing key should claim");
 
         let failure_plan = build_moments_diary_reliable_queue_failure_plan(
             &lease,
@@ -1670,7 +1674,8 @@ mod tests {
             "moments-worker-bounded-dead-letter",
             1_700_000_001_000,
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        )
+        .expect("canonical processing key should claim");
         let long_error = "provider timeout ".repeat(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS);
 
         let failure_plan =
@@ -1722,24 +1727,27 @@ mod tests {
             MomentsDiaryWorkerContractError::ReliableQueueLeaseState
         );
 
-        let mut noncanonical_processing_key = crate::reliable_queue::claim_reliable_queue_message(
-            message.clone(),
-            " moments-worker-invalid ",
-            1_700_000_001_000,
-            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        let noncanonical_processing_key = crate::reliable_queue::ReliableQueueLease {
+            message: {
+                let mut claimed_message = message.clone();
+                claimed_message.attempts = claimed_message.attempts.saturating_add(1);
+                claimed_message
+            },
+            processing_key: " moments-worker-invalid ".to_string(),
+            leased_until_epoch_ms: 1_700_000_001_000 + MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        };
         assert_eq!(
             build_moments_diary_reliable_queue_ack_plan(&noncanonical_processing_key).unwrap_err(),
             MomentsDiaryWorkerContractError::ReliableQueueLeaseState
         );
-        noncanonical_processing_key.processing_key = "moments-worker-invalid".to_string();
 
         let mut wrong_domain = crate::reliable_queue::claim_reliable_queue_message(
             message,
             "moments-worker-invalid",
             1_700_000_001_000,
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        );
+        )
+        .expect("canonical processing key should claim");
         wrong_domain.message.domain = "memory_writeback_execute".to_string();
         assert_eq!(
             build_moments_diary_reliable_queue_failure_plan(

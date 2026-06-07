@@ -591,7 +591,8 @@ pub fn build_redis_reliable_queue_claim_plan(
         processing_key.to_string(),
         now_epoch_ms,
         visibility_timeout_ms,
-    );
+    )
+    .map_err(redis_error_for_reliable_queue_claim_error)?;
     Ok(RedisReliableQueueClaimPlan {
         source_queue_name: names.ready_queue_name.clone(),
         processing_queue_name: names.processing_queue_name.clone(),
@@ -817,6 +818,19 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
         return Err(RedisReliableQueueError::NonCanonicalProcessingKey);
     }
     Ok(())
+}
+
+fn redis_error_for_reliable_queue_claim_error(
+    error: crate::reliable_queue::ReliableQueueClaimError,
+) -> RedisReliableQueueError {
+    match error {
+        crate::reliable_queue::ReliableQueueClaimError::EmptyProcessingKey => {
+            RedisReliableQueueError::EmptyProcessingKey
+        }
+        crate::reliable_queue::ReliableQueueClaimError::NonCanonicalProcessingKey => {
+            RedisReliableQueueError::NonCanonicalProcessingKey
+        }
+    }
 }
 
 fn validate_expired_requeue_plan_matches_names(
@@ -1305,12 +1319,14 @@ mod tests {
             1000,
         )
         .expect("message should build");
-        let lease = claim_reliable_queue_message(message.clone(), "export-worker-1", 1000, 10_000);
+        let lease = claim_reliable_queue_message(message.clone(), "export-worker-1", 1000, 10_000)
+            .expect("canonical processing key should claim");
         let ack = build_redis_reliable_queue_ack(&lease);
 
         validate_ack_matches_lease(&lease, &ack).expect("ack should match");
 
-        let other = claim_reliable_queue_message(message, "export-worker-2", 1000, 10_000);
+        let other = claim_reliable_queue_message(message, "export-worker-2", 1000, 10_000)
+            .expect("canonical processing key should claim");
         assert!(matches!(
             validate_ack_matches_lease(&other, &ack),
             Err(RedisReliableQueueError::AckProcessingKeyMismatch)
@@ -1329,7 +1345,8 @@ mod tests {
         )
         .expect("message should build");
         let serialized = serde_json::to_string(&message).expect("message should serialize");
-        let lease = claim_reliable_queue_message(message, "export-worker-1", 1000, 10_000);
+        let lease = claim_reliable_queue_message(message, "export-worker-1", 1000, 10_000)
+            .expect("canonical processing key should claim");
 
         let reconstructed =
             serialized_processing_message_for_lease(&lease).expect("lease should reconstruct");
@@ -1349,7 +1366,8 @@ mod tests {
             1000,
         )
         .expect("message should build");
-        let lease = claim_reliable_queue_message(message, "maintenance-worker-1", 1000, 10_000);
+        let lease = claim_reliable_queue_message(message, "maintenance-worker-1", 1000, 10_000)
+            .expect("canonical processing key should claim");
 
         let retry =
             build_redis_reliable_queue_failure_plan(&names, lease, "transient", 2000, 5_000)
@@ -1365,6 +1383,7 @@ mod tests {
 
         let second_lease =
             claim_reliable_queue_message(retry_message, "maintenance-worker-1", 7000, 10_000);
+        let second_lease = second_lease.expect("canonical processing key should claim");
         let dead =
             build_redis_reliable_queue_failure_plan(&names, second_lease, "permanent", 8000, 5_000)
                 .expect("dead-letter plan should build");

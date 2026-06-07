@@ -56,6 +56,12 @@ pub enum ReliableQueueBuildError {
     InvalidMaxAttempts,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReliableQueueClaimError {
+    EmptyProcessingKey,
+    NonCanonicalProcessingKey,
+}
+
 pub fn build_reliable_queue_message(
     domain: impl Into<String>,
     task_name: impl Into<String>,
@@ -107,13 +113,21 @@ pub fn claim_reliable_queue_message(
     processing_key: impl Into<String>,
     now_epoch_ms: i64,
     visibility_timeout_ms: i64,
-) -> ReliableQueueLease {
-    message.attempts = message.attempts.saturating_add(1);
-    ReliableQueueLease {
-        message,
-        processing_key: processing_key.into(),
-        leased_until_epoch_ms: now_epoch_ms.saturating_add(visibility_timeout_ms.max(0)),
+) -> Result<ReliableQueueLease, ReliableQueueClaimError> {
+    let processing_key = processing_key.into();
+    if processing_key.trim().is_empty() {
+        return Err(ReliableQueueClaimError::EmptyProcessingKey);
     }
+    if processing_key != processing_key.trim() {
+        return Err(ReliableQueueClaimError::NonCanonicalProcessingKey);
+    }
+
+    message.attempts = message.attempts.saturating_add(1);
+    Ok(ReliableQueueLease {
+        message,
+        processing_key,
+        leased_until_epoch_ms: now_epoch_ms.saturating_add(visibility_timeout_ms.max(0)),
+    })
 }
 
 pub fn acknowledge_reliable_queue_message(lease: &ReliableQueueLease) -> ReliableQueueAck {
@@ -156,7 +170,7 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ReliableQueueBuildError, ReliableQueueFailureDisposition,
+        ReliableQueueBuildError, ReliableQueueClaimError, ReliableQueueFailureDisposition,
         acknowledge_reliable_queue_message, build_reliable_queue_message,
         claim_reliable_queue_message, handle_reliable_queue_failure, lease_is_expired,
     };
@@ -206,6 +220,7 @@ mod tests {
         .expect("message should build");
 
         let lease = claim_reliable_queue_message(message, "worker-1", 1500, 30_000);
+        let lease = lease.expect("canonical processing key should claim");
 
         assert_eq!(lease.message.attempts, 1);
         assert_eq!(lease.processing_key, "worker-1");
@@ -226,6 +241,7 @@ mod tests {
         )
         .expect("message should build");
         let lease = claim_reliable_queue_message(message, "export-worker", 1000, 10_000);
+        let lease = lease.expect("canonical processing key should claim");
         let ack = acknowledge_reliable_queue_message(&lease);
 
         assert_eq!(ack.message_id, lease.message.id);
@@ -244,6 +260,7 @@ mod tests {
         )
         .expect("message should build");
         let lease = claim_reliable_queue_message(message, "backup-worker", 2000, -30_000);
+        let lease = lease.expect("canonical processing key should claim");
 
         assert_eq!(lease.leased_until_epoch_ms, 2000);
         assert!(lease_is_expired(&lease, 2000));
@@ -274,6 +291,7 @@ mod tests {
         )
         .expect("message should build");
         let first_lease = claim_reliable_queue_message(message, "backup-worker", 1000, 10_000);
+        let first_lease = first_lease.expect("canonical processing key should claim");
 
         let retry = handle_reliable_queue_failure(first_lease, "transient", 2000, 5_000);
         let retry_message = match retry {
@@ -291,6 +309,7 @@ mod tests {
 
         let second_lease =
             claim_reliable_queue_message(retry_message, "backup-worker", 7000, 10_000);
+        let second_lease = second_lease.expect("canonical processing key should claim");
         let dead = handle_reliable_queue_failure(second_lease, "permanent", 8000, 5_000);
         match dead {
             ReliableQueueFailureDisposition::DeadLetter(dead) => {
@@ -302,5 +321,31 @@ mod tests {
                 panic!("second failure should dead-letter")
             }
         }
+    }
+
+    #[test]
+    fn reliable_queue_claim_requires_canonical_processing_key() {
+        let message = build_reliable_queue_message(
+            "memory_writeback_execute",
+            "rust.memory.writeback.execute",
+            "job:processing-key",
+            json!({"job_id":"processing-key"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+
+        assert_eq!(
+            claim_reliable_queue_message(message.clone(), "", 1500, 30_000).unwrap_err(),
+            ReliableQueueClaimError::EmptyProcessingKey
+        );
+        assert_eq!(
+            claim_reliable_queue_message(message.clone(), "   ", 1500, 30_000).unwrap_err(),
+            ReliableQueueClaimError::EmptyProcessingKey
+        );
+        assert_eq!(
+            claim_reliable_queue_message(message, " worker-1 ", 1500, 30_000).unwrap_err(),
+            ReliableQueueClaimError::NonCanonicalProcessingKey
+        );
     }
 }
