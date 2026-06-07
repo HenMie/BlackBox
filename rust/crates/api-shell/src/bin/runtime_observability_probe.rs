@@ -480,6 +480,18 @@ mod tests {
 
         assert_eq!(bundle.state.runtime_mode, "shadow");
         assert_eq!(bundle.state.write_owner, "python");
+        assert_eq!(bundle.state.owner_modes.route_owner_mode, "shadow");
+        assert_eq!(bundle.state.owner_modes.job_owner_mode, "python");
+        assert_eq!(
+            bundle.state.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(bundle.state.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            bundle.state.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(bundle.state.owner_modes.python_fallback_usage, "present");
         assert!(!bundle.state.production_config.rust_restore_executor_enabled);
         assert_eq!(
             bundle.state.production_config.auth_config.jwt_algorithm,
@@ -551,6 +563,18 @@ mod tests {
                 .contains(&"/api/v1/media".to_string())
         );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
+        assert_eq!(bundle.metrics.owner_modes.route_owner_mode, "shadow");
+        assert_eq!(bundle.metrics.owner_modes.job_owner_mode, "python");
+        assert_eq!(
+            bundle.metrics.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(bundle.metrics.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            bundle.metrics.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(bundle.metrics.owner_modes.python_fallback_usage, "present");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
             bundle
@@ -635,6 +659,18 @@ mod tests {
 
         assert_eq!(bundle.state.runtime_mode, "candidate_write");
         assert_eq!(bundle.state.write_owner, "hybrid");
+        assert_eq!(bundle.state.owner_modes.route_owner_mode, "candidate_write");
+        assert_eq!(bundle.state.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(
+            bundle.state.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(bundle.state.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            bundle.state.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(bundle.state.owner_modes.python_fallback_usage, "present");
         assert!(bundle.state.production_write_allowed);
         assert!(bundle.state.production_config.database_configured);
         assert!(bundle.state.production_config.redis_configured);
@@ -710,6 +746,21 @@ mod tests {
                 .contains(&"/api/v1/media".to_string())
         );
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
+        assert_eq!(
+            bundle.metrics.owner_modes.route_owner_mode,
+            "candidate_write"
+        );
+        assert_eq!(bundle.metrics.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(
+            bundle.metrics.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(bundle.metrics.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            bundle.metrics.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(bundle.metrics.owner_modes.python_fallback_usage, "present");
         let default_job_queue_names = default_runtime_job_queue_metric_names();
         assert_eq!(
             bundle
