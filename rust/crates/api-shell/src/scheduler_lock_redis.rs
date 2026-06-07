@@ -19,6 +19,8 @@ pub struct RedisSchedulerLockWrite {
 pub enum RedisSchedulerLockError {
     #[error("scheduler lock decision unexpectedly did not acquire without an existing observation")]
     UnexpectedDecision,
+    #[error("scheduler lock duplicate observation for {key} was inconsistent: {reason}")]
+    InconsistentDuplicateObservation { key: String, reason: &'static str },
     #[error(transparent)]
     Redis(#[from] redis::RedisError),
 }
@@ -68,11 +70,12 @@ impl RedisSchedulerLeaseStore {
                 .await,
         )?;
 
-        Ok(SchedulerLeaseDecision::DuplicateSuppressed {
-            lock_key: write.key,
-            current_owner_id: current_owner_id.unwrap_or_else(|| "unknown".to_string()),
-            expires_at_epoch_ms: now_epoch_ms.saturating_add(remaining_ttl_ms.max(0)),
-        })
+        build_redis_duplicate_suppressed_decision(
+            &write.key,
+            current_owner_id,
+            remaining_ttl_ms,
+            now_epoch_ms,
+        )
     }
 }
 
@@ -86,6 +89,34 @@ fn scheduler_lock_ttl_result(
     result: redis::RedisResult<i64>,
 ) -> Result<i64, RedisSchedulerLockError> {
     result.map_err(RedisSchedulerLockError::Redis)
+}
+
+fn build_redis_duplicate_suppressed_decision(
+    lock_key: &str,
+    current_owner_id: Option<String>,
+    remaining_ttl_ms: i64,
+    now_epoch_ms: i64,
+) -> Result<SchedulerLeaseDecision, RedisSchedulerLockError> {
+    let current_owner_id = current_owner_id
+        .filter(|owner_id| !owner_id.trim().is_empty())
+        .ok_or_else(
+            || RedisSchedulerLockError::InconsistentDuplicateObservation {
+                key: lock_key.to_string(),
+                reason: "missing_current_owner_after_set_nx_conflict",
+            },
+        )?;
+    if remaining_ttl_ms < 0 {
+        return Err(RedisSchedulerLockError::InconsistentDuplicateObservation {
+            key: lock_key.to_string(),
+            reason: "missing_or_non_expiring_ttl_after_set_nx_conflict",
+        });
+    }
+
+    Ok(SchedulerLeaseDecision::DuplicateSuppressed {
+        lock_key: lock_key.to_string(),
+        current_owner_id,
+        expires_at_epoch_ms: now_epoch_ms.saturating_add(remaining_ttl_ms),
+    })
 }
 
 pub fn build_redis_scheduler_lock_write(
@@ -107,8 +138,8 @@ pub fn build_redis_scheduler_lock_write(
 #[cfg(test)]
 mod tests {
     use super::{
-        RedisSchedulerLockError, build_redis_scheduler_lock_write, scheduler_lock_set_result,
-        scheduler_lock_ttl_result,
+        RedisSchedulerLockError, build_redis_duplicate_suppressed_decision,
+        build_redis_scheduler_lock_write, scheduler_lock_set_result, scheduler_lock_ttl_result,
     };
     use crate::scheduler_lock::{
         SchedulerLeaseDecision, build_scheduler_lease_request, decide_scheduler_lease,
@@ -178,5 +209,74 @@ mod tests {
 
         assert!(matches!(error, RedisSchedulerLockError::Redis(_)));
         assert_eq!(scheduler_lock_ttl_result(Ok(1_234)).unwrap(), 1_234);
+    }
+
+    #[test]
+    fn redis_scheduler_duplicate_observation_requires_current_owner() {
+        let error =
+            build_redis_duplicate_suppressed_decision("rust:scheduler-lock:test", None, 5_000, 100)
+                .unwrap_err();
+
+        assert!(matches!(
+            error,
+            RedisSchedulerLockError::InconsistentDuplicateObservation {
+                reason: "missing_current_owner_after_set_nx_conflict",
+                ..
+            }
+        ));
+
+        let blank_owner_error = build_redis_duplicate_suppressed_decision(
+            "rust:scheduler-lock:test",
+            Some(" ".to_string()),
+            5_000,
+            100,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            blank_owner_error,
+            RedisSchedulerLockError::InconsistentDuplicateObservation {
+                reason: "missing_current_owner_after_set_nx_conflict",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn redis_scheduler_duplicate_observation_requires_expiring_ttl() {
+        let error = build_redis_duplicate_suppressed_decision(
+            "rust:scheduler-lock:test",
+            Some("scheduler-a".to_string()),
+            -1,
+            100,
+        )
+        .unwrap_err();
+
+        assert!(matches!(
+            error,
+            RedisSchedulerLockError::InconsistentDuplicateObservation {
+                reason: "missing_or_non_expiring_ttl_after_set_nx_conflict",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn redis_scheduler_duplicate_observation_uses_observed_owner_and_ttl() {
+        let decision = build_redis_duplicate_suppressed_decision(
+            "rust:scheduler-lock:test",
+            Some("scheduler-a".to_string()),
+            5_000,
+            100,
+        )
+        .expect("active duplicate lock should produce duplicate suppression");
+
+        assert_eq!(
+            decision,
+            SchedulerLeaseDecision::DuplicateSuppressed {
+                lock_key: "rust:scheduler-lock:test".to_string(),
+                current_owner_id: "scheduler-a".to_string(),
+                expires_at_epoch_ms: 5_100,
+            }
+        );
     }
 }
