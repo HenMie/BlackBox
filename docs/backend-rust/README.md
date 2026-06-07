@@ -930,7 +930,17 @@ work:
    queues and does not execute workers, call LLMs, write
    `AIMoment`/`AIDiaryEntry` rows, prove Python worker or scheduler shutdown,
    prove no-dual-consumer/no-dual-scheduler production state, transfer
-   scheduler/runtime ownership, broaden `/api`, or retire Python. The scheduler
+   scheduler/runtime ownership, broaden `/api`, or retire Python. The separate
+   `moments-diary-worker-claim-once` role is also candidate_write-only and
+   requires explicit `PYTHON_MOMENTS_WORKER_ENABLED=false`, explicit
+   `PYTHON_DIARY_WORKER_ENABLED=false`, and explicit
+   `RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED=true`; it requeues expired
+   processing payloads and claims at most one ready payload per configured
+   Rust moments/diary reliable queue for claim-cycle inspection only, without
+   ack/retry/dead-letter, LLM calls, `AIMoment`/`AIMomentInteraction`/
+   `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
+   production proof, scheduler/runtime ownership transfer, broadening `/api`,
+   or Python retirement. The scheduler
    owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
    cron domains that requires job-semantics approval, live scheduler uniqueness
    proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback
@@ -1888,11 +1898,23 @@ work:
    plus reliable-queue message shapes, claim-inspection envelope validation,
    claim-result ack/retry/dead-letter plans, and claim-cycle expired-requeue inspection below any enqueue, worker
    execution, Redis claim/ack/retry/dead-letter mutation,
-   or LLM/DB mutation owner transfer, `.env.example` and
+   or LLM/DB mutation owner transfer. A separate `moments-diary-worker-claim-once`
+   role is Phase 2 candidate worker drill only: it is gated by candidate_write,
+   `PYTHON_MOMENTS_WORKER_ENABLED=false`, `PYTHON_DIARY_WORKER_ENABLED=false`,
+   and `RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED=true`, uses
+   `BLACKBOX_RUST_WORKER_OWNER_ID` plus
+   `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured
+   ready/processing/processing-deadline/dead-letter queues, requeues expired
+   processing payloads and claims at most one ready payload per moments/diary
+   lane for claim-cycle inspection summaries, and remains without
+   ack/retry/dead-letter, LLM calls, `AIMoment`/`AIMomentInteraction`/
+   `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
+   production proof, scheduler/runtime ownership transfer, broadening `/api`,
+   or Python retirement. `.env.example` and
    `.env.dev.example` expose the default `RUST_MOMENTS_QUEUE_NAME`,
    `RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME`, `RUST_DIARY_QUEUE_NAME`, and
-   `RUST_DIARY_DEAD_LETTER_QUEUE_NAME` contract queues for future runtime
-   wiring without adding a Rust moments/diary worker role, and
+   `RUST_DIARY_DEAD_LETTER_QUEUE_NAME` contract queues for runtime metrics and
+   claim-drill wiring, and
    `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now provides a default-on future stop-consuming control surface
    for the Python memory writeback and finalize workers,
    `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now provides a default-on future stop-consuming control surface

@@ -76,10 +76,12 @@ use crate::moments_diary_cron_schedule::{
     build_moments_cron_schedule_plan, build_moments_diary_cron_lease_gated_dispatch_plan,
 };
 use crate::moments_diary_worker_contracts::{
+    MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS, MomentsDiaryWorkerClaimCycleInspection,
     MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
     build_diary_generation_worker_message_plan, build_moment_publish_worker_message_plan,
     build_moments_diary_reliable_queue_enqueue_plan, build_moments_diary_reliable_queue_message,
     build_moments_diary_reliable_queue_names, build_moments_diary_worker_task_envelope,
+    inspect_moments_diary_reliable_queue_claim_cycle_for_domain,
 };
 use crate::reliable_queue::ReliableQueueMessage;
 use crate::reliable_queue_redis::{
@@ -689,6 +691,7 @@ pub struct BackupCronSchedulerOnceSummary {
 
 pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str = "Moments/diary cron scheduler preview is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled, reads candidate user/character pairs, acquires Rust scheduler leases, and returns lease-gated dispatch previews without enqueueing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python TaskIQ scheduler shutdown, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str = "Moments/diary cron scheduler enqueue-once is a Phase 2 candidate scheduler lane only: it runs only in candidate_write mode when PYTHON_MOMENTS_CRON_ENABLED and PYTHON_DIARY_CRON_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED is explicitly enabled, acquires Rust scheduler leases, and enqueues lease-gated reliable-queue messages to the Rust moments/diary worker queues without executing workers, calling LLMs, writing AIMoment/AIDiaryEntry rows, proving Python worker or scheduler shutdown, proving no-dual-consumer/no-dual-scheduler production state, transferring scheduler/runtime ownership, broadening /api, or retiring Python.";
+pub const MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE: &str = "Moments/diary worker claim-once is a Phase 2 candidate worker drill only: it runs only in candidate_write mode when PYTHON_MOMENTS_WORKER_ENABLED and PYTHON_DIARY_WORKER_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED is explicitly enabled, requeues expired processing payloads and claims at most one ready payload per configured Rust moments/diary reliable queue, then returns claim-cycle inspection summaries without ack/retry/dead-letter, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or retiring Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
@@ -760,6 +763,35 @@ pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary {
     pub moments: MomentsDiaryCronSchedulerEnqueueDomainSummary,
     pub diary: MomentsDiaryCronSchedulerEnqueueDomainSummary,
     pub enqueued: usize,
+    pub failed: usize,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryWorkerClaimOnceDomainSummary {
+    pub domain: &'static str,
+    pub status: String,
+    pub reason: Option<String>,
+    pub queue_names: RedisReliableQueueNames,
+    pub worker_owner_id: String,
+    pub max_expired_requeues: usize,
+    pub expired_requeued: usize,
+    pub claimed: bool,
+    pub inspection: Option<MomentsDiaryWorkerClaimCycleInspection>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MomentsDiaryWorkerClaimOnceSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub worker_owner_id: String,
+    pub claim_enabled: bool,
+    pub max_expired_requeues: usize,
+    pub moments: MomentsDiaryWorkerClaimOnceDomainSummary,
+    pub diary: MomentsDiaryWorkerClaimOnceDomainSummary,
+    pub expired_requeued: usize,
+    pub claimed: usize,
     pub failed: usize,
     pub stop_line: &'static str,
 }
@@ -902,6 +934,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "backup-cron-scheduler-once"
                     | "moments-diary-cron-scheduler-preview"
                     | "moments-diary-cron-scheduler-enqueue-once"
+                    | "moments-diary-worker-claim-once"
                     | "restore-worker"
                     | "maintenance-worker"
             )
@@ -7467,6 +7500,300 @@ pub async fn run_moments_diary_cron_scheduler_enqueue_once(
     })
 }
 
+fn moments_diary_worker_claim_once_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_moments_worker_enabled: Option<&str>,
+    python_diary_worker_enabled: Option<&str>,
+    rust_claim_once_enabled: Option<&str>,
+) -> Option<&'static str> {
+    if !matches!(runtime_mode, RuntimeMode::CandidateWrite) {
+        return Some("runtime_mode_not_candidate_write");
+    }
+    if !env_flag_explicitly_disabled(python_moments_worker_enabled) {
+        return Some("python_moments_worker_not_disabled");
+    }
+    if !env_flag_explicitly_disabled(python_diary_worker_enabled) {
+        return Some("python_diary_worker_not_disabled");
+    }
+    if !env_flag_explicitly_enabled(rust_claim_once_enabled) {
+        return Some("rust_moments_diary_worker_claim_once_not_enabled");
+    }
+    None
+}
+
+fn moments_diary_worker_claim_once_owner_id() -> String {
+    std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "blackbox-rust-moments-diary-worker-claim-once".to_string())
+}
+
+fn moments_diary_worker_max_expired_requeues() -> usize {
+    std::env::var("RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(1)
+}
+
+fn build_moments_diary_configured_reliable_queue_names_for_domain(
+    config: &CandidateWriteConfig,
+    domain: &str,
+) -> Result<RedisReliableQueueNames, CandidateWriteError> {
+    let (ready_queue_name, dead_letter_queue_name) = match domain {
+        crate::MOMENTS_WORKER_DOMAIN => (
+            config.moments_queue_name.clone(),
+            config.moments_dead_letter_queue_name.clone(),
+        ),
+        crate::DIARY_GENERATION_WORKER_DOMAIN => (
+            config.diary_queue_name.clone(),
+            config.diary_dead_letter_queue_name.clone(),
+        ),
+        domain => {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected moments/diary worker claim domain: {domain}"
+            )));
+        }
+    };
+    Ok(RedisReliableQueueNames {
+        processing_queue_name: format!("{ready_queue_name}-processing"),
+        processing_deadline_set_name: format!("{ready_queue_name}-processing-deadline"),
+        ready_queue_name,
+        dead_letter_queue_name,
+    })
+}
+
+fn skipped_moments_diary_worker_claim_once_domain_summary(
+    domain: &'static str,
+    reason: &'static str,
+    queue_names: RedisReliableQueueNames,
+    worker_owner_id: &str,
+    max_expired_requeues: usize,
+) -> MomentsDiaryWorkerClaimOnceDomainSummary {
+    MomentsDiaryWorkerClaimOnceDomainSummary {
+        domain,
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        queue_names,
+        worker_owner_id: worker_owner_id.to_string(),
+        max_expired_requeues,
+        expired_requeued: 0,
+        claimed: false,
+        inspection: None,
+        error: None,
+    }
+}
+
+fn skipped_moments_diary_worker_claim_once_summary(
+    reason: &'static str,
+    worker_owner_id: String,
+    claim_enabled: bool,
+    max_expired_requeues: usize,
+    moments_queue_names: RedisReliableQueueNames,
+    diary_queue_names: RedisReliableQueueNames,
+) -> MomentsDiaryWorkerClaimOnceSummary {
+    MomentsDiaryWorkerClaimOnceSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        worker_owner_id: worker_owner_id.clone(),
+        claim_enabled,
+        max_expired_requeues,
+        moments: skipped_moments_diary_worker_claim_once_domain_summary(
+            crate::MOMENTS_WORKER_DOMAIN,
+            reason,
+            moments_queue_names,
+            &worker_owner_id,
+            max_expired_requeues,
+        ),
+        diary: skipped_moments_diary_worker_claim_once_domain_summary(
+            crate::DIARY_GENERATION_WORKER_DOMAIN,
+            reason,
+            diary_queue_names,
+            &worker_owner_id,
+            max_expired_requeues,
+        ),
+        expired_requeued: 0,
+        claimed: 0,
+        failed: 0,
+        stop_line: MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE,
+    }
+}
+
+async fn claim_moments_diary_worker_domain_once(
+    config: &CandidateWriteConfig,
+    domain: &'static str,
+    queue_names: RedisReliableQueueNames,
+    worker_owner_id: &str,
+    max_expired_requeues: usize,
+) -> MomentsDiaryWorkerClaimOnceDomainSummary {
+    let store = match RedisReliableQueueStore::new(&config.redis_url, queue_names.clone()) {
+        Ok(store) => store,
+        Err(error) => {
+            return MomentsDiaryWorkerClaimOnceDomainSummary {
+                domain,
+                status: "error".to_string(),
+                reason: Some("reliable_queue_store_error".to_string()),
+                queue_names,
+                worker_owner_id: worker_owner_id.to_string(),
+                max_expired_requeues,
+                expired_requeued: 0,
+                claimed: false,
+                inspection: None,
+                error: Some(error.to_string()),
+            };
+        }
+    };
+    let now_epoch_ms = Utc::now().timestamp_millis();
+    let cycle = match store
+        .claim_next_after_requeueing_expired_without_invalid_dead_letter(
+            worker_owner_id,
+            now_epoch_ms,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            max_expired_requeues,
+        )
+        .await
+    {
+        Ok(cycle) => cycle,
+        Err(error) => {
+            return MomentsDiaryWorkerClaimOnceDomainSummary {
+                domain,
+                status: "error".to_string(),
+                reason: Some("reliable_queue_claim_cycle_error".to_string()),
+                queue_names,
+                worker_owner_id: worker_owner_id.to_string(),
+                max_expired_requeues,
+                expired_requeued: 0,
+                claimed: false,
+                inspection: None,
+                error: Some(error.to_string()),
+            };
+        }
+    };
+    let inspection =
+        match inspect_moments_diary_reliable_queue_claim_cycle_for_domain(domain, &cycle) {
+            Ok(inspection) => inspection,
+            Err(error) => {
+                return MomentsDiaryWorkerClaimOnceDomainSummary {
+                    domain,
+                    status: "error".to_string(),
+                    reason: Some("claim_cycle_inspection_error".to_string()),
+                    queue_names,
+                    worker_owner_id: worker_owner_id.to_string(),
+                    max_expired_requeues,
+                    expired_requeued: 0,
+                    claimed: false,
+                    inspection: None,
+                    error: Some(format!("{error:?}")),
+                };
+            }
+        };
+    let expired_requeued = inspection.expired_requeues.len();
+    let claimed = inspection.claim.is_some();
+    let status = if claimed {
+        "claimed"
+    } else if expired_requeued > 0 {
+        "requeued_expired"
+    } else {
+        "idle"
+    };
+    MomentsDiaryWorkerClaimOnceDomainSummary {
+        domain,
+        status: status.to_string(),
+        reason: None,
+        queue_names,
+        worker_owner_id: worker_owner_id.to_string(),
+        max_expired_requeues,
+        expired_requeued,
+        claimed,
+        inspection: Some(inspection),
+        error: None,
+    }
+}
+
+pub async fn run_moments_diary_worker_claim_once(
+    config: &CandidateWriteConfig,
+) -> Result<MomentsDiaryWorkerClaimOnceSummary, CandidateWriteError> {
+    let worker_owner_id = moments_diary_worker_claim_once_owner_id();
+    let max_expired_requeues = moments_diary_worker_max_expired_requeues();
+    let moments_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
+        config,
+        crate::MOMENTS_WORKER_DOMAIN,
+    )?;
+    let diary_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
+        config,
+        crate::DIARY_GENERATION_WORKER_DOMAIN,
+    )?;
+    let claim_enabled = env_flag_explicitly_enabled(
+        std::env::var("RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED")
+            .ok()
+            .as_deref(),
+    );
+    if let Some(reason) = moments_diary_worker_claim_once_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_MOMENTS_WORKER_ENABLED")
+            .ok()
+            .as_deref(),
+        std::env::var("PYTHON_DIARY_WORKER_ENABLED").ok().as_deref(),
+        std::env::var("RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED")
+            .ok()
+            .as_deref(),
+    ) {
+        return Ok(skipped_moments_diary_worker_claim_once_summary(
+            reason,
+            worker_owner_id,
+            claim_enabled,
+            max_expired_requeues,
+            moments_queue_names,
+            diary_queue_names,
+        ));
+    }
+
+    let moments = claim_moments_diary_worker_domain_once(
+        config,
+        crate::MOMENTS_WORKER_DOMAIN,
+        moments_queue_names,
+        &worker_owner_id,
+        max_expired_requeues,
+    )
+    .await;
+    let diary = claim_moments_diary_worker_domain_once(
+        config,
+        crate::DIARY_GENERATION_WORKER_DOMAIN,
+        diary_queue_names,
+        &worker_owner_id,
+        max_expired_requeues,
+    )
+    .await;
+    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
+    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
+    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
+    let status = if failed > 0 {
+        "partial_error"
+    } else if claimed > 0 {
+        "claimed"
+    } else if expired_requeued > 0 {
+        "requeued_expired"
+    } else {
+        "idle"
+    };
+    Ok(MomentsDiaryWorkerClaimOnceSummary {
+        status: status.to_string(),
+        reason: if failed > 0 {
+            Some("claim_cycle_error".to_string())
+        } else {
+            None
+        },
+        worker_owner_id,
+        claim_enabled,
+        max_expired_requeues,
+        moments,
+        diary,
+        expired_requeued,
+        claimed,
+        failed,
+        stop_line: MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE,
+    })
+}
+
 pub async fn run_memory_writeback_worker(
     config: &CandidateWriteConfig,
 ) -> Result<(), CandidateWriteError> {
@@ -8054,6 +8381,37 @@ mod tests {
     }
 
     #[test]
+    fn candidate_write_config_requires_assets_for_moments_diary_worker_claim_once_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some("moments-custom"),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("diary-dl-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("moments-diary-worker-claim-once".to_string()),
+        )
+        .expect("moments/diary worker claim-once should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.moments_queue_name, "moments-custom");
+        assert_eq!(config.moments_dead_letter_queue_name, "moments-dl-custom");
+        assert_eq!(config.diary_queue_name, "diary-custom");
+        assert_eq!(config.diary_dead_letter_queue_name, "diary-dl-custom");
+    }
+
+    #[test]
     fn moments_diary_cron_scheduler_preview_requires_candidate_write_and_python_cron_disablement() {
         assert_eq!(
             moments_diary_cron_scheduler_skip_reason(
@@ -8137,6 +8495,124 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn moments_diary_worker_claim_once_requires_candidate_write_python_workers_disabled_and_rust_gate()
+     {
+        assert_eq!(
+            moments_diary_worker_claim_once_skip_reason(
+                RuntimeMode::Shadow,
+                Some("false"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            moments_diary_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("true"),
+                Some("false"),
+                Some("true")
+            ),
+            Some("python_moments_worker_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                None,
+                Some("true")
+            ),
+            Some("python_diary_worker_not_disabled")
+        );
+        assert_eq!(
+            moments_diary_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("false"),
+                None,
+            ),
+            Some("rust_moments_diary_worker_claim_once_not_enabled")
+        );
+        assert_eq!(
+            moments_diary_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("0"),
+                Some("off"),
+                Some("yes"),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn moments_diary_worker_claim_once_uses_configured_queue_names_without_worker_execution() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some("moments-custom"),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("diary-dl-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        let moments_names = build_moments_diary_configured_reliable_queue_names_for_domain(
+            &config,
+            crate::MOMENTS_WORKER_DOMAIN,
+        )
+        .expect("configured moments queue names should build");
+        let diary_names = build_moments_diary_configured_reliable_queue_names_for_domain(
+            &config,
+            crate::DIARY_GENERATION_WORKER_DOMAIN,
+        )
+        .expect("configured diary queue names should build");
+
+        assert_eq!(moments_names.ready_queue_name, "moments-custom");
+        assert_eq!(
+            moments_names.processing_queue_name,
+            "moments-custom-processing"
+        );
+        assert_eq!(
+            moments_names.processing_deadline_set_name,
+            "moments-custom-processing-deadline"
+        );
+        assert_eq!(moments_names.dead_letter_queue_name, "moments-dl-custom");
+        assert_eq!(diary_names.ready_queue_name, "diary-custom");
+        assert_eq!(diary_names.processing_queue_name, "diary-custom-processing");
+        assert_eq!(
+            diary_names.processing_deadline_set_name,
+            "diary-custom-processing-deadline"
+        );
+        assert_eq!(diary_names.dead_letter_queue_name, "diary-dl-custom");
+
+        let summary = skipped_moments_diary_worker_claim_once_summary(
+            "rust_moments_diary_worker_claim_once_not_enabled",
+            "worker-a".to_string(),
+            false,
+            1,
+            moments_names,
+            diary_names,
+        );
+        assert_eq!(summary.status, "skipped");
+        assert_eq!(summary.worker_owner_id, "worker-a");
+        assert_eq!(summary.max_expired_requeues, 1);
+        assert!(!summary.claim_enabled);
+        assert_eq!(summary.moments.status, "skipped");
+        assert_eq!(summary.diary.status, "skipped");
+        assert!(summary.stop_line.contains("without ack/retry/dead-letter"));
+        assert!(summary.stop_line.contains("LLM calls"));
+        assert!(summary.stop_line.contains("Python worker shutdown proof"));
     }
 
     #[test]

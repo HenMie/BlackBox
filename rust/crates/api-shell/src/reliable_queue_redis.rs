@@ -231,6 +231,37 @@ impl RedisReliableQueueStore {
         now_epoch_ms: i64,
         visibility_timeout_ms: i64,
     ) -> Result<Option<RedisReliableQueueClaimPlan>, RedisReliableQueueError> {
+        self.claim_next_with_invalid_dead_letter_policy(
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+            true,
+        )
+        .await
+    }
+
+    pub async fn claim_next_without_invalid_dead_letter(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+    ) -> Result<Option<RedisReliableQueueClaimPlan>, RedisReliableQueueError> {
+        self.claim_next_with_invalid_dead_letter_policy(
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+            false,
+        )
+        .await
+    }
+
+    async fn claim_next_with_invalid_dead_letter_policy(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+        dead_letter_invalid_processing_payload: bool,
+    ) -> Result<Option<RedisReliableQueueClaimPlan>, RedisReliableQueueError> {
         validate_processing_key(processing_key)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let payload: Option<String> = redis::Script::new(CLAIM_AVAILABLE_MESSAGE_SCRIPT)
@@ -253,6 +284,9 @@ impl RedisReliableQueueStore {
         ) {
             Ok(plan) => plan,
             Err(RedisReliableQueueError::Serde(error)) => {
+                if !dead_letter_invalid_processing_payload {
+                    return Err(RedisReliableQueueError::Serde(error));
+                }
                 let invalid_lease = RedisReliableQueueInvalidProcessingLease {
                     serialized_processing_payload: serialized_message,
                     error: format!(
@@ -275,12 +309,52 @@ impl RedisReliableQueueStore {
         visibility_timeout_ms: i64,
         max_expired_requeues: usize,
     ) -> Result<RedisReliableQueueClaimCyclePlan, RedisReliableQueueError> {
+        self.claim_next_after_requeueing_expired_with_invalid_dead_letter_policy(
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+            max_expired_requeues,
+            true,
+        )
+        .await
+    }
+
+    pub async fn claim_next_after_requeueing_expired_without_invalid_dead_letter(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+        max_expired_requeues: usize,
+    ) -> Result<RedisReliableQueueClaimCyclePlan, RedisReliableQueueError> {
+        self.claim_next_after_requeueing_expired_with_invalid_dead_letter_policy(
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+            max_expired_requeues,
+            false,
+        )
+        .await
+    }
+
+    async fn claim_next_after_requeueing_expired_with_invalid_dead_letter_policy(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+        max_expired_requeues: usize,
+        dead_letter_invalid_processing_payload: bool,
+    ) -> Result<RedisReliableQueueClaimCyclePlan, RedisReliableQueueError> {
         validate_processing_key(processing_key)?;
         let expired_requeue_batch = self
             .requeue_expired_processing_payloads(now_epoch_ms, max_expired_requeues)
             .await?;
         let claim = self
-            .claim_next(processing_key, now_epoch_ms, visibility_timeout_ms)
+            .claim_next_with_invalid_dead_letter_policy(
+                processing_key,
+                now_epoch_ms,
+                visibility_timeout_ms,
+                dead_letter_invalid_processing_payload,
+            )
             .await?;
         build_redis_reliable_queue_claim_cycle_plan(
             &self.names,

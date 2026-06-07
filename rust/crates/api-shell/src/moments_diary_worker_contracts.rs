@@ -442,10 +442,23 @@ pub fn build_moments_diary_reliable_queue_failure_plan(
 pub fn inspect_moments_diary_reliable_queue_claim_cycle(
     cycle: &RedisReliableQueueClaimCyclePlan,
 ) -> Result<MomentsDiaryWorkerClaimCycleInspection, MomentsDiaryWorkerContractError> {
+    let domain = moments_diary_domain_for_queue_lanes(
+        &cycle.expired_requeue_batch.ready_queue_name,
+        &cycle.expired_requeue_batch.processing_queue_name,
+        &cycle.expired_requeue_batch.processing_deadline_set_name,
+    )?;
+    inspect_moments_diary_reliable_queue_claim_cycle_for_domain(domain, cycle)
+}
+
+pub fn inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+    domain: &str,
+    cycle: &RedisReliableQueueClaimCyclePlan,
+) -> Result<MomentsDiaryWorkerClaimCycleInspection, MomentsDiaryWorkerContractError> {
+    validate_moments_diary_domain(domain)?;
     if cycle.processing_key.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
     }
-    let domain = moments_diary_domain_for_queue_lanes(
+    validate_moments_diary_queue_lanes(
         &cycle.expired_requeue_batch.ready_queue_name,
         &cycle.expired_requeue_batch.processing_queue_name,
         &cycle.expired_requeue_batch.processing_deadline_set_name,
@@ -463,6 +476,9 @@ pub fn inspect_moments_diary_reliable_queue_claim_cycle(
         .map(|requeued| {
             inspect_moments_diary_expired_requeue(
                 domain,
+                &cycle.expired_requeue_batch.ready_queue_name,
+                &cycle.expired_requeue_batch.processing_queue_name,
+                &cycle.expired_requeue_batch.processing_deadline_set_name,
                 cycle.expired_requeue_batch.requeued_at_epoch_ms,
                 requeued,
             )
@@ -702,44 +718,68 @@ fn serialized_moments_diary_processing_message_for_lease(
         .map_err(|_| MomentsDiaryWorkerContractError::PayloadSerialization)
 }
 
+fn validate_moments_diary_domain(domain: &str) -> Result<(), MomentsDiaryWorkerContractError> {
+    match domain {
+        MOMENTS_WORKER_DOMAIN | DIARY_GENERATION_WORKER_DOMAIN => Ok(()),
+        _ => Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan),
+    }
+}
+
+fn validate_moments_diary_queue_lanes(
+    ready_queue_name: &str,
+    processing_queue_name: &str,
+    processing_deadline_set_name: &str,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    if ready_queue_name.trim().is_empty()
+        || processing_queue_name.trim().is_empty()
+        || processing_deadline_set_name.trim().is_empty()
+    {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
+    }
+    if processing_queue_name != format!("{ready_queue_name}-processing")
+        || processing_deadline_set_name != format!("{ready_queue_name}-processing-deadline")
+    {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
+    }
+    Ok(())
+}
+
 fn moments_diary_domain_for_queue_lanes(
     ready_queue_name: &str,
     processing_queue_name: &str,
     processing_deadline_set_name: &str,
 ) -> Result<&'static str, MomentsDiaryWorkerContractError> {
-    match (
+    validate_moments_diary_queue_lanes(
         ready_queue_name,
         processing_queue_name,
         processing_deadline_set_name,
-    ) {
-        (
-            MOMENTS_WORKER_QUEUE_NAME,
-            "rust-moments-worker-processing",
-            "rust-moments-worker-processing-deadline",
-        ) => Ok(MOMENTS_WORKER_DOMAIN),
-        (
-            DIARY_WORKER_QUEUE_NAME,
-            "rust-diary-worker-processing",
-            "rust-diary-worker-processing-deadline",
-        ) => Ok(DIARY_GENERATION_WORKER_DOMAIN),
+    )?;
+    match ready_queue_name {
+        MOMENTS_WORKER_QUEUE_NAME => Ok(MOMENTS_WORKER_DOMAIN),
+        DIARY_WORKER_QUEUE_NAME => Ok(DIARY_GENERATION_WORKER_DOMAIN),
         _ => Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan),
     }
 }
 
 fn inspect_moments_diary_expired_requeue(
     expected_domain: &str,
+    expected_ready_queue_name: &str,
+    expected_processing_queue_name: &str,
+    expected_processing_deadline_set_name: &str,
     expected_requeued_at_epoch_ms: i64,
     requeued: &RedisReliableQueueExpiredRequeuePlan,
 ) -> Result<MomentsDiaryWorkerExpiredRequeueInspection, MomentsDiaryWorkerContractError> {
-    let domain = moments_diary_domain_for_queue_lanes(
-        &requeued.ready_queue_name,
-        &requeued.processing_queue_name,
-        &requeued.processing_deadline_set_name,
+    validate_moments_diary_domain(expected_domain)?;
+    validate_moments_diary_queue_lanes(
+        expected_ready_queue_name,
+        expected_processing_queue_name,
+        expected_processing_deadline_set_name,
     )?;
-    if domain != expected_domain {
-        return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
-    }
-    if requeued.requeued_at_epoch_ms != expected_requeued_at_epoch_ms {
+    if requeued.ready_queue_name != expected_ready_queue_name
+        || requeued.processing_queue_name != expected_processing_queue_name
+        || requeued.processing_deadline_set_name != expected_processing_deadline_set_name
+        || requeued.requeued_at_epoch_ms != expected_requeued_at_epoch_ms
+    {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
     }
     let message: ReliableQueueMessage = serde_json::from_str(&requeued.serialized_message)
@@ -781,6 +821,7 @@ mod tests {
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
         build_moments_diary_worker_task_envelope, inspect_moments_diary_reliable_queue_claim,
         inspect_moments_diary_reliable_queue_claim_cycle,
+        inspect_moments_diary_reliable_queue_claim_cycle_for_domain,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
@@ -788,8 +829,8 @@ mod tests {
     use crate::reliable_queue_redis::{
         RedisReliableQueueClaimCyclePlan, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueExpiredRequeuePlan, RedisReliableQueueFailurePlan,
-        build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
-        build_redis_reliable_queue_expired_requeue_plan,
+        RedisReliableQueueNames, build_redis_reliable_queue_claim_cycle_plan,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_expired_requeue_plan,
     };
 
     const USER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000001");
@@ -1348,6 +1389,185 @@ mod tests {
         assert!(inspection.expired_requeues.is_empty());
         assert!(inspection.claim.is_none());
         assert_eq!(inspection.ready_queue_name, DIARY_WORKER_QUEUE_NAME);
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_accepts_configured_moments_and_diary_lanes() {
+        let moments_plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let moments_names = RedisReliableQueueNames {
+            ready_queue_name: "moments-custom".to_string(),
+            processing_queue_name: "moments-custom-processing".to_string(),
+            processing_deadline_set_name: "moments-custom-processing-deadline".to_string(),
+            dead_letter_queue_name: "moments-custom-dead-letter".to_string(),
+        };
+        let moments_message =
+            build_moments_diary_reliable_queue_message(&moments_plan, 1_700_000_000_000)
+                .expect("moments message should build");
+        let moments_claim = build_redis_reliable_queue_claim_plan(
+            &moments_names,
+            serde_json::to_string(&moments_message).expect("moments message should serialize"),
+            "moments-diary-worker-claim-once",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        )
+        .expect("custom moments claim should build");
+        let moments_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &moments_names,
+            "moments-diary-worker-claim-once",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            1,
+            Vec::new(),
+            Some(moments_claim),
+        )
+        .expect("custom moments claim cycle should build");
+
+        let moments_inspection = inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+            MOMENTS_WORKER_DOMAIN,
+            &moments_cycle,
+        )
+        .expect("custom moments lane should inspect with explicit domain");
+
+        assert_eq!(moments_inspection.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(moments_inspection.ready_queue_name, "moments-custom");
+        assert_eq!(
+            moments_inspection.processing_queue_name,
+            "moments-custom-processing"
+        );
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle(&moments_cycle).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+
+        let diary_plan =
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+                .expect("diary plan");
+        let diary_names = RedisReliableQueueNames {
+            ready_queue_name: "diary-custom".to_string(),
+            processing_queue_name: "diary-custom-processing".to_string(),
+            processing_deadline_set_name: "diary-custom-processing-deadline".to_string(),
+            dead_letter_queue_name: "diary-custom-dead-letter".to_string(),
+        };
+        let diary_message =
+            build_moments_diary_reliable_queue_message(&diary_plan, 1_700_000_000_000)
+                .expect("diary message should build");
+        let diary_expired = build_redis_reliable_queue_expired_requeue_plan(
+            &diary_names,
+            serde_json::to_string(&diary_message).expect("diary message should serialize"),
+            1_700_000_010_000,
+        )
+        .expect("custom diary expired requeue should build");
+        let diary_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &diary_names,
+            "moments-diary-worker-claim-once",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            1,
+            vec![diary_expired],
+            None,
+        )
+        .expect("custom diary claim cycle should build");
+
+        let diary_inspection = inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+            DIARY_GENERATION_WORKER_DOMAIN,
+            &diary_cycle,
+        )
+        .expect("custom diary lane should inspect with explicit domain");
+
+        assert_eq!(diary_inspection.domain, DIARY_GENERATION_WORKER_DOMAIN);
+        assert_eq!(diary_inspection.ready_queue_name, "diary-custom");
+        assert_eq!(diary_inspection.expired_requeues.len(), 1);
+        assert!(diary_inspection.claim.is_none());
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_for_domain_rejects_invalid_domain() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let names = build_moments_diary_reliable_queue_names(&plan).expect("moments names");
+        let cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "moments-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("claim cycle should build");
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+                "unknown_moments_diary_domain",
+                &cycle,
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_for_domain_rejects_mismatched_configured_requeue_lane()
+    {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let names = RedisReliableQueueNames {
+            ready_queue_name: "moments-custom".to_string(),
+            processing_queue_name: "moments-custom-processing".to_string(),
+            processing_deadline_set_name: "moments-custom-processing-deadline".to_string(),
+            dead_letter_queue_name: "moments-custom-dead-letter".to_string(),
+        };
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("message should build");
+        let mut expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            1_700_000_010_000,
+        )
+        .expect("expired requeue should build");
+        expired.ready_queue_name = "moments-other".to_string();
+        expired.processing_queue_name = "moments-other-processing".to_string();
+        expired.processing_deadline_set_name = "moments-other-processing-deadline".to_string();
+        let cycle = RedisReliableQueueClaimCyclePlan {
+            processing_key: "moments-diary-worker-claim-once".to_string(),
+            claimed_at_epoch_ms: 1_700_000_010_000,
+            visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            max_expired_requeues: 1,
+            expired_requeue_batch: RedisReliableQueueExpiredRequeueBatch {
+                processing_queue_name: names.processing_queue_name,
+                ready_queue_name: names.ready_queue_name,
+                processing_deadline_set_name: names.processing_deadline_set_name,
+                max_messages: 1,
+                requeued_at_epoch_ms: 1_700_000_010_000,
+                requeued_messages: vec![expired],
+            },
+            claim: None,
+        };
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+                MOMENTS_WORKER_DOMAIN,
+                &cycle,
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
     }
 
     #[test]
