@@ -697,6 +697,7 @@ pub const MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE: &str = "Moments/diary worke
 pub const MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE: &str = "Moments/diary worker dispose-once is a Phase 2 candidate worker disposition drill only: it runs only in candidate_write mode when PYTHON_MOMENTS_WORKER_ENABLED and PYTHON_DIARY_WORKER_ENABLED are explicitly disabled and RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED is explicitly enabled, requeues expired processing payloads, claims at most one ready payload per configured Rust moments/diary reliable queue, then records a deterministic execution-unavailable failure to exercise retry/dead-letter mutation without success ack, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, vectorization, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or retiring Python.";
 pub const MOMENTS_DIARY_WORKER_DISPOSE_ONCE_FAILURE: &str =
     "rust moments/diary worker execution unavailable in dispose-once drill";
+pub const MAINTENANCE_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_STOP_LINE: &str = "Maintenance error-log cleanup worker claim-once is a Phase 2 candidate worker drill only: it runs only in candidate_write mode when PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is explicitly disabled and RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED is explicitly enabled, requeues expired processing payloads and claims at most one ready Rust maintenance error-log cleanup envelope for inspection without executing SQL deletes, ack/retry/dead-letter mutation, Python worker shutdown proof, no-dual-consumer production proof, broad admin ownership, scheduler ownership transfer, broad /api cutover, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
@@ -830,6 +831,49 @@ pub struct MomentsDiaryWorkerClaimOnceSummary {
     pub expired_requeued: usize,
     pub claimed: usize,
     pub failed: usize,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaintenanceErrorLogCleanupWorkerClaimedTask {
+    pub task_id: Uuid,
+    pub task_name: String,
+    pub idempotency_key: String,
+    pub retention_days: i32,
+    pub requested_at_epoch_seconds: i64,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub ready_queue_name: String,
+    pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub dead_letter_queue_name: String,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaintenanceErrorLogCleanupWorkerInvalidClaim {
+    pub error: String,
+    pub task_name: Option<String>,
+    pub ready_queue_name: String,
+    pub processing_queue_name: String,
+    pub processing_deadline_set_name: String,
+    pub dead_letter_queue_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+    pub status: String,
+    pub reason: Option<String>,
+    pub queue_names: RedisReliableQueueNames,
+    pub worker_owner_id: String,
+    pub claim_enabled: bool,
+    pub max_expired_requeues: usize,
+    pub expired_requeued: usize,
+    pub claimed: bool,
+    pub invalid_claimed: bool,
+    pub task: Option<MaintenanceErrorLogCleanupWorkerClaimedTask>,
+    pub invalid: Option<MaintenanceErrorLogCleanupWorkerInvalidClaim>,
+    pub error: Option<String>,
     pub stop_line: &'static str,
 }
 
@@ -1029,6 +1073,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
                     | "moments-diary-worker-dispose-once"
                     | "restore-worker"
                     | "maintenance-worker"
+                    | "maintenance-error-log-cleanup-worker-claim-once"
             )
         )
 }
@@ -4534,6 +4579,48 @@ impl RedisErrorLogCleanupWorkerQueue {
         ))
     }
 
+    async fn try_dequeue_error_log_cleanup(
+        &self,
+    ) -> Result<Option<ErrorLogCleanupWorkerDequeue>, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let payload: Option<String> = redis::cmd("RPOPLPUSH")
+            .arg(&self.queue_name)
+            .arg(&self.processing_queue_name)
+            .query_async(&mut conn)
+            .await?;
+        let Some(payload) = payload else {
+            return Ok(None);
+        };
+        let deadline_epoch_ms =
+            error_log_cleanup_processing_deadline_epoch_ms(Utc::now().timestamp_millis());
+        let _: i64 = conn
+            .zadd(
+                &self.processing_deadline_set_name,
+                &payload,
+                deadline_epoch_ms,
+            )
+            .await?;
+        let envelope = match parse_error_log_cleanup_task_envelope_full(&payload) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                return Ok(Some(ErrorLogCleanupWorkerDequeue::Invalid(
+                    InvalidErrorLogCleanupWorkerLease {
+                        serialized_processing_payload: payload,
+                        error: format!(
+                            "error-log cleanup payload failed validation after processing claim: {error:?}"
+                        ),
+                    },
+                )));
+            }
+        };
+        Ok(Some(ErrorLogCleanupWorkerDequeue::Lease(
+            ErrorLogCleanupWorkerLease {
+                envelope,
+                serialized_processing_payload: payload,
+            },
+        )))
+    }
+
     async fn requeue_one_expired_error_log_cleanup_processing_payload(
         &self,
     ) -> Result<Option<String>, CandidateWriteError> {
@@ -6563,6 +6650,285 @@ pub async fn execute_error_log_cleanup_runtime(
         .await?
         .rows_affected();
     Ok(materialize_error_log_cleanup_result(deleted))
+}
+
+fn maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+    runtime_mode: RuntimeMode,
+    python_error_log_cleanup_worker_enabled: Option<&str>,
+    rust_claim_once_enabled: Option<&str>,
+) -> Option<&'static str> {
+    if !matches!(runtime_mode, RuntimeMode::CandidateWrite) {
+        return Some("runtime_mode_not_candidate_write");
+    }
+    if !env_flag_explicitly_disabled(python_error_log_cleanup_worker_enabled) {
+        return Some("python_error_log_cleanup_worker_not_disabled");
+    }
+    if !env_flag_explicitly_enabled(rust_claim_once_enabled) {
+        return Some("rust_error_log_cleanup_worker_claim_once_not_enabled");
+    }
+    None
+}
+
+fn maintenance_error_log_cleanup_worker_claim_once_owner_id() -> String {
+    std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| {
+            "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once".to_string()
+        })
+}
+
+fn maintenance_error_log_cleanup_worker_max_expired_requeues() -> usize {
+    std::env::var("RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(1)
+}
+
+#[cfg(test)]
+fn error_log_cleanup_worker_queue_names(
+    queue_name: impl Into<String>,
+    dead_letter_queue_name: impl Into<String>,
+) -> RedisReliableQueueNames {
+    let ready_queue_name = queue_name.into();
+    RedisReliableQueueNames {
+        processing_queue_name: format!("{ready_queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
+        processing_deadline_set_name: format!(
+            "{ready_queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
+        ),
+        ready_queue_name,
+        dead_letter_queue_name: dead_letter_queue_name.into(),
+    }
+}
+
+fn error_log_cleanup_worker_queue_names_from_queue(
+    queue: &RedisErrorLogCleanupWorkerQueue,
+) -> RedisReliableQueueNames {
+    RedisReliableQueueNames {
+        ready_queue_name: queue.queue_name.clone(),
+        processing_queue_name: queue.processing_queue_name.clone(),
+        processing_deadline_set_name: queue.processing_deadline_set_name.clone(),
+        dead_letter_queue_name: queue.dead_letter_queue_name.clone(),
+    }
+}
+
+fn maintenance_error_log_cleanup_worker_claimed_task(
+    lease: &ErrorLogCleanupWorkerLease,
+    queue_names: &RedisReliableQueueNames,
+) -> MaintenanceErrorLogCleanupWorkerClaimedTask {
+    MaintenanceErrorLogCleanupWorkerClaimedTask {
+        task_id: lease.envelope.task_id,
+        task_name: lease.envelope.task_name.clone(),
+        idempotency_key: format!(
+            "maintenance_error_log_cleanup:{}:{}",
+            lease.envelope.kwargs.retention_days, lease.envelope.kwargs.requested_at_epoch_seconds
+        ),
+        retention_days: lease.envelope.kwargs.retention_days,
+        requested_at_epoch_seconds: lease.envelope.kwargs.requested_at_epoch_seconds,
+        attempts: lease.envelope.attempts,
+        max_attempts: lease.envelope.max_attempts,
+        ready_queue_name: queue_names.ready_queue_name.clone(),
+        processing_queue_name: queue_names.processing_queue_name.clone(),
+        processing_deadline_set_name: queue_names.processing_deadline_set_name.clone(),
+        dead_letter_queue_name: queue_names.dead_letter_queue_name.clone(),
+        stop_line: MAINTENANCE_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_STOP_LINE,
+    }
+}
+
+fn maintenance_error_log_cleanup_worker_invalid_claim(
+    lease: &InvalidErrorLogCleanupWorkerLease,
+    queue_names: &RedisReliableQueueNames,
+) -> MaintenanceErrorLogCleanupWorkerInvalidClaim {
+    let task_name = serde_json::from_str::<Value>(&lease.serialized_processing_payload)
+        .ok()
+        .and_then(|payload| {
+            payload
+                .get("task_name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    MaintenanceErrorLogCleanupWorkerInvalidClaim {
+        error: lease.error.clone(),
+        task_name,
+        ready_queue_name: queue_names.ready_queue_name.clone(),
+        processing_queue_name: queue_names.processing_queue_name.clone(),
+        processing_deadline_set_name: queue_names.processing_deadline_set_name.clone(),
+        dead_letter_queue_name: queue_names.dead_letter_queue_name.clone(),
+    }
+}
+
+fn skipped_maintenance_error_log_cleanup_worker_claim_once_summary(
+    reason: &'static str,
+    queue_names: RedisReliableQueueNames,
+    worker_owner_id: String,
+    claim_enabled: bool,
+    max_expired_requeues: usize,
+) -> MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+    MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+        status: "skipped".to_string(),
+        reason: Some(reason.to_string()),
+        queue_names,
+        worker_owner_id,
+        claim_enabled,
+        max_expired_requeues,
+        expired_requeued: 0,
+        claimed: false,
+        invalid_claimed: false,
+        task: None,
+        invalid: None,
+        error: None,
+        stop_line: MAINTENANCE_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_STOP_LINE,
+    }
+}
+
+fn error_maintenance_error_log_cleanup_worker_claim_once_summary(
+    reason: &'static str,
+    error: CandidateWriteError,
+    queue_names: RedisReliableQueueNames,
+    worker_owner_id: String,
+    claim_enabled: bool,
+    max_expired_requeues: usize,
+    expired_requeued: usize,
+) -> MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+    MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+        status: "error".to_string(),
+        reason: Some(reason.to_string()),
+        queue_names,
+        worker_owner_id,
+        claim_enabled,
+        max_expired_requeues,
+        expired_requeued,
+        claimed: false,
+        invalid_claimed: false,
+        task: None,
+        invalid: None,
+        error: Some(error.to_string()),
+        stop_line: MAINTENANCE_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_STOP_LINE,
+    }
+}
+
+pub async fn run_maintenance_error_log_cleanup_worker_claim_once(
+    config: &CandidateWriteConfig,
+) -> Result<MaintenanceErrorLogCleanupWorkerClaimOnceSummary, CandidateWriteError> {
+    let worker_owner_id = maintenance_error_log_cleanup_worker_claim_once_owner_id();
+    let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues();
+    let queue = RedisErrorLogCleanupWorkerQueue::new(
+        &config.redis_url,
+        config.error_log_cleanup_queue_name.clone(),
+        config.error_log_cleanup_dead_letter_queue_name.clone(),
+    )?;
+    let queue_names = error_log_cleanup_worker_queue_names_from_queue(&queue);
+    let claim_enabled = env_flag_explicitly_enabled(
+        std::env::var("RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED")
+            .ok()
+            .as_deref(),
+    );
+    if let Some(reason) = maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+        config.runtime_mode,
+        std::env::var("PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED")
+            .ok()
+            .as_deref(),
+        std::env::var("RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED")
+            .ok()
+            .as_deref(),
+    ) {
+        return Ok(
+            skipped_maintenance_error_log_cleanup_worker_claim_once_summary(
+                reason,
+                queue_names,
+                worker_owner_id,
+                claim_enabled,
+                max_expired_requeues,
+            ),
+        );
+    }
+
+    let mut expired_requeued = 0;
+    for _ in 0..max_expired_requeues {
+        match queue
+            .requeue_one_expired_error_log_cleanup_processing_payload()
+            .await
+        {
+            Ok(Some(_)) => expired_requeued += 1,
+            Ok(None) => break,
+            Err(error) => {
+                return Ok(
+                    error_maintenance_error_log_cleanup_worker_claim_once_summary(
+                        "expired_processing_requeue_error",
+                        error,
+                        queue_names,
+                        worker_owner_id,
+                        claim_enabled,
+                        max_expired_requeues,
+                        expired_requeued,
+                    ),
+                );
+            }
+        }
+    }
+
+    let claim = match queue.try_dequeue_error_log_cleanup().await {
+        Ok(claim) => claim,
+        Err(error) => {
+            return Ok(
+                error_maintenance_error_log_cleanup_worker_claim_once_summary(
+                    "claim_cycle_error",
+                    error,
+                    queue_names,
+                    worker_owner_id,
+                    claim_enabled,
+                    max_expired_requeues,
+                    expired_requeued,
+                ),
+            );
+        }
+    };
+    let (status, reason, claimed, invalid_claimed, task, invalid) = match claim {
+        Some(ErrorLogCleanupWorkerDequeue::Lease(lease)) => (
+            "claimed",
+            None,
+            true,
+            false,
+            Some(maintenance_error_log_cleanup_worker_claimed_task(
+                &lease,
+                &queue_names,
+            )),
+            None,
+        ),
+        Some(ErrorLogCleanupWorkerDequeue::Invalid(lease)) => (
+            "invalid_claimed",
+            Some("invalid_processing_payload_claimed".to_string()),
+            false,
+            true,
+            None,
+            Some(maintenance_error_log_cleanup_worker_invalid_claim(
+                &lease,
+                &queue_names,
+            )),
+        ),
+        None => {
+            if expired_requeued > 0 {
+                ("requeued_expired", None, false, false, None, None)
+            } else {
+                ("idle", None, false, false, None, None)
+            }
+        }
+    };
+    Ok(MaintenanceErrorLogCleanupWorkerClaimOnceSummary {
+        status: status.to_string(),
+        reason,
+        queue_names,
+        worker_owner_id,
+        claim_enabled,
+        max_expired_requeues,
+        expired_requeued,
+        claimed,
+        invalid_claimed,
+        task,
+        invalid,
+        error: None,
+        stop_line: MAINTENANCE_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_STOP_LINE,
+    })
 }
 
 pub fn build_live_candidate_write_service(
@@ -8947,6 +9313,194 @@ mod tests {
         assert_eq!(
             config.error_log_cleanup_queue_name,
             ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+    }
+
+    #[test]
+    fn candidate_write_config_includes_error_log_cleanup_queue_for_claim_once_role() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("shadow"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(
+            &api_config,
+            Some("maintenance-error-log-cleanup-worker-claim-once".to_string()),
+        )
+        .expect("maintenance worker claim-once should require runtime assets");
+
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(
+            config.error_log_cleanup_queue_name,
+            ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_claim_once_gate_requires_explicit_handoff_inputs() {
+        assert_eq!(
+            maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+                RuntimeMode::Shadow,
+                Some("false"),
+                Some("true"),
+            ),
+            Some("runtime_mode_not_candidate_write")
+        );
+        assert_eq!(
+            maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("true"),
+                Some("true"),
+            ),
+            Some("python_error_log_cleanup_worker_not_disabled")
+        );
+        assert_eq!(
+            maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("false"),
+            ),
+            Some("rust_error_log_cleanup_worker_claim_once_not_enabled")
+        );
+        assert_eq!(
+            maintenance_error_log_cleanup_worker_claim_once_skip_reason(
+                RuntimeMode::CandidateWrite,
+                Some("false"),
+                Some("true"),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_claim_once_skipped_summary_keeps_nonclaims() {
+        let queue_names = error_log_cleanup_worker_queue_names(
+            ERROR_LOG_CLEANUP_QUEUE_NAME,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
+        );
+
+        let summary = skipped_maintenance_error_log_cleanup_worker_claim_once_summary(
+            "python_error_log_cleanup_worker_not_disabled",
+            queue_names,
+            "test-maintenance-worker".to_string(),
+            true,
+            2,
+        );
+
+        assert_eq!(summary.status, "skipped");
+        assert_eq!(
+            summary.reason.as_deref(),
+            Some("python_error_log_cleanup_worker_not_disabled")
+        );
+        assert_eq!(
+            summary.queue_names.ready_queue_name,
+            ERROR_LOG_CLEANUP_QUEUE_NAME
+        );
+        assert_eq!(
+            summary.queue_names.processing_queue_name,
+            "rust-maintenance-error-log-cleanup-processing"
+        );
+        assert_eq!(
+            summary.queue_names.processing_deadline_set_name,
+            "rust-maintenance-error-log-cleanup-processing-deadline"
+        );
+        assert_eq!(
+            summary.queue_names.dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
+        assert_eq!(summary.worker_owner_id, "test-maintenance-worker");
+        assert!(summary.claim_enabled);
+        assert_eq!(summary.max_expired_requeues, 2);
+        assert!(!summary.claimed);
+        assert!(!summary.invalid_claimed);
+        assert!(summary.task.is_none());
+        assert!(summary.invalid.is_none());
+        assert!(summary.error.is_none());
+        assert!(summary.stop_line.contains("without executing SQL deletes"));
+        assert!(summary.stop_line.contains("Python worker shutdown proof"));
+        assert!(summary.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_claim_once_claimed_task_is_inspection_only() {
+        let queue_names = error_log_cleanup_worker_queue_names(
+            ERROR_LOG_CLEANUP_QUEUE_NAME,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
+        );
+        let envelope = build_error_log_cleanup_task_envelope(45, 1_700_000_000)
+            .expect("error-log cleanup envelope should build");
+        let serialized_processing_payload =
+            serde_json::to_string(&envelope).expect("envelope should serialize");
+        let lease = ErrorLogCleanupWorkerLease {
+            envelope: envelope.clone(),
+            serialized_processing_payload,
+        };
+
+        let task = maintenance_error_log_cleanup_worker_claimed_task(&lease, &queue_names);
+
+        assert_eq!(task.task_id, envelope.task_id);
+        assert_eq!(task.task_name, crate::ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME);
+        assert_eq!(
+            task.idempotency_key,
+            "maintenance_error_log_cleanup:45:1700000000"
+        );
+        assert_eq!(task.retention_days, 45);
+        assert_eq!(task.requested_at_epoch_seconds, 1_700_000_000);
+        assert_eq!(task.attempts, 0);
+        assert_eq!(task.max_attempts, crate::ERROR_LOG_CLEANUP_MAX_ATTEMPTS);
+        assert_eq!(task.ready_queue_name, ERROR_LOG_CLEANUP_QUEUE_NAME);
+        assert_eq!(
+            task.processing_queue_name,
+            "rust-maintenance-error-log-cleanup-processing"
+        );
+        assert_eq!(
+            task.processing_deadline_set_name,
+            "rust-maintenance-error-log-cleanup-processing-deadline"
+        );
+        assert_eq!(
+            task.dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
+        );
+        assert!(task.stop_line.contains("ack/retry/dead-letter mutation"));
+        assert!(task.stop_line.contains("broad /api cutover"));
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_claim_once_invalid_claim_reports_task_name() {
+        let queue_names = error_log_cleanup_worker_queue_names(
+            ERROR_LOG_CLEANUP_QUEUE_NAME,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
+        );
+        let lease = InvalidErrorLogCleanupWorkerLease {
+            serialized_processing_payload: json!({
+                "task_name": "rust.maintenance.cleanup.unexpected",
+            })
+            .to_string(),
+            error: "unexpected task name".to_string(),
+        };
+
+        let invalid = maintenance_error_log_cleanup_worker_invalid_claim(&lease, &queue_names);
+
+        assert_eq!(invalid.error, "unexpected task name");
+        assert_eq!(
+            invalid.task_name.as_deref(),
+            Some("rust.maintenance.cleanup.unexpected")
+        );
+        assert_eq!(invalid.ready_queue_name, ERROR_LOG_CLEANUP_QUEUE_NAME);
+        assert_eq!(
+            invalid.dead_letter_queue_name,
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME
         );
     }
 

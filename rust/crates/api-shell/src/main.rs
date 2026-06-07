@@ -3,7 +3,8 @@ use std::net::SocketAddr;
 use axum::serve;
 use blackbox_api_shell::{
     ApiShellConfig, CandidateWriteConfig, build_app_state_from_config, build_router,
-    run_backup_cron_scheduler_once, run_backup_worker, run_export_worker, run_maintenance_worker,
+    run_backup_cron_scheduler_once, run_backup_worker, run_export_worker,
+    run_maintenance_error_log_cleanup_worker_claim_once, run_maintenance_worker,
     run_memory_rebuild_worker, run_memory_writeback_worker,
     run_moments_diary_cron_scheduler_duplicate_probe,
     run_moments_diary_cron_scheduler_enqueue_once, run_moments_diary_cron_scheduler_preview,
@@ -125,6 +126,19 @@ async fn main() {
         run_maintenance_worker(&candidate_config)
             .await
             .expect("maintenance worker should start");
+        return;
+    }
+    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref()
+        == Some("maintenance-error-log-cleanup-worker-claim-once")
+    {
+        let summary = run_maintenance_error_log_cleanup_worker_claim_once(&candidate_config)
+            .await
+            .expect("maintenance error-log cleanup worker claim-once should run once");
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&summary)
+                .expect("maintenance error-log cleanup worker claim-once summary should serialize")
+        );
         return;
     }
     let app_state = build_app_state_from_config(&candidate_config)
