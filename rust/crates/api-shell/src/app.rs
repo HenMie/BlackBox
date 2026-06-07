@@ -14241,6 +14241,7 @@ mod tests {
                 "rust_processing_deadline_depth": 1,
                 "rust_dead_letter_queue_name": "",
                 "rust_dead_letter_queue_depth_observed": false,
+                "expired_processing_requeue_evidence": "",
                 "python_taskiq_queue_name": "",
                 "python_cleanup_task_depth": 1,
                 "python_cleanup_task_filter_evidence": ""

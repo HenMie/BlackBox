@@ -5,7 +5,7 @@ use crate::{
     evaluate_worker_owner_flip_guard,
 };
 
-pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
+pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth plus expired-processing requeue / claim-cycle evidence, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorLogCleanupQueueDrainObservation {
@@ -17,6 +17,7 @@ pub struct ErrorLogCleanupQueueDrainObservation {
     pub rust_processing_deadline_depth: u64,
     pub rust_dead_letter_queue_name: String,
     pub rust_dead_letter_queue_depth_observed: bool,
+    pub expired_processing_requeue_evidence: String,
     pub python_taskiq_queue_name: String,
     pub python_cleanup_task_depth: u64,
     pub python_cleanup_task_filter_evidence: String,
@@ -110,6 +111,7 @@ fn queue_drain_observed(observation: &ErrorLogCleanupQueueDrainObservation) -> b
         && has_evidence(&observation.rust_processing_queue_name)
         && has_evidence(&observation.rust_processing_deadline_set_name)
         && has_evidence(&observation.rust_dead_letter_queue_name)
+        && has_evidence(&observation.expired_processing_requeue_evidence)
         && has_evidence(&observation.python_taskiq_queue_name)
         && has_evidence(&observation.python_cleanup_task_filter_evidence)
         && observation.rust_ready_queue_depth == 0
@@ -163,6 +165,9 @@ mod tests {
                 rust_dead_letter_queue_name: "rust-maintenance-error-log-cleanup-dead-letter"
                     .to_string(),
                 rust_dead_letter_queue_depth_observed: true,
+                expired_processing_requeue_evidence:
+                    "claim-cycle summary recorded cleanup expired processing requeue before drain"
+                        .to_string(),
                 python_taskiq_queue_name: "taskiq".to_string(),
                 python_cleanup_task_depth: 0,
                 python_cleanup_task_filter_evidence:
@@ -259,6 +264,33 @@ mod tests {
     }
 
     #[test]
+    fn error_log_cleanup_handoff_blocks_missing_expired_processing_requeue_evidence() {
+        let mut input = ready_input();
+        input
+            .queue_drain_observation
+            .expired_processing_requeue_evidence
+            .clear();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .iter()
+                .all(|evidence| *evidence != "Python old-consumer shutdown proof is missing")
+        );
+    }
+
+    #[test]
     fn error_log_cleanup_handoff_allows_only_complete_domain_evidence() {
         let decision = evaluate_error_log_cleanup_handoff_evidence(ready_input());
 
@@ -304,6 +336,10 @@ mod tests {
         );
         assert!(ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("queue-drain observation"));
         assert!(ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("processing-deadline depth"));
+        assert!(
+            ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("expired-processing requeue")
+        );
+        assert!(ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("claim-cycle evidence"));
         assert!(
             ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-consumer observation")
         );
