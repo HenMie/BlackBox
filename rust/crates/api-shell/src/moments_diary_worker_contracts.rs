@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::reliable_queue::{
     ReliableQueueBuildError, ReliableQueueMessage, build_reliable_queue_message,
 };
+use crate::reliable_queue_redis::RedisReliableQueueNames;
 
 pub const MOMENTS_WORKER_DOMAIN: &str = "moments_publish_ai_reply";
 pub const DIARY_GENERATION_WORKER_DOMAIN: &str = "diary_generation";
@@ -216,6 +217,18 @@ pub fn build_moments_diary_worker_task_envelope(
     })
 }
 
+pub fn build_moments_diary_reliable_queue_names(
+    plan: &MomentsDiaryWorkerRuntimeMessagePlan,
+) -> Result<RedisReliableQueueNames, MomentsDiaryWorkerContractError> {
+    validate_plan_payload_matches_task_name(plan)?;
+    Ok(RedisReliableQueueNames {
+        ready_queue_name: plan.queue_name.to_string(),
+        processing_queue_name: format!("{}-processing", plan.queue_name),
+        processing_deadline_set_name: format!("{}-processing-deadline", plan.queue_name),
+        dead_letter_queue_name: plan.dead_letter_queue_name.to_string(),
+    })
+}
+
 pub fn build_moments_diary_reliable_queue_message(
     plan: &MomentsDiaryWorkerRuntimeMessagePlan,
     now_epoch_ms: i64,
@@ -352,7 +365,7 @@ mod tests {
         MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
         build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
         build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_message,
-        build_moments_diary_worker_task_envelope,
+        build_moments_diary_reliable_queue_names, build_moments_diary_worker_task_envelope,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
@@ -480,6 +493,53 @@ mod tests {
         assert_eq!(
             message.payload,
             serde_json::to_value(&plan.payload).expect("payload should serialize")
+        );
+    }
+
+    #[test]
+    fn reliable_queue_names_preserve_worker_ready_processing_deadline_and_dead_letter_lanes() {
+        let moments_plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let moments_names =
+            build_moments_diary_reliable_queue_names(&moments_plan).expect("moments names");
+
+        assert_eq!(moments_names.ready_queue_name, MOMENTS_WORKER_QUEUE_NAME);
+        assert_eq!(
+            moments_names.processing_queue_name,
+            "rust-moments-worker-processing"
+        );
+        assert_eq!(
+            moments_names.processing_deadline_set_name,
+            "rust-moments-worker-processing-deadline"
+        );
+        assert_eq!(
+            moments_names.dead_letter_queue_name,
+            MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME
+        );
+
+        let diary_plan =
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+                .expect("diary plan");
+        let diary_names =
+            build_moments_diary_reliable_queue_names(&diary_plan).expect("diary names");
+
+        assert_eq!(diary_names.ready_queue_name, DIARY_WORKER_QUEUE_NAME);
+        assert_eq!(
+            diary_names.processing_queue_name,
+            "rust-diary-worker-processing"
+        );
+        assert_eq!(
+            diary_names.processing_deadline_set_name,
+            "rust-diary-worker-processing-deadline"
+        );
+        assert_eq!(
+            diary_names.dead_letter_queue_name,
+            "rust-diary-worker-dead-letter"
         );
     }
 
