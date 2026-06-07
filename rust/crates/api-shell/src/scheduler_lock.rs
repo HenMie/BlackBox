@@ -47,7 +47,9 @@ pub enum SchedulerLeaseDecision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchedulerLeaseBuildError {
     EmptyDomain,
+    NonCanonicalDomain,
     EmptyScheduleKey,
+    NonCanonicalScheduleKey,
     EmptyOwnerId,
     NonCanonicalOwnerId,
     InvalidTtl,
@@ -64,9 +66,15 @@ pub fn build_scheduler_lease_request(
     if domain.trim().is_empty() {
         return Err(SchedulerLeaseBuildError::EmptyDomain);
     }
+    if domain != domain.trim() {
+        return Err(SchedulerLeaseBuildError::NonCanonicalDomain);
+    }
     let schedule_key = schedule_key.into();
     if schedule_key.trim().is_empty() {
         return Err(SchedulerLeaseBuildError::EmptyScheduleKey);
+    }
+    if schedule_key != schedule_key.trim() {
+        return Err(SchedulerLeaseBuildError::NonCanonicalScheduleKey);
     }
     let owner_id = owner_id.into();
     if owner_id.trim().is_empty() {
@@ -174,8 +182,18 @@ mod tests {
             SchedulerLeaseBuildError::EmptyDomain
         );
         assert_eq!(
+            build_scheduler_lease_request(" backup ", "daily", "scheduler-1", 1000, 60_000)
+                .unwrap_err(),
+            SchedulerLeaseBuildError::NonCanonicalDomain
+        );
+        assert_eq!(
             build_scheduler_lease_request("backup", "", "scheduler-1", 1000, 60_000).unwrap_err(),
             SchedulerLeaseBuildError::EmptyScheduleKey
+        );
+        assert_eq!(
+            build_scheduler_lease_request("backup", " daily ", "scheduler-1", 1000, 60_000)
+                .unwrap_err(),
+            SchedulerLeaseBuildError::NonCanonicalScheduleKey
         );
         assert_eq!(
             build_scheduler_lease_request("backup", "daily", "", 1000, 60_000).unwrap_err(),
