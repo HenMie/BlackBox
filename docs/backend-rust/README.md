@@ -1929,7 +1929,8 @@ work:
    runtime integration, even though a Redis reliable-queue adapter candidate now
    materializes ready/processing/dead-letter queue names plus
    available_at_epoch_ms-gated Lua claim, LREM ack, and LPUSH
-   retry/dead-letter plans, a processing-deadline sorted-set index, expired
+   retry/dead-letter plans, claim-cycle summaries that report the expired
+   requeue batch before the next claim, a processing-deadline sorted-set index, expired
    processing-payload requeue primitives including bounded batch drain,
    read-only depth snapshots for ready/processing/dead-letter/deadline lanes,
    plus invalid-processing raw-payload dead-letter diagnostics below any

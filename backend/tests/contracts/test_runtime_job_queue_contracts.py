@@ -201,6 +201,10 @@ def test_runtime_job_queue_contract_marks_reliable_queue_as_prep_only():
     assert "LREM" in reliable_queue["consumer_owner"]
     assert "LPUSH retry/dead-letter" in reliable_queue["consumer_owner"]
     assert "available_at_epoch_ms-gated claim plans" in reliable_queue["visibility_timeout"]
+    assert (
+        "claim-cycle summaries that report the expired requeue batch before the next claim"
+        in reliable_queue["visibility_timeout"]
+    )
     assert "processing-deadline sorted-set index" in reliable_queue["visibility_timeout"]
     assert "cleared on ack/retry/dead-letter" in reliable_queue["visibility_timeout"]
     assert "expired processing-payload requeue primitives" in reliable_queue["visibility_timeout"]
