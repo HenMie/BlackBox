@@ -925,12 +925,18 @@ pub fn materialize_media_upload_public_route_candidate_validation(
 pub fn materialize_media_upload_public_route_prepare(
     request: &MediaUploadPublicRoutePrepareRequest,
 ) -> Result<MediaUploadPublicRoutePrepareResponseContract, MediaUploadError> {
+    let checksum = match request.checksum.as_deref() {
+        Some(checksum) => validate_media_upload_checksum(checksum, &request.content_bytes)?,
+        None => compute_media_upload_sha256_hex(&request.content_bytes),
+    };
+    let mime_type =
+        resolve_media_upload_public_route_mime_type(&request.mime_type, &request.content_bytes)?;
     let effective_allowed_mime_prefixes =
         resolve_allowed_mime_prefixes(&request.allowed_mime_prefixes);
     let storage_path = materialize_media_storage_path(&MediaStoragePathMaterializeRequest {
         user_id: request.user_id,
         filename: request.filename.clone(),
-        detected_mime_type: Some(request.mime_type.clone()),
+        detected_mime_type: Some(mime_type.clone()),
         allowed_mime_prefixes: effective_allowed_mime_prefixes,
     })
     .map_err(|err| MediaUploadError::InvalidInput(err.message()))?
@@ -947,13 +953,10 @@ pub fn materialize_media_upload_public_route_prepare(
         user_id: request.user_id,
         filename: request.filename.clone(),
         storage_path,
-        mime_type: request.mime_type.clone(),
+        mime_type,
         allowed_mime_prefixes: request.allowed_mime_prefixes.clone(),
         file_size: request.file_size,
-        checksum: request
-            .checksum
-            .clone()
-            .unwrap_or_else(|| compute_media_upload_sha256_hex(&request.content_bytes)),
+        checksum,
         width,
         height,
         content_bytes: request.content_bytes.clone(),
@@ -1662,6 +1665,57 @@ mod tests {
 
         assert!(response.public_route_candidate_valid);
         assert!(response.upload_request.allowed_mime_prefixes.is_empty());
+    }
+
+    #[test]
+    fn public_route_prepare_resolves_octet_stream_from_content_bytes() {
+        let mut request = valid_request();
+        request.mime_type = "application/octet-stream".to_string();
+
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: Some(request.checksum),
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect("prepare should resolve generic public upload MIME from bytes");
+
+        assert_eq!(response.upload_request.mime_type, "image/png");
+        assert!(response.public_route_candidate_valid);
+    }
+
+    #[test]
+    fn public_route_prepare_uses_detected_common_signature_for_composite_request() {
+        let mut request = valid_request();
+        request.filename = "photo.jpg".to_string();
+        request.mime_type = "image/jpeg".to_string();
+
+        let response = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: request.user_id,
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: Some(request.checksum),
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect("prepare should mirror public upload MIME resolution from bytes");
+
+        assert_eq!(response.upload_request.filename, "photo.jpg");
+        assert_eq!(response.upload_request.mime_type, "image/png");
+        assert!(response.upload_request.storage_path.ends_with("_photo.jpg"));
+        assert!(response.public_route_candidate_valid);
     }
 
     #[test]
