@@ -4644,14 +4644,20 @@ impl RedisErrorLogCleanupWorkerQueue {
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         let queue_name = queue_name.into();
+        let dead_letter_queue_name = dead_letter_queue_name.into();
+        let queue_names =
+            error_log_cleanup_worker_queue_names(&queue_name, &dead_letter_queue_name);
+        validate_redis_reliable_queue_names(&queue_names).map_err(|error| {
+            CandidateWriteError::InvalidInput(format!(
+                "maintenance error-log cleanup worker queue names invalid: {error}"
+            ))
+        })?;
         Ok(Self {
             client,
-            processing_queue_name: format!("{queue_name}{ARTIFACT_WORKER_PROCESSING_SUFFIX}"),
-            processing_deadline_set_name: format!(
-                "{queue_name}{ARTIFACT_WORKER_PROCESSING_DEADLINE_SUFFIX}"
-            ),
-            queue_name,
-            dead_letter_queue_name: dead_letter_queue_name.into(),
+            queue_name: queue_names.ready_queue_name,
+            processing_queue_name: queue_names.processing_queue_name,
+            processing_deadline_set_name: queue_names.processing_deadline_set_name,
+            dead_letter_queue_name: queue_names.dead_letter_queue_name,
         })
     }
 
@@ -6858,7 +6864,6 @@ fn maintenance_error_log_cleanup_worker_max_expired_requeues() -> Result<usize, 
     )
 }
 
-#[cfg(test)]
 fn error_log_cleanup_worker_queue_names(
     queue_name: impl Into<String>,
     dead_letter_queue_name: impl Into<String>,
@@ -13798,6 +13803,41 @@ mod tests {
             queue.dead_letter_queue_name,
             "rust-maintenance-error-log-cleanup-dead-letter"
         );
+    }
+
+    #[test]
+    fn error_log_cleanup_worker_queue_rejects_noncanonical_or_duplicate_names() {
+        let whitespace_error = match RedisErrorLogCleanupWorkerQueue::new(
+            "redis://127.0.0.1/",
+            " rust-maintenance-error-log-cleanup ".to_string(),
+            ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string(),
+        ) {
+            Ok(_) => panic!("queue name with surrounding whitespace should be rejected"),
+            Err(error) => error,
+        };
+        match whitespace_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("maintenance error-log cleanup worker queue names"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        let duplicate_error = match RedisErrorLogCleanupWorkerQueue::new(
+            "redis://127.0.0.1/",
+            ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
+            ERROR_LOG_CLEANUP_QUEUE_NAME.to_string(),
+        ) {
+            Ok(_) => panic!("duplicate ready/dead-letter names should be rejected"),
+            Err(error) => error,
+        };
+        match duplicate_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("maintenance error-log cleanup worker queue names"));
+                assert!(message.contains("distinct"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
