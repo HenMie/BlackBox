@@ -1864,8 +1864,9 @@ Run
 to confirm the G007 observability/security gate stays independently
 machine-verifiable: request-id propagation and unhandled-error persistence stay
 machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, runtime-state
-`storage_owner` shape, runtime queue-name visibility, safe auth config metadata,
-and exact error-report create contracts; admin audit/error-log surfaces remain
+`storage_owner` shape, runtime fallback-route count, runtime queue-name
+visibility, safe auth config metadata, and exact error-report create contracts;
+admin audit/error-log surfaces remain
 bounded hybrid sidecars below cleanup runtime transfer; provider custom
 `base_url` validation stays public HTTPS-only, blocks localhost/private-network
 targets, rejects embedded credentials, and keeps trusted success semantics

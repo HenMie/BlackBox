@@ -2181,12 +2181,14 @@ work:
 39f. `audit_backend_rust_observability_security_gate_truth.py` now makes the
    G007 observability/security gate truth executable across request-id
    propagation and unhandled-error persistence, runtime-state `storage_owner`
-   shape, runtime queue-name visibility, safe auth config metadata, admin
+   shape, runtime fallback-route count, runtime queue-name visibility, safe
+   auth config metadata, admin
    audit/error-log sidecars, provider public HTTPS-only custom
    `base_url` validation, and AES-256-GCM credential crypto parity before any
    route-family cutover readiness claim. It ties `RequestContextMiddleware`,
    `ErrorLog`, exact error-report create contracts, runtime-state ownership
-   payload shape, runtime queue-name config visibility, safe JWT algorithm / TTL
+   payload shape, runtime fallback-route count visibility, runtime queue-name
+   config visibility, safe JWT algorithm / TTL
    / bcrypt-cost metadata with secret fields absent, admin audit/error-log
    bounded hybrid routes, provider validation parity fixtures, and
    `rust/crates/auth/src/crypto.rs` to the Phase 6 row-level stop-lines. This is
