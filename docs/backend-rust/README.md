@@ -1861,7 +1861,8 @@ work:
    verification before any worker owner adoption, worker handoff evidence
    packet is Phase 2 decision evidence only and requires
    ready/processing/processing-deadline/dead-letter/old-owner queue observation plus
-   no-dual-consumer evidence before any owner flip decision, memory rebuild
+   expired-processing requeue / claim-cycle evidence and no-dual-consumer
+   evidence before any owner flip decision, memory rebuild
    table_fill/all handoff evidence packet is Phase 2 decision evidence only and
    requires table-fill runtime parity evidence, finalize/token follow-up
    evidence, Python old-emitter shutdown evidence, queue partition observation,

@@ -137,6 +137,9 @@ mod tests {
                 rust_processing_deadline_depth: 0,
                 rust_dead_letter_queue_name: "rust-restore-artifact-dead-letter".to_string(),
                 rust_dead_letter_queue_depth_observed: true,
+                expired_processing_requeue_evidence:
+                    "restore claim-cycle summary recorded expired processing requeue before drain"
+                        .to_string(),
                 old_owner_queue_name: "taskiq".to_string(),
                 old_owner_domain_depth: 0,
                 old_owner_domain_filter_evidence:

@@ -1143,6 +1143,24 @@ def test_worker_handoff_evidence_missing_processing_deadline_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_worker_handoff_evidence_missing_expired_processing_requeue_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_handoff_evidence_rs=evidence.replace(
+            "expired_processing_requeue_evidence: String",
+            "expired_processing_requeue_removed: String",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_worker_handoff_evidence_missing_no_dual_consumer_gate_fails_audit():
     module = _load_module()
     evidence = (

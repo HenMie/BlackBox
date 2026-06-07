@@ -14061,6 +14061,7 @@ mod tests {
                 "rust_processing_deadline_depth": 1,
                 "rust_dead_letter_queue_name": "",
                 "rust_dead_letter_queue_depth_observed": false,
+                "expired_processing_requeue_evidence": "",
                 "old_owner_queue_name": "",
                 "old_owner_domain_depth": 1,
                 "old_owner_domain_filter_evidence": ""
@@ -14145,6 +14146,7 @@ mod tests {
                     "rust_processing_deadline_depth": 1,
                     "rust_dead_letter_queue_name": "",
                     "rust_dead_letter_queue_depth_observed": false,
+                    "expired_processing_requeue_evidence": "",
                     "old_owner_queue_name": "",
                     "old_owner_domain_depth": 1,
                     "old_owner_domain_filter_evidence": ""

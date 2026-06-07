@@ -363,6 +363,27 @@ def test_restore_runtime_unit_missing_compose_service_fails():
     assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
 
 
+def test_restore_runtime_unit_missing_expired_requeue_before_claim_fails():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "requeue_one_expired_restore_processing_payload()\n            .await?",
+            "restore_processing_requeue_removed()\n            .await?",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_runtime_unit_scaffold"][
+        "restore_worker_loop_dequeues_rust_restore_queue_and_executes_restore_runtime"
+    ] is False
+    assert summary["stop_line"]["restore_runtime_unit_scaffold_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
 def test_worker_handoff_packet_without_restore_executor_support_fails():
     module = _load_module()
     owner_flip = (
