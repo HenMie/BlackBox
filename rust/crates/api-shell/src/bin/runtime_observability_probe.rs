@@ -1,15 +1,17 @@
 use std::env;
 
 use blackbox_api_shell::config::{
-    DEFAULT_CORS_ORIGINS, DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
-    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
-    DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH,
+    DEFAULT_BCRYPT_COST, DEFAULT_CORS_ORIGINS, DEFAULT_JWT_ACCESS_TTL_MINUTES,
+    DEFAULT_JWT_ALGORITHM, DEFAULT_JWT_REFRESH_TTL_DAYS, DEFAULT_MAX_UPLOAD_SIZE_MB,
+    DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+    DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED, DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED,
+    DEFAULT_STORAGE_PATH,
 };
 use blackbox_api_shell::{
-    RuntimeJobQueueMetricNames, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
-    RuntimeQueueConfigSummary, RuntimeStatePayload, default_runtime_job_queue_metric_names,
-    runtime_job_queue_metrics_with_status, runtime_metrics_payload_with_job_queue_metrics,
-    runtime_state_payload_with_config,
+    RuntimeAuthConfigSummary, RuntimeJobQueueMetricNames, RuntimeMetricsPayload,
+    RuntimeProductionConfigSummary, RuntimeQueueConfigSummary, RuntimeStatePayload,
+    default_runtime_job_queue_metric_names, runtime_job_queue_metrics_with_status,
+    runtime_metrics_payload_with_job_queue_metrics, runtime_state_payload_with_config,
 };
 use blackbox_runtime_kernel::RuntimeMode;
 use serde::Serialize;
@@ -36,6 +38,10 @@ struct ProbeOptions {
     rust_restore_executor_enabled: bool,
     auth_secret_configured: bool,
     encryption_key_configured: bool,
+    jwt_algorithm: String,
+    auth_access_ttl_minutes: i64,
+    auth_refresh_ttl_days: i64,
+    bcrypt_cost: u32,
     provider_validation_public_https_only: bool,
     openai_compat_litellm_enabled: bool,
     task_queue_name: String,
@@ -60,7 +66,7 @@ struct RuntimeObservabilityProbeBundle {
 
 fn usage() -> &'static str {
     "usage:
-  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--rust-restore-executor-enabled|--no-rust-restore-executor-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
+  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--rust-restore-executor-enabled|--no-rust-restore-executor-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--jwt-algorithm <name>] [--auth-access-ttl-minutes <n>] [--auth-refresh-ttl-days <n>] [--bcrypt-cost <n>] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
 }
 
 fn parse_runtime_mode(raw: &str) -> Result<RuntimeMode, DynError> {
@@ -90,6 +96,10 @@ fn default_options() -> ProbeOptions {
         rust_restore_executor_enabled: DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
         auth_secret_configured: false,
         encryption_key_configured: false,
+        jwt_algorithm: DEFAULT_JWT_ALGORITHM.to_string(),
+        auth_access_ttl_minutes: DEFAULT_JWT_ACCESS_TTL_MINUTES,
+        auth_refresh_ttl_days: DEFAULT_JWT_REFRESH_TTL_DAYS,
+        bcrypt_cost: DEFAULT_BCRYPT_COST,
         provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
         task_queue_name: default_job_queue_names.task_queue_name,
@@ -196,6 +206,34 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
             "--no-encryption-key-configured" => {
                 options.encryption_key_configured = false;
                 idx += 1;
+            }
+            "--jwt-algorithm" => {
+                let value = args
+                    .get(idx + 1)
+                    .ok_or_else(|| format!("missing value after --jwt-algorithm\n{}", usage()))?;
+                options.jwt_algorithm = value.clone();
+                idx += 2;
+            }
+            "--auth-access-ttl-minutes" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --auth-access-ttl-minutes\n{}", usage())
+                })?;
+                options.auth_access_ttl_minutes = value.parse::<i64>()?;
+                idx += 2;
+            }
+            "--auth-refresh-ttl-days" => {
+                let value = args.get(idx + 1).ok_or_else(|| {
+                    format!("missing value after --auth-refresh-ttl-days\n{}", usage())
+                })?;
+                options.auth_refresh_ttl_days = value.parse::<i64>()?;
+                idx += 2;
+            }
+            "--bcrypt-cost" => {
+                let value = args
+                    .get(idx + 1)
+                    .ok_or_else(|| format!("missing value after --bcrypt-cost\n{}", usage()))?;
+                options.bcrypt_cost = value.parse::<u32>()?;
+                idx += 2;
             }
             "--provider-validation-public-https-only" => {
                 options.provider_validation_public_https_only = true;
@@ -367,6 +405,12 @@ fn materialize_runtime_production_config_summary(
         rust_restore_executor_enabled: options.rust_restore_executor_enabled,
         auth_secret_configured: options.auth_secret_configured,
         encryption_key_configured: options.encryption_key_configured,
+        auth_config: RuntimeAuthConfigSummary {
+            jwt_algorithm: options.jwt_algorithm.clone(),
+            access_ttl_minutes: options.auth_access_ttl_minutes,
+            refresh_ttl_days: options.auth_refresh_ttl_days,
+            bcrypt_cost: options.bcrypt_cost,
+        },
         provider_validation_public_https_only: options.provider_validation_public_https_only,
         openai_compat_litellm_enabled: options.openai_compat_litellm_enabled,
         runtime_queue_names: RuntimeQueueConfigSummary::from(
@@ -436,6 +480,23 @@ mod tests {
         assert_eq!(bundle.state.runtime_mode, "shadow");
         assert_eq!(bundle.state.write_owner, "python");
         assert!(!bundle.state.production_config.rust_restore_executor_enabled);
+        assert_eq!(
+            bundle.state.production_config.auth_config.jwt_algorithm,
+            "HS256"
+        );
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .auth_config
+                .access_ttl_minutes,
+            15
+        );
+        assert_eq!(
+            bundle.state.production_config.auth_config.refresh_ttl_days,
+            7
+        );
+        assert_eq!(bundle.state.production_config.auth_config.bcrypt_cost, 12);
         assert_eq!(
             bundle
                 .state
@@ -524,6 +585,14 @@ mod tests {
             "--rust-restore-executor-enabled",
             "--auth-secret-configured",
             "--encryption-key-configured",
+            "--jwt-algorithm",
+            "HS256",
+            "--auth-access-ttl-minutes",
+            "30",
+            "--auth-refresh-ttl-days",
+            "14",
+            "--bcrypt-cost",
+            "13",
             "--no-provider-validation-public-https-only",
             "--openai-compat-litellm-enabled",
         ]))
@@ -553,6 +622,23 @@ mod tests {
         assert!(bundle.state.production_config.rust_restore_executor_enabled);
         assert!(bundle.state.production_config.auth_secret_configured);
         assert!(bundle.state.production_config.encryption_key_configured);
+        assert_eq!(
+            bundle.state.production_config.auth_config.jwt_algorithm,
+            "HS256"
+        );
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .auth_config
+                .access_ttl_minutes,
+            30
+        );
+        assert_eq!(
+            bundle.state.production_config.auth_config.refresh_ttl_days,
+            14
+        );
+        assert_eq!(bundle.state.production_config.auth_config.bcrypt_cost, 13);
         assert!(
             !bundle
                 .state

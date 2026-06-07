@@ -167,9 +167,18 @@ pub struct RuntimeProductionConfigSummary {
     pub rust_restore_executor_enabled: bool,
     pub auth_secret_configured: bool,
     pub encryption_key_configured: bool,
+    pub auth_config: RuntimeAuthConfigSummary,
     pub provider_validation_public_https_only: bool,
     pub openai_compat_litellm_enabled: bool,
     pub runtime_queue_names: RuntimeQueueConfigSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeAuthConfigSummary {
+    pub jwt_algorithm: String,
+    pub access_ttl_minutes: i64,
+    pub refresh_ttl_days: i64,
+    pub bcrypt_cost: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -256,6 +265,12 @@ pub(crate) fn default_runtime_production_config_summary() -> RuntimeProductionCo
         rust_restore_executor_enabled: crate::config::DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
         auth_secret_configured: false,
         encryption_key_configured: false,
+        auth_config: RuntimeAuthConfigSummary {
+            jwt_algorithm: crate::config::DEFAULT_JWT_ALGORITHM.to_string(),
+            access_ttl_minutes: crate::config::DEFAULT_JWT_ACCESS_TTL_MINUTES,
+            refresh_ttl_days: crate::config::DEFAULT_JWT_REFRESH_TTL_DAYS,
+            bcrypt_cost: crate::config::DEFAULT_BCRYPT_COST,
+        },
         provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
         runtime_queue_names: RuntimeQueueConfigSummary::from(
@@ -942,10 +957,10 @@ mod tests {
     use super::{
         RUNTIME_JOB_OWNER_MODE, RUNTIME_PYTHON_FALLBACK_USAGE, RUNTIME_ROLLBACK_MODE,
         RUNTIME_ROUTE_OWNER_MODE, RUNTIME_SCHEDULER_OWNER_MODE, RUNTIME_STORAGE_OWNER_MODE,
-        RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
-        RuntimeQueueConfigSummary, default_runtime_job_queue_metric_names,
-        default_runtime_production_config_summary, python_runtime_gate_targets,
-        runtime_job_queue_metric_targets, runtime_metrics_payload,
+        RuntimeAuthConfigSummary, RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions,
+        RuntimeProductionConfigSummary, RuntimeQueueConfigSummary,
+        default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
+        python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
         runtime_observability_dimensions, runtime_owner_mode_summary,
         runtime_route_family_readiness, runtime_scheduler_metric_targets, runtime_state_payload,
     };
@@ -1275,6 +1290,12 @@ mod tests {
                 rust_restore_executor_enabled: DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
                 auth_secret_configured: false,
                 encryption_key_configured: false,
+                auth_config: RuntimeAuthConfigSummary {
+                    jwt_algorithm: crate::config::DEFAULT_JWT_ALGORITHM.to_string(),
+                    access_ttl_minutes: crate::config::DEFAULT_JWT_ACCESS_TTL_MINUTES,
+                    refresh_ttl_days: crate::config::DEFAULT_JWT_REFRESH_TTL_DAYS,
+                    bcrypt_cost: crate::config::DEFAULT_BCRYPT_COST,
+                },
                 provider_validation_public_https_only:
                     DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
                 openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,

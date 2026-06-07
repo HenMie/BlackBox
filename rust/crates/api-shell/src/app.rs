@@ -145,15 +145,15 @@ use crate::{
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreHandoffEvidenceDecision,
     RestoreHandoffEvidenceInput, RestoreRuntimeCloseoutPlan, RestoreStartContracts,
-    RestoreStartMaterializeRequest, RestoreUploadStageResult, RuntimeDomainOwnershipContracts,
-    RuntimeJobQueueContracts, RuntimeJobQueueMetric, RuntimeJobQueueMetricNames,
-    RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload, RuntimeProductionConfigSummary,
-    RuntimeQueueConfigSummary, RuntimeSchedulerMetric, RuntimeSchedulerMetricsPayload,
-    RuntimeStatePayload, SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput,
-    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, StickerContracts,
-    StorageArtifactHandoffContracts, UserProfileContracts, WorkerHandoffEvidenceDecision,
-    WorkerHandoffEvidenceInput, apply_character_memory_toggle_patch,
+    RestoreStartMaterializeRequest, RestoreUploadStageResult, RuntimeAuthConfigSummary,
+    RuntimeDomainOwnershipContracts, RuntimeJobQueueContracts, RuntimeJobQueueMetric,
+    RuntimeJobQueueMetricNames, RuntimeJobQueueMetricsPayload, RuntimeMetricsPayload,
+    RuntimeProductionConfigSummary, RuntimeQueueConfigSummary, RuntimeSchedulerMetric,
+    RuntimeSchedulerMetricsPayload, RuntimeStatePayload, SchedulerHandoffEvidenceDecision,
+    SchedulerHandoffEvidenceInput, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
+    WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
@@ -1042,6 +1042,22 @@ fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
         rust_restore_executor_enabled: state.rust_restore_executor_enabled,
         auth_secret_configured: state.auth_settings.is_some(),
         encryption_key_configured: state.encryption_key_b64.is_some(),
+        auth_config: state
+            .auth_settings
+            .as_ref()
+            .map(|settings| RuntimeAuthConfigSummary {
+                jwt_algorithm: format!("{:?}", settings.algorithm),
+                access_ttl_minutes: settings.access_ttl_minutes,
+                refresh_ttl_days: settings.refresh_ttl_days,
+                bcrypt_cost: state.bcrypt_cost,
+            })
+            .unwrap_or_else(|| {
+                let defaults = crate::observability::default_runtime_production_config_summary();
+                RuntimeAuthConfigSummary {
+                    bcrypt_cost: state.bcrypt_cost,
+                    ..defaults.auth_config
+                }
+            }),
         provider_validation_public_https_only: state.provider_validation_public_https_only,
         openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
         runtime_queue_names: RuntimeQueueConfigSummary {
@@ -5243,6 +5259,24 @@ mod tests {
         assert_eq!(json["production_config"]["redis_configured"], true);
         assert_eq!(json["production_config"]["auth_secret_configured"], true);
         assert_eq!(json["production_config"]["encryption_key_configured"], true);
+        assert_eq!(
+            json["production_config"]["auth_config"]["jwt_algorithm"],
+            "HS256"
+        );
+        assert_eq!(
+            json["production_config"]["auth_config"]["access_ttl_minutes"],
+            15
+        );
+        assert_eq!(
+            json["production_config"]["auth_config"]["refresh_ttl_days"],
+            7
+        );
+        assert_eq!(
+            json["production_config"]["auth_config"]["bcrypt_cost"],
+            crate::config::DEFAULT_BCRYPT_COST
+        );
+        assert!(json["production_config"].get("auth_secret").is_none());
+        assert!(json["production_config"].get("encryption_key").is_none());
         assert_eq!(json["runtime_mode"], "candidate_write");
         assert_eq!(json["write_owner"], "hybrid");
         assert_eq!(json["production_write_allowed"], true);
