@@ -6799,13 +6799,29 @@ fn maintenance_error_log_cleanup_worker_claim_once_skip_reason(
     None
 }
 
-fn maintenance_error_log_cleanup_worker_claim_once_owner_id() -> String {
-    std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| {
-            "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once".to_string()
-        })
+fn maintenance_error_log_cleanup_owner_id_from_env_value(
+    raw_owner_id: Option<String>,
+    default_owner_id: &'static str,
+) -> Result<String, CandidateWriteError> {
+    let Some(owner_id) = raw_owner_id else {
+        return Ok(default_owner_id.to_string());
+    };
+    if owner_id.trim().is_empty() {
+        return Ok(default_owner_id.to_string());
+    }
+    validate_redis_reliable_queue_processing_key(&owner_id).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "BLACKBOX_RUST_WORKER_OWNER_ID invalid for maintenance error-log cleanup worker processing key: {error}"
+        ))
+    })?;
+    Ok(owner_id)
+}
+
+fn maintenance_error_log_cleanup_claim_once_owner_id() -> Result<String, CandidateWriteError> {
+    maintenance_error_log_cleanup_owner_id_from_env_value(
+        std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID").ok(),
+        "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once",
+    )
 }
 
 fn maintenance_error_log_cleanup_worker_max_expired_requeues() -> usize {
@@ -6940,7 +6956,7 @@ fn error_maintenance_error_log_cleanup_worker_claim_once_summary(
 pub async fn run_maintenance_error_log_cleanup_worker_claim_once(
     config: &CandidateWriteConfig,
 ) -> Result<MaintenanceErrorLogCleanupWorkerClaimOnceSummary, CandidateWriteError> {
-    let worker_owner_id = maintenance_error_log_cleanup_worker_claim_once_owner_id();
+    let worker_owner_id = maintenance_error_log_cleanup_claim_once_owner_id()?;
     let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues();
     let queue = RedisErrorLogCleanupWorkerQueue::new(
         &config.redis_url,
@@ -7078,13 +7094,11 @@ fn maintenance_error_log_cleanup_worker_dispose_once_skip_reason(
     None
 }
 
-fn maintenance_error_log_cleanup_worker_dispose_once_owner_id() -> String {
-    std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| {
-            "blackbox-rust-maintenance-error-log-cleanup-worker-dispose-once".to_string()
-        })
+fn maintenance_error_log_cleanup_dispose_once_owner_id() -> Result<String, CandidateWriteError> {
+    maintenance_error_log_cleanup_owner_id_from_env_value(
+        std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID").ok(),
+        "blackbox-rust-maintenance-error-log-cleanup-worker-dispose-once",
+    )
 }
 
 fn maintenance_error_log_cleanup_worker_dispose_once_disposition(
@@ -7181,7 +7195,7 @@ fn error_maintenance_error_log_cleanup_worker_dispose_once_summary(
 pub async fn run_maintenance_error_log_cleanup_worker_dispose_once(
     config: &CandidateWriteConfig,
 ) -> Result<MaintenanceErrorLogCleanupWorkerDisposeOnceSummary, CandidateWriteError> {
-    let worker_owner_id = maintenance_error_log_cleanup_worker_dispose_once_owner_id();
+    let worker_owner_id = maintenance_error_log_cleanup_dispose_once_owner_id()?;
     let max_expired_requeues = maintenance_error_log_cleanup_worker_max_expired_requeues();
     let queue = RedisErrorLogCleanupWorkerQueue::new(
         &config.redis_url,
@@ -9880,6 +9894,53 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_owner_id_falls_back_for_missing_or_blank_values() {
+        assert_eq!(
+            maintenance_error_log_cleanup_owner_id_from_env_value(
+                None,
+                "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once",
+            )
+            .expect("missing owner id should fall back"),
+            "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once"
+        );
+        assert_eq!(
+            maintenance_error_log_cleanup_owner_id_from_env_value(
+                Some("   ".to_string()),
+                "blackbox-rust-maintenance-error-log-cleanup-worker-dispose-once",
+            )
+            .expect("blank owner id should fall back"),
+            "blackbox-rust-maintenance-error-log-cleanup-worker-dispose-once"
+        );
+    }
+
+    #[test]
+    fn maintenance_error_log_cleanup_worker_owner_id_rejects_noncanonical_processing_keys() {
+        assert_eq!(
+            maintenance_error_log_cleanup_owner_id_from_env_value(
+                Some("worker-a".to_string()),
+                "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once",
+            )
+            .expect("canonical owner id should pass"),
+            "worker-a"
+        );
+
+        let error = maintenance_error_log_cleanup_owner_id_from_env_value(
+            Some(" worker-a ".to_string()),
+            "blackbox-rust-maintenance-error-log-cleanup-worker-claim-once",
+        )
+        .expect_err("owner id with surrounding whitespace should be rejected");
+        match error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("BLACKBOX_RUST_WORKER_OWNER_ID"));
+                assert!(message.contains("maintenance error-log cleanup"));
+                assert!(message.contains("processing key"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
