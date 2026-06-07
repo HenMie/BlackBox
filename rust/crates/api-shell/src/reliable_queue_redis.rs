@@ -771,6 +771,12 @@ fn normalize_reliable_queue_domain(domain: &str) -> String {
     }
 }
 
+pub fn validate_redis_reliable_queue_names(
+    names: &RedisReliableQueueNames,
+) -> Result<(), RedisReliableQueueError> {
+    validate_queue_names(names)
+}
+
 fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReliableQueueError> {
     let raw_queue_names = [
         names.ready_queue_name.as_str(),

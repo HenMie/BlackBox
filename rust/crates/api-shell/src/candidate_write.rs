@@ -88,6 +88,7 @@ use crate::reliable_queue::ReliableQueueMessage;
 use crate::reliable_queue_redis::{
     RedisReliableQueueEnqueuePlan, RedisReliableQueueFailurePlan, RedisReliableQueueNames,
     RedisReliableQueueStore, build_redis_reliable_queue_enqueue_plan,
+    validate_redis_reliable_queue_names,
 };
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
@@ -8765,12 +8766,18 @@ fn build_moments_diary_configured_reliable_queue_names_for_domain(
             )));
         }
     };
-    Ok(RedisReliableQueueNames {
+    let queue_names = RedisReliableQueueNames {
         processing_queue_name: format!("{ready_queue_name}-processing"),
         processing_deadline_set_name: format!("{ready_queue_name}-processing-deadline"),
         ready_queue_name,
         dead_letter_queue_name,
-    })
+    };
+    validate_redis_reliable_queue_names(&queue_names).map_err(|error| {
+        CandidateWriteError::InvalidInput(format!(
+            "moments/diary worker configured queue names invalid for {domain}: {error}"
+        ))
+    })?;
+    Ok(queue_names)
 }
 
 fn skipped_moments_diary_worker_claim_once_domain_summary(
@@ -10778,6 +10785,41 @@ mod tests {
     }
 
     #[test]
+    fn moments_diary_worker_claim_once_rejects_noncanonical_configured_queue_names_before_io() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some(" moments-custom "),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("diary-dl-custom"),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        let error = build_moments_diary_configured_reliable_queue_names_for_domain(
+            &config,
+            crate::MOMENTS_WORKER_DOMAIN,
+        )
+        .expect_err("noncanonical moments queue name should be rejected before Redis I/O");
+
+        match error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains(crate::MOMENTS_WORKER_DOMAIN));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
     fn moments_diary_worker_dispose_once_uses_configured_queue_names_and_nonclaiming_stop_line() {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
@@ -10848,6 +10890,41 @@ mod tests {
         );
         assert!(summary.stop_line.contains("Python worker shutdown proof"));
         assert!(summary.stop_line.contains("retiring Python"));
+    }
+
+    #[test]
+    fn moments_diary_worker_dispose_once_rejects_empty_configured_dead_letter_before_io() {
+        let api_config =
+            crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
+                runtime_mode: Some("candidate_write"),
+                database_url: Some("postgres://user:pass@postgres:5432/app"),
+                redis_url: Some("redis://redis:6379/4"),
+                storage_path: Some("/app/backend/storage"),
+                secret_key: Some("secret"),
+                encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                moments_queue_name: Some("moments-custom"),
+                moments_dead_letter_queue_name: Some("moments-dl-custom"),
+                diary_queue_name: Some("diary-custom"),
+                diary_dead_letter_queue_name: Some("   "),
+                ..crate::config::ApiShellConfigParts::default()
+            })
+            .expect("api shell config should load");
+        let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
+            .expect("candidate write config should bridge api shell config");
+
+        let error = build_moments_diary_configured_reliable_queue_names_for_domain(
+            &config,
+            crate::DIARY_GENERATION_WORKER_DOMAIN,
+        )
+        .expect_err("empty diary dead-letter queue name should be rejected before Redis I/O");
+
+        match error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains(crate::DIARY_GENERATION_WORKER_DOMAIN));
+                assert!(message.contains("must not be empty"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
