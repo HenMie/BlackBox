@@ -4125,6 +4125,23 @@ pub struct RedisCandidateWriteQueueNames {
     pub restore_queue_name: String,
 }
 
+fn validate_redis_list_queue_name(
+    queue_name: &str,
+    queue_label: &'static str,
+) -> Result<(), CandidateWriteError> {
+    if queue_name.trim().is_empty() {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "{queue_label} Redis queue name must not be empty"
+        )));
+    }
+    if queue_name != queue_name.trim() {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "{queue_label} Redis queue name must not include surrounding whitespace"
+        )));
+    }
+    Ok(())
+}
+
 impl RedisCandidateWriteQueue {
     pub fn new(
         redis_url: &str,
@@ -4132,6 +4149,15 @@ impl RedisCandidateWriteQueue {
         rust_restore_executor_enabled: bool,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
+        validate_redis_list_queue_name(&queue_names.task_queue_name, "taskiq")?;
+        validate_redis_list_queue_name(
+            &queue_names.memory_writeback_queue_name,
+            "memory writeback",
+        )?;
+        validate_redis_list_queue_name(&queue_names.memory_rebuild_queue_name, "memory rebuild")?;
+        validate_redis_list_queue_name(&queue_names.export_queue_name, "export")?;
+        validate_redis_list_queue_name(&queue_names.backup_queue_name, "backup")?;
+        validate_redis_list_queue_name(&queue_names.restore_queue_name, "restore")?;
         Ok(Self {
             client,
             task_queue_name: queue_names.task_queue_name,
@@ -4422,10 +4448,9 @@ struct RedisErrorLogCleanupWorkerQueue {
 impl RedisMemoryRebuildWorkerQueue {
     fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
-        Ok(Self {
-            client,
-            queue_name: queue_name.into(),
-        })
+        let queue_name = queue_name.into();
+        validate_redis_list_queue_name(&queue_name, "memory rebuild worker")?;
+        Ok(Self { client, queue_name })
     }
 
     async fn dequeue_memory_rebuild(
@@ -5132,10 +5157,14 @@ impl RedisMemoryWritebackWorkerQueue {
         python_task_queue_name: impl Into<String>,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
+        let memory_writeback_queue_name = memory_writeback_queue_name.into();
+        let python_task_queue_name = python_task_queue_name.into();
+        validate_redis_list_queue_name(&memory_writeback_queue_name, "memory writeback worker")?;
+        validate_redis_list_queue_name(&python_task_queue_name, "memory writeback finalize")?;
         Ok(Self {
             client,
-            memory_writeback_queue_name: memory_writeback_queue_name.into(),
-            python_task_queue_name: python_task_queue_name.into(),
+            memory_writeback_queue_name,
+            python_task_queue_name,
         })
     }
 
@@ -13718,6 +13747,91 @@ mod tests {
         assert_eq!(payload["attempts"], 0);
         assert_eq!(payload["max_attempts"], ARTIFACT_WORKER_MAX_ATTEMPTS);
         assert!(payload["last_error"].is_null());
+    }
+
+    #[test]
+    fn redis_list_queue_names_reject_empty_or_noncanonical_values() {
+        let empty_error = validate_redis_list_queue_name("   ", "memory rebuild")
+            .expect_err("blank list queue name should be rejected");
+        match empty_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("memory rebuild Redis queue name"));
+                assert!(message.contains("must not be empty"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        let whitespace_error =
+            validate_redis_list_queue_name(" memory-writeback ", "memory writeback")
+                .expect_err("list queue name with surrounding whitespace should be rejected");
+        match whitespace_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("memory writeback Redis queue name"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        validate_redis_list_queue_name("memory-writeback", "memory writeback")
+            .expect("canonical list queue name should pass");
+    }
+
+    #[test]
+    fn memory_worker_queues_validate_configured_list_names_before_redis_io() {
+        let writeback_error = match RedisMemoryWritebackWorkerQueue::new(
+            "redis://127.0.0.1/",
+            " memory-writeback ".to_string(),
+            "taskiq".to_string(),
+        ) {
+            Ok(_) => panic!("writeback queue name with whitespace should be rejected"),
+            Err(error) => error,
+        };
+        match writeback_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("memory writeback worker Redis queue name"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        let rebuild_error =
+            match RedisMemoryRebuildWorkerQueue::new("redis://127.0.0.1/", "   ".to_string()) {
+                Ok(_) => panic!("blank rebuild queue name should be rejected"),
+                Err(error) => error,
+            };
+        match rebuild_error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("memory rebuild worker Redis queue name"));
+                assert!(message.contains("must not be empty"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn candidate_write_queue_validates_configured_list_names_before_redis_io() {
+        let error = match RedisCandidateWriteQueue::new(
+            "redis://127.0.0.1/",
+            RedisCandidateWriteQueueNames {
+                task_queue_name: "taskiq".to_string(),
+                memory_writeback_queue_name: "memory-writeback".to_string(),
+                memory_rebuild_queue_name: " memory-rebuild ".to_string(),
+                export_queue_name: "export".to_string(),
+                backup_queue_name: "backup".to_string(),
+                restore_queue_name: "restore".to_string(),
+            },
+            false,
+        ) {
+            Ok(_) => panic!("candidate queue name with whitespace should be rejected"),
+            Err(error) => error,
+        };
+        match error {
+            CandidateWriteError::InvalidInput(message) => {
+                assert!(message.contains("memory rebuild Redis queue name"));
+                assert!(message.contains("surrounding whitespace"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
