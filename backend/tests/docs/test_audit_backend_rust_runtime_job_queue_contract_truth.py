@@ -1526,6 +1526,27 @@ def test_worker_handoff_evidence_missing_no_dual_consumer_gate_fails_audit():
 
 
 
+def test_worker_handoff_evidence_missing_explicit_rollback_strategy_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT / "rust/crates/api-shell/src/worker_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        worker_handoff_evidence_rs=evidence.replace(
+            "worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some()",
+            "true",
+            1,
+        ),
+    )
+
+    assert summary["details"]["worker_handoff_evidence"][
+        "worker_handoff_evidence_maps_to_owner_flip_guard_inputs"
+    ] is False
+    assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_error_log_cleanup_handoff_evidence_missing_emitter_shutdown_fails_audit():
     module = _load_module()
     evidence = (

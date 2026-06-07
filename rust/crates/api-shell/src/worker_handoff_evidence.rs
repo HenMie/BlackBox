@@ -32,6 +32,14 @@ pub struct WorkerNoDualConsumerObservation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerRollbackPolicyStrategy {
+    Drain,
+    Fail,
+    Requeue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkerHandoffEvidenceInput {
     pub domain: String,
     pub rust_worker_runtime_evidence: String,
@@ -69,7 +77,8 @@ pub fn evaluate_worker_handoff_evidence(
         queue_drain_observed: queue_drain_observed(&input.queue_drain_observation),
         no_dual_consumer_observed: no_dual_consumer_observed(&input.no_dual_consumer_observation),
         status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence),
-        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence),
+        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence)
+            && worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some(),
         rollback_target_verified: has_evidence(&input.rollback_target_evidence),
     };
     let owner_flip_decision = evaluate_worker_owner_flip_guard(guard_input);
@@ -83,6 +92,22 @@ pub fn evaluate_worker_handoff_evidence(
 
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
+}
+
+pub fn worker_rollback_policy_strategy(value: &str) -> Option<WorkerRollbackPolicyStrategy> {
+    let policy = value
+        .trim()
+        .split(|character: char| character == ':' || character.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    match policy.as_str() {
+        "drain" => Some(WorkerRollbackPolicyStrategy::Drain),
+        "fail" => Some(WorkerRollbackPolicyStrategy::Fail),
+        "requeue" => Some(WorkerRollbackPolicyStrategy::Requeue),
+        _ => None,
+    }
 }
 
 fn queue_drain_observed(observation: &WorkerQueueDrainObservation) -> bool {
@@ -112,8 +137,8 @@ fn no_dual_consumer_observed(observation: &WorkerNoDualConsumerObservation) -> b
 mod tests {
     use super::{
         WORKER_HANDOFF_EVIDENCE_STOP_LINE, WorkerHandoffEvidenceInput,
-        WorkerNoDualConsumerObservation, WorkerQueueDrainObservation,
-        evaluate_worker_handoff_evidence,
+        WorkerNoDualConsumerObservation, WorkerQueueDrainObservation, WorkerRollbackPolicyStrategy,
+        evaluate_worker_handoff_evidence, worker_rollback_policy_strategy,
     };
 
     fn ready_input(domain: &str) -> WorkerHandoffEvidenceInput {
@@ -153,7 +178,8 @@ mod tests {
             },
             status_closeout_parity_evidence: "AsyncJob completed/failed closeout parity"
                 .to_string(),
-            in_flight_rollback_policy_evidence: "drain active Rust queue then rollback".to_string(),
+            in_flight_rollback_policy_evidence: "drain: active Rust queue then rollback"
+                .to_string(),
             rollback_target_evidence: "Python rollback target verified".to_string(),
         }
     }
@@ -244,6 +270,44 @@ mod tests {
                 .missing_evidence
                 .contains(&"no-dual-consumer evidence is missing")
         );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_vague_rollback_policy_text() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.in_flight_rollback_policy_evidence =
+            "operator recorded rollback notes for active work".to_string();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_accepts_only_explicit_rollback_policy_strategies() {
+        assert_eq!(
+            worker_rollback_policy_strategy("drain: active Rust queue then rollback"),
+            Some(WorkerRollbackPolicyStrategy::Drain)
+        );
+        assert_eq!(
+            worker_rollback_policy_strategy("fail active candidate envelope on rollback"),
+            Some(WorkerRollbackPolicyStrategy::Fail)
+        );
+        assert_eq!(
+            worker_rollback_policy_strategy("requeue: active processing payloads to Python owner"),
+            Some(WorkerRollbackPolicyStrategy::Requeue)
+        );
+        assert_eq!(
+            worker_rollback_policy_strategy("suppress duplicate active work"),
+            None
+        );
+        assert_eq!(worker_rollback_policy_strategy(""), None);
     }
 
     #[test]
