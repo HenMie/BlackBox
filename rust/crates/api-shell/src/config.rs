@@ -169,22 +169,7 @@ impl ApiShellConfig {
 
     pub fn from_config_parts(parts: ApiShellConfigParts<'_>) -> Result<Self, ConfigError> {
         let bind_addr = parse_bind_addr(parts.bind_addr)?;
-        let ownership_mode = match parts
-            .runtime_mode
-            .unwrap_or(DEFAULT_RUNTIME_MODE)
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "disabled" => RuntimeOwnershipMode::Disabled,
-            "shadow" => RuntimeOwnershipMode::Shadow,
-            "read_only_parity" => RuntimeOwnershipMode::ReadOnlyParity,
-            "candidate_write" => RuntimeOwnershipMode::CandidateWrite,
-            _ => {
-                return Err(ConfigError::Invalid(
-                    "RUST_RUNTIME_MODE must be disabled, shadow, read_only_parity, or candidate_write",
-                ));
-            }
-        };
+        let ownership_mode = parse_runtime_ownership_mode(parts.runtime_mode)?;
         let database_url =
             normalize_database_url(parts.database_url.unwrap_or(DEFAULT_DATABASE_URL))?;
         let redis_url =
@@ -448,6 +433,27 @@ fn parse_bind_addr(raw: Option<&str>) -> Result<String, ConfigError> {
     Ok(value.to_string())
 }
 
+fn parse_runtime_ownership_mode(raw: Option<&str>) -> Result<RuntimeOwnershipMode, ConfigError> {
+    let value = raw.unwrap_or(DEFAULT_RUNTIME_MODE);
+    if value.trim().is_empty() {
+        return Err(ConfigError::Invalid("RUST_RUNTIME_MODE must not be empty"));
+    }
+    if value != value.trim() {
+        return Err(ConfigError::Invalid(
+            "RUST_RUNTIME_MODE must not include surrounding whitespace",
+        ));
+    }
+    match value.to_ascii_lowercase().as_str() {
+        "disabled" => Ok(RuntimeOwnershipMode::Disabled),
+        "shadow" => Ok(RuntimeOwnershipMode::Shadow),
+        "read_only_parity" => Ok(RuntimeOwnershipMode::ReadOnlyParity),
+        "candidate_write" => Ok(RuntimeOwnershipMode::CandidateWrite),
+        _ => Err(ConfigError::Invalid(
+            "RUST_RUNTIME_MODE must be disabled, shadow, read_only_parity, or candidate_write",
+        )),
+    }
+}
+
 fn normalize_database_url(raw: &str) -> Result<String, ConfigError> {
     let trimmed = required_non_empty("DATABASE_URL", raw)?;
     Ok(trimmed
@@ -677,6 +683,29 @@ mod tests {
         let config =
             ApiShellConfig::from_parts(None, Some("candidate_write")).expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
+    }
+
+    #[test]
+    fn rejects_empty_or_noncanonical_runtime_mode() {
+        let blank_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("   "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("blank Rust runtime mode should be rejected");
+        assert_eq!(
+            blank_error.to_string(),
+            "invalid configuration: RUST_RUNTIME_MODE must not be empty"
+        );
+
+        let noncanonical_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some(" candidate_write "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("Rust runtime mode with surrounding whitespace should be rejected");
+        assert_eq!(
+            noncanonical_error.to_string(),
+            "invalid configuration: RUST_RUNTIME_MODE must not include surrounding whitespace"
+        );
     }
 
     #[test]
