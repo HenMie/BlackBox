@@ -8113,6 +8113,74 @@ async fn dispose_moments_diary_worker_domain_once(
     }
 }
 
+fn build_moments_diary_worker_dispose_once_summary(
+    worker_owner_id: String,
+    dispose_enabled: bool,
+    max_expired_requeues: usize,
+    moments: MomentsDiaryWorkerDisposeOnceDomainSummary,
+    diary: MomentsDiaryWorkerDisposeOnceDomainSummary,
+) -> MomentsDiaryWorkerDisposeOnceSummary {
+    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
+    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
+    let disposed = usize::from(moments.disposed) + usize::from(diary.disposed);
+    let retried = usize::from(
+        moments
+            .disposition
+            .as_ref()
+            .is_some_and(|disposition| disposition.disposition == "retry"),
+    ) + usize::from(
+        diary
+            .disposition
+            .as_ref()
+            .is_some_and(|disposition| disposition.disposition == "retry"),
+    );
+    let dead_lettered = usize::from(
+        moments
+            .disposition
+            .as_ref()
+            .is_some_and(|disposition| disposition.disposition == "dead_letter"),
+    ) + usize::from(
+        diary
+            .disposition
+            .as_ref()
+            .is_some_and(|disposition| disposition.disposition == "dead_letter"),
+    );
+    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
+    let status = if failed > 0 {
+        "partial_error"
+    } else if dead_lettered > 0 {
+        "dead_lettered"
+    } else if retried > 0 {
+        "retried"
+    } else if expired_requeued > 0 {
+        "requeued_expired"
+    } else {
+        "idle"
+    };
+    MomentsDiaryWorkerDisposeOnceSummary {
+        status: status.to_string(),
+        reason: if failed > 0 {
+            Some("dispose_cycle_error".to_string())
+        } else if disposed > 0 {
+            Some("execution_unavailable_failure_recorded".to_string())
+        } else {
+            None
+        },
+        worker_owner_id,
+        dispose_enabled,
+        max_expired_requeues,
+        moments,
+        diary,
+        expired_requeued,
+        claimed,
+        disposed,
+        retried,
+        dead_lettered,
+        failed,
+        stop_line: MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE,
+    }
+}
+
 pub async fn run_moments_diary_worker_dispose_once(
     config: &CandidateWriteConfig,
 ) -> Result<MomentsDiaryWorkerDisposeOnceSummary, CandidateWriteError> {
@@ -8167,65 +8235,13 @@ pub async fn run_moments_diary_worker_dispose_once(
         max_expired_requeues,
     )
     .await;
-    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
-    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
-    let disposed = usize::from(moments.disposed) + usize::from(diary.disposed);
-    let retried = usize::from(
-        moments
-            .disposition
-            .as_ref()
-            .is_some_and(|disposition| disposition.disposition == "retry"),
-    ) + usize::from(
-        diary
-            .disposition
-            .as_ref()
-            .is_some_and(|disposition| disposition.disposition == "retry"),
-    );
-    let dead_lettered = usize::from(
-        moments
-            .disposition
-            .as_ref()
-            .is_some_and(|disposition| disposition.disposition == "dead_letter"),
-    ) + usize::from(
-        diary
-            .disposition
-            .as_ref()
-            .is_some_and(|disposition| disposition.disposition == "dead_letter"),
-    );
-    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
-    let status = if failed > 0 {
-        "partial_error"
-    } else if dead_lettered > 0 {
-        "dead_lettered"
-    } else if retried > 0 {
-        "retried"
-    } else if expired_requeued > 0 {
-        "requeued_expired"
-    } else {
-        "idle"
-    };
-    Ok(MomentsDiaryWorkerDisposeOnceSummary {
-        status: status.to_string(),
-        reason: if failed > 0 {
-            Some("dispose_cycle_error".to_string())
-        } else if disposed > 0 {
-            Some("execution_unavailable_failure_recorded".to_string())
-        } else {
-            None
-        },
+    Ok(build_moments_diary_worker_dispose_once_summary(
         worker_owner_id,
         dispose_enabled,
         max_expired_requeues,
         moments,
         diary,
-        expired_requeued,
-        claimed,
-        disposed,
-        retried,
-        dead_lettered,
-        failed,
-        stop_line: MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE,
-    })
+    ))
 }
 
 pub async fn run_memory_writeback_worker(
@@ -9244,6 +9260,203 @@ mod tests {
             moments_diary_worker_failure_disposition_label(&dead_letter),
             "dead_letter"
         );
+    }
+
+    fn dispose_once_test_failure_plan(
+        domain: &'static str,
+        disposition: &'static str,
+    ) -> RedisReliableQueueFailurePlan {
+        let names = crate::reliable_queue_redis::default_redis_reliable_queue_names(domain);
+        if disposition == "retry" {
+            return RedisReliableQueueFailurePlan::Retry(crate::RedisReliableQueueRetryPlan {
+                queue_name: names.ready_queue_name,
+                serialized_message: "{}".to_string(),
+                retry_at_epoch_ms: 1_000,
+            });
+        }
+
+        let message = crate::reliable_queue::build_reliable_queue_message(
+            domain,
+            if domain == crate::DIARY_GENERATION_WORKER_DOMAIN {
+                crate::DIARY_GENERATION_EXECUTE_TASK_NAME
+            } else {
+                crate::MOMENT_PUBLISH_EXECUTE_TASK_NAME
+            },
+            format!("{domain}:test"),
+            json!({"kind": "dispose_once_test"}),
+            1,
+            1_000,
+        )
+        .expect("test message should build");
+        RedisReliableQueueFailurePlan::DeadLetter(crate::RedisReliableQueueDeadLetterPlan {
+            queue_name: names.dead_letter_queue_name,
+            serialized_dead_letter: "{}".to_string(),
+            dead_letter: crate::reliable_queue::ReliableQueueDeadLetter {
+                message,
+                error: MOMENTS_DIARY_WORKER_DISPOSE_ONCE_FAILURE.to_string(),
+                failed_at_epoch_ms: 2_000,
+            },
+        })
+    }
+
+    fn dispose_once_test_domain_summary(
+        domain: &'static str,
+        status: &str,
+        expired_requeued: usize,
+        claimed: bool,
+        disposed: bool,
+        disposition: Option<&'static str>,
+    ) -> MomentsDiaryWorkerDisposeOnceDomainSummary {
+        let queue_names = crate::reliable_queue_redis::default_redis_reliable_queue_names(domain);
+        let disposition = disposition.map(|disposition| {
+            let failure = dispose_once_test_failure_plan(domain, disposition);
+            MomentsDiaryWorkerDisposeOnceDisposition {
+                domain,
+                task_name: if domain == crate::DIARY_GENERATION_WORKER_DOMAIN {
+                    crate::DIARY_GENERATION_EXECUTE_TASK_NAME.to_string()
+                } else {
+                    crate::MOMENT_PUBLISH_EXECUTE_TASK_NAME.to_string()
+                },
+                idempotency_key: format!("{domain}:test"),
+                message_id: Uuid::nil(),
+                attempts: 1,
+                max_attempts: 2,
+                processing_key: format!("{domain}:processing:test"),
+                processing_queue_name: queue_names.processing_queue_name.clone(),
+                processing_deadline_set_name: queue_names.processing_deadline_set_name.clone(),
+                ready_queue_name: queue_names.ready_queue_name.clone(),
+                dead_letter_queue_name: queue_names.dead_letter_queue_name.clone(),
+                failure_error: MOMENTS_DIARY_WORKER_DISPOSE_ONCE_FAILURE,
+                disposition,
+                failure,
+                stop_line: MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE,
+            }
+        });
+        MomentsDiaryWorkerDisposeOnceDomainSummary {
+            domain,
+            status: status.to_string(),
+            reason: None,
+            queue_names,
+            worker_owner_id: "worker-test".to_string(),
+            max_expired_requeues: 3,
+            expired_requeued,
+            claimed,
+            disposed,
+            disposition,
+            inspection: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn moments_diary_worker_dispose_once_summary_counts_domain_dispositions() {
+        let summary = build_moments_diary_worker_dispose_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            dispose_once_test_domain_summary(
+                crate::MOMENTS_WORKER_DOMAIN,
+                "retry",
+                2,
+                true,
+                true,
+                Some("retry"),
+            ),
+            dispose_once_test_domain_summary(
+                crate::DIARY_GENERATION_WORKER_DOMAIN,
+                "dead_letter",
+                1,
+                true,
+                true,
+                Some("dead_letter"),
+            ),
+        );
+
+        assert_eq!(summary.status, "dead_lettered");
+        assert_eq!(
+            summary.reason,
+            Some("execution_unavailable_failure_recorded".to_string())
+        );
+        assert!(summary.dispose_enabled);
+        assert_eq!(summary.worker_owner_id, "worker-test");
+        assert_eq!(summary.max_expired_requeues, 3);
+        assert_eq!(summary.expired_requeued, 3);
+        assert_eq!(summary.claimed, 2);
+        assert_eq!(summary.disposed, 2);
+        assert_eq!(summary.retried, 1);
+        assert_eq!(summary.dead_lettered, 1);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(
+            summary.stop_line,
+            MOMENTS_DIARY_WORKER_DISPOSE_ONCE_STOP_LINE
+        );
+    }
+
+    #[test]
+    fn moments_diary_worker_dispose_once_summary_prefers_error_over_disposition_status() {
+        let summary = build_moments_diary_worker_dispose_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            dispose_once_test_domain_summary(
+                crate::MOMENTS_WORKER_DOMAIN,
+                "error",
+                0,
+                true,
+                false,
+                None,
+            ),
+            dispose_once_test_domain_summary(
+                crate::DIARY_GENERATION_WORKER_DOMAIN,
+                "retry",
+                0,
+                true,
+                true,
+                Some("retry"),
+            ),
+        );
+
+        assert_eq!(summary.status, "partial_error");
+        assert_eq!(summary.reason, Some("dispose_cycle_error".to_string()));
+        assert_eq!(summary.claimed, 2);
+        assert_eq!(summary.disposed, 1);
+        assert_eq!(summary.retried, 1);
+        assert_eq!(summary.dead_lettered, 0);
+        assert_eq!(summary.failed, 1);
+    }
+
+    #[test]
+    fn moments_diary_worker_dispose_once_summary_reports_requeue_only_without_disposition_claim() {
+        let summary = build_moments_diary_worker_dispose_once_summary(
+            "worker-test".to_string(),
+            true,
+            3,
+            dispose_once_test_domain_summary(
+                crate::MOMENTS_WORKER_DOMAIN,
+                "requeued_expired",
+                2,
+                false,
+                false,
+                None,
+            ),
+            dispose_once_test_domain_summary(
+                crate::DIARY_GENERATION_WORKER_DOMAIN,
+                "idle",
+                0,
+                false,
+                false,
+                None,
+            ),
+        );
+
+        assert_eq!(summary.status, "requeued_expired");
+        assert_eq!(summary.reason, None);
+        assert_eq!(summary.expired_requeued, 2);
+        assert_eq!(summary.claimed, 0);
+        assert_eq!(summary.disposed, 0);
+        assert_eq!(summary.retried, 0);
+        assert_eq!(summary.dead_lettered, 0);
+        assert_eq!(summary.failed, 0);
     }
 
     #[test]
