@@ -209,6 +209,36 @@ mod tests {
     }
 
     #[test]
+    fn reliable_queue_clamps_negative_visibility_and_retry_delays_to_now() {
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:clamped-delay",
+            json!({"job_id":"clamped-delay"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let lease = claim_reliable_queue_message(message, "backup-worker", 2000, -30_000);
+
+        assert_eq!(lease.leased_until_epoch_ms, 2000);
+        assert!(lease_is_expired(&lease, 2000));
+
+        let retry = handle_reliable_queue_failure(lease, "retry-now", 3000, -5_000);
+        match retry {
+            ReliableQueueFailureDisposition::Retry {
+                message,
+                retry_at_epoch_ms,
+            } => {
+                assert_eq!(retry_at_epoch_ms, 3000);
+                assert_eq!(message.available_at_epoch_ms, 3000);
+                assert_eq!(message.attempts, 1);
+            }
+            ReliableQueueFailureDisposition::DeadLetter(_) => panic!("first failure should retry"),
+        }
+    }
+
+    #[test]
     fn reliable_queue_failure_retries_until_attempt_budget_is_exhausted() {
         let message = build_reliable_queue_message(
             "backup_artifact_execute",
