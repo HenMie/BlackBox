@@ -2181,21 +2181,23 @@ work:
 39f. `audit_backend_rust_observability_security_gate_truth.py` now makes the
    G007 observability/security gate truth executable across request-id
    propagation and unhandled-error persistence, runtime-state `storage_owner`
-   shape, runtime queue-name visibility, admin audit/error-log sidecars,
-   provider public HTTPS-only custom
+   shape, runtime queue-name visibility, safe auth config metadata, admin
+   audit/error-log sidecars, provider public HTTPS-only custom
    `base_url` validation, and AES-256-GCM credential crypto parity before any
    route-family cutover readiness claim. It ties `RequestContextMiddleware`,
    `ErrorLog`, exact error-report create contracts, runtime-state ownership
-   payload shape, runtime queue-name config visibility, admin audit/error-log
-   bounded hybrid routes, provider
-   validation parity fixtures, and `rust/crates/auth/src/crypto.rs` to the
-   Phase 6 row-level stop-lines. This is **not** production security sign-off,
-   **not** full provider/model/prompt/settings cutover, **not** admin/error-log
-   cleanup runtime transfer, **not** broad public `/api` cutover, and **not**
-   Python retirement.
-   Plain-text recap: not production security sign-off, not full
-   provider/model/prompt/settings cutover, not admin/error-log cleanup runtime
-   transfer, not broad public `/api` cutover, and not Python retirement.
+   payload shape, runtime queue-name config visibility, safe JWT algorithm / TTL
+   / bcrypt-cost metadata with secret fields absent, admin audit/error-log
+   bounded hybrid routes, provider validation parity fixtures, and
+   `rust/crates/auth/src/crypto.rs` to the Phase 6 row-level stop-lines. This is
+   **not** production security sign-off, **not** auth route-family owner
+   transfer, **not** full provider/model/prompt/settings cutover, **not**
+   admin/error-log cleanup runtime transfer, **not** broad public `/api` cutover,
+   and **not** Python retirement.
+   Plain-text recap: not production security sign-off, not auth route-family
+   owner transfer, not full provider/model/prompt/settings cutover, not
+   admin/error-log cleanup runtime transfer, not broad public `/api` cutover,
+   and not Python retirement.
 39g. `audit_backend_rust_broad_api_readiness_gate_truth.py` now makes the
    G008 broad `/api` readiness gate truth executable without changing shipped
    gateway ownership. Phase 1-6 prerequisite gates are now machine-verifiable,

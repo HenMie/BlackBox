@@ -343,3 +343,43 @@ def test_crypto_parity_fixture_drift_fails_audit():
 
     assert summary["stop_line"]["credential_crypto_parity_ready"] is False
     assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
+
+
+def test_runtime_auth_config_metadata_drift_fails_audit():
+    module = _load_module()
+    observability = (
+        REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_observability=observability.replace(
+            "pub auth_config: RuntimeAuthConfigSummary,",
+            "pub auth_runtime_config: RuntimeAuthConfigSummary,",
+            1,
+        ),
+    )
+
+    assert summary["details"]["runtime_state_storage_owner_shape"][
+        "runtime_state_payload_exposes_safe_auth_config_summary"
+    ] is False
+    assert summary["stop_line"]["runtime_state_storage_owner_shape_ready"] is False
+    assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
+
+
+def test_runtime_auth_config_secret_exposure_guard_drift_fails_audit():
+    module = _load_module()
+    rust_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_app=rust_app.replace(
+            'assert!(json["production_config"].get("auth_secret").is_none());',
+            'assert!(json["production_config"].get("auth_secret").is_some());',
+            1,
+        ),
+    )
+
+    assert summary["details"]["runtime_state_storage_owner_shape"][
+        "runtime_state_endpoint_keeps_safe_auth_config_live_without_secrets"
+    ] is False
+    assert summary["stop_line"]["runtime_state_storage_owner_shape_ready"] is False
+    assert summary["stop_line"]["observability_security_gate_truth_ready"] is False

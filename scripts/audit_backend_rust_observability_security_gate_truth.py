@@ -600,6 +600,44 @@ def audit_runtime_state_storage_owner_shape(
             ".task_queue_name",
             "state_only_output_materializes_state_shape",
         ),
+        "runtime_state_payload_exposes_safe_auth_config_summary": _has_all(
+            normalized_observability,
+            "pub auth_config: RuntimeAuthConfigSummary,",
+            "pub struct RuntimeAuthConfigSummary {",
+            "pub jwt_algorithm: String,",
+            "pub access_ttl_minutes: i64,",
+            "pub refresh_ttl_days: i64,",
+            "pub bcrypt_cost: u32,",
+            "jwt_algorithm: crate::config::DEFAULT_JWT_ALGORITHM.to_string()",
+            "bcrypt_cost: crate::config::DEFAULT_BCRYPT_COST",
+        ),
+        "runtime_state_endpoint_keeps_safe_auth_config_live_without_secrets": _has_all(
+            normalized_app,
+            "auth_secret_configured: state.auth_settings.is_some()",
+            "encryption_key_configured: state.encryption_key_b64.is_some()",
+            "auth_config: state",
+            ".auth_settings",
+            "jwt_algorithm: format!(\"{:?}\", settings.algorithm)",
+            "access_ttl_minutes: settings.access_ttl_minutes",
+            "refresh_ttl_days: settings.refresh_ttl_days",
+            "bcrypt_cost: state.bcrypt_cost",
+            "assert!(json[\"production_config\"].get(\"auth_secret\").is_none());",
+            "assert!(json[\"production_config\"].get(\"encryption_key\").is_none());",
+        ),
+        "runtime_observability_probe_keeps_safe_auth_config_materialized": _has_all(
+            normalized_probe,
+            "--jwt-algorithm <name>",
+            "--auth-access-ttl-minutes <n>",
+            "--auth-refresh-ttl-days <n>",
+            "--bcrypt-cost <n>",
+            "RuntimeAuthConfigSummary {",
+            "jwt_algorithm: options.jwt_algorithm.clone()",
+            "access_ttl_minutes: options.auth_access_ttl_minutes",
+            "refresh_ttl_days: options.auth_refresh_ttl_days",
+            "bcrypt_cost: options.bcrypt_cost",
+            "bundle.state.production_config.auth_config.jwt_algorithm",
+            "bundle.state.production_config.auth_config.bcrypt_cost",
+        ),
         "runtime_observability_probe_keeps_storage_owner_mode_mapped_to_route_family_readiness": _has_all(
             normalized_probe,
             '"storage_owner_mode": "route_family_readiness.storage_owner"',
@@ -626,9 +664,11 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "request-id propagation and unhandled-error persistence",
             "runtime-state `storage_owner` shape",
             "runtime queue-name visibility",
+            "safe auth config metadata",
             "admin audit/error-log sidecars",
             "public HTTPS-only custom `base_url` validation",
             "AES-256-GCM credential crypto parity",
+            "not auth route-family owner transfer",
             "not production security sign-off",
             "not broad public `/api` cutover",
             "not Python retirement",
@@ -637,7 +677,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             verification_normalized,
             "python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit",
             "request-id propagation and unhandled-error persistence stay machine-verifiable through",
-            "runtime-state `storage_owner` shape, runtime queue-name visibility, and exact error-report create contracts",
+            "runtime-state `storage_owner` shape, runtime queue-name visibility, safe auth config metadata, and exact error-report create contracts",
             "admin audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime transfer",
             "provider custom `base_url` validation stays public HTTPS-only",
             "credential crypto parity stays locked to AES-256-GCM",
@@ -645,6 +685,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
         "verification_keeps_observability_security_nonclaims_explicit": _has_all(
             verification_section,
             "does **not** prove production security sign-off",
+            "does **not** prove auth route-family owner transfer",
             "does **not** prove full provider/model/prompt/settings cutover",
             "does **not** prove admin/error-log cleanup runtime transfer",
             "does **not** prove broad public `/api` cutover",
@@ -911,12 +952,13 @@ def build_summary(
         "conclusion": (
             "G007 observability/security gate truth is executable: request-id "
             "propagation and unhandled-error persistence, runtime-state "
-            "storage_owner shape, bounded admin audit/error-log surfaces, public "
-            "HTTPS-only provider custom base_url validation, and AES-256-GCM "
-            "credential crypto parity are machine-verifiable. This remains a gate "
-            "proof only: no production security sign-off, full provider/model/"
-            "prompt/settings cutover, admin/error-log cleanup runtime transfer, broad "
-            "/api cutover, or Python retirement is claimed."
+            "storage_owner shape, runtime queue-name visibility, safe auth config "
+            "metadata, bounded admin audit/error-log surfaces, public HTTPS-only "
+            "provider custom base_url validation, and AES-256-GCM credential crypto "
+            "parity are machine-verifiable. This remains a gate proof only: no "
+            "production security sign-off, auth route-family owner transfer, full "
+            "provider/model/prompt/settings cutover, admin/error-log cleanup runtime "
+            "transfer, broad /api cutover, or Python retirement is claimed."
         ),
     }
 

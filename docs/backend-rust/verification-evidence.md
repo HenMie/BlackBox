@@ -1864,17 +1864,19 @@ Run
 to confirm the G007 observability/security gate stays independently
 machine-verifiable: request-id propagation and unhandled-error persistence stay
 machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, runtime-state
-`storage_owner` shape, runtime queue-name visibility, and exact error-report
-create contracts; admin audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime
-transfer; provider custom `base_url` validation stays public HTTPS-only,
-blocks localhost/private-network targets, rejects embedded credentials, and
-keeps trusted success semantics narrow; and credential crypto parity stays
-locked to AES-256-GCM with a 32-byte base64 key, 12-byte nonce,
-base64(nonce+ciphertext+tag), and shared key-hint contracts.
+`storage_owner` shape, runtime queue-name visibility, safe auth config metadata,
+and exact error-report create contracts; admin audit/error-log surfaces remain
+bounded hybrid sidecars below cleanup runtime transfer; provider custom
+`base_url` validation stays public HTTPS-only, blocks localhost/private-network
+targets, rejects embedded credentials, and keeps trusted success semantics
+narrow; and credential crypto parity stays locked to AES-256-GCM with a 32-byte
+base64 key, 12-byte nonce, base64(nonce+ciphertext+tag), and shared key-hint
+contracts.
 
 This verification maps observability/security gate truth only:
 
 - it does **not** prove production security sign-off
+- it does **not** prove auth route-family owner transfer
 - it does **not** prove full provider/model/prompt/settings cutover
 - it does **not** prove admin/error-log cleanup runtime transfer
 - it does **not** prove broad public `/api` cutover
