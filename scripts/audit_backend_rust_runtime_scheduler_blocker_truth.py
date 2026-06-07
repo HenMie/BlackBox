@@ -221,7 +221,7 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"moments_diary_cron_schedule.rs can only materialize candidate "',
             '"dispatch inputs plus scheduler lease input, and the lease-gated "',
             '"dispatch helper only allows candidate dispatch after an acquired "',
-            '"scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews plus Rust worker-message, worker-envelope, and reliable-queue message previews without enqueueing workers, executing workers, or writing moments/diary records; the scheduler owner-flip guard requires "',
+            '"scheduler lease decision; the candidate preview role can read candidate user/character pairs and acquire Rust scheduler leases only when both Python cron gates are explicitly disabled, but it returns previews plus Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing workers, executing workers, or writing moments/diary records; the scheduler owner-flip guard requires "',
             '"job-semantics approval, live scheduler uniqueness proof, "',
             '"old-emitter shutdown proof, no-dual-scheduler evidence, rollback "',
             '"behavior, in-flight duplicate policy, and Python rollback target "',

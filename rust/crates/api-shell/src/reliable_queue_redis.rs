@@ -74,6 +74,13 @@ pub struct RedisReliableQueueNames {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueEnqueuePlan {
+    pub queue_name: String,
+    pub serialized_message: String,
+    pub message: ReliableQueueMessage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueClaimPlan {
     pub source_queue_name: String,
     pub processing_queue_name: String,
@@ -211,9 +218,11 @@ impl RedisReliableQueueStore {
         &self,
         message: &ReliableQueueMessage,
     ) -> Result<i64, RedisReliableQueueError> {
-        let payload = serde_json::to_string(message)?;
+        let plan = build_redis_reliable_queue_enqueue_plan(&self.names, message)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        Ok(conn.lpush(&self.names.ready_queue_name, payload).await?)
+        Ok(conn
+            .lpush(&plan.queue_name, plan.serialized_message)
+            .await?)
     }
 
     pub async fn claim_next(
@@ -473,6 +482,18 @@ pub fn default_redis_reliable_queue_names(domain: &str) -> RedisReliableQueueNam
         processing_deadline_set_name: format!("rust-reliable:{domain}:processing-deadline"),
         dead_letter_queue_name: format!("rust-reliable:{domain}:dead-letter"),
     }
+}
+
+pub fn build_redis_reliable_queue_enqueue_plan(
+    names: &RedisReliableQueueNames,
+    message: &ReliableQueueMessage,
+) -> Result<RedisReliableQueueEnqueuePlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    Ok(RedisReliableQueueEnqueuePlan {
+        queue_name: names.ready_queue_name.clone(),
+        serialized_message: serde_json::to_string(message)?,
+        message: message.clone(),
+    })
 }
 
 pub fn build_redis_reliable_queue_claim_plan(
@@ -735,8 +756,8 @@ mod tests {
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
         RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
         build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
-        build_redis_reliable_queue_depths, build_redis_reliable_queue_expired_requeue_plan,
-        build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_depths, build_redis_reliable_queue_enqueue_plan,
+        build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         normalize_reliable_queue_domain, serialized_processing_message_for_lease,
         validate_ack_matches_lease,
@@ -772,6 +793,33 @@ mod tests {
             names.dead_letter_queue_name,
             "rust-reliable:export-artifact-execute:dead-letter"
         );
+    }
+
+    #[test]
+    fn reliable_queue_redis_enqueue_plan_targets_ready_queue_without_claiming() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let message = build_reliable_queue_message(
+            "backup_artifact_execute",
+            "rust.backup.execute",
+            "job:789:2026-05-22",
+            json!({"job_id":"789"}),
+            3,
+            1000,
+        )
+        .expect("message should build");
+
+        let plan = build_redis_reliable_queue_enqueue_plan(&names, &message).expect("enqueue plan");
+
+        assert_eq!(plan.queue_name, names.ready_queue_name);
+        assert_eq!(plan.message, message);
+        assert_eq!(
+            serde_json::from_str::<crate::reliable_queue::ReliableQueueMessage>(
+                &plan.serialized_message
+            )
+            .expect("serialized enqueue payload should parse"),
+            plan.message
+        );
+        assert_eq!(plan.message.attempts, 0);
     }
 
     #[test]

@@ -635,9 +635,10 @@ pub use moments_diary_worker_contracts::{
     MomentsDiaryWorkerFailureDisposition, MomentsDiaryWorkerRuntimeMessagePlan,
     MomentsDiaryWorkerTaskEnvelope, build_diary_generation_worker_message_plan,
     build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
-    build_moments_diary_reliable_queue_message, build_moments_diary_worker_task_envelope,
-    materialize_moments_diary_worker_failure_disposition, parse_moments_diary_worker_task_envelope,
-    validate_moments_diary_worker_attempt_budget, validate_moments_diary_worker_task_envelope,
+    build_moments_diary_reliable_queue_enqueue_plan, build_moments_diary_reliable_queue_message,
+    build_moments_diary_worker_task_envelope, materialize_moments_diary_worker_failure_disposition,
+    parse_moments_diary_worker_task_envelope, validate_moments_diary_worker_attempt_budget,
+    validate_moments_diary_worker_task_envelope,
 };
 pub use observability::{
     PythonRuntimeGateMetric, PythonRuntimeGatesPayload, RUNTIME_JOB_QUEUE_METRICS_STOP_LINE,
@@ -709,10 +710,11 @@ pub use reliable_queue::{
 };
 pub use reliable_queue_redis::{
     RedisReliableQueueClaimCyclePlan, RedisReliableQueueClaimPlan,
-    RedisReliableQueueDeadLetterPlan, RedisReliableQueueError, RedisReliableQueueFailurePlan,
-    RedisReliableQueueNames, RedisReliableQueueRetryPlan, RedisReliableQueueStore,
-    build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_cycle_plan,
-    build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
+    RedisReliableQueueDeadLetterPlan, RedisReliableQueueEnqueuePlan, RedisReliableQueueError,
+    RedisReliableQueueFailurePlan, RedisReliableQueueNames, RedisReliableQueueRetryPlan,
+    RedisReliableQueueStore, build_redis_reliable_queue_ack,
+    build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
+    build_redis_reliable_queue_enqueue_plan, build_redis_reliable_queue_failure_plan,
     default_redis_reliable_queue_names, validate_ack_matches_lease,
 };
 pub use restore_archive::{

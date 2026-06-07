@@ -78,9 +78,11 @@ use crate::moments_diary_cron_schedule::{
 use crate::moments_diary_worker_contracts::{
     MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
     build_diary_generation_worker_message_plan, build_moment_publish_worker_message_plan,
-    build_moments_diary_reliable_queue_message, build_moments_diary_worker_task_envelope,
+    build_moments_diary_reliable_queue_enqueue_plan, build_moments_diary_reliable_queue_message,
+    build_moments_diary_worker_task_envelope,
 };
 use crate::reliable_queue::ReliableQueueMessage;
+use crate::reliable_queue_redis::RedisReliableQueueEnqueuePlan;
 use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
@@ -696,6 +698,7 @@ pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
     pub preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
     pub preview_worker_envelopes: Vec<MomentsDiaryWorkerTaskEnvelope>,
     pub preview_reliable_queue_messages: Vec<ReliableQueueMessage>,
+    pub preview_reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -6680,6 +6683,7 @@ fn skipped_moments_diary_cron_domain_summary(
         preview_worker_messages: vec![],
         preview_worker_envelopes: vec![],
         preview_reliable_queue_messages: vec![],
+        preview_reliable_queue_enqueue_plans: vec![],
     }
 }
 
@@ -6777,6 +6781,11 @@ fn build_moments_diary_preview_domain_summary(
         &preview_worker_messages,
         now_epoch_ms,
     )?;
+    let preview_reliable_queue_enqueue_plans =
+        build_moments_diary_preview_reliable_queue_enqueue_plans(
+            &preview_worker_messages,
+            &preview_reliable_queue_messages,
+        )?;
     Ok(MomentsDiaryCronSchedulerPreviewDomainSummary {
         domain: dispatch_plan.domain,
         status: if dispatch_plan.dispatch_allowed {
@@ -6796,6 +6805,7 @@ fn build_moments_diary_preview_domain_summary(
         preview_worker_messages,
         preview_worker_envelopes,
         preview_reliable_queue_messages,
+        preview_reliable_queue_enqueue_plans,
     })
 }
 
@@ -6866,6 +6876,30 @@ fn build_moments_diary_preview_reliable_queue_messages(
                     "moments/diary reliable queue message preview failed: {error:?}"
                 ))
             })
+        })
+        .collect()
+}
+
+fn build_moments_diary_preview_reliable_queue_enqueue_plans(
+    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
+    queue_messages: &[ReliableQueueMessage],
+) -> Result<Vec<RedisReliableQueueEnqueuePlan>, CandidateWriteError> {
+    if messages.len() != queue_messages.len() {
+        return Err(CandidateWriteError::InvalidInput(
+            "moments/diary reliable queue enqueue plan preview mismatch".to_string(),
+        ));
+    }
+    messages
+        .iter()
+        .zip(queue_messages)
+        .map(|(message, queue_message)| {
+            build_moments_diary_reliable_queue_enqueue_plan(message, queue_message).map_err(
+                |error| {
+                    CandidateWriteError::InvalidInput(format!(
+                        "moments/diary reliable queue enqueue plan preview failed: {error:?}"
+                    ))
+                },
+            )
         })
         .collect()
 }
@@ -7615,6 +7649,18 @@ mod tests {
         assert!(summary.diary.preview_worker_envelopes.is_empty());
         assert!(summary.moments.preview_reliable_queue_messages.is_empty());
         assert!(summary.diary.preview_reliable_queue_messages.is_empty());
+        assert!(
+            summary
+                .moments
+                .preview_reliable_queue_enqueue_plans
+                .is_empty()
+        );
+        assert!(
+            summary
+                .diary
+                .preview_reliable_queue_enqueue_plans
+                .is_empty()
+        );
     }
 
     #[test]
@@ -7656,9 +7702,14 @@ mod tests {
         assert_eq!(moments_summary.preview_worker_messages.len(), 1);
         assert_eq!(moments_summary.preview_worker_envelopes.len(), 1);
         assert_eq!(moments_summary.preview_reliable_queue_messages.len(), 1);
+        assert_eq!(
+            moments_summary.preview_reliable_queue_enqueue_plans.len(),
+            1
+        );
         let moments_message = &moments_summary.preview_worker_messages[0];
         let moments_envelope = &moments_summary.preview_worker_envelopes[0];
         let moments_queue_message = &moments_summary.preview_reliable_queue_messages[0];
+        let moments_enqueue_plan = &moments_summary.preview_reliable_queue_enqueue_plans[0];
         assert_eq!(moments_message.queue_name, crate::MOMENTS_WORKER_QUEUE_NAME);
         assert_eq!(
             moments_message.task_name,
@@ -7706,6 +7757,16 @@ mod tests {
             moments_queue_message.payload,
             serde_json::to_value(&moments_message.payload).expect("payload should serialize")
         );
+        assert_eq!(
+            moments_enqueue_plan.queue_name,
+            crate::MOMENTS_WORKER_QUEUE_NAME
+        );
+        assert_eq!(moments_enqueue_plan.message, *moments_queue_message);
+        assert_eq!(
+            serde_json::from_str::<ReliableQueueMessage>(&moments_enqueue_plan.serialized_message)
+                .expect("enqueue plan should carry serialized queue message"),
+            *moments_queue_message
+        );
 
         let diary_plan = build_diary_cron_schedule_plan(
             [DiaryCronCandidate {
@@ -7739,9 +7800,11 @@ mod tests {
         assert_eq!(diary_summary.preview_worker_messages.len(), 1);
         assert_eq!(diary_summary.preview_worker_envelopes.len(), 1);
         assert_eq!(diary_summary.preview_reliable_queue_messages.len(), 1);
+        assert_eq!(diary_summary.preview_reliable_queue_enqueue_plans.len(), 1);
         let diary_message = &diary_summary.preview_worker_messages[0];
         let diary_envelope = &diary_summary.preview_worker_envelopes[0];
         let diary_queue_message = &diary_summary.preview_reliable_queue_messages[0];
+        let diary_enqueue_plan = &diary_summary.preview_reliable_queue_enqueue_plans[0];
         assert_eq!(diary_message.queue_name, crate::DIARY_WORKER_QUEUE_NAME);
         assert_eq!(
             diary_message.task_name,
@@ -7783,6 +7846,16 @@ mod tests {
         assert_eq!(
             diary_queue_message.payload,
             serde_json::to_value(&diary_message.payload).expect("payload should serialize")
+        );
+        assert_eq!(
+            diary_enqueue_plan.queue_name,
+            crate::DIARY_WORKER_QUEUE_NAME
+        );
+        assert_eq!(diary_enqueue_plan.message, *diary_queue_message);
+        assert_eq!(
+            serde_json::from_str::<ReliableQueueMessage>(&diary_enqueue_plan.serialized_message)
+                .expect("enqueue plan should carry serialized queue message"),
+            *diary_queue_message
         );
     }
 

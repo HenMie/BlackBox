@@ -920,7 +920,7 @@ work:
    without proving worker shutdown; the lease-gated dispatch helper only allows
    candidate dispatch after an acquired scheduler lease decision, and the
    candidate scheduler preview now also materializes Rust worker-message,
-   worker-envelope, and reliable-queue message previews without enqueueing
+   worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews without enqueueing
    workers, executing workers, or writing moments/diary records. The scheduler
    owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
    cron domains that requires job-semantics approval, live scheduler uniqueness

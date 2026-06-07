@@ -304,6 +304,48 @@ def test_moments_diary_cron_scheduler_preview_missing_worker_envelope_preview_fa
     ] is False
 
 
+def test_moments_diary_cron_scheduler_preview_missing_enqueue_plan_preview_fails_audit():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "preview_reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>",
+            "preview_reliable_queue_enqueue_plans_removed: Vec<RedisReliableQueueEnqueuePlan>",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
+def test_moments_diary_cron_scheduler_preview_rejects_live_enqueue_call():
+    module = _load_module()
+    candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write
+        + "\nasync fn accidental_live_enqueue(q: &()) { q.enqueue_ready(()).await; }\n",
+    )
+
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue"
+    ] is False
+    assert summary["checks"]["moments_diary_cron_scheduler_preview"][
+        "preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_scheduler_preview_ready"] is False
+    assert summary["moments_diary_cron_current"][
+        "moments_diary_cron_current_ready"
+    ] is False
+
+
 def test_public_route_family_fixture_promoting_moments_diary_cutover_fails_audit():
     module = _load_module()
     fixture = json.loads(
