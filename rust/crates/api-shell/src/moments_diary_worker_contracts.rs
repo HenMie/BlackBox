@@ -176,6 +176,7 @@ pub enum MomentsDiaryWorkerContractError {
     UnexpectedTaskName,
     TaskNamePayloadMismatch,
     StatusCloseoutOwnerMismatch,
+    WorkerPolicyMismatch,
     InvalidAttemptBudget,
     PayloadSerialization,
     ReliableQueueBuild(ReliableQueueBuildError),
@@ -692,6 +693,12 @@ fn is_canonical_diary_target_date(target_date: &str) -> bool {
 fn validate_plan_payload_matches_task_name(
     plan: &MomentsDiaryWorkerRuntimeMessagePlan,
 ) -> Result<(), MomentsDiaryWorkerContractError> {
+    if plan.max_attempts != MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+        || plan.visibility_timeout_ms != MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS
+        || plan.retry_delay_ms != MOMENTS_DIARY_WORKER_RETRY_DELAY_MS
+    {
+        return Err(MomentsDiaryWorkerContractError::WorkerPolicyMismatch);
+    }
     let envelope = MomentsDiaryWorkerTaskEnvelope {
         task_id: Uuid::nil(),
         task_name: plan.task_name.to_string(),
@@ -1111,6 +1118,39 @@ mod tests {
         assert_eq!(
             build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000).unwrap_err(),
             MomentsDiaryWorkerContractError::StatusCloseoutOwnerMismatch
+        );
+    }
+
+    #[test]
+    fn worker_message_plan_rejects_queue_policy_drift() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+
+        let mut wrong_attempt_budget = plan.clone();
+        wrong_attempt_budget.max_attempts += 1;
+        assert_eq!(
+            build_moments_diary_worker_task_envelope(&wrong_attempt_budget).unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerPolicyMismatch
+        );
+
+        let mut wrong_visibility = plan.clone();
+        wrong_visibility.visibility_timeout_ms += 1;
+        assert_eq!(
+            build_moments_diary_reliable_queue_message(&wrong_visibility, 1_700_000_000_000)
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerPolicyMismatch
+        );
+
+        let mut wrong_retry = plan;
+        wrong_retry.retry_delay_ms += 1;
+        assert_eq!(
+            build_moments_diary_reliable_queue_names(&wrong_retry).unwrap_err(),
+            MomentsDiaryWorkerContractError::WorkerPolicyMismatch
         );
     }
 
