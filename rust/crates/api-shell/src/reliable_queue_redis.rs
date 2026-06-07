@@ -199,6 +199,8 @@ pub enum RedisReliableQueueError {
     AckProcessingKeyMismatch,
     #[error("reliable queue processing entry was not found")]
     ProcessingEntryNotFound,
+    #[error("reliable queue depth observations must not be negative")]
+    NegativeQueueDepth,
     #[error(transparent)]
     Redis(#[from] redis::RedisError),
     #[error(transparent)]
@@ -694,6 +696,10 @@ pub fn build_redis_reliable_queue_depths(
     observed_at_epoch_ms: i64,
 ) -> Result<RedisReliableQueueDepths, RedisReliableQueueError> {
     validate_queue_names(names)?;
+    validate_queue_depth(ready_depth)?;
+    validate_queue_depth(processing_depth)?;
+    validate_queue_depth(processing_deadline_depth)?;
+    validate_queue_depth(dead_letter_depth)?;
     Ok(RedisReliableQueueDepths {
         ready_queue_name: names.ready_queue_name.clone(),
         processing_queue_name: names.processing_queue_name.clone(),
@@ -819,6 +825,13 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
     }
     if processing_key != processing_key.trim() {
         return Err(RedisReliableQueueError::NonCanonicalProcessingKey);
+    }
+    Ok(())
+}
+
+fn validate_queue_depth(depth: i64) -> Result<(), RedisReliableQueueError> {
+    if depth < 0 {
+        return Err(RedisReliableQueueError::NegativeQueueDepth);
     }
     Ok(())
 }
@@ -1282,6 +1295,20 @@ mod tests {
                 observed_at_epoch_ms: 46_000,
             }
         );
+    }
+
+    #[test]
+    fn reliable_queue_redis_rejects_negative_depth_observations() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_vectors");
+
+        for depths in [(-1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, 0), (0, 0, 0, -1)] {
+            assert!(matches!(
+                build_redis_reliable_queue_depths(
+                    &names, depths.0, depths.1, depths.2, depths.3, 46_000
+                ),
+                Err(RedisReliableQueueError::NegativeQueueDepth)
+            ));
+        }
     }
 
     #[test]
