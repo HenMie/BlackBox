@@ -48,8 +48,11 @@ pub enum ReliableQueueFailureDisposition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReliableQueueBuildError {
     EmptyDomain,
+    NonCanonicalDomain,
     EmptyTaskName,
+    NonCanonicalTaskName,
     EmptyIdempotencyKey,
+    NonCanonicalIdempotencyKey,
     InvalidMaxAttempts,
 }
 
@@ -65,13 +68,22 @@ pub fn build_reliable_queue_message(
     if domain.trim().is_empty() {
         return Err(ReliableQueueBuildError::EmptyDomain);
     }
+    if domain != domain.trim() {
+        return Err(ReliableQueueBuildError::NonCanonicalDomain);
+    }
     let task_name = task_name.into();
     if task_name.trim().is_empty() {
         return Err(ReliableQueueBuildError::EmptyTaskName);
     }
+    if task_name != task_name.trim() {
+        return Err(ReliableQueueBuildError::NonCanonicalTaskName);
+    }
     let idempotency_key = idempotency_key.into();
     if idempotency_key.trim().is_empty() {
         return Err(ReliableQueueBuildError::EmptyIdempotencyKey);
+    }
+    if idempotency_key != idempotency_key.trim() {
+        return Err(ReliableQueueBuildError::NonCanonicalIdempotencyKey);
     }
     if max_attempts == 0 {
         return Err(ReliableQueueBuildError::InvalidMaxAttempts);
@@ -166,6 +178,18 @@ mod tests {
         assert_eq!(
             build_reliable_queue_message("domain", "task", "id", json!({}), 0, 1000).unwrap_err(),
             ReliableQueueBuildError::InvalidMaxAttempts
+        );
+        assert_eq!(
+            build_reliable_queue_message(" domain ", "task", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalDomain
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", " task ", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalTaskName
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", "task", " id ", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalIdempotencyKey
         );
     }
 

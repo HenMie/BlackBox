@@ -692,14 +692,29 @@ fn validate_reliable_queue_message_identity(
             ReliableQueueBuildError::EmptyDomain,
         ));
     }
+    if message.domain != message.domain.trim() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::NonCanonicalDomain,
+        ));
+    }
     if message.task_name.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
             ReliableQueueBuildError::EmptyTaskName,
         ));
     }
+    if message.task_name != message.task_name.trim() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::NonCanonicalTaskName,
+        ));
+    }
     if message.idempotency_key.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
             ReliableQueueBuildError::EmptyIdempotencyKey,
+        ));
+    }
+    if message.idempotency_key != message.idempotency_key.trim() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::NonCanonicalIdempotencyKey,
         ));
     }
     validate_moments_diary_worker_attempt_budget(message.attempts, message.max_attempts)
@@ -869,9 +884,9 @@ mod tests {
         MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
         MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
         MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
-        MomentsDiaryWorkerFailureDisposition, build_diary_generation_worker_message_plan,
-        build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
-        build_moments_diary_reliable_queue_ack_plan,
+        MomentsDiaryWorkerFailureDisposition, ReliableQueueBuildError,
+        build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
+        build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_ack_plan,
         build_moments_diary_reliable_queue_enqueue_plan,
         build_moments_diary_reliable_queue_failure_plan,
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
@@ -1149,6 +1164,17 @@ mod tests {
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
             MomentsDiaryWorkerContractError::NonCanonicalTriggerType
+        );
+
+        let mut noncanonical_identity =
+            build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+                .expect("reliable queue message should build");
+        noncanonical_identity.idempotency_key = format!(" {} ", plan.idempotency_key);
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&noncanonical_identity).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueBuild(
+                ReliableQueueBuildError::NonCanonicalIdempotencyKey,
+            )
         );
 
         message.payload = serde_json::to_value(MomentsDiaryWorkerExecuteTask::DiaryGenerate {
