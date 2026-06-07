@@ -940,6 +940,15 @@ work:
    ack/retry/dead-letter, LLM calls, `AIMoment`/`AIMomentInteraction`/
    `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
    production proof, scheduler/runtime ownership transfer, broadening `/api`,
+   or Python retirement. The paired `moments-diary-worker-dispose-once` role
+   remains a candidate_write-only disposition drill gated by explicit
+   `PYTHON_MOMENTS_WORKER_ENABLED=false`, explicit
+   `PYTHON_DIARY_WORKER_ENABLED=false`, and explicit
+   `RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED=true`; it records only a
+   deterministic execution-unavailable failure through retry/dead-letter
+   mutation without success ack, LLM calls, `AIMoment`/`AIMomentInteraction`/
+   `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
+   production proof, scheduler/runtime ownership transfer, broadening `/api`,
    or Python retirement. The scheduler
    owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary
    cron domains that requires job-semantics approval, live scheduler uniqueness
@@ -1908,6 +1917,18 @@ work:
    processing payloads and claims at most one ready payload per moments/diary
    lane for claim-cycle inspection summaries, and remains without
    ack/retry/dead-letter, LLM calls, `AIMoment`/`AIMomentInteraction`/
+   `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
+   production proof, scheduler/runtime ownership transfer, broadening `/api`,
+   or Python retirement. A separate `moments-diary-worker-dispose-once` role is
+   Phase 2 candidate worker disposition drill only: it is gated by
+   candidate_write, `PYTHON_MOMENTS_WORKER_ENABLED=false`,
+   `PYTHON_DIARY_WORKER_ENABLED=false`, and
+   `RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED=true`, shares
+   `BLACKBOX_RUST_WORKER_OWNER_ID` plus
+   `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured
+   ready/processing/processing-deadline/dead-letter queues, and records a
+   deterministic execution-unavailable failure through retry/dead-letter
+   mutation without success ack, LLM calls, `AIMoment`/`AIMomentInteraction`/
    `AIDiaryEntry` writes, Python worker shutdown proof, no-dual-consumer
    production proof, scheduler/runtime ownership transfer, broadening `/api`,
    or Python retirement. `.env.example` and
