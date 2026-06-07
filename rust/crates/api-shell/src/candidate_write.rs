@@ -7505,12 +7505,43 @@ fn backup_cron_scheduler_owner_id() -> Result<String, CandidateWriteError> {
     )
 }
 
-fn backup_cron_scheduler_lease_ttl_ms() -> i64 {
-    std::env::var("RUST_BACKUP_CRON_LEASE_TTL_MS")
-        .ok()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(15 * 60 * 1000)
+fn cron_scheduler_lease_ttl_ms_from_env_value(
+    raw_ttl_ms: Option<String>,
+    default_ttl_ms: i64,
+    env_name: &'static str,
+    scheduler_lane: &'static str,
+) -> Result<i64, CandidateWriteError> {
+    let Some(raw_ttl_ms) = raw_ttl_ms else {
+        return Ok(default_ttl_ms);
+    };
+    if raw_ttl_ms.trim().is_empty() {
+        return Ok(default_ttl_ms);
+    }
+    if raw_ttl_ms != raw_ttl_ms.trim() {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "{env_name} invalid for {scheduler_lane} scheduler lease ttl: surrounding whitespace is not allowed"
+        )));
+    }
+    let ttl_ms = raw_ttl_ms.parse::<i64>().map_err(|_error| {
+        CandidateWriteError::InvalidInput(format!(
+            "{env_name} invalid for {scheduler_lane} scheduler lease ttl: expected positive integer milliseconds"
+        ))
+    })?;
+    if ttl_ms <= 0 {
+        return Err(CandidateWriteError::InvalidInput(format!(
+            "{env_name} invalid for {scheduler_lane} scheduler lease ttl: expected positive integer milliseconds"
+        )));
+    }
+    Ok(ttl_ms)
+}
+
+fn backup_cron_scheduler_lease_ttl_ms() -> Result<i64, CandidateWriteError> {
+    cron_scheduler_lease_ttl_ms_from_env_value(
+        std::env::var("RUST_BACKUP_CRON_LEASE_TTL_MS").ok(),
+        15 * 60 * 1000,
+        "RUST_BACKUP_CRON_LEASE_TTL_MS",
+        "backup cron",
+    )
 }
 
 fn skipped_backup_cron_scheduler_summary(
@@ -7599,7 +7630,7 @@ pub async fn run_backup_cron_scheduler_once(
         target_date.clone(),
         scheduler_owner_id.clone(),
         run_at_epoch_ms,
-        backup_cron_scheduler_lease_ttl_ms(),
+        backup_cron_scheduler_lease_ttl_ms()?,
     )
     .map_err(|error| {
         CandidateWriteError::InvalidInput(format!("backup cron schedule plan failed: {error:?}"))
@@ -7702,12 +7733,13 @@ fn moments_diary_cron_scheduler_owner_id() -> Result<String, CandidateWriteError
     )
 }
 
-fn moments_diary_cron_scheduler_lease_ttl_ms() -> i64 {
-    std::env::var("RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS")
-        .ok()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(60 * 1000)
+fn moments_diary_cron_scheduler_lease_ttl_ms() -> Result<i64, CandidateWriteError> {
+    cron_scheduler_lease_ttl_ms_from_env_value(
+        std::env::var("RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS").ok(),
+        60 * 1000,
+        "RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS",
+        "moments/diary cron",
+    )
 }
 
 fn skipped_moments_diary_cron_domain_summary(
@@ -8229,7 +8261,7 @@ pub async fn run_moments_diary_cron_scheduler_duplicate_probe(
             "moments/diary cron duplicate-probe lock store failed: {error}"
         ))
     })?;
-    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms();
+    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms()?;
     let moments = run_moments_diary_cron_duplicate_probe_domain(
         &lease_store,
         crate::MOMENTS_CRON_SCHEDULER_DOMAIN,
@@ -8515,7 +8547,7 @@ async fn build_moments_diary_cron_dispatch_plans(
         .connect_lazy(&config.database_url)?;
     let moments_candidates = load_moments_cron_candidates(&pool, target_minute).await?;
     let diary_candidates = load_diary_cron_candidates(&pool, target_date).await?;
-    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms();
+    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms()?;
 
     let moments_plan = build_moments_cron_schedule_plan(
         moments_candidates,
@@ -10486,6 +10518,62 @@ mod tests {
                 assert!(message.contains("surrounding whitespace"));
             }
             other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cron_scheduler_lease_ttl_falls_back_for_missing_or_blank_values() {
+        assert_eq!(
+            cron_scheduler_lease_ttl_ms_from_env_value(
+                None,
+                900_000,
+                "RUST_BACKUP_CRON_LEASE_TTL_MS",
+                "backup cron",
+            )
+            .expect("missing ttl should fall back"),
+            900_000
+        );
+        assert_eq!(
+            cron_scheduler_lease_ttl_ms_from_env_value(
+                Some("   ".to_string()),
+                60_000,
+                "RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS",
+                "moments/diary cron",
+            )
+            .expect("blank ttl should fall back"),
+            60_000
+        );
+    }
+
+    #[test]
+    fn cron_scheduler_lease_ttl_rejects_noncanonical_or_nonpositive_values() {
+        assert_eq!(
+            cron_scheduler_lease_ttl_ms_from_env_value(
+                Some("12345".to_string()),
+                900_000,
+                "RUST_BACKUP_CRON_LEASE_TTL_MS",
+                "backup cron",
+            )
+            .expect("canonical ttl should pass"),
+            12_345
+        );
+
+        for raw in [" 12345 ", "0", "-1", "not-a-number"] {
+            let error = cron_scheduler_lease_ttl_ms_from_env_value(
+                Some(raw.to_string()),
+                60_000,
+                "RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS",
+                "moments/diary cron",
+            )
+            .expect_err("invalid ttl should be rejected");
+            match error {
+                CandidateWriteError::InvalidInput(message) => {
+                    assert!(message.contains("RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS"));
+                    assert!(message.contains("moments/diary cron"));
+                    assert!(message.contains("scheduler lease ttl"));
+                }
+                other => panic!("unexpected error: {other:?}"),
+            }
         }
     }
 
