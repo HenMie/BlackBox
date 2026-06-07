@@ -708,11 +708,12 @@ pub use reliable_queue::{
     handle_reliable_queue_failure, lease_is_expired,
 };
 pub use reliable_queue_redis::{
-    RedisReliableQueueClaimPlan, RedisReliableQueueDeadLetterPlan, RedisReliableQueueError,
-    RedisReliableQueueFailurePlan, RedisReliableQueueNames, RedisReliableQueueRetryPlan,
-    RedisReliableQueueStore, build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_plan,
-    build_redis_reliable_queue_failure_plan, default_redis_reliable_queue_names,
-    validate_ack_matches_lease,
+    RedisReliableQueueClaimCyclePlan, RedisReliableQueueClaimPlan,
+    RedisReliableQueueDeadLetterPlan, RedisReliableQueueError, RedisReliableQueueFailurePlan,
+    RedisReliableQueueNames, RedisReliableQueueRetryPlan, RedisReliableQueueStore,
+    build_redis_reliable_queue_ack, build_redis_reliable_queue_claim_cycle_plan,
+    build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_failure_plan,
+    default_redis_reliable_queue_names, validate_ack_matches_lease,
 };
 pub use restore_archive::{
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,

@@ -108,6 +108,16 @@ pub struct RedisReliableQueueExpiredRequeueBatch {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisReliableQueueClaimCyclePlan {
+    pub processing_key: String,
+    pub claimed_at_epoch_ms: i64,
+    pub visibility_timeout_ms: i64,
+    pub max_expired_requeues: usize,
+    pub expired_requeue_batch: RedisReliableQueueExpiredRequeueBatch,
+    pub claim: Option<RedisReliableQueueClaimPlan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisReliableQueueDepths {
     pub ready_queue_name: String,
     pub processing_queue_name: String,
@@ -164,6 +174,12 @@ pub enum RedisReliableQueueError {
     EmptyProcessingKey,
     #[error("reliable queue lease state does not match a claim payload")]
     InvalidLeaseState,
+    #[error("reliable queue expired requeue plan does not match queue names")]
+    ExpiredRequeueQueueMismatch,
+    #[error("reliable queue claim plan does not match queue names")]
+    ClaimQueueMismatch,
+    #[error("reliable queue claim processing key does not match cycle key")]
+    ClaimProcessingKeyMismatch,
     #[error("reliable queue message id does not match ack id")]
     AckMessageMismatch,
     #[error("reliable queue processing key does not match ack key")]
@@ -241,6 +257,31 @@ impl RedisReliableQueueStore {
             Err(error) => return Err(error),
         };
         Ok(Some(plan))
+    }
+
+    pub async fn claim_next_after_requeueing_expired(
+        &self,
+        processing_key: &str,
+        now_epoch_ms: i64,
+        visibility_timeout_ms: i64,
+        max_expired_requeues: usize,
+    ) -> Result<RedisReliableQueueClaimCyclePlan, RedisReliableQueueError> {
+        validate_processing_key(processing_key)?;
+        let expired_requeue_batch = self
+            .requeue_expired_processing_payloads(now_epoch_ms, max_expired_requeues)
+            .await?;
+        let claim = self
+            .claim_next(processing_key, now_epoch_ms, visibility_timeout_ms)
+            .await?;
+        build_redis_reliable_queue_claim_cycle_plan(
+            &self.names,
+            processing_key,
+            now_epoch_ms,
+            visibility_timeout_ms,
+            max_expired_requeues,
+            expired_requeue_batch.requeued_messages,
+            claim,
+        )
     }
 
     pub async fn ack(
@@ -459,6 +500,43 @@ pub fn build_redis_reliable_queue_claim_plan(
     })
 }
 
+pub fn build_redis_reliable_queue_claim_cycle_plan(
+    names: &RedisReliableQueueNames,
+    processing_key: &str,
+    now_epoch_ms: i64,
+    visibility_timeout_ms: i64,
+    max_expired_requeues: usize,
+    requeued_messages: Vec<RedisReliableQueueExpiredRequeuePlan>,
+    claim: Option<RedisReliableQueueClaimPlan>,
+) -> Result<RedisReliableQueueClaimCyclePlan, RedisReliableQueueError> {
+    validate_queue_names(names)?;
+    validate_processing_key(processing_key)?;
+    for requeued in &requeued_messages {
+        validate_expired_requeue_plan_matches_names(names, requeued)?;
+    }
+    if let Some(claim) = &claim {
+        validate_claim_plan_matches_names(names, claim)?;
+        if claim.processing_key != processing_key {
+            return Err(RedisReliableQueueError::ClaimProcessingKeyMismatch);
+        }
+    }
+    Ok(RedisReliableQueueClaimCyclePlan {
+        processing_key: processing_key.to_string(),
+        claimed_at_epoch_ms: now_epoch_ms,
+        visibility_timeout_ms,
+        max_expired_requeues,
+        expired_requeue_batch: RedisReliableQueueExpiredRequeueBatch {
+            processing_queue_name: names.processing_queue_name.clone(),
+            ready_queue_name: names.ready_queue_name.clone(),
+            processing_deadline_set_name: names.processing_deadline_set_name.clone(),
+            max_messages: max_expired_requeues,
+            requeued_at_epoch_ms: now_epoch_ms,
+            requeued_messages,
+        },
+        claim,
+    })
+}
+
 pub fn build_redis_reliable_queue_failure_plan(
     names: &RedisReliableQueueNames,
     lease: ReliableQueueLease,
@@ -610,6 +688,31 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
     Ok(())
 }
 
+fn validate_expired_requeue_plan_matches_names(
+    names: &RedisReliableQueueNames,
+    plan: &RedisReliableQueueExpiredRequeuePlan,
+) -> Result<(), RedisReliableQueueError> {
+    if plan.processing_queue_name != names.processing_queue_name
+        || plan.ready_queue_name != names.ready_queue_name
+        || plan.processing_deadline_set_name != names.processing_deadline_set_name
+    {
+        return Err(RedisReliableQueueError::ExpiredRequeueQueueMismatch);
+    }
+    Ok(())
+}
+
+fn validate_claim_plan_matches_names(
+    names: &RedisReliableQueueNames,
+    plan: &RedisReliableQueueClaimPlan,
+) -> Result<(), RedisReliableQueueError> {
+    if plan.source_queue_name != names.ready_queue_name
+        || plan.processing_queue_name != names.processing_queue_name
+    {
+        return Err(RedisReliableQueueError::ClaimQueueMismatch);
+    }
+    Ok(())
+}
+
 fn serialized_processing_message_for_lease(
     lease: &ReliableQueueLease,
 ) -> Result<String, RedisReliableQueueError> {
@@ -631,8 +734,9 @@ mod tests {
         RedisReliableQueueDepths, RedisReliableQueueError, RedisReliableQueueExpiredRequeueBatch,
         RedisReliableQueueFailurePlan, RedisReliableQueueInvalidDeadLetter,
         RedisReliableQueueInvalidProcessingLease, build_redis_reliable_queue_ack,
-        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
-        build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
+        build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
+        build_redis_reliable_queue_depths, build_redis_reliable_queue_expired_requeue_plan,
+        build_redis_reliable_queue_failure_plan,
         build_redis_reliable_queue_invalid_dead_letter_plan, default_redis_reliable_queue_names,
         normalize_reliable_queue_domain, serialized_processing_message_for_lease,
         validate_ack_matches_lease,
@@ -773,6 +877,111 @@ mod tests {
         assert_eq!(batch.max_messages, 25);
         assert_eq!(batch.requeued_at_epoch_ms, 45_000);
         assert_eq!(batch.requeued_messages, vec![plan]);
+    }
+
+    #[test]
+    fn reliable_queue_redis_claim_cycle_records_expired_requeue_before_claim() {
+        let names = default_redis_reliable_queue_names("export_artifact_execute");
+        let expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            r#"{"task_name":"rust.export.execute","idempotency_key":"expired"}"#.to_string(),
+            50_000,
+        )
+        .expect("expired requeue plan should build");
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:claim-cycle",
+            json!({"job_id":"claim-cycle"}),
+            3,
+            49_000,
+        )
+        .expect("message should build");
+        let serialized = serde_json::to_string(&message).expect("message should serialize");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serialized,
+            "export-worker-claim-cycle",
+            50_000,
+            30_000,
+        )
+        .expect("claim plan should build");
+
+        let cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "export-worker-claim-cycle",
+            50_000,
+            30_000,
+            16,
+            vec![expired.clone()],
+            Some(claim.clone()),
+        )
+        .expect("claim cycle should build");
+
+        assert_eq!(cycle.processing_key, "export-worker-claim-cycle");
+        assert_eq!(cycle.claimed_at_epoch_ms, 50_000);
+        assert_eq!(cycle.visibility_timeout_ms, 30_000);
+        assert_eq!(cycle.max_expired_requeues, 16);
+        assert_eq!(cycle.expired_requeue_batch.max_messages, 16);
+        assert_eq!(cycle.expired_requeue_batch.requeued_at_epoch_ms, 50_000);
+        assert_eq!(cycle.expired_requeue_batch.requeued_messages, vec![expired]);
+        assert_eq!(cycle.claim, Some(claim));
+    }
+
+    #[test]
+    fn reliable_queue_redis_claim_cycle_rejects_mismatched_requeue_or_claim_lanes() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let other_names = default_redis_reliable_queue_names("restore_artifact_execute");
+        let other_expired = build_redis_reliable_queue_expired_requeue_plan(
+            &other_names,
+            r#"{"task_name":"rust.restore.execute"}"#.to_string(),
+            51_000,
+        )
+        .expect("expired requeue plan should build");
+
+        assert!(matches!(
+            build_redis_reliable_queue_claim_cycle_plan(
+                &names,
+                "backup-worker-claim-cycle",
+                51_000,
+                30_000,
+                1,
+                vec![other_expired],
+                None,
+            ),
+            Err(RedisReliableQueueError::ExpiredRequeueQueueMismatch)
+        ));
+
+        let message = build_reliable_queue_message(
+            "restore_artifact_execute",
+            "rust.restore.execute",
+            "job:mismatched-claim",
+            json!({"job_id":"mismatched-claim"}),
+            3,
+            50_000,
+        )
+        .expect("message should build");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &other_names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            "backup-worker-claim-cycle",
+            51_000,
+            30_000,
+        )
+        .expect("claim plan should build");
+
+        assert!(matches!(
+            build_redis_reliable_queue_claim_cycle_plan(
+                &names,
+                "backup-worker-claim-cycle",
+                51_000,
+                30_000,
+                1,
+                Vec::new(),
+                Some(claim),
+            ),
+            Err(RedisReliableQueueError::ClaimQueueMismatch)
+        ));
     }
 
     #[test]
