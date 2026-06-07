@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     SchedulerOwnerFlipGuardDecision, SchedulerOwnerFlipGuardInput,
-    evaluate_scheduler_owner_flip_guard,
+    evaluate_scheduler_owner_flip_guard, scheduler_lock::SchedulerLeaseDecision,
 };
 
 pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
@@ -19,6 +19,17 @@ pub struct SchedulerUniquenessObservation {
     pub duplicate_probe_remaining_ttl_ms: i64,
     pub observed_single_owner: bool,
     pub evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchedulerUniquenessObservationBuildError {
+    MissingEvidenceRef,
+    InvalidObservedAt,
+    AcquisitionNotProven,
+    DuplicateProbeMissing,
+    LockKeyMismatch,
+    OwnerMismatch,
+    NonPositiveRemainingTtl,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +95,58 @@ pub fn evaluate_scheduler_handoff_evidence(
     }
 }
 
+pub fn build_scheduler_uniqueness_observation(
+    acquisition_decision: &SchedulerLeaseDecision,
+    duplicate_probe_decision: &SchedulerLeaseDecision,
+    observed_at_epoch_ms: i64,
+    evidence_ref: impl Into<String>,
+) -> Result<SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError> {
+    let evidence_ref = evidence_ref.into();
+    if evidence_ref.trim().is_empty() {
+        return Err(SchedulerUniquenessObservationBuildError::MissingEvidenceRef);
+    }
+    if observed_at_epoch_ms < 0 {
+        return Err(SchedulerUniquenessObservationBuildError::InvalidObservedAt);
+    }
+
+    let SchedulerLeaseDecision::Acquired { lease } = acquisition_decision else {
+        return Err(SchedulerUniquenessObservationBuildError::AcquisitionNotProven);
+    };
+    let SchedulerLeaseDecision::DuplicateSuppressed {
+        lock_key,
+        current_owner_id,
+        expires_at_epoch_ms,
+    } = duplicate_probe_decision
+    else {
+        return Err(SchedulerUniquenessObservationBuildError::DuplicateProbeMissing);
+    };
+
+    if lease.lock_key != *lock_key {
+        return Err(SchedulerUniquenessObservationBuildError::LockKeyMismatch);
+    }
+    if lease.owner_id != *current_owner_id {
+        return Err(SchedulerUniquenessObservationBuildError::OwnerMismatch);
+    }
+
+    let remaining_ttl_ms = expires_at_epoch_ms.saturating_sub(observed_at_epoch_ms);
+    if remaining_ttl_ms <= 0 {
+        return Err(SchedulerUniquenessObservationBuildError::NonPositiveRemainingTtl);
+    }
+
+    Ok(SchedulerUniquenessObservation {
+        lock_key: lease.lock_key.clone(),
+        schedule_key: lease.schedule_key.clone(),
+        run_at_epoch_ms: lease.run_at_epoch_ms,
+        rust_scheduler_owner_id: lease.owner_id.clone(),
+        redis_set_px_nx_acquired: true,
+        duplicate_suppressed: true,
+        duplicate_probe_current_owner_id: current_owner_id.clone(),
+        duplicate_probe_remaining_ttl_ms: remaining_ttl_ms,
+        observed_single_owner: true,
+        evidence_ref,
+    })
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -116,7 +179,14 @@ mod tests {
     use super::{
         SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceInput,
         SchedulerNoDualObservation, SchedulerUniquenessObservation,
+        SchedulerUniquenessObservationBuildError, build_scheduler_uniqueness_observation,
         evaluate_scheduler_handoff_evidence,
+    };
+    use crate::{
+        BACKUP_CRON_SCHEDULER_DOMAIN,
+        scheduler_lock::{
+            SchedulerLeaseDecision, build_scheduler_lease_request, decide_scheduler_lease,
+        },
     };
 
     fn ready_input(domain: &str) -> SchedulerHandoffEvidenceInput {
@@ -216,6 +286,121 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"live scheduler uniqueness proof is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_uniqueness_observation_builder_binds_acquisition_to_owner_probe() {
+        let request = build_scheduler_lease_request(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            "daily:2026-05-22",
+            "blackbox-rust-scheduler-1",
+            1_779_382_583,
+            30_000,
+        )
+        .expect("scheduler lease request should build");
+        let acquired = decide_scheduler_lease(request.clone(), None, 1_779_382_600);
+        let duplicate_probe = decide_scheduler_lease(
+            request,
+            match &acquired {
+                SchedulerLeaseDecision::Acquired { lease } => {
+                    Some(crate::SchedulerLeaseObservation {
+                        lock_key: lease.lock_key.clone(),
+                        owner_id: lease.owner_id.clone(),
+                        expires_at_epoch_ms: lease.expires_at_epoch_ms,
+                    })
+                }
+                _ => panic!("first lease should acquire"),
+            },
+            1_779_382_601,
+        );
+
+        let observation = build_scheduler_uniqueness_observation(
+            &acquired,
+            &duplicate_probe,
+            1_779_382_601,
+            "Redis SET PX NX + duplicate probe artifact",
+        )
+        .expect("matching acquisition and duplicate probe should build observation");
+
+        assert_eq!(
+            observation.lock_key,
+            "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583"
+        );
+        assert_eq!(observation.schedule_key, "daily:2026-05-22");
+        assert_eq!(
+            observation.rust_scheduler_owner_id,
+            "blackbox-rust-scheduler-1"
+        );
+        assert!(observation.redis_set_px_nx_acquired);
+        assert!(observation.duplicate_suppressed);
+        assert_eq!(
+            observation.duplicate_probe_current_owner_id,
+            "blackbox-rust-scheduler-1"
+        );
+        assert_eq!(observation.duplicate_probe_remaining_ttl_ms, 29_999);
+        assert!(observation.observed_single_owner);
+    }
+
+    #[test]
+    fn scheduler_uniqueness_observation_builder_rejects_mismatched_probe_owner() {
+        let request = build_scheduler_lease_request(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            "daily:2026-05-22",
+            "blackbox-rust-scheduler-1",
+            1_779_382_583,
+            30_000,
+        )
+        .expect("scheduler lease request should build");
+        let acquired = decide_scheduler_lease(request, None, 1_779_382_600);
+        let duplicate_probe = SchedulerLeaseDecision::DuplicateSuppressed {
+            lock_key: "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583".to_string(),
+            current_owner_id: "blackbox-rust-scheduler-2".to_string(),
+            expires_at_epoch_ms: 1_779_412_600,
+        };
+
+        let error = build_scheduler_uniqueness_observation(
+            &acquired,
+            &duplicate_probe,
+            1_779_382_601,
+            "Redis SET PX NX + duplicate probe artifact",
+        )
+        .expect_err("mismatched duplicate owner must not build observation");
+
+        assert_eq!(
+            error,
+            SchedulerUniquenessObservationBuildError::OwnerMismatch
+        );
+    }
+
+    #[test]
+    fn scheduler_uniqueness_observation_builder_rejects_expired_probe_ttl() {
+        let request = build_scheduler_lease_request(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            "daily:2026-05-22",
+            "blackbox-rust-scheduler-1",
+            1_779_382_583,
+            30_000,
+        )
+        .expect("scheduler lease request should build");
+        let acquired = decide_scheduler_lease(request, None, 1_779_382_600);
+        let duplicate_probe = SchedulerLeaseDecision::DuplicateSuppressed {
+            lock_key: "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583".to_string(),
+            current_owner_id: "blackbox-rust-scheduler-1".to_string(),
+            expires_at_epoch_ms: 1_779_382_601,
+        };
+
+        let error = build_scheduler_uniqueness_observation(
+            &acquired,
+            &duplicate_probe,
+            1_779_382_601,
+            "Redis SET PX NX + duplicate probe artifact",
+        )
+        .expect_err("non-positive duplicate probe TTL must not build observation");
+
+        assert_eq!(
+            error,
+            SchedulerUniquenessObservationBuildError::NonPositiveRemainingTtl
         );
     }
 
