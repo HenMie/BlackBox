@@ -29,6 +29,7 @@ pub const DIARY_WORKER_DEAD_LETTER_QUEUE_NAME: &str = "rust-diary-worker-dead-le
 pub const MOMENTS_DIARY_WORKER_MAX_ATTEMPTS: u32 = 3;
 pub const MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS: i64 = 300_000;
 pub const MOMENTS_DIARY_WORKER_RETRY_DELAY_MS: i64 = 60_000;
+pub const MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS: usize = 500;
 pub const MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE: &str = "Moments/diary worker contracts are Phase 2 prep only: they materialize Rust-side task names, queue/dead-letter names, idempotency keys, retry/visibility-timeout policy, status closeout requirements, and failure disposition shape for future moments publish/AI-reply and diary generation workers, but they do not call LLMs, write AIMoment/AIMomentInteraction/AIDiaryEntry rows, vectorize content, stop Python workers, drain TaskIQ, prove no-dual-consumer production observation, transfer scheduler/runtime ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -438,10 +439,11 @@ pub fn build_moments_diary_reliable_queue_failure_plan(
     )?;
     let serialized_processing_message =
         serialized_moments_diary_processing_message_for_lease(lease)?;
+    let bounded_error = truncate_moments_diary_worker_error(error);
     let failure = build_redis_reliable_queue_failure_plan(
         &names,
         lease.clone(),
-        error,
+        &bounded_error,
         now_epoch_ms,
         MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
     )
@@ -565,7 +567,7 @@ pub fn materialize_moments_diary_worker_failure_disposition(
     validate_moments_diary_worker_task_envelope(&envelope)?;
     envelope.attempts = envelope.attempts.saturating_add(1);
     validate_moments_diary_worker_attempt_budget(envelope.attempts, envelope.max_attempts)?;
-    envelope.last_error = Some(error.into().chars().take(500).collect());
+    envelope.last_error = Some(truncate_moments_diary_worker_error(error));
 
     if envelope.attempts >= envelope.max_attempts {
         Ok(MomentsDiaryWorkerFailureDisposition::DeadLetter(envelope))
@@ -645,6 +647,14 @@ pub fn validate_moments_diary_worker_attempt_budget(
         return Err(MomentsDiaryWorkerContractError::InvalidAttemptBudget);
     }
     Ok(())
+}
+
+fn truncate_moments_diary_worker_error(error: impl Into<String>) -> String {
+    error
+        .into()
+        .chars()
+        .take(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS)
+        .collect()
 }
 
 fn validate_plan_payload_matches_task_name(
@@ -921,12 +931,13 @@ mod tests {
         DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
         DIARY_WORKER_QUEUE_NAME, MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
         MOMENT_PUBLISH_EXECUTE_TASK_NAME, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
-        MOMENTS_DIARY_WORKER_MAX_ATTEMPTS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-        MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
-        MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
-        MomentsDiaryWorkerFailureDisposition, ReliableQueueBuildError,
-        build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
-        build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_ack_plan,
+        MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
+        MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS, MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME,
+        MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME, MomentsDiaryWorkerContractError,
+        MomentsDiaryWorkerExecuteTask, MomentsDiaryWorkerFailureDisposition,
+        ReliableQueueBuildError, build_diary_generation_worker_message_plan,
+        build_moment_ai_reply_worker_message_plan, build_moment_publish_worker_message_plan,
+        build_moments_diary_reliable_queue_ack_plan,
         build_moments_diary_reliable_queue_enqueue_plan,
         build_moments_diary_reliable_queue_failure_plan,
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
@@ -1481,6 +1492,56 @@ mod tests {
     }
 
     #[test]
+    fn reliable_queue_claim_failure_plan_bounds_dead_letter_error_text() {
+        let plan = build_moment_ai_reply_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            MOMENT_ID,
+            INTERACTION_ID,
+            "moment content",
+            "user comment",
+        )
+        .expect("ai reply plan");
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.attempts = MOMENTS_DIARY_WORKER_MAX_ATTEMPTS - 1;
+        let lease = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "moments-worker-bounded-dead-letter",
+            1_700_000_001_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+        );
+        let long_error = "provider timeout ".repeat(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS);
+
+        let failure_plan =
+            build_moments_diary_reliable_queue_failure_plan(&lease, &long_error, 1_700_000_002_000)
+                .expect("failure plan should build");
+
+        match failure_plan.failure {
+            RedisReliableQueueFailurePlan::DeadLetter(dead_letter) => {
+                let expected_error: String = long_error
+                    .chars()
+                    .take(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS)
+                    .collect();
+                assert_eq!(dead_letter.dead_letter.error, expected_error);
+                assert_eq!(
+                    dead_letter.dead_letter.error.chars().count(),
+                    MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS
+                );
+                assert!(
+                    dead_letter
+                        .serialized_dead_letter
+                        .contains("provider timeout")
+                );
+                assert!(long_error.chars().count() > dead_letter.dead_letter.error.chars().count());
+            }
+            RedisReliableQueueFailurePlan::Retry(_) => {
+                panic!("max-attempt moments failure should dead-letter")
+            }
+        }
+    }
+
+    #[test]
     fn reliable_queue_claim_result_plans_reject_unclaimed_or_wrong_domain_leases() {
         let plan = build_moment_publish_worker_message_plan(
             USER_ID,
@@ -2024,10 +2085,15 @@ mod tests {
             panic!("first failure should retry");
         };
         assert_eq!(retry_envelope.attempts, 1);
+        assert_eq!(
+            retry_envelope.last_error.as_deref(),
+            Some("temporary provider failure")
+        );
 
         envelope.attempts = envelope.max_attempts - 1;
+        let long_error = "provider exhausted ".repeat(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS);
         let dead_letter =
-            materialize_moments_diary_worker_failure_disposition(envelope, "provider exhausted")
+            materialize_moments_diary_worker_failure_disposition(envelope, long_error.clone())
                 .expect("dead letter disposition");
         let MomentsDiaryWorkerFailureDisposition::DeadLetter(dead_letter_envelope) = dead_letter
         else {
@@ -2036,6 +2102,24 @@ mod tests {
         assert_eq!(
             dead_letter_envelope.attempts,
             dead_letter_envelope.max_attempts
+        );
+        assert_eq!(
+            dead_letter_envelope
+                .last_error
+                .as_ref()
+                .expect("dead-letter should retain bounded last_error")
+                .chars()
+                .count(),
+            MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS
+        );
+        assert!(
+            long_error.chars().count()
+                > dead_letter_envelope
+                    .last_error
+                    .as_ref()
+                    .expect("dead-letter should retain bounded last_error")
+                    .chars()
+                    .count()
         );
     }
 }
