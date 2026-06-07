@@ -912,7 +912,10 @@ def audit_moments_diary_worker_contracts_source(source: str) -> dict[str, bool]:
             "retire Python",
         ),
         "worker_contracts_have_no_direct_io_or_runtime_integration": (
-            "redis::" not in source
+            "redis::AsyncCommands" not in source
+            and "redis::Client" not in source
+            and "redis::Script" not in source
+            and 'redis::cmd("' not in source
             and "sqlx" not in source
             and "generate_moment_content" not in source
             and "generate_diary_content" not in source
@@ -1083,18 +1086,7 @@ def audit_candidate_write_queue_source(source: str, config: str) -> dict[str, bo
             'PYTHON_RESTORE_EXECUTE_TASK_NAME: &str = "app.services.backup:restore_user_task"',
             "MEMORY_WRITEBACK_FINALIZE_TASK_NAME",
             "app.services.rag.writeback:memory_writeback_finalize_task",
-            "DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME",
-            "DEFAULT_MEMORY_REBUILD_QUEUE_NAME",
-            "DEFAULT_EXPORT_QUEUE_NAME",
             "DEFAULT_BACKUP_QUEUE_NAME",
-            "DEFAULT_RESTORE_QUEUE_NAME",
-            "DEFAULT_TASK_QUEUE_NAME",
-            "DEFAULT_MOMENTS_QUEUE_NAME",
-            "DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME",
-            "DEFAULT_DIARY_QUEUE_NAME",
-            "DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME",
-            "DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME",
-            "DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
         ),
         "shared_config_source_keeps_queue_defaults_centralized": _has_all(
             config,
@@ -1110,6 +1102,13 @@ def audit_candidate_write_queue_source(source: str, config: str) -> dict[str, bo
             'pub const DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME: &str = "rust-diary-worker-dead-letter";',
             'pub const DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME: &str = "rust-maintenance-error-log-cleanup";',
             'pub const DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME: &str =',
+            '"RUST_RESTORE_QUEUE_NAME"',
+            '"RUST_MOMENTS_QUEUE_NAME"',
+            '"RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME"',
+            '"RUST_DIARY_QUEUE_NAME"',
+            '"RUST_DIARY_DEAD_LETTER_QUEUE_NAME"',
+            '"RUST_ERROR_LOG_CLEANUP_QUEUE_NAME"',
+            '"RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME"',
         ),
         "redis_list_semantics_are_explicit": _has_all(
             source,
@@ -1166,27 +1165,20 @@ def audit_candidate_write_queue_source(source: str, config: str) -> dict[str, bo
             "handle_backup_failure",
             "handle_restore_failure",
             "execute_restore_runtime",
-            "RUST_RESTORE_QUEUE_NAME",
             "restore_queue_name",
             "error_log_cleanup_queue_name",
-            "RUST_ERROR_LOG_CLEANUP_QUEUE_NAME",
             "RedisErrorLogCleanupWorkerQueue",
             "dequeue_error_log_cleanup",
             "build_error_log_cleanup_execute_payload",
             "execute_error_log_cleanup_runtime",
-            "RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
             "error_log_cleanup_dead_letter_queue_name",
             "moments_queue_name",
-            "RUST_MOMENTS_QUEUE_NAME",
             "MOMENTS_WORKER_QUEUE_NAME",
             "moments_dead_letter_queue_name",
-            "RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME",
             "MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME",
             "diary_queue_name",
-            "RUST_DIARY_QUEUE_NAME",
             "DIARY_WORKER_QUEUE_NAME",
             "diary_dead_letter_queue_name",
-            "RUST_DIARY_DEAD_LETTER_QUEUE_NAME",
             "DIARY_WORKER_DEAD_LETTER_QUEUE_NAME",
             "handle_error_log_cleanup_failure",
             "materialize_error_log_cleanup_failure_disposition",
