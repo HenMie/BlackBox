@@ -19,7 +19,8 @@ use blackbox_provider_gateway::{
     resolve_embedding_runtime_request, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::{
-    ChatStreamWritePlan, MemoryWritebackCommand, OwnershipGate, RuntimeMode, TokenUsageLedgerWrite,
+    ChatStreamWritePlan, ConfigError, MemoryWritebackCommand, OwnershipGate, RuntimeMode,
+    TokenUsageLedgerWrite,
 };
 use pgvector::Vector;
 use redis::AsyncCommands;
@@ -43,18 +44,7 @@ use crate::cleanup_plan::{
     execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
     preview_cleanup_candidate_plan,
 };
-use crate::config::{
-    ApiShellConfig, DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_BCRYPT_COST, DEFAULT_CORS_ORIGINS,
-    DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
-    DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
-    DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_JWT_ACCESS_TTL_MINUTES, DEFAULT_JWT_REFRESH_TTL_DAYS,
-    DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
-    DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
-    DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
-    DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RESTORE_QUEUE_NAME,
-    DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED, DEFAULT_SECRET_KEY,
-    DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH, DEFAULT_TASK_QUEUE_NAME,
-};
+use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
     ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError, ErrorLogCleanupResultPlan,
@@ -831,173 +821,19 @@ impl CandidateWriteConfig {
     }
 
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
-        let database_url = normalize_sqlx_database_url(
-            std::env::var("DATABASE_URL")
-                .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?,
-        );
-        let storage_path =
-            std::env::var("STORAGE_PATH").unwrap_or_else(|_| DEFAULT_STORAGE_PATH.to_string());
-        let cors_origins = parse_cors_origins_env(
-            &std::env::var("CORS_ORIGINS").unwrap_or_else(|_| DEFAULT_CORS_ORIGINS.join(",")),
-        );
-        let max_upload_size_mb = std::env::var("MAX_UPLOAD_SIZE_MB")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_MAX_UPLOAD_SIZE_MB);
-        let rust_role = std::env::var("BLACKBOX_RUST_ROLE").ok();
-        let candidate_runtime_assets_required =
-            candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
-        let redis_url = if candidate_runtime_assets_required {
-            std::env::var("REDIS_URL")
-                .map_err(|_| CandidateWriteError::MissingConfig("REDIS_URL"))?
-        } else {
-            String::new()
-        };
-        let raw_encryption_key = std::env::var("ENCRYPTION_KEY").ok();
-        let encryption_key_b64 = match raw_encryption_key {
-            Some(key) if !key.trim().is_empty() => {
-                blackbox_auth::validate_encryption_key(key.trim()).map_err(|_| {
-                    CandidateWriteError::InvalidInput(
-                        "ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)".to_string(),
-                    )
-                })?;
-                key.trim().to_string()
-            }
-            Some(_) if candidate_runtime_assets_required => {
-                return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
-            }
-            None if candidate_runtime_assets_required => {
-                return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
-            }
-            _ => String::new(),
-        };
-        let task_queue_name = std::env::var("TASKIQ_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_TASK_QUEUE_NAME.to_string());
-        let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
-        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
-        let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
-        let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
-        let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_RESTORE_QUEUE_NAME.to_string());
-        let moments_queue_name = std::env::var("RUST_MOMENTS_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MOMENTS_QUEUE_NAME.to_string());
-        let moments_dead_letter_queue_name = std::env::var("RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME.to_string());
-        let diary_queue_name = std::env::var("RUST_DIARY_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_DIARY_QUEUE_NAME.to_string());
-        let diary_dead_letter_queue_name = std::env::var("RUST_DIARY_DEAD_LETTER_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME.to_string());
-        let error_log_cleanup_queue_name = std::env::var("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME")
-            .unwrap_or_else(|_| DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME.to_string());
-        let error_log_cleanup_dead_letter_queue_name =
-            std::env::var("RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME")
-                .unwrap_or_else(|_| DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME.to_string());
-        let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
-            .map(|raw| {
-                matches!(
-                    raw.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED);
-        let storage_cleanup_owner_enabled = std::env::var("RUST_STORAGE_CLEANUP_OWNER_ENABLED")
-            .map(|raw| {
-                matches!(
-                    raw.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED);
-        let rust_restore_executor_enabled = std::env::var("RUST_RESTORE_EXECUTOR_ENABLED")
-            .map(|raw| {
-                matches!(
-                    raw.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED);
-        let provider_validation_public_https_only =
-            std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY")
-                .map(|raw| {
-                    matches!(
-                        raw.trim().to_ascii_lowercase().as_str(),
-                        "1" | "true" | "yes" | "on"
-                    )
-                })
-                .unwrap_or(DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY);
-        let auth_secret_key =
-            std::env::var("SECRET_KEY").unwrap_or_else(|_| DEFAULT_SECRET_KEY.to_string());
-        let auth_access_ttl_minutes = std::env::var("JWT_ACCESS_TTL_MINUTES")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_JWT_ACCESS_TTL_MINUTES);
-        let auth_refresh_ttl_days = std::env::var("JWT_REFRESH_TTL_DAYS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_JWT_REFRESH_TTL_DAYS);
-        let bcrypt_cost = std::env::var("BCRYPT_COST")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_BCRYPT_COST);
-        Ok(Self {
-            database_url,
-            storage_path,
-            cors_origins,
-            max_upload_size_mb,
-            runtime_mode,
-            task_queue_name,
-            memory_writeback_queue_name,
-            memory_rebuild_queue_name,
-            export_queue_name,
-            backup_queue_name,
-            restore_queue_name,
-            moments_queue_name,
-            moments_dead_letter_queue_name,
-            diary_queue_name,
-            diary_dead_letter_queue_name,
-            error_log_cleanup_queue_name,
-            error_log_cleanup_dead_letter_queue_name,
-            redis_url,
-            encryption_key_b64,
-            openai_compat_litellm_enabled,
-            storage_cleanup_owner_enabled,
-            rust_restore_executor_enabled,
-            provider_validation_public_https_only,
-            auth_secret_key,
-            auth_access_ttl_minutes,
-            auth_refresh_ttl_days,
-            bcrypt_cost,
-        })
+        let config = ApiShellConfig::from_env_with_runtime_mode_override(Some(
+            RuntimeOwnershipMode::from_runtime_mode(runtime_mode),
+        ))
+        .map_err(map_api_shell_config_error)?;
+        Self::from_api_shell_config(&config)
     }
 }
 
-fn parse_cors_origins_env(raw: &str) -> Vec<String> {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('[') {
-        serde_json::from_str::<Vec<String>>(trimmed)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .collect()
-    } else {
-        trimmed
-            .split(',')
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .collect()
+fn map_api_shell_config_error(error: ConfigError) -> CandidateWriteError {
+    match error {
+        ConfigError::MissingSetting(name) => CandidateWriteError::MissingConfig(name),
+        ConfigError::Invalid(message) => CandidateWriteError::InvalidInput(message.to_string()),
     }
-}
-
-fn normalize_sqlx_database_url(raw: String) -> String {
-    raw.strip_prefix("postgresql+asyncpg://")
-        .map(|rest| format!("postgres://{rest}"))
-        .unwrap_or(raw)
 }
 
 fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Option<&str>) -> bool {
@@ -7342,11 +7178,44 @@ mod tests {
     use super::*;
     use crate::MemoryTableFillEmbeddingCandidate;
     use crate::cleanup_plan::CleanupCandidateFile;
+    use crate::config::DEFAULT_BACKUP_QUEUE_NAME;
     use crate::error_log_cleanup_plan::{
         ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
     };
     use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, LazyLock, Mutex};
+
+    static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in self.saved.iter().rev() {
+                if let Some(value) = value {
+                    // Test-only process env restore, serialized by ENV_LOCK.
+                    unsafe { std::env::set_var(key, value) };
+                } else {
+                    // Test-only process env restore, serialized by ENV_LOCK.
+                    unsafe { std::env::remove_var(key) };
+                }
+            }
+        }
+    }
+
+    fn with_test_env(vars: &[(&'static str, &'static str)]) -> EnvGuard {
+        let saved = vars
+            .iter()
+            .map(|(key, _)| (*key, std::env::var(key).ok()))
+            .collect::<Vec<_>>();
+        for (key, value) in vars {
+            // Test-only process env mutation, serialized by ENV_LOCK.
+            unsafe { std::env::set_var(key, value) };
+        }
+        EnvGuard { saved }
+    }
 
     #[test]
     fn candidate_write_config_reuses_api_shell_config_parity() {
@@ -7498,6 +7367,75 @@ mod tests {
         let config = CandidateWriteConfig::from_api_shell_config_with_role(&api_config, None)
             .expect("candidate write config should bridge api shell config");
 
+        assert!(!config.provider_validation_public_https_only);
+    }
+
+    #[test]
+    fn candidate_write_config_from_env_reuses_api_shell_config_with_runtime_override() {
+        let _env_lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
+        let _guard = with_test_env(&[
+            ("RUST_RUNTIME_MODE", "shadow"),
+            (
+                "DATABASE_URL",
+                "postgresql+asyncpg://user:pass@postgres:5432/app",
+            ),
+            ("REDIS_URL", "redis://redis:6379/4"),
+            ("STORAGE_PATH", "/app/backend/storage"),
+            ("CORS_ORIGINS", r#"["https://app.example.test"]"#),
+            ("MAX_UPLOAD_SIZE_MB", "75"),
+            ("RUST_STORAGE_CLEANUP_OWNER_ENABLED", "true"),
+            ("RUST_RESTORE_EXECUTOR_ENABLED", "true"),
+            ("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY", "false"),
+            ("TASKIQ_QUEUE_NAME", "taskiq-custom"),
+            ("RUST_BACKUP_QUEUE_NAME", "backup-custom"),
+            ("RUST_ERROR_LOG_CLEANUP_QUEUE_NAME", "cleanup-custom"),
+            (
+                "RUST_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME",
+                "cleanup-dl-custom",
+            ),
+            ("SECRET_KEY", "secret"),
+            ("JWT_ACCESS_TTL_MINUTES", "45"),
+            ("JWT_REFRESH_TTL_DAYS", "10"),
+            ("BCRYPT_COST", "14"),
+            (
+                "ENCRYPTION_KEY",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            ),
+            ("OPENAI_COMPAT_LITELLM_ENABLED", "true"),
+        ]);
+
+        let config = CandidateWriteConfig::from_env(RuntimeMode::CandidateWrite)
+            .expect("candidate write config should load through api shell config");
+
+        assert_eq!(config.runtime_mode, RuntimeMode::CandidateWrite);
+        assert_eq!(
+            config.database_url,
+            "postgres://user:pass@postgres:5432/app"
+        );
+        assert_eq!(config.redis_url, "redis://redis:6379/4");
+        assert_eq!(config.storage_path, "/app/backend/storage");
+        assert_eq!(
+            config.cors_origins,
+            vec!["https://app.example.test".to_string()]
+        );
+        assert_eq!(config.max_upload_size_mb, 75);
+        assert_eq!(config.backup_queue_name, "backup-custom");
+        assert_eq!(config.error_log_cleanup_queue_name, "cleanup-custom");
+        assert_eq!(
+            config.error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
+        );
+        assert_eq!(
+            config.encryption_key_b64,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        );
+        assert_eq!(config.auth_secret_key, "secret");
+        assert_eq!(config.auth_access_ttl_minutes, 45);
+        assert_eq!(config.auth_refresh_ttl_days, 10);
+        assert_eq!(config.bcrypt_cost, 14);
+        assert!(config.storage_cleanup_owner_enabled);
+        assert!(config.rust_restore_executor_enabled);
+        assert!(config.openai_compat_litellm_enabled);
         assert!(!config.provider_validation_public_https_only);
     }
 

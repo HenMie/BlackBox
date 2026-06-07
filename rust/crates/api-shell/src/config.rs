@@ -59,6 +59,24 @@ impl RuntimeOwnershipMode {
             Self::CandidateWrite => RuntimeMode::CandidateWrite,
         }
     }
+
+    pub const fn from_runtime_mode(mode: RuntimeMode) -> Self {
+        match mode {
+            RuntimeMode::Disabled => Self::Disabled,
+            RuntimeMode::Shadow => Self::Shadow,
+            RuntimeMode::ReadOnlyParity => Self::ReadOnlyParity,
+            RuntimeMode::CandidateWrite => Self::CandidateWrite,
+        }
+    }
+
+    pub const fn as_env_value(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Shadow => "shadow",
+            Self::ReadOnlyParity => "read_only_parity",
+            Self::CandidateWrite => "candidate_write",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,6 +350,12 @@ impl ApiShellConfig {
     }
 
     pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_env_with_runtime_mode_override(None)
+    }
+
+    pub fn from_env_with_runtime_mode_override(
+        runtime_mode_override: Option<RuntimeOwnershipMode>,
+    ) -> Result<Self, ConfigError> {
         let bind_addr = std::env::var("RUST_API_BIND_ADDR").ok();
         let runtime_mode = std::env::var("RUST_RUNTIME_MODE").ok();
         let database_url = std::env::var("DATABASE_URL").ok();
@@ -367,7 +391,9 @@ impl ApiShellConfig {
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED").ok();
         Self::from_config_parts(ApiShellConfigParts {
             bind_addr: bind_addr.as_deref(),
-            runtime_mode: runtime_mode.as_deref(),
+            runtime_mode: runtime_mode_override
+                .map(RuntimeOwnershipMode::as_env_value)
+                .or(runtime_mode.as_deref()),
             database_url: database_url.as_deref(),
             redis_url: redis_url.as_deref(),
             storage_path: storage_path.as_deref(),
