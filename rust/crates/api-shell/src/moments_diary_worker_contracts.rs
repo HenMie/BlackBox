@@ -375,6 +375,9 @@ pub fn inspect_moments_diary_reliable_queue_claim(
         last_error: None,
     };
     validate_moments_diary_worker_task_envelope(&envelope)?;
+    if message.idempotency_key != expected_moments_diary_worker_idempotency_key(&envelope)? {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueMessageMismatch);
+    }
 
     Ok(MomentsDiaryWorkerClaimInspection {
         domain: message.domain.clone(),
@@ -646,6 +649,39 @@ fn validate_plan_payload_matches_task_name(
         max_attempts: plan.max_attempts,
         last_error: None,
     })
+}
+
+fn expected_moments_diary_worker_idempotency_key(
+    envelope: &MomentsDiaryWorkerTaskEnvelope,
+) -> Result<String, MomentsDiaryWorkerContractError> {
+    match (&*envelope.task_name, &envelope.kwargs) {
+        (
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentPublish {
+                user_id,
+                character_id,
+                trigger_type,
+                request_key,
+            },
+        ) => Ok(format!(
+            "moment_publish:{request_key}:{user_id}:{character_id}:{trigger_type}"
+        )),
+        (
+            MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentAiReply { interaction_id, .. },
+        ) => Ok(format!("moment_ai_reply:{interaction_id}")),
+        (
+            DIARY_GENERATION_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::DiaryGenerate {
+                user_id,
+                character_id,
+                target_date,
+            },
+        ) => Ok(format!(
+            "diary_generation:{target_date}:{user_id}:{character_id}"
+        )),
+        _ => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+    }
 }
 
 fn validate_reliable_queue_message_identity(
@@ -1163,6 +1199,14 @@ mod tests {
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
             MomentsDiaryWorkerContractError::TaskNamePayloadMismatch
+        );
+
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.idempotency_key = "moment_publish:wrong-idempotency-key".to_string();
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueMessageMismatch
         );
 
         let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
