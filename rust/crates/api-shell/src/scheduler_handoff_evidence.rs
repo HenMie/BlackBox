@@ -10,6 +10,7 @@ pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff eviden
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerUniquenessObservation {
     pub lock_key: String,
+    pub domain: String,
     pub schedule_key: String,
     pub run_at_epoch_ms: i64,
     pub rust_scheduler_owner_id: String,
@@ -83,7 +84,8 @@ pub fn evaluate_scheduler_handoff_evidence(
         domain: input.domain.clone(),
         job_semantics_adr_approved: has_evidence(&input.job_semantics_approval_evidence),
         rust_scheduler_runtime_ready: has_evidence(&input.rust_scheduler_runtime_evidence),
-        live_scheduler_uniqueness_proven: scheduler_uniqueness_observed(
+        live_scheduler_uniqueness_proven: scheduler_uniqueness_observed_for_domain(
+            &input.domain,
             &input.live_scheduler_uniqueness_observation,
         ),
         python_old_emitter_shutdown_proven: has_evidence(
@@ -149,6 +151,7 @@ pub fn build_scheduler_uniqueness_observation(
 
     Ok(SchedulerUniquenessObservation {
         lock_key: lease.lock_key.clone(),
+        domain: lease.domain.clone(),
         schedule_key: lease.schedule_key.clone(),
         run_at_epoch_ms: lease.run_at_epoch_ms,
         rust_scheduler_owner_id: lease.owner_id.clone(),
@@ -214,6 +217,7 @@ fn has_evidence(value: &str) -> bool {
 
 fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -> bool {
     has_evidence(&observation.lock_key)
+        && has_evidence(&observation.domain)
         && has_evidence(&observation.schedule_key)
         && has_evidence(&observation.rust_scheduler_owner_id)
         && has_evidence(&observation.duplicate_probe_current_owner_id)
@@ -224,6 +228,15 @@ fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -
         && observation.duplicate_probe_current_owner_id == observation.rust_scheduler_owner_id
         && observation.duplicate_probe_remaining_ttl_ms > 0
         && observation.observed_single_owner
+}
+
+fn scheduler_uniqueness_observed_for_domain(
+    domain: &str,
+    observation: &SchedulerUniquenessObservation,
+) -> bool {
+    has_evidence(domain)
+        && scheduler_uniqueness_observed(observation)
+        && observation.domain == domain
 }
 
 fn no_dual_scheduler_observed(
@@ -260,6 +273,7 @@ mod tests {
     fn ready_input(domain: &str) -> SchedulerHandoffEvidenceInput {
         let live_scheduler_uniqueness_observation = SchedulerUniquenessObservation {
             lock_key: format!("rust:scheduler-lock:{domain}:daily-2026-05-22:1779382583"),
+            domain: domain.to_string(),
             schedule_key: "daily:2026-05-22".to_string(),
             run_at_epoch_ms: 1_779_382_583,
             rust_scheduler_owner_id: "blackbox-rust-scheduler-1".to_string(),
@@ -400,6 +414,7 @@ mod tests {
             observation.lock_key,
             "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583"
         );
+        assert_eq!(observation.domain, BACKUP_CRON_SCHEDULER_DOMAIN);
         assert_eq!(observation.schedule_key, "daily:2026-05-22");
         assert_eq!(
             observation.rust_scheduler_owner_id,
@@ -610,6 +625,22 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_uniqueness_to_match_handoff_domain() {
+        let mut input = ready_input("backup_cron");
+        input.live_scheduler_uniqueness_observation.domain = "diary_cron".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
         );
     }
 

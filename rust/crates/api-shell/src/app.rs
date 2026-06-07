@@ -13976,6 +13976,7 @@ mod tests {
             "rust_scheduler_runtime_evidence": "",
             "live_scheduler_uniqueness_observation": {
                 "lock_key": "",
+                "domain": "",
                 "schedule_key": "",
                 "run_at_epoch_ms": -1,
                 "rust_scheduler_owner_id": "",
@@ -14525,6 +14526,7 @@ mod tests {
             "rust_scheduler_runtime_evidence": "rust scheduler role started with cron domain enabled",
             "live_scheduler_uniqueness_observation": {
                 "lock_key": "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583",
+                "domain": "backup_cron",
                 "schedule_key": "daily:2026-05-22",
                 "run_at_epoch_ms": 1779382583,
                 "rust_scheduler_owner_id": "blackbox-rust-scheduler-1",
