@@ -638,6 +638,39 @@ mod tests {
 
         let bundle = materialize_bundle(&options);
 
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .runtime_queue_names
+                .task_queue_name,
+            "taskiq-custom"
+        );
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .runtime_queue_names
+                .memory_writeback_queue_name,
+            "writeback-custom"
+        );
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .runtime_queue_names
+                .moments_dead_letter_queue_name,
+            "moments-dl-custom"
+        );
+        assert_eq!(
+            bundle
+                .state
+                .production_config
+                .runtime_queue_names
+                .error_log_cleanup_dead_letter_queue_name,
+            "cleanup-dl-custom"
+        );
+
         let lookup = |domain: &str| {
             bundle
                 .metrics
