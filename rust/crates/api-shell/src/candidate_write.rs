@@ -11362,6 +11362,7 @@ mod tests {
             queue_name: "moments-custom".to_string(),
             serialized_message: "{}".to_string(),
             retry_at_epoch_ms: 1_000,
+            failure_reason: "test retry".to_string(),
         });
         assert_eq!(
             moments_diary_worker_failure_disposition_label(&retry),
@@ -11502,6 +11503,7 @@ mod tests {
                 queue_name: names.ready_queue_name,
                 serialized_message: "{}".to_string(),
                 retry_at_epoch_ms: 1_000,
+                failure_reason: "test retry".to_string(),
             });
         }
 

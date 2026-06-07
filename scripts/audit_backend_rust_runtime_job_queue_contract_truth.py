@@ -427,6 +427,18 @@ def audit_reliable_queue_scaffold_source(source: str) -> dict[str, bool]:
             "max_attempts == 0",
             "idempotency_key.trim().is_empty()",
         ),
+        "failure_reason_validation_keeps_retry_dead_letter_diagnostics_explicit": _has_all(
+            source,
+            "EmptyFailureReason",
+            "NonCanonicalFailureReason",
+            "validate_reliable_queue_failure_reason",
+            "reason.trim().is_empty()",
+            "reason != reason.trim()",
+            "validate_reliable_queue_failure_reason(&error)?",
+            "failure_reason: String",
+            "failure_reason: error",
+            "reliable_queue_failure_requires_explicit_canonical_reason",
+        ),
         "scaffold_is_not_production_runtime_integration": (
             "redis::" not in source
             and "sqlx" not in source

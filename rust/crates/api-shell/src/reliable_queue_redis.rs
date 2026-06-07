@@ -142,6 +142,7 @@ pub struct RedisReliableQueueRetryPlan {
     pub queue_name: String,
     pub serialized_message: String,
     pub retry_at_epoch_ms: i64,
+    pub failure_reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +186,10 @@ pub enum RedisReliableQueueError {
     EmptyProcessingKey,
     #[error("reliable queue lease state does not match a claim payload")]
     InvalidLeaseState,
+    #[error("reliable queue failure reason must not be empty")]
+    EmptyFailureReason,
+    #[error("reliable queue failure reason must not include surrounding whitespace")]
+    NonCanonicalFailureReason,
     #[error("reliable queue expired requeue plan does not match queue names")]
     ExpiredRequeueQueueMismatch,
     #[error("reliable queue claim plan does not match queue names")]
@@ -655,11 +660,13 @@ pub fn build_redis_reliable_queue_failure_plan(
         ReliableQueueFailureDisposition::Retry {
             message,
             retry_at_epoch_ms,
+            failure_reason,
         } => Ok(RedisReliableQueueFailurePlan::Retry(
             RedisReliableQueueRetryPlan {
                 queue_name: names.ready_queue_name.clone(),
                 serialized_message: serde_json::to_string(&message)?,
                 retry_at_epoch_ms,
+                failure_reason,
             },
         )),
         ReliableQueueFailureDisposition::DeadLetter(dead_letter) => Ok(
@@ -861,6 +868,12 @@ fn redis_error_for_reliable_queue_lease_error(
         }
         crate::reliable_queue::ReliableQueueLeaseError::UnclaimedMessage => {
             RedisReliableQueueError::InvalidLeaseState
+        }
+        crate::reliable_queue::ReliableQueueLeaseError::EmptyFailureReason => {
+            RedisReliableQueueError::EmptyFailureReason
+        }
+        crate::reliable_queue::ReliableQueueLeaseError::NonCanonicalFailureReason => {
+            RedisReliableQueueError::NonCanonicalFailureReason
         }
     }
 }
@@ -1401,6 +1414,41 @@ mod tests {
     }
 
     #[test]
+    fn reliable_queue_redis_failure_plan_rejects_blank_or_noncanonical_reason() {
+        let names = default_redis_reliable_queue_names("export_artifact_execute");
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:failure-plan-reason",
+            json!({"job_id":"failure-plan-reason"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let blank_reason_lease =
+            claim_reliable_queue_message(message.clone(), "export-worker-1", 1000, 10_000)
+                .expect("canonical processing key should claim");
+        let spaced_reason_lease =
+            claim_reliable_queue_message(message, "export-worker-1", 1000, 10_000)
+                .expect("canonical processing key should claim");
+
+        assert!(matches!(
+            build_redis_reliable_queue_failure_plan(&names, blank_reason_lease, "", 2000, 5_000),
+            Err(RedisReliableQueueError::EmptyFailureReason)
+        ));
+        assert!(matches!(
+            build_redis_reliable_queue_failure_plan(
+                &names,
+                spaced_reason_lease,
+                " transient ",
+                2000,
+                5_000,
+            ),
+            Err(RedisReliableQueueError::NonCanonicalFailureReason)
+        ));
+    }
+
+    #[test]
     fn reliable_queue_redis_failure_plan_requeues_then_dead_letters() {
         let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
         let message = build_reliable_queue_message(
@@ -1422,6 +1470,7 @@ mod tests {
             RedisReliableQueueFailurePlan::Retry(retry) => {
                 assert_eq!(retry.queue_name, names.ready_queue_name);
                 assert_eq!(retry.retry_at_epoch_ms, 7000);
+                assert_eq!(retry.failure_reason, "transient");
                 serde_json::from_str(&retry.serialized_message).expect("retry message should parse")
             }
             RedisReliableQueueFailurePlan::DeadLetter(_) => panic!("first failure should retry"),

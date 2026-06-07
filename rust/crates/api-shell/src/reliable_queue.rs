@@ -41,6 +41,7 @@ pub enum ReliableQueueFailureDisposition {
     Retry {
         message: ReliableQueueMessage,
         retry_at_epoch_ms: i64,
+        failure_reason: String,
     },
     DeadLetter(ReliableQueueDeadLetter),
 }
@@ -67,6 +68,8 @@ pub enum ReliableQueueLeaseError {
     EmptyProcessingKey,
     NonCanonicalProcessingKey,
     UnclaimedMessage,
+    EmptyFailureReason,
+    NonCanonicalFailureReason,
 }
 
 pub fn build_reliable_queue_message(
@@ -155,6 +158,7 @@ pub fn handle_reliable_queue_failure(
 ) -> Result<ReliableQueueFailureDisposition, ReliableQueueLeaseError> {
     validate_reliable_queue_lease(&lease)?;
     let error = error.into();
+    validate_reliable_queue_failure_reason(&error)?;
     if lease.message.attempts >= lease.message.max_attempts {
         return Ok(ReliableQueueFailureDisposition::DeadLetter(
             ReliableQueueDeadLetter {
@@ -171,6 +175,7 @@ pub fn handle_reliable_queue_failure(
     Ok(ReliableQueueFailureDisposition::Retry {
         message,
         retry_at_epoch_ms,
+        failure_reason: error,
     })
 }
 
@@ -189,6 +194,16 @@ pub fn validate_reliable_queue_lease(
     Ok(())
 }
 
+pub fn validate_reliable_queue_failure_reason(reason: &str) -> Result<(), ReliableQueueLeaseError> {
+    if reason.trim().is_empty() {
+        return Err(ReliableQueueLeaseError::EmptyFailureReason);
+    }
+    if reason != reason.trim() {
+        return Err(ReliableQueueLeaseError::NonCanonicalFailureReason);
+    }
+    Ok(())
+}
+
 pub fn lease_is_expired(lease: &ReliableQueueLease, now_epoch_ms: i64) -> bool {
     now_epoch_ms >= lease.leased_until_epoch_ms
 }
@@ -201,7 +216,7 @@ mod tests {
         ReliableQueueBuildError, ReliableQueueClaimError, ReliableQueueFailureDisposition,
         ReliableQueueLease, ReliableQueueLeaseError, acknowledge_reliable_queue_message,
         build_reliable_queue_message, claim_reliable_queue_message, handle_reliable_queue_failure,
-        lease_is_expired, validate_reliable_queue_lease,
+        lease_is_expired, validate_reliable_queue_failure_reason, validate_reliable_queue_lease,
     };
 
     #[test]
@@ -300,13 +315,48 @@ mod tests {
             ReliableQueueFailureDisposition::Retry {
                 message,
                 retry_at_epoch_ms,
+                failure_reason,
             } => {
                 assert_eq!(retry_at_epoch_ms, 3000);
+                assert_eq!(failure_reason, "retry-now");
                 assert_eq!(message.available_at_epoch_ms, 3000);
                 assert_eq!(message.attempts, 1);
             }
             ReliableQueueFailureDisposition::DeadLetter(_) => panic!("first failure should retry"),
         }
+    }
+
+    #[test]
+    fn reliable_queue_failure_requires_explicit_canonical_reason() {
+        let message = build_reliable_queue_message(
+            "export_artifact_execute",
+            "rust.export.execute",
+            "job:failure-reason",
+            json!({"job_id":"failure-reason"}),
+            2,
+            1000,
+        )
+        .expect("message should build");
+        let blank_reason_lease =
+            claim_reliable_queue_message(message.clone(), "export-worker", 1000, 10_000)
+                .expect("canonical processing key should claim");
+        let spaced_reason_lease =
+            claim_reliable_queue_message(message, "export-worker", 1000, 10_000)
+                .expect("canonical processing key should claim");
+
+        assert_eq!(
+            validate_reliable_queue_failure_reason("   ").unwrap_err(),
+            ReliableQueueLeaseError::EmptyFailureReason
+        );
+        assert_eq!(
+            handle_reliable_queue_failure(blank_reason_lease, "", 2000, 5_000).unwrap_err(),
+            ReliableQueueLeaseError::EmptyFailureReason
+        );
+        assert_eq!(
+            handle_reliable_queue_failure(spaced_reason_lease, " transient ", 2000, 5_000)
+                .unwrap_err(),
+            ReliableQueueLeaseError::NonCanonicalFailureReason
+        );
     }
 
     #[test]
@@ -329,8 +379,10 @@ mod tests {
             ReliableQueueFailureDisposition::Retry {
                 message,
                 retry_at_epoch_ms,
+                failure_reason,
             } => {
                 assert_eq!(retry_at_epoch_ms, 7000);
+                assert_eq!(failure_reason, "transient");
                 message
             }
             ReliableQueueFailureDisposition::DeadLetter(_) => panic!("first failure should retry"),

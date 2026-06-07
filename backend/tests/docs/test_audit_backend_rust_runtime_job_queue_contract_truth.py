@@ -1324,6 +1324,27 @@ def test_candidate_write_missing_cleanup_ack_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_reliable_queue_missing_failure_reason_validation_fails_audit():
+    module = _load_module()
+    reliable_queue = (
+        REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        reliable_queue_rs=reliable_queue.replace(
+            "validate_reliable_queue_failure_reason(&error)?;",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["details"]["reliable_queue_scaffold_source"][
+        "failure_reason_validation_keeps_retry_dead_letter_diagnostics_explicit"
+    ] is False
+    assert summary["stop_line"]["reliable_queue_scaffold_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_reliable_queue_scaffold_wired_to_redis_fails_audit():
     module = _load_module()
     reliable_queue = (
